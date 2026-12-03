@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PokeCatch 攻略与阵容指南 | 主线 · 地下洞窟 · 宝石升阶 · 神兽</title>
+    <title>Poke'Catch 全系统攻略百科 | 属性克制 · 种族值 · 存档分析 · 配图图鉴</title>
     <meta
       name="description"
-      content="PokeCatch 网页版综合攻略与配图：分地区主线速推阵容、地下洞窟 6 大主题冲层推荐、宝石升阶属性榜及 26 组神兽挑战对策阵容。"
+      content="基于 Poke'Catch v0.5.21 实测机制制作的网页版综合攻略：支持本地存档导入分析、18 属性克制计算器、种族值与战斗乘区解析、主线/地下洞窟/宝石升阶/神兽配图，以及战斗塔、闪光团本、糖果工厂、培育屋、口味能量方块全系统攻略。"
     />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -15,13 +15,17 @@
       <div class="container header-inner">
         <a class="brand" href="#top">
           <span class="brand-mark" aria-hidden="true"></span>
-          <span>PokeCatch 攻略指南</span>
+          <span>Poke'Catch 攻略百科</span>
         </a>
         <nav class="nav-links" aria-label="主导航">
-          <a class="nav-link" href="#main-story">主线速推</a>
+          <a class="nav-link" href="#save-importer">存档导入</a>
+          <a class="nav-link" href="#type-chart">属性克制</a>
+          <a class="nav-link" href="#stats-mechanics">种族值机制</a>
+          <a class="nav-link" href="#main-story">主线推图</a>
           <a class="nav-link" href="#cave">地下洞窟</a>
           <a class="nav-link" href="#gems">宝石升阶</a>
           <a class="nav-link" href="#legendary">神兽阵容</a>
+          <a class="nav-link" href="#other-systems">全系统玩法</a>
         </nav>
       </div>
     </header>
@@ -30,42 +34,49 @@
       <section class="hero">
         <div class="container hero-layout">
           <div>
-            <p class="hero-eyebrow">Pokecatch-guide · 网页版攻略</p>
-            <h1>PokeCatch 综合攻略与配图图鉴</h1>
+            <p class="hero-eyebrow">Pokecatch-guide · v0.5.21 全系统攻略</p>
+            <h1>Poke'Catch 实战攻略、数值机制与配图百科</h1>
             <p class="hero-desc">
-              汇总关都至合众主线速推养成、地下洞窟 6 大主题前 8 冲层榜、全属性宝石升阶推荐，以及 26 组神兽 Boss 挑战阵容。所有章节均配有原图，点击即可放大查看细节。
+              不仅收录主线推图、地下洞窟、宝石升阶与 26 组神兽配图，更基于游戏实机机制补全了 <strong>18 属性克制计算器</strong>、<strong>种族值与异常/乘区公式</strong>、<strong>战斗塔 / 闪光团本 / 糖果工厂 / 培育屋 / 口味能量方块 / 游戏厅</strong> 全系统攻略，并支持本地导入你的存档 JSON 自动分析阵容就绪度。
             </p>
             <div class="hero-actions">
-              <a class="btn btn-primary" href="#main-story">从主线速推开始</a>
-              <a class="btn btn-secondary" href="#legendary">检索神兽阵容</a>
+              <a class="btn btn-primary" href="#save-importer">导入存档自动体检</a>
+              <a class="btn btn-secondary" href="#type-chart">查属性克制与种族值</a>
+              <a class="btn btn-secondary" href="#other-systems">看全系统玩法攻略</a>
             </div>
           </div>
 
           <aside class="hero-index-card" aria-label="攻略章节速览">
-            <h2 class="hero-index-title">四合一图文索引</h2>
+            <h2 class="hero-index-title">攻略导航索引</h2>
             <ul class="index-list">
               <li class="index-item">
+                <a href="#save-importer">
+                  <span class="index-name">0. 本地存档导入分析</span>
+                  <span class="index-meta">纯本地解析 · 联动全表</span>
+                </a>
+              </li>
+              <li class="index-item">
+                <a href="#type-chart">
+                  <span class="index-name">1. 18 属性克制 &amp; 计算器</span>
+                  <span class="index-meta">单/双属性弱点 · 时段天气</span>
+                </a>
+              </li>
+              <li class="index-item">
+                <a href="#stats-mechanics">
+                  <span class="index-name">2. 种族值与战斗乘区</span>
+                  <span class="index-meta">六维排行 · 异常与升阶公式</span>
+                </a>
+              </li>
+              <li class="index-item">
                 <a href="#main-story">
-                  <span class="index-name">1. 主线速推阵容</span>
-                  <span class="index-meta">5 大地区 · 道馆与主力</span>
+                  <span class="index-name">3. 主线 / 洞窟 / 宝石 / 神兽</span>
+                  <span class="index-meta">四大配图 · 可放大检索</span>
                 </a>
               </li>
               <li class="index-item">
-                <a href="#cave">
-                  <span class="index-name">2. 地下洞窟阵容推荐</span>
-                  <span class="index-meta">6 主题 · 综合 / 非神兽榜</span>
-                </a>
-              </li>
-              <li class="index-item">
-                <a href="#gems">
-                  <span class="index-name">3. 宝石升阶推荐</span>
-                  <span class="index-meta">3 档池 · 18 属性 S-C</span>
-                </a>
-              </li>
-              <li class="index-item">
-                <a href="#legendary">
-                  <span class="index-name">4. 神兽阵容推荐</span>
-                  <span class="index-meta">26 组 Boss · 支持反查</span>
+                <a href="#other-systems">
+                  <span class="index-name">4. 战斗塔 · 团本 · 孵蛋 · 口味</span>
+                  <span class="index-meta">全系统机制与收益表</span>
                 </a>
               </li>
             </ul>
@@ -73,15 +84,168 @@
         </div>
       </section>
 
-      <!-- Section 1: Main Story -->
+      <!-- Section 0: Client-Side Save Importer -->
+      <section id="save-importer" class="guide-section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">00 · Save Analyzer</p>
+              <h2>本地存档导入与阵容体检</h2>
+              <p class="section-note">
+                选择或拖入你导出的 <code>pokecatch-save-*.json</code>（支持浏览器导出文件或原始 <code>gachamon-save-v1</code>）。<strong>所有解析仅在你的浏览器本地完成，不会上传任何数据或账号令牌。</strong>
+              </p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div id="save-dropzone" class="dropzone">
+              <div>
+                <p class="dropzone-title">拖入存档 JSON 文件，或点击右侧按钮选择</p>
+                <p class="dropzone-sub">导入后会自动在「高种族值表」「地下洞窟榜」「26 组神兽表」中标出你已拥有的宝可梦、最高等级与缺失目标。</p>
+              </div>
+              <div class="dropzone-actions">
+                <input id="save-file-input" type="file" accept=".json,application/json" hidden />
+                <button id="save-pick-btn" type="button" class="btn btn-primary">选择存档文件</button>
+                <button id="save-clear-btn" type="button" class="btn btn-secondary" hidden>清除已导入数据</button>
+              </div>
+            </div>
+            <div id="save-error" class="cave-rules" hidden></div>
+            <div id="save-summary" class="save-summary" hidden></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 1: Type Chart & Calculator -->
+      <section id="type-chart" class="guide-section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">01 · Type Effectiveness</p>
+              <h2>18 属性克制矩阵与双属性计算器</h2>
+              <p class="section-note">
+                Poke'Catch 采用标准 18 属性克制倍率（<code>×2</code>、<code>×½</code>、<code>×0</code>，双属性最高 <code>×4</code> 弱点）。此外，<strong>夜晚（20:00–8:00）幽灵/恶系招式 ×1.1</strong>，微风天气利好飞行/龙系，团本 Boss 处于本系天气伤害 <strong>×1.2</strong>。
+              </p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="calc-grid">
+              <div class="calc-controls">
+                <div>
+                  <label class="field-label" for="def-type-1">敌方主属性（防御方）</label>
+                  <select id="def-type-1" class="select-input" style="width: 100%;"></select>
+                </div>
+                <div>
+                  <label class="field-label" for="def-type-2">敌方副属性（可选）</label>
+                  <select id="def-type-2" class="select-input" style="width: 100%;"></select>
+                </div>
+                <p class="dropzone-sub">
+                  提示：打双属性 Boss（如裂空座 龙/飞行、班基拉斯 岩石/恶、帝牙卢卡 钢/龙）时，优先找 <strong>×4 弱点</strong> 属性主力能大幅降低翻车率。
+                </p>
+              </div>
+
+              <div id="type-calc-result" class="calc-results"></div>
+            </div>
+
+            <div class="subhead">18 属性完整攻防倍率表（左列为攻击方，顶行为防御方）</div>
+            <div id="type-matrix-wrap" class="matrix-wrap"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2: Base Stats & Combat Mechanics -->
+      <section id="stats-mechanics" class="guide-section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">02 · Base Stats &amp; Combat Mechanics</p>
+              <h2>种族值梯队与战斗 / 养成乘区机制</h2>
+              <p class="section-note">
+                Poke'Catch 为自动战斗制（每 2.8s 一场，可切换 ×1/×3 速；v0.5.0 起全宝可梦基础 HP +10%）。合理利用高种族值物种、升阶（Rank）、口味（Tastes）与异常机制，能决定你地下洞窟与神兽挑战的上限。
+              </p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="mechanics-grid">
+              <article class="mech-card">
+                <h3>战力乘区叠乘规律</h3>
+                <ul>
+                  <li><strong>闪光加成</strong>：全属性 <code>+10%</code>（金色数值展示）。</li>
+                  <li><strong>宝石升阶 (Rank I–V)</strong>：每阶全属性 <code>×1.15</code>，满阶 Rank V 达 <code>×2.0</code>（仅 Lv.100 可升，升阶后回退 Lv.5 且无法再进化）。</li>
+                  <li><strong>口味 (Tastes)</strong>：喜欢属性最高 <code>+20%</code>，厌恶属性 <code>-20%</code>（HP 不受影响）。</li>
+                  <li><strong>时段/天气与吸血</strong>：吸取类技能按自身最大 HP 比例回血；连续未命中保底下次必中。</li>
+                </ul>
+              </article>
+
+              <article class="mech-card">
+                <h3>异常状态与 Boss 战规则</h3>
+                <ul>
+                  <li><strong>烧伤 BRN</strong>：攻击 <code>-25%</code>，每回合 <code>1/8</code> 最大 HP 伤害持续 5 回合（火免）。</li>
+                  <li><strong>中毒 PSN</strong>：特攻 <code>-25%</code>，每回合 <code>1/8</code> 最大 HP 伤害持续 5 回合（毒/钢免）。</li>
+                  <li><strong>麻痹 PAR / 睡眠 SLP / 冰冻 FRZ</strong>：麻痹速度 <code>÷4</code> 且 25% 无法行动；睡眠降防 25%；冰冻降特防 25%（冰免）。</li>
+                  <li><strong>Boss 战限制</strong>：状态技能命中上限 75%，睡眠/冰冻最多跳过 Boss 2 次行动且会随次数产生抗性；烧毒按 Boss 基础 HP 扣血（4 回合）。</li>
+                </ul>
+              </article>
+
+              <article class="mech-card">
+                <h3>如何用种族值选主力？</h3>
+                <ul>
+                  <li><strong>看有效进攻端</strong>：物攻手（请假王 160、班基拉斯 134、超甲狂犀 140）优先配 <code>Spicy</code>；特攻手（焰白酋雷姆 170、水晶灯火灵 145）优先配 <code>Dry</code>。</li>
+                  <li><strong>看 HP 与双防</strong>：自动连战（地下洞窟 HP 延续到下一层）非常看重 HP 与双防，<code>骑拉帝纳 (150 HP)</code>、<code>请假王 (150 HP)</code>、<code>卡比兽 (160 HP)</code> 因此强于脆皮高速怪。</li>
+                  <li><strong>平民战神优先升阶</strong>：在升到 Rank V 前，请假王（670 种族）、600 准神与自爆磁怪/暴鲤龙性价比远超低阶神兽。</li>
+                </ul>
+              </article>
+            </div>
+
+            <div class="toolbar">
+              <div class="filter-row">
+                <input id="stats-search" class="search-input" type="search" placeholder="搜索宝可梦、属性或定位（如：请假王、钢、特攻）" aria-label="搜索种族值表" />
+                <select id="stats-tier-filter" class="select-input" aria-label="按梯队筛选">
+                  <option value="all">全部梯队</option>
+                  <option value="传说">传说</option>
+                  <option value="准神">准神 (600)</option>
+                  <option value="平民核心">平民核心</option>
+                </select>
+                <select id="stats-sort" class="select-input" aria-label="排序方式">
+                  <option value="bst">按种族值总和 (BST) 排序</option>
+                  <option value="hp">按 HP 排序</option>
+                  <option value="atk">按物攻排序</option>
+                  <option value="spa">按特攻排序</option>
+                  <option value="spe">按速度排序</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>宝可梦</th>
+                    <th>梯队</th>
+                    <th>属性</th>
+                    <th>总和</th>
+                    <th>六维 (HP/攻/防/特攻/特防/速)</th>
+                    <th>推荐口味</th>
+                    <th>实战定位</th>
+                  </tr>
+                </thead>
+                <tbody id="stats-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 3: Main Story -->
       <section id="main-story" class="guide-section">
         <div class="container">
           <div class="section-head">
             <div>
-              <p class="section-kicker">01 · Main Progression</p>
-              <h2>分地区主线速推与养成攻略</h2>
+              <p class="section-kicker">03 · Main Progression</p>
+              <h2>分地区主线速推与养成攻略（附原图）</h2>
               <p class="section-note">
-                按关都、城都、丰缘、神奥、合众五个地区切换查看道馆顺序与推荐培养主力；右侧保留完整长图配图，点击可放大浏览每条小字细节。
+                按关都、城都、丰缘、神奥、合众五个地区切换查看道馆顺序、跨区规则与推荐培养主力；右侧保留完整长图配图。
               </p>
             </div>
           </div>
@@ -117,15 +281,15 @@
         </div>
       </section>
 
-      <!-- Section 2: Underground Cave -->
+      <!-- Section 4: Underground Cave -->
       <section id="cave" class="guide-section">
         <div class="container">
           <div class="section-head">
             <div>
-              <p class="section-kicker">02 · Underground / Souterrain</p>
-              <h2>地下洞窟阵容推荐（6 大主题）</h2>
+              <p class="section-kicker">04 · Underground / Souterrain</p>
+              <h2>地下洞窟阵容推荐（6 大主题 · 附原图）</h2>
               <p class="section-note">
-                对应游戏 v0.5.06 地下探险（已纳入合众地区），切换主题即可对比“综合榜前 8”与“排除传说及幻之宝可梦前 8”的模拟到达层数。
+                神奥第 2 徽章解锁，每支队伍派 3 只宝可梦、每天最多 8 次派遣。导入存档后可直接看到榜单里哪些你已练到 Lv.100。
               </p>
             </div>
           </div>
@@ -170,21 +334,22 @@
         </div>
       </section>
 
-      <!-- Section 3: Gem Upgrades -->
+      <!-- Section 5: Gem Upgrades -->
       <section id="gems" class="guide-section">
         <div class="container">
           <div class="section-head">
             <div>
-              <p class="section-kicker">03 · Gem Upgrades</p>
-              <h2>宝石升阶推荐（全属性 S/A/B/C 榜）</h2>
+              <p class="section-kicker">05 · Gem Upgrades</p>
+              <h2>宝石升阶推荐（全属性 S/A/B/C 榜 · 附原图）</h2>
               <p class="section-note">
-                图表分为三档宝可梦分类（53 传说/幻之、55 常规主力、51 常见平民），按 18 种属性列出地下区域 S/A/B/C 评级与核心数值。
+                仅 Lv.100 宝可梦可消耗对应属性宝石升阶（I～V 阶，每阶全属性 ×1.15，Rank V 达 ×2；双属性可混搭两系宝石逐颗投入；<strong>升阶后无法再进化</strong>）。
               </p>
             </div>
           </div>
 
           <div class="split-grid">
             <div class="panel">
+              <div id="save-gem-inventory" class="save-note" hidden style="margin-bottom: 14px;"></div>
               <div id="gem-tiers" class="tier-cards"></div>
               <div class="subhead">重点属性 S 档代表速查（传说 / 常规 / 平民）</div>
               <div id="gem-highlights" class="type-highlights"></div>
@@ -215,15 +380,15 @@
         </div>
       </section>
 
-      <!-- Section 4: Legendary Lineups -->
+      <!-- Section 6: Legendary Lineups -->
       <section id="legendary" class="guide-section">
         <div class="container">
           <div class="section-head">
             <div>
-              <p class="section-kicker">04 · Legendary Bosses</p>
-              <h2>神兽阵容推荐（26 组挑战对策表）</h2>
+              <p class="section-kicker">06 · Legendary Bosses</p>
+              <h2>神兽阵容推荐（26 组挑战对策表 · 附原图）</h2>
               <p class="section-note">
-                支持按神兽 Boss 名称或上阵宝可梦名称双向检索（例如输入“钻角犀兽”或“喷火龙”可高亮所有适用关卡）。
+                支持双向搜索神兽或上阵宝可梦；导入存档后会自动标出「已捕获 / 未捕获」以及推荐阵容的就绪比例。注意：神兽区域与游走神兽（4% 捕率/停留 15 分钟）仅在线活跃时生效。
               </p>
             </div>
           </div>
@@ -231,21 +396,28 @@
           <div class="split-grid">
             <div class="panel">
               <div class="toolbar">
-                <input
-                  id="boss-search"
-                  class="search-input"
-                  type="search"
-                  placeholder="搜索神兽或上阵宝可梦（如：超梦、钻角犀兽、喷火龙）"
-                  aria-label="搜索神兽或上阵宝可梦"
-                />
+                <div class="filter-row">
+                  <input
+                    id="boss-search"
+                    class="search-input"
+                    type="search"
+                    placeholder="搜索神兽或上阵宝可梦（如：亚克诺姆、班基拉斯）"
+                    aria-label="搜索神兽或上阵宝可梦"
+                  />
+                  <select id="boss-filter" class="select-input" aria-label="神兽捕获筛选">
+                    <option value="all">显示全部 26 组</option>
+                    <option value="uncaught">仅看未捕获神兽（需先导入存档）</option>
+                  </select>
+                </div>
                 <span id="boss-count" class="tag tag-cobalt">共 26 组</span>
               </div>
               <div class="table-wrap">
-                <table class="boss-table">
+                <table class="data-table">
                   <thead>
                     <tr>
                       <th>编号</th>
                       <th>神兽目标</th>
+                      <th>存档进度</th>
                       <th>推荐阵容</th>
                     </tr>
                   </thead>
@@ -278,12 +450,32 @@
           </div>
         </div>
       </section>
+
+      <!-- Section 7: Other Systems -->
+      <section id="other-systems" class="guide-section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">07 · All Other Systems</p>
+              <h2>全系统深度攻略（战斗塔 · 团本 · 糖果工厂 · 孵蛋 · 口味 · 游戏厅）</h2>
+              <p class="section-note">
+                完整覆盖游戏中除了上述 4 张配图之外的核心玩法：所有机制与数值均对照 Poke'Catch v0.5.21 内置图鉴与更新日志整理。
+              </p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div id="sys-tabs" class="tabs" role="tablist" aria-label="系统玩法分类"></div>
+            <div id="sys-detail"></div>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <span>Pokecatch-guide · 静态图文攻略页面</span>
-        <span>包含主线推图、地下洞窟、宝石升阶与神兽阵容四大模块</span>
+        <span>Pokecatch-guide · Poke'Catch v0.5.21 全系统图文攻略</span>
+        <span>纯本地静态网页 · 支持存档离线分析</span>
       </div>
     </footer>
 
