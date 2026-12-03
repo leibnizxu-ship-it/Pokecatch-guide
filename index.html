@@ -89,24 +89,51 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <p class="section-kicker">00 · Save Analyzer</p>
-              <h2>本地存档导入与阵容体检</h2>
+              <p class="section-kicker">00 · Save Sync &amp; Analyzer</p>
+              <h2>一键同步存档与阵容体检（免开控制台）</h2>
               <p class="section-note">
-                选择或拖入你导出的 <code>pokecatch-save-*.json</code>（支持浏览器导出文件或原始 <code>gachamon-save-v1</code>）。<strong>所有解析仅在你的浏览器本地完成，不会上传任何数据或账号令牌。</strong>
+                支持<strong>一键书签直通车</strong>、<strong>油猴脚本全自动同步</strong>与<strong>手动拖入 JSON</strong> 三种方式；所有操作仅读取游戏进度 <code>gachamon-save-v1</code>，<strong>绝不读取或上传任何登录凭证</strong>，且自动保存在本页本地缓存中。
               </p>
             </div>
           </div>
 
           <div class="panel">
+            <div class="sync-methods">
+              <article class="sync-card">
+                <div>
+                  <h3>方式一：一键书签直通车 <span class="tag tag-gold">免插件 · 推荐</span></h3>
+                  <p>
+                    把右侧蓝色按钮<strong>拖到浏览器书签栏</strong>（仅需一次）。以后在 <code>pokecatch-online.app</code> 玩游戏时，点一下书签就会自动提取最新存档并跳转同步到本攻略页，无需按 F12。
+                  </p>
+                </div>
+                <div class="sync-actions">
+                  <a id="bookmarklet-link" class="bookmarklet-link" href="#">⚡ 同步 Poke'Catch 到攻略</a>
+                  <button id="bookmarklet-copy-btn" type="button" class="btn btn-secondary">复制书签代码</button>
+                </div>
+              </article>
+
+              <article class="sync-card">
+                <div>
+                  <h3>方式二：油猴脚本全自动同步 <span class="tag tag-teal">零点击</span></h3>
+                  <p>
+                    若浏览器已安装 Tampermonkey / Violentmonkey，安装仓库内置脚本即可每 5 秒在后台自动同步最新进度；切回本页瞬间自动刷新榜单状态，并在游戏右下角增加快捷跳转按钮。
+                  </p>
+                </div>
+                <div class="sync-actions">
+                  <a class="btn btn-secondary" href="pokecatch-guide-sync.user.js" download="pokecatch-guide-sync.user.js">下载油猴脚本 (.user.js)</a>
+                </div>
+              </article>
+            </div>
+
             <div id="save-dropzone" class="dropzone">
               <div>
-                <p class="dropzone-title">拖入存档 JSON 文件，或点击右侧按钮选择</p>
-                <p class="dropzone-sub">导入后会自动在「高种族值表」「地下洞窟榜」「26 组神兽表」中标出你已拥有的宝可梦、最高等级与缺失目标。</p>
+                <p class="dropzone-title">方式三：拖入导出的存档 JSON 文件，或点击选择</p>
+                <p class="dropzone-sub">导入后会自动记忆在本页浏览器缓存中；同时联动下方「高种族值表」「地下洞窟榜」「26 组神兽表」。</p>
               </div>
               <div class="dropzone-actions">
                 <input id="save-file-input" type="file" accept=".json,application/json" hidden />
                 <button id="save-pick-btn" type="button" class="btn btn-primary">选择存档文件</button>
-                <button id="save-clear-btn" type="button" class="btn btn-secondary" hidden>清除已导入数据</button>
+                <button id="save-clear-btn" type="button" class="btn btn-secondary" hidden>清除已同步数据</button>
               </div>
             </div>
             <div id="save-error" class="cave-rules" hidden></div>

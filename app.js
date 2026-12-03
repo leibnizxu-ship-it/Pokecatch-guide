@@ -12,8 +12,10 @@
   }
 
   // =========================================================
-  // 1. Client-side Save Importer (100% Local, Zero Upload)
+  // 1. Client-side Save Sync & Importer (100% Local, Zero Upload)
   // =========================================================
+  const CACHE_SAVE_KEY = "pokecatch_guide_cached_save_v1";
+  const CACHE_META_KEY = "pokecatch_guide_cached_meta_v1";
   const dropzoneEl = document.getElementById("save-dropzone");
   const fileInputEl = document.getElementById("save-file-input");
   const pickBtnEl = document.getElementById("save-pick-btn");
@@ -21,19 +23,51 @@
   const summaryEl = document.getElementById("save-summary");
   const errorEl = document.getElementById("save-error");
   const gemInventoryEl = document.getElementById("save-gem-inventory");
+  const bookmarkletEl = document.getElementById("bookmarklet-link");
+  const bookmarkletCopyEl = document.getElementById("bookmarklet-copy-btn");
 
-  function parseImportedJson(text) {
-    const raw = JSON.parse(text);
-    let saveObj = null;
+  const guideOriginUrl = location.href.split("#")[0];
+  const bookmarkletCode =
+    "javascript:(()=>{" +
+    "const s=localStorage.getItem('gachamon-save-v1');" +
+    "if(!s){alert('未在当前页面检测到 Poke\\'Catch 存档，请先进入游戏页面后再点击书签！');return;}" +
+    "const w=window.open(" + JSON.stringify(guideOriginUrl) + ",'pokecatch_guide');" +
+    "if(!w){alert('浏览器拦截了弹出窗口，请允许弹窗后重试！');return;}" +
+    "let done=false;" +
+    "const send=()=>{if(done)return;try{w.postMessage({type:'pokecatch-save-sync',saveJson:s,source:'bookmarklet'},'*');}catch(_){}};" +
+    "const onMsg=(e)=>{if(e.source===w&&e.data){if(e.data.type==='pokecatch-guide-ready'){send();}else if(e.data.type==='pokecatch-guide-ack'){done=true;clearInterval(tm);window.removeEventListener('message',onMsg);}}};" +
+    "window.addEventListener('message',onMsg);" +
+    "const tm=setInterval(send,300);" +
+    "setTimeout(()=>{clearInterval(tm);window.removeEventListener('message',onMsg);},5000);" +
+    "})();";
 
-    if (raw && raw.localStorage && typeof raw.localStorage["gachamon-save-v1"] === "string") {
-      saveObj = JSON.parse(raw.localStorage["gachamon-save-v1"]);
-    } else if (raw && Array.isArray(raw.mons) && raw.trainer) {
-      saveObj = raw;
-    } else {
-      throw new Error("未找到有效的 Poke'Catch 存档字段（gachamon-save-v1）。");
+  bookmarkletEl.href = bookmarkletCode;
+  bookmarkletEl.addEventListener("click", (e) => {
+    e.preventDefault();
+    alert("请不要直接点击这里——请把这个蓝色按钮【拖动到浏览器顶部的书签栏】，然后在游戏页面点击该书签即可一键同步！");
+  });
+  bookmarkletCopyEl.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(bookmarkletCode);
+      bookmarkletCopyEl.textContent = "已复制书签代码";
+      setTimeout(() => (bookmarkletCopyEl.textContent = "复制书签代码"), 2000);
+    } catch (_) {
+      prompt("复制以下书签代码后手动添加到书签网址中：", bookmarkletCode);
     }
+  });
 
+  function extractGameSave(text) {
+    const raw = JSON.parse(text);
+    if (raw && raw.localStorage && typeof raw.localStorage["gachamon-save-v1"] === "string") {
+      return JSON.parse(raw.localStorage["gachamon-save-v1"]);
+    }
+    if (raw && Array.isArray(raw.mons) && raw.trainer) {
+      return raw;
+    }
+    throw new Error("未找到有效的 Poke'Catch 存档字段（gachamon-save-v1）。");
+  }
+
+  function buildSaveState(saveObj, meta) {
     const ownedById = new Map();
     for (const m of saveObj.mons || []) {
       const prev = ownedById.get(m.id) || { maxLevel: 0, hasShiny: false, maxRank: 0, count: 0 };
@@ -69,8 +103,15 @@
       underPlates: Object.keys(saveObj.under?.plates || {}),
       teamMons,
       ownedById,
-      dexOwnedSet
+      dexOwnedSet,
+      syncMeta: meta || { source: "file", at: new Date().toISOString() }
     };
+  }
+
+  function formatSyncSource(src) {
+    if (src === "bookmarklet") return "一键书签同步";
+    if (src === "userscript") return "油猴脚本自动同步";
+    return "本地 JSON 导入";
   }
 
   function renderSaveSummary() {
@@ -86,8 +127,15 @@
     clearBtnEl.hidden = false;
     summaryEl.hidden = false;
     const foeText = importedSave.currentFoeId ? `${getMonName(importedSave.currentFoeId)} (#${importedSave.currentFoeId})` : "主线推进中";
+    const syncTime = importedSave.syncMeta?.at
+      ? new Date(importedSave.syncMeta.at).toLocaleString("zh-CN", { hour12: false })
+      : "刚刚";
 
     summaryEl.innerHTML = `
+      <div class="sync-status-bar">
+        <span><span class="tag tag-teal">${formatSyncSource(importedSave.syncMeta?.source)}</span> 已同步最新进度（自动缓存在本页浏览器中）</span>
+        <span>更新时间：${syncTime}</span>
+      </div>
       <div class="kpi-strip">
         <div class="kpi-box">
           <div class="kpi-label">训练师</div>
@@ -140,17 +188,38 @@
     `;
   }
 
+  let lastAppliedSig = "";
+
+  function applySaveText(text, meta, rerenderLists) {
+    const saveObj = extractGameSave(text);
+    const sanitizedJson = JSON.stringify(saveObj);
+    const sig = `${sanitizedJson.length}:${sanitizedJson.slice(0, 64)}:${sanitizedJson.slice(-64)}`;
+    if (sig === lastAppliedSig && importedSave) return;
+    lastAppliedSig = sig;
+
+    const finalMeta = { source: meta?.source || "file", at: meta?.at || new Date().toISOString() };
+    importedSave = buildSaveState(saveObj, finalMeta);
+
+    try {
+      localStorage.setItem(CACHE_SAVE_KEY, sanitizedJson);
+      localStorage.setItem(CACHE_META_KEY, JSON.stringify(finalMeta));
+    } catch (_) {}
+
+    renderSaveSummary();
+    if (rerenderLists) {
+      renderCaveDetail();
+      renderStatsTable();
+      renderBossTable();
+    }
+  }
+
   function handleSaveFile(file) {
     if (!file) return;
     errorEl.hidden = true;
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        importedSave = parseImportedJson(String(reader.result));
-        renderSaveSummary();
-        renderCaveDetail();
-        renderStatsTable();
-        renderBossTable();
+        applySaveText(String(reader.result), { source: "file" }, true);
       } catch (err) {
         errorEl.hidden = false;
         errorEl.textContent = `导入失败：${err.message || "JSON 格式无效"}`;
@@ -166,7 +235,12 @@
   });
   clearBtnEl.addEventListener("click", () => {
     importedSave = null;
+    lastAppliedSig = "";
     errorEl.hidden = true;
+    try {
+      localStorage.removeItem(CACHE_SAVE_KEY);
+      localStorage.removeItem(CACHE_META_KEY);
+    } catch (_) {}
     renderSaveSummary();
     renderCaveDetail();
     renderStatsTable();
@@ -181,6 +255,20 @@
     e.preventDefault();
     dropzoneEl.classList.remove("is-dragover");
     handleSaveFile(e.dataTransfer?.files?.[0]);
+  });
+
+  window.addEventListener("message", (e) => {
+    if (!e.data || e.data.type !== "pokecatch-save-sync" || typeof e.data.saveJson !== "string") return;
+    try {
+      errorEl.hidden = true;
+      applySaveText(e.data.saveJson, { source: e.data.source || "bookmarklet", at: e.data.syncedAt }, true);
+      if (e.source && typeof e.source.postMessage === "function") {
+        e.source.postMessage({ type: "pokecatch-guide-ack" }, "*");
+      }
+    } catch (err) {
+      errorEl.hidden = false;
+      errorEl.textContent = `同步失败：${err.message || "数据格式无效"}`;
+    }
   });
 
   // =========================================================
@@ -687,4 +775,21 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !lightboxEl.hidden) closeLightbox();
   });
+
+  // Restore last synced save from local cache and signal opener for bookmarklet handshake
+  try {
+    const cachedSave = localStorage.getItem(CACHE_SAVE_KEY);
+    if (cachedSave) {
+      const cachedMetaRaw = localStorage.getItem(CACHE_META_KEY);
+      const cachedMeta = cachedMetaRaw ? JSON.parse(cachedMetaRaw) : { source: "file" };
+      applySaveText(cachedSave, cachedMeta, true);
+    }
+  } catch (_) {}
+
+  if (window.opener) {
+    try {
+      window.opener.postMessage({ type: "pokecatch-guide-ready" }, "*");
+    } catch (_) {}
+  }
 })();
+
