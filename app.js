@@ -5,6 +5,14 @@
   let importedSave = null;
   const typeNameMap = Object.fromEntries(data.types.map((t) => [t.id, t.name]));
 
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
   function getMonName(id) {
     if (data.pokemonNames[id]) return data.pokemonNames[id];
     const baseId = id > 1000 ? Math.floor(id / 100) : id;
