@@ -1183,31 +1183,186 @@
         if (top6.length >= 6) break;
       }
 
-      // Sort display order by effective battle output (putting selected status enabler at its true contribution rank)
+      // Sort display order by initial estimate, then run real turn-by-turn 6v1 simulation (100 runs)
+      // so in-battle turn count, mid-fight KOs, DoT ticks, and win rate emerge dynamically from the actual 6-mon squad!
+      top6.sort((a, b) => b.totalDmg - a.totalDmg);
+
+      function simulateSquad(squadItems, runs) {
+        let seed = (boss.id * 9301 + eliteTier * 49297 + runs * 233 + Math.round(tasteMult * 100)) >>> 0;
+        const rand = () => {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          return seed / 4294967296;
+        };
+        const units = squadItems.map((it) => {
+          const bestRawHit = it.hit / 0.91;
+          const bossMoves = boss.moves.map(([mt, cat, p]) => ({
+            cat,
+            dmg:
+              calcExpectedHit(
+                100,
+                cat === "atk" ? bossStats[1] : bossStats[3],
+                p,
+                boss.types,
+                mt,
+                it.mon.level,
+                cat === "atk" ? it.stA[2] : it.stA[4],
+                it.mon.types,
+                night
+              ).dmg / 0.91
+          }));
+          return {
+            it,
+            maxHp: it.stA[0],
+            bestRawHit,
+            bossMoves,
+            isStatusUnit: it === statusPicked && Boolean(it.activeStatus)
+          };
+        });
+
+        let wins = 0;
+        let sumTurns = 0;
+        let sumKOs = 0;
+        const sumDealt = new Array(units.length).fill(0);
+        const sumTaken = new Array(units.length).fill(0);
+        const sumSurv = new Array(units.length).fill(0);
+        const sumTurnsAlive = new Array(units.length).fill(0);
+
+        for (let r = 0; r < runs; r++) {
+          let bossHp = bossEstHp;
+          let bossStatus = null;
+          let statusOwner = -1;
+          let aoeCharge = 0;
+          const hps = units.map((u) => u.maxHp);
+          const missedPrev = units.map(() => false);
+          let turn = 0;
+
+          while (bossHp > 0 && turn < 45) {
+            const alive = [];
+            for (let i = 0; i < units.length; i++) if (hps[i] > 0) alive.push(i);
+            if (!alive.length) break;
+            turn++;
+
+            for (const i of alive) {
+              if (bossHp <= 0) break;
+              sumTurnsAlive[i]++;
+              const u = units[i];
+              // Status enabler tries to apply Poison/Burn until landed (75% Boss cap)
+              if (u.isStatusUnit && !bossStatus && rand() < 0.55) {
+                if (rand() < 0.75) {
+                  bossStatus = u.it.activeStatus;
+                  statusOwner = i;
+                }
+              } else {
+                if (missedPrev[i] || rand() < 0.92) {
+                  missedPrev[i] = false;
+                  const d = Math.round(u.bestRawHit * (0.82 + rand() * 0.18));
+                  const dealt = Math.min(bossHp, d);
+                  bossHp -= dealt;
+                  sumDealt[i] += dealt;
+                } else {
+                  missedPrev[i] = true;
+                }
+              }
+              if (bossHp > 0) {
+                const mv = u.bossMoves[Math.floor(rand() * u.bossMoves.length)];
+                const debuff = (bossStatus === "poison" && mv.cat === "spa") || (bossStatus === "burn" && mv.cat === "atk") ? 0.75 : 1.0;
+                const cd = Math.max(1, Math.round(mv.dmg * 0.05 * debuff * (0.82 + rand() * 0.18)));
+                hps[i] -= cd;
+                sumTaken[i] += cd;
+              }
+            }
+            if (bossHp <= 0) break;
+
+            const aliveAfter = [];
+            for (let i = 0; i < units.length; i++) if (hps[i] > 0) aliveAfter.push(i);
+            if (!aliveAfter.length) break;
+            aoeCharge++;
+            if (aoeCharge >= 4 || rand() < 0.12) {
+              aoeCharge = 0;
+              for (const i of aliveAfter) {
+                const u = units[i];
+                const mv = u.bossMoves[Math.floor(rand() * u.bossMoves.length)];
+                const debuff = (bossStatus === "poison" && mv.cat === "spa") || (bossStatus === "burn" && mv.cat === "atk") ? 0.75 : 1.0;
+                const ud = Math.max(1, Math.round(mv.dmg * 0.55 * debuff * (0.82 + rand() * 0.18)));
+                hps[i] -= ud;
+                sumTaken[i] += ud;
+              }
+            } else {
+              const t = aliveAfter[Math.floor(rand() * aliveAfter.length)];
+              const u = units[t];
+              const mv = u.bossMoves[Math.floor(rand() * u.bossMoves.length)];
+              const debuff = (bossStatus === "poison" && mv.cat === "spa") || (bossStatus === "burn" && mv.cat === "atk") ? 0.75 : 1.0;
+              const nd = Math.max(1, Math.round(mv.dmg * 0.30 * debuff * (0.82 + rand() * 0.18)));
+              hps[t] -= nd;
+              sumTaken[t] += nd;
+            }
+
+            if (bossStatus && bossHp > 0) {
+              const dotPct = bossStatus === "poison" ? 0.015 : 0.010;
+              const dot = Math.min(bossHp, Math.round(bossEstHp * dotPct));
+              bossHp -= dot;
+              if (statusOwner >= 0) sumDealt[statusOwner] += dot;
+            }
+          }
+
+          if (bossHp <= 0) wins++;
+          sumTurns += turn;
+          let kos = 0;
+          for (let i = 0; i < units.length; i++) {
+            if (hps[i] <= 0) kos++;
+            else sumSurv[i]++;
+          }
+          sumKOs += kos;
+        }
+
+        const avgTurns = sumTurns / runs;
+        const winRate = (wins / runs) * 100;
+        const avgKOs = sumKOs / runs;
+        units.forEach((u, i) => {
+          u.it.simDealt = Math.round(sumDealt[i] / runs);
+          u.it.simTaken = Math.round(sumTaken[i] / runs);
+          u.it.simSurvPct = Math.round((sumSurv[i] / runs) * 100);
+          u.it.simTurns = (sumTurnsAlive[i] / runs).toFixed(1);
+          u.it.totalDmg = u.it.simDealt;
+        });
+        return { avgTurns, winRate, avgKOs, runs };
+      }
+
+      const sim = top6.length ? simulateSquad(top6, 100) : { avgTurns: FIGHT_ROUNDS, winRate: 0, avgKOs: 6, runs: 100 };
+      const realRounds = Math.max(1, Math.round(sim.avgTurns));
+
+      // Re-evaluate bench candidates (#7-#14) against the actual simulated battle turn count
+      for (const item of scored) {
+        if (top6Set.has(item)) continue;
+        const debuffedCycle = teamDebuffActive ? item.avgCycleTaken * 0.78 : item.avgCycleTaken;
+        const surv = item.stA[0] / Math.max(1, debuffedCycle);
+        const effT = Math.min(sim.avgTurns, Math.max(1, surv + (item.stA[5] >= bossStats[5] ? 0.5 : -0.25)));
+        item.totalDmg = Math.round(item.hit * effT);
+        item.predTaken = Math.round(debuffedCycle * Math.min(sim.avgTurns, surv));
+        item.willKO = surv < sim.avgTurns;
+        item.survTurns = Math.min(sim.avgTurns, surv).toFixed(1);
+      }
+
       top6.sort((a, b) => b.totalDmg - a.totalDmg);
       scored.sort((a, b) => b.totalDmg - a.totalDmg);
 
-      const totalTeamDmg = top6.reduce((acc, x) => acc + x.totalDmg, 0);
-      const ratio = totalTeamDmg / Math.max(1, bossEstHp);
       let verdictHtml = "";
-      if (ratio >= 1.1) {
-        verdictHtml = `<span class="tag tag-teal">可稳过 (${Math.round(ratio * 100)}% 击杀线)</span>`;
-      } else if (ratio >= 1.0) {
-        verdictHtml = `<span class="tag tag-teal">已达击杀线 (${Math.round(ratio * 100)}%)</span>`;
-      } else if (ratio >= 0.85) {
-        verdictHtml = `<span class="tag tag-gold">临界可过 (${Math.round(ratio * 100)}%) · 建议主力补口味 +20% 或升 1–2 阶</span>`;
+      if (sim.winRate >= 85) {
+        verdictHtml = `<span class="tag tag-teal">100局胜率 ${sim.winRate.toFixed(0)}% · 均倒 ${sim.avgKOs.toFixed(1)} 只</span>`;
+      } else if (sim.winRate >= 40) {
+        verdictHtml = `<span class="tag tag-gold">100局胜率 ${sim.winRate.toFixed(0)}% · 均倒 ${sim.avgKOs.toFixed(1)} 只 · 建议补口味/升阶</span>`;
       } else {
         const recRank = Math.min(5, Math.max(2, eliteTier));
-        verdictHtml = `<span class="tag tag-red">裸面板/当前练度不足 (${Math.round(ratio * 100)}%) · 建议主力升至 R${recRank} + 口味 +20%</span>`;
+        verdictHtml = `<span class="tag tag-red">100局胜率 ${sim.winRate.toFixed(0)}% · 建议主力升至 R${recRank} + 口味 +20%</span>`;
       }
 
       const statusNote = statusPicked
-        ? ` · 异常手：<strong>${statusPicked.mon.name}</strong>（${statusPicked.statusLabel}，含 DoT 约 +${statusPicked.statusDot.toLocaleString("zh-CN")}）`
+        ? ` · 异常手：<strong>${statusPicked.mon.name}</strong>（${statusPicked.statusLabel}）`
         : useStatusModel && bossImmunePoison && bossImmuneBurn
           ? " · Boss 免疫毒/烧"
           : "";
 
-      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong> · <strong>${eliteLabels[eliteTier]}</strong>（全属性/血量 <code>×${eliteMult.toFixed(2)}</code>，预估 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong> / ${FIGHT_ROUNDS} 回合${eliteTier >= 1 ? " · <strong>限 1 传说</strong>" : ""}${tasteTagLabel}${statusNote}）：推荐 6 宠合计输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong> ${verdictHtml}`;
+      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong> · <strong>${eliteLabels[eliteTier]}</strong>（全属性/HP <code>×${eliteMult.toFixed(2)}</code>，预估 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · <strong>限 1 传说</strong>" : ""}${tasteTagLabel}${statusNote}）：逐回合动态模拟 <strong>均 ${sim.avgTurns.toFixed(1)} 回合</strong> ${verdictHtml}`;
       optBestTeamEl.innerHTML = top6
         .map(
           (item, i) => `
@@ -1221,7 +1376,7 @@
         )
         .join("");
 
-      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>${FIGHT_ROUNDS}回合战损 / 生存</th><th>实战预估总输出</th>`;
+      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>均 ${realRounds} 回合战损 / 存活率</th><th>场均实战输出</th>`;
       optTableBodyEl.innerHTML = scored
         .slice(0, 14)
         .map(
@@ -1236,8 +1391,17 @@
                 : blockedLeg
                   ? `<span class="tag tag-muted">限1传说</span>`
                   : "";
+            let survCell = "";
+            if (picked && item.simSurvPct != null) {
+              const cls = item.simSurvPct >= 75 ? "tag-teal" : item.simSurvPct >= 35 ? "tag-gold" : "tag-red";
+              survCell = `<span class="tag ${cls}">存活${item.simSurvPct}% (-${item.simTaken})</span><div style="font-size:0.72rem;color:var(--ink-soft);margin-top:2px;">均站场 ${item.simTurns} 回合</div>`;
+            } else {
+              survCell = item.willKO
+                ? `<span class="tag tag-red">倒下 (${item.survTurns}回合)</span>`
+                : `<span class="tag tag-teal">存活 (-${item.predTaken})</span>`;
+            }
             const dotSub = isStatusSlot
-              ? `<div style="font-size:0.72rem;color:var(--teal);margin-top:2px;">含${item.activeStatus === "poison" ? "毒" : "烧"}伤 +${item.statusDot.toLocaleString("zh-CN")}</div>`
+              ? `<div style="font-size:0.72rem;color:var(--teal);margin-top:2px;">含${item.activeStatus === "poison" ? "毒" : "烧"}伤与直伤</div>`
               : "";
             return `
           <tr>
@@ -1247,7 +1411,7 @@
             <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
             <td><strong>${item.hit}</strong></td>
             <td class="stat-bar-inline">${item.takenStr}</td>
-            <td>${item.willKO ? `<span class="tag tag-red">倒下 (${item.survTurns}轮)</span>` : `<span class="tag tag-teal">存活 (-${item.predTaken})</span>`}</td>
+            <td>${survCell}</td>
             <td><span class="tag ${picked ? "tag-gold" : "tag-cobalt"}">${item.totalDmg.toLocaleString("zh-CN")}</span>${dotSub}</td>
           </tr>`;
           }
