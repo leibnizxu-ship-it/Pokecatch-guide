@@ -1,110 +1,100 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-type="software">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Poke'Catch 全系统攻略百科 | 属性克制 · 种族值 · 存档分析 · 配图图鉴</title>
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="gaming" />
+    <title>Poke'Catch 攻略工作台 | 公式配队 · 宝石升阶 · 存档体检 · 配图图鉴</title>
     <meta
       name="description"
-      content="基于 Poke'Catch v0.5.21 实测机制制作的网页版综合攻略：支持本地存档导入分析、18 属性克制计算器、种族值与战斗乘区解析、主线/地下洞窟/宝石升阶/神兽配图，以及战斗塔、闪光团本、糖果工厂、培育屋、口味能量方块全系统攻略。"
+      content="Poke'Catch v0.5.21 模块化攻略工作台：支持一键书签/油猴同步存档、公式求解神兽与地下洞窟最优阵容、三榜整合 General 宝石升阶推荐、18 属性克制与伤害计算器，以及主线/洞窟/神兽全配图图鉴。"
     />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <header class="site-header">
-      <div class="container header-inner">
-        <a class="brand" href="#top">
-          <span class="brand-mark" aria-hidden="true"></span>
-          <span>Poke'Catch 攻略百科</span>
-        </a>
-        <nav class="nav-links" aria-label="主导航">
-          <a class="nav-link" href="#save-importer">存档导入</a>
-          <a class="nav-link" href="#type-chart">属性克制</a>
-          <a class="nav-link" href="#stats-mechanics">伤害公式</a>
-          <a class="nav-link" href="#team-optimizer">公式配队</a>
-          <a class="nav-link" href="#main-story">主线推图</a>
-          <a class="nav-link" href="#cave">地下洞窟</a>
-          <a class="nav-link" href="#gems">宝石升阶</a>
-          <a class="nav-link" href="#legendary">神兽阵容</a>
-          <a class="nav-link" href="#other-systems">全系统玩法</a>
+      <div class="container">
+        <div class="header-top">
+          <a class="brand" href="#overview" data-ws-jump="overview">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span>Poke'Catch 攻略工作台</span>
+          </a>
+
+          <div class="global-search-wrap">
+            <input
+              id="global-search-input"
+              class="global-search-input"
+              type="search"
+              placeholder="全局速查宝可梦 / 神兽 / 洞窟（如：请假王、班基拉斯、亚克诺姆）"
+              aria-label="全局搜索宝可梦或神兽"
+              autocomplete="off"
+            />
+            <div id="global-search-results" class="global-search-results" hidden></div>
+          </div>
+
+          <button id="header-save-pill" type="button" class="header-save-pill" data-ws-jump="overview">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="header-save-text">未同步存档 · 点击同步</span>
+          </button>
+        </div>
+
+        <nav class="workspace-nav" role="tablist" aria-label="模块化功能导航">
+          <button type="button" class="ws-tab is-active" role="tab" data-ws="overview" aria-selected="true">总览与存档</button>
+          <button type="button" class="ws-tab" role="tab" data-ws="optimizer" aria-selected="false">公式配队</button>
+          <button type="button" class="ws-tab" role="tab" data-ws="gems" aria-selected="false">宝石升阶</button>
+          <button type="button" class="ws-tab" role="tab" data-ws="guides" aria-selected="false">图文攻略</button>
+          <button type="button" class="ws-tab" role="tab" data-ws="calc" aria-selected="false">属性与伤害计算</button>
+          <button type="button" class="ws-tab" role="tab" data-ws="systems" aria-selected="false">全系统百科</button>
         </nav>
       </div>
     </header>
 
-    <main id="top">
-      <section class="hero">
-        <div class="container hero-layout">
-          <div>
-            <p class="hero-eyebrow">Pokecatch-guide · v0.5.21 全系统攻略</p>
-            <h1>Poke'Catch 实战攻略、数值机制与配图百科</h1>
-            <p class="hero-desc">
-              不仅收录主线推图、地下洞窟、宝石升阶与 26 组神兽配图，更基于游戏实机机制补全了 <strong>18 属性克制计算器</strong>、<strong>种族值与异常/乘区公式</strong>、<strong>战斗塔 / 闪光团本 / 糖果工厂 / 培育屋 / 口味能量方块 / 游戏厅</strong> 全系统攻略，并支持本地导入你的存档 JSON 自动分析阵容就绪度。
+    <main id="main-content" class="app-main">
+      <div class="container">
+        <!-- =========================================================
+             VIEW 1: OVERVIEW & SAVE SYNC
+             ========================================================= -->
+        <section id="view-overview" class="workspace-view" data-view="overview">
+          <div class="view-header">
+            <p class="view-kicker">Poke'Catch v0.5.21 · 模块化实战工具</p>
+            <h1>按场景切换模块，同步存档后全站自动联动</h1>
+            <p class="view-note">
+              将零散攻略图与实机伤害公式拆分为 6 个独立工作区。先用书签或油猴同步你的本地进度（绝不读取任何登录凭证），再直接进入公式配队或宝石升阶查看专属推荐。
             </p>
-            <div class="hero-actions">
-              <a class="btn btn-primary" href="#save-importer">导入存档自动体检</a>
-              <a class="btn btn-secondary" href="#type-chart">查属性克制与种族值</a>
-              <a class="btn btn-secondary" href="#other-systems">看全系统玩法攻略</a>
-            </div>
           </div>
 
-          <aside class="hero-index-card" aria-label="攻略章节速览">
-            <h2 class="hero-index-title">攻略导航索引</h2>
-            <ul class="index-list">
-              <li class="index-item">
-                <a href="#save-importer">
-                  <span class="index-name">0. 本地存档导入分析</span>
-                  <span class="index-meta">纯本地解析 · 联动全表</span>
-                </a>
-              </li>
-              <li class="index-item">
-                <a href="#type-chart">
-                  <span class="index-name">1. 18 属性克制 &amp; 计算器</span>
-                  <span class="index-meta">单/双属性弱点 · 时段天气</span>
-                </a>
-              </li>
-              <li class="index-item">
-                <a href="#stats-mechanics">
-                  <span class="index-name">2. 种族值与战斗乘区</span>
-                  <span class="index-meta">六维排行 · 异常与升阶公式</span>
-                </a>
-              </li>
-              <li class="index-item">
-                <a href="#main-story">
-                  <span class="index-name">3. 主线 / 洞窟 / 宝石 / 神兽</span>
-                  <span class="index-meta">四大配图 · 可放大检索</span>
-                </a>
-              </li>
-              <li class="index-item">
-                <a href="#other-systems">
-                  <span class="index-name">4. 战斗塔 · 团本 · 孵蛋 · 口味</span>
-                  <span class="index-meta">全系统机制与收益表</span>
-                </a>
-              </li>
-            </ul>
-          </aside>
-        </div>
-      </section>
-
-      <!-- Section 0: Client-Side Save Importer -->
-      <section id="save-importer" class="guide-section">
-        <div class="container">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">00 · Save Sync &amp; Analyzer</p>
-              <h2>一键同步存档与阵容体检（免开控制台）</h2>
-              <p class="section-note">
-                支持<strong>一键书签直通车</strong>、<strong>油猴脚本全自动同步</strong>与<strong>手动拖入 JSON</strong> 三种方式；所有操作仅读取游戏进度 <code>gachamon-save-v1</code>，<strong>绝不读取或上传任何登录凭证</strong>，且自动保存在本页本地缓存中。
-              </p>
-            </div>
+          <div class="quick-cards">
+            <button type="button" class="quick-card" data-ws-jump="optimizer">
+              <div class="quick-card-title">公式求解最优阵容</div>
+              <div class="quick-card-desc">用实机公式直算 28 只神兽 6 人队与 6 大地下洞窟 3 人队，支持只看自己仓库</div>
+            </button>
+            <button type="button" class="quick-card" data-ws-jump="gems">
+              <div class="quick-card-title">General 宝石升阶榜</div>
+              <div class="quick-card-desc">整合地下 / 神兽战 / 对战塔三榜均分，含 18 属性宝石分配与三模式原图</div>
+            </button>
+            <button type="button" class="quick-card" data-ws-jump="guides">
+              <div class="quick-card-title">图文攻略图鉴</div>
+              <div class="quick-card-desc">主线 5 地区速推、地下洞窟 6 主题前 8 与 26 组神兽表，均支持原图缩放</div>
+            </button>
+            <button type="button" class="quick-card" data-ws-jump="calc">
+              <div class="quick-card-title">属性克制与伤害计算</div>
+              <div class="quick-card-desc">双属性弱点计算器、带宝可梦预设的单发伤害模拟器与高种族值六维表</div>
+            </button>
+            <button type="button" class="quick-card" data-ws-jump="systems">
+              <div class="quick-card-title">全系统机制百科</div>
+              <div class="quick-card-desc">战斗塔、闪光团本保底、口味能量方块、糖果工厂、培育屋 1/8 刷闪与游戏厅</div>
+            </button>
           </div>
 
           <div class="panel">
+            <div class="subhead" style="margin-top: 0;">同步你的 Poke'Catch 存档（纯本地解析，零上传）</div>
             <div class="sync-methods">
               <article class="sync-card">
                 <div>
                   <h3>方式一：一键书签直通车 <span class="tag tag-gold">免插件 · 推荐</span></h3>
                   <p>
-                    把右侧蓝色按钮<strong>拖到浏览器书签栏</strong>（仅需一次）。以后在 <code>pokecatch-online.app</code> 玩游戏时，点一下书签就会自动提取最新存档并跳转同步到本攻略页，无需按 F12。
+                    将蓝色按钮<strong>拖到浏览器书签栏</strong>（仅需一次）。在 <code>pokecatch-online.app</code> 游玩时点一下书签，自动提取 <code>gachamon-save-v1</code> 并同步到本页。
                   </p>
                 </div>
                 <div class="sync-actions">
@@ -117,7 +107,7 @@
                 <div>
                   <h3>方式二：油猴脚本全自动同步 <span class="tag tag-teal">零点击</span></h3>
                   <p>
-                    若浏览器已安装 Tampermonkey / Violentmonkey，安装仓库内置脚本即可每 5 秒在后台自动同步最新进度；切回本页瞬间自动刷新榜单状态，并在游戏右下角增加快捷跳转按钮。
+                    安装 Tampermonkey / Violentmonkey 脚本后每 5 秒后台同步进度，切回本页瞬间自动刷新全站推荐，并在游戏右下角增加快捷按钮。
                   </p>
                 </div>
                 <div class="sync-actions">
@@ -129,7 +119,7 @@
             <div id="save-dropzone" class="dropzone">
               <div>
                 <p class="dropzone-title">方式三：拖入导出的存档 JSON 文件，或点击选择</p>
-                <p class="dropzone-sub">导入后会自动记忆在本页浏览器缓存中；同时联动下方「高种族值表」「地下洞窟榜」「26 组神兽表」。</p>
+                <p class="dropzone-sub">自动记忆在本页浏览器缓存中，刷新不丢失；随时可一键清除。</p>
               </div>
               <div class="dropzone-actions">
                 <input id="save-file-input" type="file" accept=".json,application/json" hidden />
@@ -137,212 +127,22 @@
                 <button id="save-clear-btn" type="button" class="btn btn-secondary" hidden>清除已同步数据</button>
               </div>
             </div>
+
             <div id="save-error" class="cave-rules" hidden></div>
             <div id="save-summary" class="save-summary" hidden></div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- Section 1: Type Chart & Calculator -->
-      <section id="type-chart" class="guide-section">
-        <div class="container">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">01 · Type Effectiveness</p>
-              <h2>18 属性克制矩阵与双属性计算器</h2>
-              <p class="section-note">
-                Poke'Catch 采用标准 18 属性克制倍率（<code>×2</code>、<code>×½</code>、<code>×0</code>，双属性最高 <code>×4</code> 弱点）。此外，<strong>夜晚（20:00–8:00）幽灵/恶系招式 ×1.1</strong>，微风天气利好飞行/龙系，团本 Boss 处于本系天气伤害 <strong>×1.2</strong>。
-              </p>
-            </div>
-          </div>
-
-          <div class="panel">
-            <div class="calc-grid">
-              <div class="calc-controls">
-                <div>
-                  <label class="field-label" for="def-type-1">敌方主属性（防御方）</label>
-                  <select id="def-type-1" class="select-input" style="width: 100%;"></select>
-                </div>
-                <div>
-                  <label class="field-label" for="def-type-2">敌方副属性（可选）</label>
-                  <select id="def-type-2" class="select-input" style="width: 100%;"></select>
-                </div>
-                <p class="dropzone-sub">
-                  提示：打双属性 Boss（如裂空座 龙/飞行、班基拉斯 岩石/恶、帝牙卢卡 钢/龙）时，优先找 <strong>×4 弱点</strong> 属性主力能大幅降低翻车率。
-                </p>
-              </div>
-
-              <div id="type-calc-result" class="calc-results"></div>
-            </div>
-
-            <div class="subhead">18 属性完整攻防倍率表（左列为攻击方，顶行为防御方）</div>
-            <div id="type-matrix-wrap" class="matrix-wrap"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Section 2: Base Stats & Combat Mechanics -->
-      <section id="stats-mechanics" class="guide-section">
-        <div class="container">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">02 · Base Stats &amp; Combat Mechanics</p>
-              <h2>种族值梯队与战斗 / 养成乘区机制</h2>
-              <p class="section-note">
-                Poke'Catch 为自动战斗制（每 2.8s 一场，可切换 ×1/×3 速；v0.5.0 起全宝可梦基础 HP +10%）。合理利用高种族值物种、升阶（Rank）、口味（Tastes）与异常机制，能决定你地下洞窟与神兽挑战的上限。
-              </p>
-            </div>
-          </div>
-
-          <div class="panel">
-            <div class="mechanics-grid">
-              <article class="mech-card">
-                <h3>面板与战力乘区公式（实机反推验证）</h3>
-                <ul>
-                  <li><strong>基础攻击/防御/速度</strong>：<code>⌊2 × 种族值 × 等级 / 100⌋ + 5</code>（无个体值与努力值）。</li>
-                  <li><strong>基础 HP（高倍率膨胀）</strong>：<code>⌊(⌊2×HP种族×L/100⌋ + L + 10) × (1 + 1.5L/100) × 1.1⌋</code>，满级基础 HP 为标准宝可梦 <code>2.75×</code>（神兽区/精英模式取消 <code>×1.1</code>，为 <code>2.5×</code>）。</li>
-                  <li><strong>养成叠乘</strong>：闪光 <code>×1.1</code> × 升阶 <code>×1.15^Rank</code>（Rank V 为 <code>×2.0</code>）× 口味（喜欢最高 <code>+20%</code>，厌恶 <code>-20%</code>，HP 不变）。</li>
-                </ul>
-              </article>
-
-              <article class="mech-card">
-                <h3>伤害计算模式与核心倍率</h3>
-                <ul>
-                  <li><strong>单次伤害主体</strong>：<code>(⌊2×L攻/5 + 2⌋ × 威力 × 攻 / 防 / 50 + 2)</code> × <strong>STAB (<code>×1.5</code>)</strong> × <strong>属性克制</strong> × <strong>等级压制</strong> × <strong>随机浮动 (<code>~0.82–1.00</code>)</strong>。</li>
-                  <li><strong>等级压制系数</strong>：约为 <code>1 + 0.10 × (攻方等级 − 守方等级)</code>，每差 1 级约 ±10% 伤害（因此越级/跨级压制极为明显）。</li>
-                  <li><strong>特殊环境与技能</strong>：夜晚幽灵/恶 <code>×1.1</code>（洞窟除外）；团本 Boss 本系天气 <code>×1.2</code>；无暴击提示；v0.5.141 起吸取类招式<strong>不再回血</strong>；连失误保底必中。</li>
-                </ul>
-              </article>
-
-              <article class="mech-card">
-                <h3>异常状态与 Boss 战规则</h3>
-                <ul>
-                  <li><strong>烧伤 BRN / 中毒 PSN</strong>：分别降低 <code>25%</code> 物攻 / 特攻，每回合扣 <code>1/8</code> 最大 HP 持续 5 回合（火免烧、毒/钢免毒）。</li>
-                  <li><strong>麻痹 PAR / 睡眠 SLP / 冰冻 FRZ</strong>：麻痹速度 <code>÷4</code> 且 25% 停手；睡眠降防 25%；冰冻降特防 25%（冰免）。</li>
-                  <li><strong>Boss 战限制</strong>：异常命中上限 75%，睡眠/冰冻最多跳过 Boss 2 次行动且递增抗性；烧毒按 Boss 基础 HP 扣血（4 回合）。</li>
-                </ul>
-              </article>
-            </div>
-
-            <div class="calc-box">
-              <div class="subhead" style="margin-top: 0;">Poke'Catch 面板与单发伤害计算器（按实机公式实时计算）</div>
-              <div class="dmg-calc-grid">
-                <div class="dmg-inputs">
-                  <div>
-                    <label class="field-label" for="dc-atk-base">攻方进攻种族值（物攻/特攻）</label>
-                    <input id="dc-atk-base" class="select-input" type="number" min="5" max="255" value="134" style="width: 100%;" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="dc-atk-lv">攻方等级 (1–100)</label>
-                    <input id="dc-atk-lv" class="select-input" type="number" min="1" max="100" value="100" style="width: 100%;" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="dc-hp-base">自身 HP 种族值（测算面板）</label>
-                    <input id="dc-hp-base" class="select-input" type="number" min="1" max="255" value="100" style="width: 100%;" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="dc-power">招式威力 (Power)</label>
-                    <input id="dc-power" class="select-input" type="number" min="10" max="250" value="80" style="width: 100%;" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="dc-def-base">守方防御种族值（物防/特防）</label>
-                    <input id="dc-def-base" class="select-input" type="number" min="5" max="255" value="100" style="width: 100%;" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="dc-def-lv">守方等级 (1–100)</label>
-                    <input id="dc-def-lv" class="select-input" type="number" min="1" max="100" value="100" style="width: 100%;" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="dc-rank">攻方升阶 (Rank)</label>
-                    <select id="dc-rank" class="select-input" style="width: 100%;">
-                      <option value="0">0 阶 (×1.00)</option>
-                      <option value="1">Rank I (×1.15)</option>
-                      <option value="2">Rank II (×1.32)</option>
-                      <option value="3">Rank III (×1.52)</option>
-                      <option value="4">Rank IV (×1.75)</option>
-                      <option value="5">Rank V (×2.00)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="field-label" for="dc-taste">攻方口味 / 闪光</label>
-                    <select id="dc-taste" class="select-input" style="width: 100%;">
-                      <option value="1">无口味加成 (×1.00)</option>
-                      <option value="1.1">喜欢该项 (+10%)</option>
-                      <option value="1.2">彩色方块满加成 (+20%)</option>
-                      <option value="0.8">厌恶该项 (-20%)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="field-label" for="dc-eff">属性克制倍率</label>
-                    <select id="dc-eff" class="select-input" style="width: 100%;">
-                      <option value="4">×4 极度弱点</option>
-                      <option value="2" selected>×2 效果绝佳</option>
-                      <option value="1">×1 一般倍率</option>
-                      <option value="0.5">×0.5 效果微弱</option>
-                      <option value="0.25">×0.25 双抗微弱</option>
-                    </select>
-                  </div>
-                  <div class="dmg-checks">
-                    <label><input id="dc-shiny" type="checkbox" /> 闪光 (×1.1)</label>
-                    <label><input id="dc-stab" type="checkbox" checked /> 本系 STAB (×1.5)</label>
-                    <label><input id="dc-night" type="checkbox" /> 夜晚幽灵/恶 (×1.1)</label>
-                    <label><input id="dc-leg-zone" type="checkbox" /> 神兽区/精英 (无 +10% HP)</label>
-                  </div>
-                </div>
-                <div id="dc-output" class="dmg-output"></div>
-              </div>
-            </div>
-
-            <div class="toolbar">
-              <div class="filter-row">
-                <input id="stats-search" class="search-input" type="search" placeholder="搜索宝可梦、属性或定位（如：请假王、钢、特攻）" aria-label="搜索种族值表" />
-                <select id="stats-tier-filter" class="select-input" aria-label="按梯队筛选">
-                  <option value="all">全部梯队</option>
-                  <option value="传说">传说</option>
-                  <option value="准神">准神 (600)</option>
-                  <option value="平民核心">平民核心</option>
-                </select>
-                <select id="stats-sort" class="select-input" aria-label="排序方式">
-                  <option value="bst">按种族值总和 (BST) 排序</option>
-                  <option value="hp">按 HP 排序</option>
-                  <option value="atk">按物攻排序</option>
-                  <option value="spa">按特攻排序</option>
-                  <option value="spe">按速度排序</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>宝可梦</th>
-                    <th>梯队</th>
-                    <th>属性</th>
-                    <th>总和</th>
-                    <th>六维 (HP/攻/防/特攻/特防/速)</th>
-                    <th>推荐口味</th>
-                    <th>实战定位</th>
-                  </tr>
-                </thead>
-                <tbody id="stats-table-body"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Section 2.5: Formula-Driven Optimal Team Solver -->
-      <section id="team-optimizer" class="guide-section">
-        <div class="container">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">02.5 · Formula Team Optimizer</p>
-              <h2>公式求解最优阵容（神兽挑战 6 人队 &amp; 地下洞窟 3 人队）</h2>
-              <p class="section-note">
-                不依赖静态配图——直接用实机反推的<strong>面板公式（HP 膨胀 + 五维）</strong>、<strong>18 属性攻防克制</strong>、<strong>STAB ×1.5</strong> 与<strong>换血生存模型</strong>，对 60 只核心宝可梦实时演算。导入存档后还可切换「仅从我的仓库求解」，直接按你真实的等级与闪光加成算出当下最强配队！
-              </p>
-            </div>
+        <!-- =========================================================
+             VIEW 2: FORMULA TEAM OPTIMIZER
+             ========================================================= -->
+        <section id="view-optimizer" class="workspace-view" data-view="optimizer" hidden>
+          <div class="view-header">
+            <p class="view-kicker">Formula Team Optimizer</p>
+            <h2>公式求解最优阵容（神兽 6 人队 &amp; 地下洞窟 3 人队）</h2>
+            <p class="view-note">
+              基于实机反推公式（五维、HP 膨胀、神兽区无 +10% HP、STAB ×1.5、18 属性攻防与先手判定）对 60 只核心宝可梦实时演算。同步存档后可直接按你真实的等级与闪光加成求解。
+            </p>
           </div>
 
           <div class="panel">
@@ -356,7 +156,7 @@
                 <select id="opt-pool" class="select-input" aria-label="候选池范围">
                   <option value="all">全图鉴理论最优</option>
                   <option value="nonleg">排除传说（平民/精英限制）</option>
-                  <option value="save">仅从我的存档仓库求解（带真实等级/闪光）</option>
+                  <option value="save">仅从我的存档仓库求解</option>
                 </select>
                 <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.86rem; cursor: pointer;">
                   <input id="opt-night" type="checkbox" /> 夜晚 (幽灵/恶 ×1.1)
@@ -376,117 +176,18 @@
               </table>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- Section 3: Main Story -->
-      <section id="main-story" class="guide-section">
-        <div class="container">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">03 · Main Progression</p>
-              <h2>分地区主线速推与养成攻略（附原图）</h2>
-              <p class="section-note">
-                按关都、城都、丰缘、神奥、合众五个地区切换查看道馆顺序、跨区规则与推荐培养主力；右侧保留完整长图配图。
-              </p>
-            </div>
-          </div>
-
-          <div class="split-grid">
-            <div class="panel">
-              <div id="region-tabs" class="tabs" role="tablist" aria-label="地区选择"></div>
-              <div id="region-detail"></div>
-            </div>
-
-            <aside class="figure-card">
-              <div class="figure-header">
-                <span class="figure-title">配图：主线速推阵容总览</span>
-                <button
-                  type="button"
-                  class="zoom-btn"
-                  data-lightbox-src="images/主线速推阵容.png"
-                  data-lightbox-title="PokeCatch 分地区新手推图养成攻略"
-                >
-                  放大查看原图
-                </button>
-              </div>
-              <div
-                class="figure-frame"
-                data-lightbox-src="images/主线速推阵容.png"
-                data-lightbox-title="PokeCatch 分地区新手推图养成攻略"
-              >
-                <img src="images/主线速推阵容.png" alt="PokeCatch 分地区新手推图养成攻略" loading="lazy" />
-              </div>
-              <p class="figure-caption">提示：长图可在框内滚动或点击“放大查看原图”全屏缩放。</p>
-            </aside>
-          </div>
-        </div>
-      </section>
-
-      <!-- Section 4: Underground Cave -->
-      <section id="cave" class="guide-section">
-        <div class="container">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">04 · Underground / Souterrain</p>
-              <h2>地下洞窟阵容推荐（6 大主题 · 附原图）</h2>
-              <p class="section-note">
-                神奥第 2 徽章解锁，每支队伍派 3 只宝可梦、每天最多 8 次派遣。导入存档后可直接看到榜单里哪些你已练到 Lv.100。
-              </p>
-            </div>
-          </div>
-
-          <div class="split-grid">
-            <div class="panel">
-              <div class="toolbar">
-                <div id="cave-tabs" class="tabs" role="tablist" aria-label="洞窟主题"></div>
-                <input
-                  id="cave-search"
-                  class="search-input"
-                  type="search"
-                  placeholder="在当前主题中搜索宝可梦（如：请假王、阿尔宙斯）"
-                  aria-label="在当前洞窟主题中搜索宝可梦"
-                />
-              </div>
-              <div id="cave-detail"></div>
-            </div>
-
-            <aside class="figure-card">
-              <div class="figure-header">
-                <span class="figure-title">配图：地下探险推荐图鉴</span>
-                <button
-                  type="button"
-                  class="zoom-btn"
-                  data-lightbox-src="images/地下洞窟阵容推荐.jpeg"
-                  data-lightbox-title="地下探险推荐（6 种主题 · 平均到达层数）"
-                >
-                  放大查看原图
-                </button>
-              </div>
-              <div
-                class="figure-frame"
-                data-lightbox-src="images/地下洞窟阵容推荐.jpeg"
-                data-lightbox-title="地下探险推荐（6 种主题 · 平均到达层数）"
-              >
-                <img src="images/地下洞窟阵容推荐.jpeg" alt="地下洞窟阵容推荐" loading="lazy" />
-              </div>
-              <p class="figure-caption">点击图片可全屏放大查看完整 6 主题榜单与层数说明。</p>
-            </aside>
-          </div>
-        </div>
-      </section>
-
-      <!-- Section 5: Gem Upgrades -->
-      <section id="gems" class="guide-section">
-        <div class="container">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">05 · Gem Upgrades &amp; General Priority</p>
-              <h2>宝石升阶推荐与 General 全模式综合最值得升阶榜</h2>
-              <p class="section-note">
-                整合<strong>地下洞窟（Underground）</strong>、<strong>周常神兽战（Boss）</strong>与<strong>对战塔（Tower）</strong>三榜评分，结合实机公式（满级 HP 高倍率膨胀 + Rank V 全属性 ×2.0 + 双属性宝石混搭），总结通用最值得优先升阶的宝可梦。<strong>注意：升阶后无法再进化，务必进化至最终形态再喂宝石！</strong>
-              </p>
-            </div>
+        <!-- =========================================================
+             VIEW 3: GEM UPGRADES & GENERAL RANK-UP
+             ========================================================= -->
+        <section id="view-gems" class="workspace-view" data-view="gems" hidden>
+          <div class="view-header">
+            <p class="view-kicker">Gem Upgrades &amp; General Priority</p>
+            <h2>宝石升阶推荐与 General 全模式综合榜</h2>
+            <p class="view-note">
+              整合地下洞窟、周常神兽战与对战塔三榜均分；升阶每阶全属性 ×1.15（Rank V 达 ×2.0），双属性可混搭两系宝石，<strong>升阶后无法再进化</strong>。
+            </p>
           </div>
 
           <div class="split-grid">
@@ -498,7 +199,7 @@
 
             <aside class="figure-card">
               <div class="figure-header">
-                <span id="gem-fig-title" class="figure-title">配图：地下洞窟宝石升阶推荐</span>
+                <span id="gem-fig-title" class="figure-title">地下洞窟榜</span>
                 <button
                   id="gem-fig-zoom"
                   type="button"
@@ -506,7 +207,7 @@
                   data-lightbox-src="images/地下洞窟宝石升阶推荐.png"
                   data-lightbox-title="地下洞窟宝石升阶推荐"
                 >
-                  放大查看原图
+                  放大原图
                 </button>
               </div>
               <div id="gem-mode-tabs" class="tabs" style="margin-bottom: 10px;" role="tablist" aria-label="升阶配图模式切换"></div>
@@ -518,108 +219,310 @@
               >
                 <img id="gem-fig-img" src="images/地下洞窟宝石升阶推荐.png" alt="地下洞窟宝石升阶推荐" loading="lazy" />
               </div>
-              <p id="gem-fig-caption" class="figure-caption"></p>
             </aside>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- Section 6: Legendary Lineups -->
-      <section id="legendary" class="guide-section">
-        <div class="container">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">06 · Legendary Bosses</p>
-              <h2>神兽阵容推荐（26 组挑战对策表 · 附原图）</h2>
-              <p class="section-note">
-                支持双向搜索神兽或上阵宝可梦；导入存档后会自动标出「已捕获 / 未捕获」以及推荐阵容的就绪比例。注意：神兽区域与游走神兽（4% 捕率/停留 15 分钟）仅在线活跃时生效。
-              </p>
-            </div>
+        <!-- =========================================================
+             VIEW 4: ILLUSTRATED GUIDES (SUB-MODULARIZED)
+             ========================================================= -->
+        <section id="view-guides" class="workspace-view" data-view="guides" hidden>
+          <div class="view-header">
+            <p class="view-kicker">Illustrated Reference Guides</p>
+            <h2>图文攻略图鉴（主线 · 地下洞窟 · 神兽阵容）</h2>
+            <p class="view-note">点击下方子模块切换对应攻略表与原图，右侧原图点击即可全屏缩放查看细节。</p>
           </div>
 
-          <div class="split-grid">
-            <div class="panel">
-              <div class="toolbar">
-                <div class="filter-row">
-                  <input
-                    id="boss-search"
-                    class="search-input"
-                    type="search"
-                    placeholder="搜索神兽或上阵宝可梦（如：亚克诺姆、班基拉斯）"
-                    aria-label="搜索神兽或上阵宝可梦"
-                  />
-                  <select id="boss-filter" class="select-input" aria-label="神兽捕获筛选">
-                    <option value="all">显示全部 26 组</option>
-                    <option value="uncaught">仅看未捕获神兽（需先导入存档）</option>
-                  </select>
+          <div id="guide-sub-tabs" class="tabs" role="tablist" aria-label="图文攻略子模块">
+            <button type="button" class="tab-btn is-active" data-guide-sub="main">主线 5 地区速推</button>
+            <button type="button" class="tab-btn" data-guide-sub="cave">地下洞窟 6 主题前 8</button>
+            <button type="button" class="tab-btn" data-guide-sub="legendary">26 组神兽挑战表</button>
+          </div>
+
+          <!-- Sub-panel: Main Story -->
+          <div id="sub-main" class="guide-subview">
+            <div class="split-grid">
+              <div class="panel">
+                <div id="region-tabs" class="tabs" role="tablist" aria-label="地区选择"></div>
+                <div id="region-detail"></div>
+              </div>
+              <aside class="figure-card">
+                <div class="figure-header">
+                  <span class="figure-title">主线速推阵容原图</span>
+                  <button type="button" class="zoom-btn" data-lightbox-src="images/主线速推阵容.png" data-lightbox-title="PokeCatch 分地区新手推图养成攻略">放大原图</button>
                 </div>
-                <span id="boss-count" class="tag tag-cobalt">共 26 组</span>
-              </div>
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>编号</th>
-                      <th>神兽目标</th>
-                      <th>存档进度</th>
-                      <th>推荐阵容</th>
-                    </tr>
-                  </thead>
-                  <tbody id="boss-table-body"></tbody>
-                </table>
-              </div>
+                <div class="figure-frame" data-lightbox-src="images/主线速推阵容.png" data-lightbox-title="PokeCatch 分地区新手推图养成攻略">
+                  <img src="images/主线速推阵容.png" alt="PokeCatch 分地区新手推图养成攻略" loading="lazy" />
+                </div>
+              </aside>
             </div>
-
-            <aside class="figure-card">
-              <div class="figure-header">
-                <span class="figure-title">配图：神兽阵容推荐原表</span>
-                <button
-                  type="button"
-                  class="zoom-btn"
-                  data-lightbox-src="images/神兽阵容推荐.jpeg"
-                  data-lightbox-title="神兽阵容推荐一览表（26 组）"
-                >
-                  放大查看原图
-                </button>
-              </div>
-              <div
-                class="figure-frame"
-                data-lightbox-src="images/神兽阵容推荐.jpeg"
-                data-lightbox-title="神兽阵容推荐一览表（26 组）"
-              >
-                <img src="images/神兽阵容推荐.jpeg" alt="神兽阵容推荐" loading="lazy" />
-              </div>
-              <p class="figure-caption">点击可放大核对原始表格内容。</p>
-            </aside>
           </div>
-        </div>
-      </section>
 
-      <!-- Section 7: Other Systems -->
-      <section id="other-systems" class="guide-section">
-        <div class="container">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">07 · All Other Systems</p>
-              <h2>全系统深度攻略（战斗塔 · 团本 · 糖果工厂 · 孵蛋 · 口味 · 游戏厅）</h2>
-              <p class="section-note">
-                完整覆盖游戏中除了上述 4 张配图之外的核心玩法：所有机制与数值均对照 Poke'Catch v0.5.21 内置图鉴与更新日志整理。
-              </p>
+          <!-- Sub-panel: Underground Cave -->
+          <div id="sub-cave" class="guide-subview" hidden>
+            <div class="split-grid">
+              <div class="panel">
+                <div class="toolbar">
+                  <div id="cave-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="洞窟主题"></div>
+                  <input id="cave-search" class="search-input" type="search" placeholder="搜索当前主题宝可梦（如：请假王）" aria-label="搜索洞窟宝可梦" />
+                </div>
+                <div id="cave-detail"></div>
+              </div>
+              <aside class="figure-card">
+                <div class="figure-header">
+                  <span class="figure-title">地下探险推荐原图</span>
+                  <button type="button" class="zoom-btn" data-lightbox-src="images/地下洞窟阵容推荐.jpeg" data-lightbox-title="地下探险推荐（6 种主题 · 平均到达层数）">放大原图</button>
+                </div>
+                <div class="figure-frame" data-lightbox-src="images/地下洞窟阵容推荐.jpeg" data-lightbox-title="地下探险推荐（6 种主题 · 平均到达层数）">
+                  <img src="images/地下洞窟阵容推荐.jpeg" alt="地下洞窟阵容推荐" loading="lazy" />
+                </div>
+              </aside>
             </div>
+          </div>
+
+          <!-- Sub-panel: Legendary Bosses -->
+          <div id="sub-legendary" class="guide-subview" hidden>
+            <div class="split-grid">
+              <div class="panel">
+                <div class="toolbar">
+                  <div class="filter-row">
+                    <input id="boss-search" class="search-input" type="search" placeholder="搜索神兽或上阵宝可梦（如：超梦、班基拉斯）" aria-label="搜索神兽" />
+                    <select id="boss-filter" class="select-input" aria-label="神兽捕获筛选">
+                      <option value="all">显示全部 26 组</option>
+                      <option value="uncaught">仅看未捕获神兽</option>
+                    </select>
+                  </div>
+                  <span id="boss-count" class="tag tag-cobalt">共 26 组</span>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>编号</th>
+                        <th>神兽目标</th>
+                        <th>存档进度</th>
+                        <th>推荐阵容</th>
+                      </tr>
+                    </thead>
+                    <tbody id="boss-table-body"></tbody>
+                  </table>
+                </div>
+              </div>
+              <aside class="figure-card">
+                <div class="figure-header">
+                  <span class="figure-title">神兽阵容推荐原表</span>
+                  <button type="button" class="zoom-btn" data-lightbox-src="images/神兽阵容推荐.jpeg" data-lightbox-title="神兽阵容推荐一览表（26 组）">放大原图</button>
+                </div>
+                <div class="figure-frame" data-lightbox-src="images/神兽阵容推荐.jpeg" data-lightbox-title="神兽阵容推荐一览表（26 组）">
+                  <img src="images/神兽阵容推荐.jpeg" alt="神兽阵容推荐" loading="lazy" />
+                </div>
+              </aside>
+            </div>
+          </div>
+        </section>
+
+        <!-- =========================================================
+             VIEW 5: TYPE CHART, DAMAGE CALC & BASE STATS
+             ========================================================= -->
+        <section id="view-calc" class="workspace-view" data-view="calc" hidden>
+          <div class="view-header">
+            <p class="view-kicker">Type Effectiveness &amp; Damage Formula</p>
+            <h2>属性克制、实机伤害模拟器与高种族值表</h2>
+            <p class="view-note">
+              选定攻守预设即可一键带入种族值与克制倍率；完整的 18×18 属性矩阵与战斗公式细节可按需展开。
+            </p>
+          </div>
+
+          <div class="panel">
+            <div class="subhead" style="margin-top: 0;">1. 单/双属性弱点计算器</div>
+            <div class="calc-grid">
+              <div class="calc-controls">
+                <div>
+                  <label class="field-label" for="def-type-1">敌方主属性</label>
+                  <select id="def-type-1" class="select-input" style="width: 100%;"></select>
+                </div>
+                <div>
+                  <label class="field-label" for="def-type-2">敌方副属性（可选）</label>
+                  <select id="def-type-2" class="select-input" style="width: 100%;"></select>
+                </div>
+              </div>
+              <div id="type-calc-result" class="calc-results"></div>
+            </div>
+
+            <details class="collapsible">
+              <summary>展开完整 18×18 属性攻防倍率表</summary>
+              <div id="type-matrix-wrap" class="matrix-wrap"></div>
+            </details>
+          </div>
+
+          <div class="panel">
+            <div class="subhead" style="margin-top: 0;">2. Poke'Catch 面板与单发伤害模拟器（支持预设一键填充）</div>
+            <div class="toolbar">
+              <div class="filter-row">
+                <select id="dc-preset-atk" class="select-input" aria-label="快速选择攻方宝可梦"></select>
+                <select id="dc-preset-def" class="select-input" aria-label="快速选择守方神兽"></select>
+              </div>
+            </div>
+
+            <div class="calc-box">
+              <div class="dmg-calc-grid">
+                <div class="dmg-inputs">
+                  <div>
+                    <label class="field-label" for="dc-atk-base">攻方进攻种族值</label>
+                    <input id="dc-atk-base" class="select-input" type="number" min="5" max="255" value="134" style="width: 100%;" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-atk-lv">攻方等级</label>
+                    <input id="dc-atk-lv" class="select-input" type="number" min="1" max="100" value="100" style="width: 100%;" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-hp-base">攻方 HP 种族值</label>
+                    <input id="dc-hp-base" class="select-input" type="number" min="1" max="255" value="100" style="width: 100%;" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-power">招式威力</label>
+                    <input id="dc-power" class="select-input" type="number" min="10" max="250" value="85" style="width: 100%;" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-def-base">守方防御种族值</label>
+                    <input id="dc-def-base" class="select-input" type="number" min="5" max="255" value="70" style="width: 100%;" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-def-lv">守方等级</label>
+                    <input id="dc-def-lv" class="select-input" type="number" min="1" max="100" value="100" style="width: 100%;" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-rank">攻方升阶 (Rank)</label>
+                    <select id="dc-rank" class="select-input" style="width: 100%;">
+                      <option value="0">0 阶 (×1.00)</option>
+                      <option value="1">Rank I (×1.15)</option>
+                      <option value="2">Rank II (×1.32)</option>
+                      <option value="3">Rank III (×1.52)</option>
+                      <option value="4">Rank IV (×1.75)</option>
+                      <option value="5">Rank V (×2.00)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-taste">攻方口味</label>
+                    <select id="dc-taste" class="select-input" style="width: 100%;">
+                      <option value="1">无口味加成</option>
+                      <option value="1.1">喜欢 (+10%)</option>
+                      <option value="1.2">彩色方块满级 (+20%)</option>
+                      <option value="0.8">厌恶 (-20%)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-eff">属性克制倍率</label>
+                    <select id="dc-eff" class="select-input" style="width: 100%;">
+                      <option value="4">×4 极度弱点</option>
+                      <option value="2" selected>×2 效果绝佳</option>
+                      <option value="1">×1 一般</option>
+                      <option value="0.5">×0.5 减半</option>
+                      <option value="0.25">×0.25 双抗</option>
+                    </select>
+                  </div>
+                  <div class="dmg-checks">
+                    <label><input id="dc-shiny" type="checkbox" /> 闪光 (×1.1)</label>
+                    <label><input id="dc-stab" type="checkbox" checked /> 本系 STAB (×1.5)</label>
+                    <label><input id="dc-night" type="checkbox" /> 夜晚幽灵/恶 (×1.1)</label>
+                    <label><input id="dc-leg-zone" type="checkbox" checked /> 神兽区/精英 (无 +10% HP)</label>
+                  </div>
+                </div>
+                <div id="dc-output" class="dmg-output"></div>
+              </div>
+            </div>
+
+            <details class="collapsible" style="margin-top: 14px;">
+              <summary>查看实机反推公式与异常状态规则</summary>
+              <div class="mechanics-grid" style="margin-bottom: 0;">
+                <article class="mech-card">
+                  <h3>面板公式</h3>
+                  <ul>
+                    <li>五维：<code>⌊2 × 种族值 × L / 100⌋ + 5</code>（无 IV/EV）。</li>
+                    <li>HP：<code>⌊(⌊2×HP×L/100⌋+L+10) × (1+1.5L/100) × 1.1⌋</code>（神兽区/精英去 ×1.1）。</li>
+                    <li>养成叠乘：闪光 <code>×1.1</code> × 升阶 <code>×1.15^Rank</code> × 口味。</li>
+                  </ul>
+                </article>
+                <article class="mech-card">
+                  <h3>伤害乘区</h3>
+                  <ul>
+                    <li>主体：<code>(⌊2L/5+2⌋ × 威力 × 攻/防 / 50 + 2)</code> × STAB(<code>1.5</code>) × 克制 × 等级差 × 浮动(<code>0.82–1.00</code>)。</li>
+                    <li>等级压制：约 <code>1 + 0.10 × (L攻 − L守)</code>。</li>
+                    <li>无暴击；v0.5.141 起吸取类招式不再回血；连失误保底必中。</li>
+                  </ul>
+                </article>
+                <article class="mech-card">
+                  <h3>异常与 Boss 限制</h3>
+                  <ul>
+                    <li>烧伤 -25% 攻、中毒 -25% 特攻、睡眠 -25% 防、冰冻 -25% 特防、麻痹速度 ÷4。</li>
+                    <li>Boss 异常命中上限 75%，睡/冰最多跳 2 回合且递增抗性。</li>
+                  </ul>
+                </article>
+              </div>
+            </details>
+          </div>
+
+          <div class="panel">
+            <div class="subhead" style="margin-top: 0;">3. 核心宝可梦种族值梯队表</div>
+            <div class="toolbar">
+              <div class="filter-row">
+                <input id="stats-search" class="search-input" type="search" placeholder="搜索宝可梦、属性或定位" aria-label="搜索种族值表" />
+                <select id="stats-tier-filter" class="select-input" aria-label="按梯队筛选">
+                  <option value="all">全部梯队</option>
+                  <option value="传说">传说</option>
+                  <option value="准神">准神 (600)</option>
+                  <option value="平民核心">平民核心</option>
+                </select>
+                <select id="stats-sort" class="select-input" aria-label="排序方式">
+                  <option value="bst">按总和 (BST) 排序</option>
+                  <option value="hp">按 HP 排序</option>
+                  <option value="atk">按物攻排序</option>
+                  <option value="spa">按特攻排序</option>
+                  <option value="spe">按速度排序</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>宝可梦</th>
+                    <th>梯队</th>
+                    <th>属性</th>
+                    <th>总和</th>
+                    <th>六维 (HP/攻/防/特攻/特防/速)</th>
+                    <th>推荐口味</th>
+                    <th>实战定位</th>
+                  </tr>
+                </thead>
+                <tbody id="stats-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =========================================================
+             VIEW 6: ALL OTHER SYSTEMS ENCYCLOPEDIA
+             ========================================================= -->
+        <section id="view-systems" class="workspace-view" data-view="systems" hidden>
+          <div class="view-header">
+            <p class="view-kicker">All Systems Encyclopedia</p>
+            <h2>全系统玩法百科（战斗塔 · 团本 · 口味 · 糖果工厂 · 孵蛋 · 游戏厅）</h2>
+            <p class="view-note">对照 Poke'Catch v0.5.21 内置图鉴与更新日志整理的完整规则与收益优先级。</p>
           </div>
 
           <div class="panel">
             <div id="sys-tabs" class="tabs" role="tablist" aria-label="系统玩法分类"></div>
             <div id="sys-detail"></div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </main>
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <span>Pokecatch-guide · Poke'Catch v0.5.21 全系统图文攻略</span>
-        <span>纯本地静态网页 · 支持存档离线分析</span>
+        <span>Pokecatch-guide · Poke'Catch v0.5.21 模块化攻略工作台</span>
+        <span>纯本地静态网页 · 所有存档解析均在浏览器内完成</span>
       </div>
     </footer>
 
@@ -639,6 +542,8 @@
         <img id="lightbox-img" src="" alt="" />
       </div>
     </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script src="data.js"></script>
     <script src="app.js"></script>

@@ -3,6 +3,7 @@
   if (!data) return;
 
   let importedSave = null;
+  const typeNameMap = Object.fromEntries(data.types.map((t) => [t.id, t.name]));
 
   function getMonName(id) {
     if (data.pokemonNames[id]) return data.pokemonNames[id];
@@ -11,8 +12,207 @@
     return `#${id}`;
   }
 
+  function typePillHtml(typeId) {
+    const label = typeNameMap[typeId] || typeId;
+    return `<span class="type-pill t-${typeId}">${label}</span>`;
+  }
+
+  // Toast helper
+  const toastEl = document.getElementById("toast");
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("is-show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("is-show"), 2600);
+  }
+
   // =========================================================
-  // 1. Client-side Save Sync & Importer (100% Local, Zero Upload)
+  // 0. Modular Workspace Router & Sub-Tabs
+  // =========================================================
+  const wsTabs = [...document.querySelectorAll(".ws-tab")];
+  const wsViews = [...document.querySelectorAll(".workspace-view")];
+  const guideSubTabs = [...document.querySelectorAll("[data-guide-sub]")];
+  const guideSubViews = [...document.querySelectorAll(".guide-subview")];
+
+  const hashAliases = {
+    overview: ["overview"],
+    "save-importer": ["overview"],
+    optimizer: ["optimizer"],
+    "team-optimizer": ["optimizer"],
+    gems: ["gems"],
+    guides: ["guides", "main"],
+    "main-story": ["guides", "main"],
+    cave: ["guides", "cave"],
+    legendary: ["guides", "legendary"],
+    calc: ["calc"],
+    "type-chart": ["calc"],
+    "stats-mechanics": ["calc"],
+    systems: ["systems"],
+    "other-systems": ["systems"]
+  };
+
+  function switchGuideSub(subId) {
+    for (const btn of guideSubTabs) {
+      btn.classList.toggle("is-active", btn.dataset.guideSub === subId);
+    }
+    for (const view of guideSubViews) {
+      view.hidden = view.id !== `sub-${subId}`;
+    }
+  }
+
+  function switchWorkspace(wsId, subId, updateHash = true) {
+    const targetWs = wsViews.some((v) => v.dataset.view === wsId) ? wsId : "overview";
+    for (const tab of wsTabs) {
+      const active = tab.dataset.ws === targetWs;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", String(active));
+    }
+    for (const view of wsViews) {
+      view.hidden = view.dataset.view !== targetWs;
+    }
+    if (targetWs === "guides" && subId) {
+      switchGuideSub(subId);
+    }
+    if (updateHash) {
+      history.replaceState(null, "", `#${targetWs}`);
+    }
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  for (const tab of wsTabs) {
+    tab.addEventListener("click", () => switchWorkspace(tab.dataset.ws));
+  }
+  for (const btn of guideSubTabs) {
+    btn.addEventListener("click", () => switchGuideSub(btn.dataset.guideSub));
+  }
+  document.addEventListener("click", (e) => {
+    const jump = e.target.closest("[data-ws-jump]");
+    if (!jump) return;
+    e.preventDefault();
+    switchWorkspace(jump.dataset.wsJump);
+  });
+
+  function applyHashRoute() {
+    const rawHash = location.hash.replace(/^#/, "").trim();
+    if (!rawHash) return;
+    const mapped = hashAliases[rawHash];
+    if (mapped) switchWorkspace(mapped[0], mapped[1], false);
+  }
+  window.addEventListener("hashchange", applyHashRoute);
+
+  // =========================================================
+  // 1. Global Quick Search
+  // =========================================================
+  const gsInputEl = document.getElementById("global-search-input");
+  const gsResultsEl = document.getElementById("global-search-results");
+
+  function buildSearchMatches(query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const results = [];
+
+    for (const b of data.bossProfiles) {
+      if (b.name.toLowerCase().includes(q)) {
+        results.push({
+          title: `神兽挑战：${b.name}`,
+          sub: "跳转至「公式配队」计算最优 6 人阵容",
+          badge: "公式配队",
+          action: () => {
+            activeOptMode = "boss";
+            syncOptModeButtons();
+            populateOptTargets();
+            optTargetEl.value = String(b.id);
+            renderOptimizer();
+            switchWorkspace("optimizer");
+          }
+        });
+      }
+    }
+
+    const seenMon = new Set();
+    for (const m of data.optimizerRoster) {
+      if (m.name.toLowerCase().includes(q) && !seenMon.has(m.name)) {
+        seenMon.add(m.name);
+        results.push({
+          title: `${m.name} (${m.tier})`,
+          sub: `属性：${m.types.map((t) => typeNameMap[t] || t).join(" / ")} · 跳转至伤害计算与种族值表`,
+          badge: "伤害/种族",
+          action: () => {
+            statsSearchEl.value = m.name;
+            renderStatsTable();
+            const idx = data.optimizerRoster.findIndex((x) => x.name === m.name);
+            if (idx >= 0) {
+              dcPresetAtkEl.value = String(idx);
+              applyDamagePresets();
+            }
+            switchWorkspace("calc");
+          }
+        });
+      }
+    }
+
+    for (const c of data.caveThemes) {
+      if (c.name.toLowerCase().includes(q) || c.en.toLowerCase().includes(q)) {
+        results.push({
+          title: `地下洞窟主题：${c.name} (${c.en})`,
+          sub: `敌方属性：${c.enemyTypes.join(" / ")} · 跳转至公式配队 3 人解`,
+          badge: "地下洞窟",
+          action: () => {
+            activeOptMode = "cave";
+            syncOptModeButtons();
+            populateOptTargets();
+            optTargetEl.value = c.id;
+            renderOptimizer();
+            switchWorkspace("optimizer");
+          }
+        });
+      }
+    }
+
+    return results.slice(0, 8);
+  }
+
+  let currentGsMatches = [];
+  gsInputEl.addEventListener("input", () => {
+    currentGsMatches = buildSearchMatches(gsInputEl.value);
+    if (!currentGsMatches.length) {
+      gsResultsEl.hidden = true;
+      gsResultsEl.innerHTML = "";
+      return;
+    }
+    gsResultsEl.hidden = false;
+    gsResultsEl.innerHTML = currentGsMatches
+      .map(
+        (m, idx) => `
+        <button type="button" class="gs-item" data-gs-idx="${idx}">
+          <div>
+            <div class="gs-title">${m.title}</div>
+            <div class="gs-sub">${m.sub}</div>
+          </div>
+          <span class="tag tag-cobalt">${m.badge}</span>
+        </button>`
+      )
+      .join("");
+  });
+
+  gsResultsEl.addEventListener("click", (e) => {
+    const item = e.target.closest("[data-gs-idx]");
+    if (!item) return;
+    const match = currentGsMatches[Number(item.dataset.gsIdx)];
+    if (match) match.action();
+    gsResultsEl.hidden = true;
+    gsInputEl.value = "";
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".global-search-wrap")) {
+      gsResultsEl.hidden = true;
+    }
+  });
+
+  // =========================================================
+  // 2. Client-side Save Sync & Importer (100% Local, Zero Upload)
   // =========================================================
   const CACHE_SAVE_KEY = "pokecatch_guide_cached_save_v1";
   const CACHE_META_KEY = "pokecatch_guide_cached_meta_v1";
@@ -23,6 +223,8 @@
   const summaryEl = document.getElementById("save-summary");
   const errorEl = document.getElementById("save-error");
   const gemInventoryEl = document.getElementById("save-gem-inventory");
+  const headerSavePillEl = document.getElementById("header-save-pill");
+  const headerSaveTextEl = document.getElementById("header-save-text");
   const bookmarkletEl = document.getElementById("bookmarklet-link");
   const bookmarkletCopyEl = document.getElementById("bookmarklet-copy-btn");
 
@@ -44,13 +246,12 @@
   bookmarkletEl.href = bookmarkletCode;
   bookmarkletEl.addEventListener("click", (e) => {
     e.preventDefault();
-    alert("请不要直接点击这里——请把这个蓝色按钮【拖动到浏览器顶部的书签栏】，然后在游戏页面点击该书签即可一键同步！");
+    showToast("请将此蓝色按钮拖动到浏览器书签栏，在游戏页面点击即可一键同步！");
   });
   bookmarkletCopyEl.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(bookmarkletCode);
-      bookmarkletCopyEl.textContent = "已复制书签代码";
-      setTimeout(() => (bookmarkletCopyEl.textContent = "复制书签代码"), 2000);
+      showToast("已复制书签代码，新建书签并粘贴到网址栏即可");
     } catch (_) {
       prompt("复制以下书签代码后手动添加到书签网址中：", bookmarkletCode);
     }
@@ -89,12 +290,8 @@
       playHours: ((saveObj.stats?.playMs || 0) / 3600000).toFixed(1),
       money: Number(saveObj.money || 0).toLocaleString("zh-CN"),
       dexCount: dexOwnedSet.size,
-      seenCount: Object.keys(saveObj.seen || {}).length,
-      shinyCount: (saveObj.mons || []).filter((m) => m.shiny).length,
-      totalMons: (saveObj.mons || []).length,
       lv100Count,
       badgesCount: Object.keys(saveObj.badgeShine || {}).length,
-      chapter: saveObj.adv?.chapter || "-",
       currentFoeId: saveObj.adv?.zone?.foe || null,
       towerBest: saveObj.tower?.top || saveObj.tower?.best?.floor || 0,
       towerBp: saveObj.tower?.bp || 0,
@@ -121,11 +318,16 @@
       clearBtnEl.hidden = true;
       gemInventoryEl.hidden = true;
       gemInventoryEl.innerHTML = "";
+      headerSavePillEl.classList.remove("is-synced");
+      headerSaveTextEl.textContent = "未同步存档 · 点击同步";
       return;
     }
 
+    headerSavePillEl.classList.add("is-synced");
+    headerSaveTextEl.textContent = `${importedSave.trainerName} · ${importedSave.lv100Count}只满级`;
     clearBtnEl.hidden = false;
     summaryEl.hidden = false;
+
     const foeText = importedSave.currentFoeId ? `${getMonName(importedSave.currentFoeId)} (#${importedSave.currentFoeId})` : "主线推进中";
     const syncTime = importedSave.syncMeta?.at
       ? new Date(importedSave.syncMeta.at).toLocaleString("zh-CN", { hour12: false })
@@ -133,7 +335,7 @@
 
     summaryEl.innerHTML = `
       <div class="sync-status-bar">
-        <span><span class="tag tag-teal">${formatSyncSource(importedSave.syncMeta?.source)}</span> 已同步最新进度（自动缓存在本页浏览器中）</span>
+        <span><span class="tag tag-teal">${formatSyncSource(importedSave.syncMeta?.source)}</span> 全站 6 个模块已联动你的真实仓库</span>
         <span>更新时间：${syncTime}</span>
       </div>
       <div class="kpi-strip">
@@ -158,7 +360,7 @@
           <div class="kpi-val">塔 ${importedSave.towerBest} 层 (${importedSave.towerBp} BP) · 洞窟 ${importedSave.underBest} 层</div>
         </div>
       </div>
-      <div class="subhead">当前出战队伍（已自动联动下方攻略榜单）</div>
+      <div class="subhead">当前出战队伍</div>
       <div class="save-team-grid">
         ${importedSave.teamMons
           .map(
@@ -171,11 +373,11 @@
           .join("")}
       </div>
       <div class="save-note">
-        已根据你的存档自动标注：<strong>地下洞窟榜单</strong>、<strong>高种族值梯队表</strong> 与 <strong>26 组神兽挑战阵容就绪度</strong>（点击下方神兽板块可“只看未捕获神兽”）。
+        已自动将「公式配队」切换为你的仓库模式，并在「宝石升阶」和「神兽表」中标出已有等级。
+        <button type="button" class="btn btn-primary" style="margin-left: 10px; min-height: 32px; padding: 4px 12px;" data-ws-jump="optimizer">立即查看我的最优配队</button>
       </div>
     `;
 
-    // Gem Inventory Preview in Section 5
     const gemEntries = Object.entries(importedSave.underGems)
       .filter(([, count]) => count > 0)
       .sort((a, b) => b[1] - a[1]);
@@ -190,7 +392,7 @@
 
   let lastAppliedSig = "";
 
-  function applySaveText(text, meta, rerenderLists) {
+  function applySaveText(text, meta, rerenderLists, notifyUser) {
     const saveObj = extractGameSave(text);
     const sanitizedJson = JSON.stringify(saveObj);
     const sig = `${sanitizedJson.length}:${sanitizedJson.slice(0, 64)}:${sanitizedJson.slice(-64)}`;
@@ -205,6 +407,12 @@
       localStorage.setItem(CACHE_META_KEY, JSON.stringify(finalMeta));
     } catch (_) {}
 
+    // Auto-select user's current boss & warehouse mode in optimizer
+    if (optPoolEl) optPoolEl.value = "save";
+    if (importedSave.currentFoeId && data.bossProfiles.some((b) => b.id === importedSave.currentFoeId)) {
+      if (activeOptMode === "boss") optTargetEl.value = String(importedSave.currentFoeId);
+    }
+
     renderSaveSummary();
     if (rerenderLists) {
       renderCaveDetail();
@@ -213,6 +421,7 @@
       renderGemRankUp();
       renderBossTable();
     }
+    if (notifyUser) showToast(`已同步 ${importedSave.trainerName} 的最新存档`);
   }
 
   function handleSaveFile(file) {
@@ -221,7 +430,7 @@
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        applySaveText(String(reader.result), { source: "file" }, true);
+        applySaveText(String(reader.result), { source: "file" }, true, true);
       } catch (err) {
         errorEl.hidden = false;
         errorEl.textContent = `导入失败：${err.message || "JSON 格式无效"}`;
@@ -239,6 +448,7 @@
     importedSave = null;
     lastAppliedSig = "";
     errorEl.hidden = true;
+    optPoolEl.value = "all";
     try {
       localStorage.removeItem(CACHE_SAVE_KEY);
       localStorage.removeItem(CACHE_META_KEY);
@@ -249,6 +459,7 @@
     renderOptimizer();
     renderGemRankUp();
     renderBossTable();
+    showToast("已清除本地缓存的存档数据");
   });
   dropzoneEl.addEventListener("dragover", (e) => {
     e.preventDefault();
@@ -265,7 +476,7 @@
     if (!e.data || e.data.type !== "pokecatch-save-sync" || typeof e.data.saveJson !== "string") return;
     try {
       errorEl.hidden = true;
-      applySaveText(e.data.saveJson, { source: e.data.source || "bookmarklet", at: e.data.syncedAt }, true);
+      applySaveText(e.data.saveJson, { source: e.data.source || "bookmarklet", at: e.data.syncedAt }, true, true);
       if (e.source && typeof e.source.postMessage === "function") {
         e.source.postMessage({ type: "pokecatch-guide-ack" }, "*");
       }
@@ -276,7 +487,7 @@
   });
 
   // =========================================================
-  // 2. Type Chart & Dual-Type Effectiveness Calculator
+  // 3. Type Chart & Dual-Type Effectiveness Calculator
   // =========================================================
   const defType1El = document.getElementById("def-type-1");
   const defType2El = document.getElementById("def-type-2");
@@ -287,6 +498,10 @@
     const row = data.typeChart[atkId];
     if (!row || row[defId] === undefined) return 1;
     return row[defId];
+  }
+
+  function typeMultVs(atkType, defTypes) {
+    return defTypes.reduce((acc, dt) => acc * getMult(atkType, dt), 1);
   }
 
   function populateTypeSelects() {
@@ -305,7 +520,7 @@
     for (const atk of data.types) {
       let mult = getMult(atk.id, d1);
       if (d2 && d2 !== d1) mult *= getMult(atk.id, d2);
-      if (groups[mult]) groups[mult].push(atk.name);
+      if (groups[mult]) groups[mult].push(atk.id);
     }
 
     const lines = [
@@ -320,7 +535,7 @@
       .map((item) => {
         const list = groups[item.key];
         const badges = list.length
-          ? list.map((n) => `<span class="type-pill">${n}</span>`).join(" ")
+          ? list.map((tid) => typePillHtml(tid)).join(" ")
           : `<span class="tag tag-muted">无</span>`;
         return `
           <div class="eff-group">
@@ -332,7 +547,7 @@
   }
 
   function renderTypeMatrix() {
-    const headers = data.types.map((t) => `<th title="防御方：${t.name}">${t.name}</th>`).join("");
+    const headers = data.types.map((t) => `<th>${t.name}</th>`).join("");
     const rows = data.types
       .map((atk) => {
         const cells = data.types
@@ -364,8 +579,118 @@
   defType2El.addEventListener("change", renderTypeCalculator);
 
   // =========================================================
-  // 3. Base Stats Tier Table (Search + Tier Filter + Sort)
+  // 4. Preset-Powered Stat & Damage Calculator + Base Stats Table
   // =========================================================
+  const dcPresetAtkEl = document.getElementById("dc-preset-atk");
+  const dcPresetDefEl = document.getElementById("dc-preset-def");
+  const dcIds = ["dc-atk-base", "dc-atk-lv", "dc-hp-base", "dc-power", "dc-def-base", "dc-def-lv", "dc-rank", "dc-taste", "dc-eff", "dc-shiny", "dc-stab", "dc-night", "dc-leg-zone"];
+  const dcOutputEl = document.getElementById("dc-output");
+
+  dcPresetAtkEl.innerHTML =
+    `<option value="">快速填充攻方宝可梦…</option>` +
+    data.optimizerRoster.map((m, i) => `<option value="${i}">攻方：${m.name} (${m.tier})</option>`).join("");
+  dcPresetDefEl.innerHTML =
+    `<option value="">快速填充守方神兽…</option>` +
+    data.bossProfiles.map((b, i) => `<option value="${i}">守方：${b.name}</option>`).join("");
+
+  function applyDamagePresets() {
+    const atkIdx = dcPresetAtkEl.value;
+    const defIdx = dcPresetDefEl.value;
+    const atkMon = atkIdx !== "" ? data.optimizerRoster[Number(atkIdx)] : null;
+    const defBoss = defIdx !== "" ? data.bossProfiles[Number(defIdx)] : null;
+
+    if (atkMon) {
+      const mainMove = atkMon.moves[0];
+      const useAtk = mainMove[1] === "atk";
+      document.getElementById("dc-atk-base").value = useAtk ? atkMon.base[1] : atkMon.base[3];
+      document.getElementById("dc-hp-base").value = atkMon.base[0];
+      document.getElementById("dc-power").value = mainMove[2];
+      document.getElementById("dc-stab").checked = atkMon.types.includes(mainMove[0]);
+
+      if (defBoss) {
+        // Pick best move against selected boss
+        let bestMove = mainMove;
+        let bestScore = -1;
+        for (const mv of atkMon.moves) {
+          const eff = typeMultVs(mv[0], defBoss.types);
+          const stab = atkMon.types.includes(mv[0]) ? 1.5 : 1;
+          const sc = mv[2] * eff * stab;
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestMove = mv;
+          }
+        }
+        const isPhys = bestMove[1] === "atk";
+        document.getElementById("dc-atk-base").value = isPhys ? atkMon.base[1] : atkMon.base[3];
+        document.getElementById("dc-def-base").value = isPhys ? defBoss.base[2] : defBoss.base[4];
+        document.getElementById("dc-power").value = bestMove[2];
+        document.getElementById("dc-stab").checked = atkMon.types.includes(bestMove[0]);
+        const effVal = typeMultVs(bestMove[0], defBoss.types);
+        document.getElementById("dc-eff").value = [0.25, 0.5, 1, 2, 4].includes(effVal) ? String(effVal) : "1";
+      }
+    } else if (defBoss) {
+      document.getElementById("dc-def-base").value = defBoss.base[2];
+    }
+    renderDamageCalculator();
+  }
+
+  dcPresetAtkEl.addEventListener("change", applyDamagePresets);
+  dcPresetDefEl.addEventListener("change", applyDamagePresets);
+
+  function renderDamageCalculator() {
+    const atkBase = Math.max(1, Number(document.getElementById("dc-atk-base").value) || 100);
+    const atkLv = Math.min(100, Math.max(1, Number(document.getElementById("dc-atk-lv").value) || 100));
+    const hpBase = Math.max(1, Number(document.getElementById("dc-hp-base").value) || 100);
+    const power = Math.max(1, Number(document.getElementById("dc-power").value) || 80);
+    const defBase = Math.max(1, Number(document.getElementById("dc-def-base").value) || 100);
+    const defLv = Math.min(100, Math.max(1, Number(document.getElementById("dc-def-lv").value) || 100));
+    const rank = Number(document.getElementById("dc-rank").value) || 0;
+    const taste = Number(document.getElementById("dc-taste").value) || 1;
+    const eff = Number(document.getElementById("dc-eff").value) || 1;
+    const isShiny = document.getElementById("dc-shiny").checked;
+    const isStab = document.getElementById("dc-stab").checked;
+    const isNight = document.getElementById("dc-night").checked;
+    const isLegZone = document.getElementById("dc-leg-zone").checked;
+
+    const rankMult = Math.pow(1.15, rank);
+    const shinyMult = isShiny ? 1.1 : 1.0;
+
+    const hpStd = Math.floor((2 * hpBase * atkLv) / 100) + atkLv + 10;
+    const calcHp = Math.floor(hpStd * (1 + (1.5 * atkLv) / 100) * (isLegZone ? 1.0 : 1.1) * shinyMult * rankMult);
+    const effAtkStat = Math.round((Math.floor((2 * atkBase * atkLv) / 100) + 5) * shinyMult * rankMult * taste);
+    const defStat = Math.floor((2 * defBase * defLv) / 100) + 5;
+
+    const lvFactor = Math.floor((2 * atkLv) / 5 + 2);
+    const baseDmg = (lvFactor * power * (effAtkStat / defStat)) / 50 + 2;
+    const stabMult = isStab ? 1.5 : 1.0;
+    const lvDiffMult = Math.max(0.2, 1 + 0.1 * (atkLv - defLv));
+    const nightMult = isNight ? 1.1 : 1.0;
+    const maxDmg = Math.round(baseDmg * stabMult * eff * lvDiffMult * nightMult);
+    const minDmg = Math.round(maxDmg * 0.82);
+
+    dcOutputEl.innerHTML = `
+      <div>
+        <div class="kpi-label">预估单发伤害（随机浮动 0.82–1.00）</div>
+        <div class="dmg-big">${minDmg} ～ ${maxDmg}</div>
+      </div>
+      <div class="kpi-box">
+        <div class="kpi-label">攻方实机面板</div>
+        <div class="kpi-val">HP ${calcHp} ｜ 攻端 ${effAtkStat}</div>
+      </div>
+      <div class="kpi-box">
+        <div class="kpi-label">守方防御 / 等级压制</div>
+        <div class="kpi-val">防端 ${defStat} ｜ ×${lvDiffMult.toFixed(2)}</div>
+      </div>
+    `;
+  }
+
+  for (const id of dcIds) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("input", renderDamageCalculator);
+    if (el) el.addEventListener("change", renderDamageCalculator);
+  }
+  renderDamageCalculator();
+
   const statsTierEl = document.getElementById("stats-tier-filter");
   const statsSortEl = document.getElementById("stats-sort");
   const statsSearchEl = document.getElementById("stats-search");
@@ -423,72 +748,9 @@
   statsSearchEl.addEventListener("input", renderStatsTable);
   renderStatsTable();
 
-  // 3b. Interactive Stat & Damage Calculator
-  const dcIds = ["dc-atk-base", "dc-atk-lv", "dc-hp-base", "dc-power", "dc-def-base", "dc-def-lv", "dc-rank", "dc-taste", "dc-eff", "dc-shiny", "dc-stab", "dc-night", "dc-leg-zone"];
-  const dcOutputEl = document.getElementById("dc-output");
-
-  function renderDamageCalculator() {
-    const atkBase = Math.max(1, Number(document.getElementById("dc-atk-base").value) || 100);
-    const atkLv = Math.min(100, Math.max(1, Number(document.getElementById("dc-atk-lv").value) || 100));
-    const hpBase = Math.max(1, Number(document.getElementById("dc-hp-base").value) || 100);
-    const power = Math.max(1, Number(document.getElementById("dc-power").value) || 80);
-    const defBase = Math.max(1, Number(document.getElementById("dc-def-base").value) || 100);
-    const defLv = Math.min(100, Math.max(1, Number(document.getElementById("dc-def-lv").value) || 100));
-    const rank = Number(document.getElementById("dc-rank").value) || 0;
-    const taste = Number(document.getElementById("dc-taste").value) || 1;
-    const eff = Number(document.getElementById("dc-eff").value) || 1;
-    const isShiny = document.getElementById("dc-shiny").checked;
-    const isStab = document.getElementById("dc-stab").checked;
-    const isNight = document.getElementById("dc-night").checked;
-    const isLegZone = document.getElementById("dc-leg-zone").checked;
-
-    const rankMult = Math.pow(1.15, rank);
-    const shinyMult = isShiny ? 1.1 : 1.0;
-
-    // Verified HP formula: floor((floor(2*HP*L/100)+L+10) * (1 + 1.5*L/100) * (legZone ? 1 : 1.1) * shiny * rank)
-    const hpStd = Math.floor((2 * hpBase * atkLv) / 100) + atkLv + 10;
-    const hpZoneMult = isLegZone ? 1.0 : 1.1;
-    const calcHp = Math.floor(hpStd * (1 + (1.5 * atkLv) / 100) * hpZoneMult * shinyMult * rankMult);
-
-    // Verified Atk / Def formula: floor(2*Base*L/100)+5
-    const baseAtkStat = Math.floor((2 * atkBase * atkLv) / 100) + 5;
-    const effAtkStat = Math.round(baseAtkStat * shinyMult * rankMult * taste);
-    const defStat = Math.floor((2 * defBase * defLv) / 100) + 5;
-
-    // Verified Damage formula: (floor(2*L/5+2) * Power * Atk / Def / 50 + 2) * STAB * Eff * (1 + 0.1*(La-Ld)) * Night * Rand
-    const lvFactor = Math.floor((2 * atkLv) / 5 + 2);
-    const baseDmg = (lvFactor * power * (effAtkStat / defStat)) / 50 + 2;
-    const stabMult = isStab ? 1.5 : 1.0;
-    const lvDiffMult = Math.max(0.2, 1 + 0.1 * (atkLv - defLv));
-    const nightMult = isNight ? 1.1 : 1.0;
-    const maxDmg = Math.round(baseDmg * stabMult * eff * lvDiffMult * nightMult);
-    const minDmg = Math.round(maxDmg * 0.82);
-
-    dcOutputEl.innerHTML = `
-      <div>
-        <div class="kpi-label">预估单发伤害范围（随机浮动 ~0.82–1.00）</div>
-        <div class="dmg-big">${minDmg} ～ ${maxDmg}</div>
-      </div>
-      <div class="kpi-box">
-        <div class="kpi-label">攻方实机面板（估算）</div>
-        <div class="kpi-val">HP ${calcHp} ｜ 攻端 ${effAtkStat}</div>
-      </div>
-      <div class="kpi-box">
-        <div class="kpi-label">守方基础防御 / 等级压制倍率</div>
-        <div class="kpi-val">防端 ${defStat} ｜ 等级倍率 ×${lvDiffMult.toFixed(2)}</div>
-      </div>
-      <p class="dropzone-sub">说明：总乘区 = STAB(×${stabMult}) × 克制(×${eff}) × 等级差(×${lvDiffMult.toFixed(2)})${isNight ? " × 夜晚(×1.1)" : ""}；若攻方烧伤/中毒则相应端再 -25%。</p>
-    `;
-  }
-
-  for (const id of dcIds) {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener("input", renderDamageCalculator);
-    if (el) el.addEventListener("change", renderDamageCalculator);
-  }
-  renderDamageCalculator();
-
-  // 3c. Formula-Driven Optimal Team Solver (Boss 6-Mon & Underground 3-Mon)
+  // =========================================================
+  // 5. Formula-Driven Optimal Team Solver
+  // =========================================================
   const optModeTabsEl = document.getElementById("opt-mode-tabs");
   const optTargetEl = document.getElementById("opt-target");
   const optPoolEl = document.getElementById("opt-pool");
@@ -498,7 +760,6 @@
   const optTableHeadEl = document.getElementById("opt-table-head");
   const optTableBodyEl = document.getElementById("opt-table-body");
 
-  const typeNameMap = Object.fromEntries(data.types.map((t) => [t.id, t.name]));
   const caveThemeTargets = [
     { id: "flooded", name: "水淹 Flooded (敌方: 水/草/电)", enemyTypes: ["water", "grass", "electric"] },
     { id: "volcanic", name: "火山 Volcanic (敌方: 火/岩/地)", enemyTypes: ["fire", "rock", "ground"] },
@@ -510,8 +771,10 @@
 
   let activeOptMode = "boss";
 
-  function typeMultVs(atkType, defTypes) {
-    return defTypes.reduce((acc, dt) => acc * getMult(atkType, dt), 1);
+  function syncOptModeButtons() {
+    for (const b of optModeTabsEl.querySelectorAll("[data-opt-mode]")) {
+      b.classList.toggle("is-active", b.dataset.optMode === activeOptMode);
+    }
   }
 
   function calcFullStats(base, level, shiny, rank, legZone) {
@@ -529,23 +792,14 @@
     const eff = typeMultVs(moveType, defTypes);
     const lvMult = Math.max(0.2, 1 + 0.1 * (La - Ld));
     const nightMult = night && (moveType === "ghost" || moveType === "dark") ? 1.1 : 1.0;
-    return {
-      dmg: base * stab * eff * lvMult * nightMult * 0.91,
-      eff,
-      stab
-    };
+    return { dmg: base * stab * eff * lvMult * nightMult * 0.91, eff, stab };
   }
 
   function populateOptTargets() {
-    if (activeOptMode === "boss") {
-      optTargetEl.innerHTML = data.bossProfiles
-        .map((b) => `<option value="${b.id}">${b.name}</option>`)
-        .join("");
-    } else {
-      optTargetEl.innerHTML = caveThemeTargets
-        .map((c) => `<option value="${c.id}">${c.name}</option>`)
-        .join("");
-    }
+    optTargetEl.innerHTML =
+      activeOptMode === "boss"
+        ? data.bossProfiles.map((b) => `<option value="${b.id}">${b.name}</option>`).join("")
+        : caveThemeTargets.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
   }
 
   function getCandidateRoster(poolMode) {
@@ -573,7 +827,7 @@
     const night = optNightEl.checked;
 
     if (poolMode === "save" && !importedSave) {
-      optSummaryEl.innerHTML = "尚未同步或导入存档——请先在顶部同步存档，或切换回「全图鉴理论最优 / 排除传说」。";
+      optSummaryEl.innerHTML = `尚未同步存档——请先在「总览与存档」同步，或切换回「全图鉴理论最优 / 排除传说」。`;
       optBestTeamEl.innerHTML = "";
       optTableHeadEl.innerHTML = "";
       optTableBodyEl.innerHTML = "";
@@ -589,26 +843,21 @@
 
       const scored = candidates.map((mon) => {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true);
-        let bestMove = { dmg: 0, eff: 1, stab: 1, label: "-", type: "" };
+        let bestMove = { dmg: 0, eff: 1, label: "-" };
         for (const [mt, cat, p, label] of mon.moves) {
-          const atkS = cat === "atk" ? stA[1] : stA[3];
-          const defS = cat === "atk" ? bossStats[2] : bossStats[4];
-          const r = calcExpectedHit(mon.level, atkS, p, mon.types, mt, 100, defS, boss.types, night);
-          if (r.dmg > bestMove.dmg) bestMove = { ...r, label, type: mt };
+          const r = calcExpectedHit(mon.level, cat === "atk" ? stA[1] : stA[3], p, mon.types, mt, 100, cat === "atk" ? bossStats[2] : bossStats[4], boss.types, night);
+          if (r.dmg > bestMove.dmg) bestMove = { ...r, label };
         }
         let bossBestDmg = 1;
         for (const [mt, cat, p] of boss.moves) {
-          const atkS = cat === "atk" ? bossStats[1] : bossStats[3];
-          const defS = cat === "atk" ? stA[2] : stA[4];
-          const r = calcExpectedHit(100, atkS, p, boss.types, mt, mon.level, defS, mon.types, night);
+          const r = calcExpectedHit(100, cat === "atk" ? bossStats[1] : bossStats[3], p, boss.types, mt, mon.level, cat === "atk" ? stA[2] : stA[4], mon.types, night);
           if (r.dmg > bossBestDmg) bossBestDmg = r.dmg;
         }
         const survTurns = stA[0] / Math.max(1, bossBestDmg);
         const effTurns = Math.max(0.5, survTurns + (stA[5] >= bossStats[5] ? 0.5 : -0.25));
-        const totalDmg = bestMove.dmg * effTurns;
         return {
           mon,
-          totalDmg: Math.round(totalDmg),
+          totalDmg: Math.round(bestMove.dmg * effTurns),
           hit: Math.round(bestMove.dmg),
           taken: Math.round(bossBestDmg),
           survTurns: survTurns.toFixed(1),
@@ -621,9 +870,7 @@
       const top6 = scored.slice(0, 6);
       const totalTeamDmg = top6.reduce((acc, x) => acc + x.totalDmg, 0);
 
-      optSummaryEl.innerHTML = `
-        目标 <strong>${boss.name}</strong>（神兽区 Lv.100 无 +10% HP 规则）：以下 6 人队按「倒下前理论总输出 = 单发均值 × 生存回合」实时算出，6 宠合计理论输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong>。
-      `;
+      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong>：以下 6 人队按「倒下前理论总输出」实时算出，6 宠合计理论输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong>。`;
       optBestTeamEl.innerHTML = top6
         .map(
           (item, i) => `
@@ -635,15 +882,7 @@
         )
         .join("");
 
-      optTableHeadEl.innerHTML = `
-        <th>排名</th>
-        <th>宝可梦</th>
-        <th>最佳招式 / 倍率</th>
-        <th>单发期望伤害</th>
-        <th>每回合承伤</th>
-        <th>生存回合</th>
-        <th>倒下前总输出</th>
-      `;
+      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>每回合承伤</th><th>生存回合</th><th>倒下前总输出</th>`;
       optTableBodyEl.innerHTML = scored
         .slice(0, 12)
         .map(
@@ -660,63 +899,41 @@
         )
         .join("");
     } else {
-      // Underground 3-mon endurance solver
       const theme = caveThemeTargets.find((c) => c.id === optTargetEl.value) || caveThemeTargets[0];
-      const foeBase = [95, 95, 95, 95, 95, 85];
-      const foeStats = calcFullStats(foeBase, 100, false, 0, false);
+      const foeStats = calcFullStats([95, 95, 95, 95, 95, 85], 100, false, 0, false);
 
       const scored = candidates.map((mon) => {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, false);
         let avgLossPct = 0;
         let avgHit = 0;
-        let maxEff = 0;
-        let bestMoveName = mon.moves[0][3];
-
         for (const ft of theme.enemyTypes) {
-          let bestA = { dmg: 1, eff: 1, label: mon.moves[0][3] };
-          for (const [mt, cat, p, label] of mon.moves) {
-            const atkS = cat === "atk" ? stA[1] : stA[3];
-            const defS = cat === "atk" ? foeStats[2] : foeStats[4];
-            const r = calcExpectedHit(mon.level, atkS, p, mon.types, mt, 100, defS, [ft], false);
-            if (r.dmg > bestA.dmg) bestA = { ...r, label };
+          let bestA = 1;
+          for (const [mt, cat, p] of mon.moves) {
+            const r = calcExpectedHit(mon.level, cat === "atk" ? stA[1] : stA[3], p, mon.types, mt, 100, cat === "atk" ? foeStats[2] : foeStats[4], [ft], false);
+            if (r.dmg > bestA) bestA = r.dmg;
           }
-          const foeDmgPhys = calcExpectedHit(100, foeStats[1], 85, [ft], ft, mon.level, stA[2], mon.types, false).dmg;
-          const foeDmgSpec = calcExpectedHit(100, foeStats[3], 85, [ft], ft, mon.level, stA[4], mon.types, false).dmg;
-          const foeAvgDmg = (foeDmgPhys + foeDmgSpec) / 2;
-
-          const turnsToKill = Math.ceil(foeStats[0] / Math.max(1, bestA.dmg));
-          const hitsTaken = Math.max(0.25, turnsToKill - (stA[5] >= foeStats[5] ? 1 : 0));
-          const hpLoss = hitsTaken * foeAvgDmg;
-          avgLossPct += hpLoss / stA[0];
-          avgHit += bestA.dmg;
-          if (bestA.eff > maxEff) {
-            maxEff = bestA.eff;
-            bestMoveName = bestA.label;
-          }
+          const fPhys = calcExpectedHit(100, foeStats[1], 85, [ft], ft, mon.level, stA[2], mon.types, false).dmg;
+          const fSpec = calcExpectedHit(100, foeStats[3], 85, [ft], ft, mon.level, stA[4], mon.types, false).dmg;
+          const kills = Math.ceil(foeStats[0] / Math.max(1, bestA));
+          const hitsTaken = Math.max(0.25, kills - (stA[5] >= foeStats[5] ? 1 : 0));
+          avgLossPct += (hitsTaken * ((fPhys + fSpec) / 2)) / stA[0];
+          avgHit += bestA;
         }
-
         avgLossPct /= theme.enemyTypes.length;
         avgHit /= theme.enemyTypes.length;
-        // Estimated endurance index (higher = clears deeper floors under HP carryover)
-        const enduranceIndex = Math.round(100 / Math.max(0.04, avgLossPct));
-
         return {
           mon,
-          enduranceIndex,
+          enduranceIndex: Math.round(100 / Math.max(0.04, avgLossPct)),
           avgHit: Math.round(avgHit),
           lossPct: (avgLossPct * 100).toFixed(1),
-          hp: stA[0],
-          bestMoveName,
-          maxEff
+          hp: stA[0]
         };
       });
 
       scored.sort((a, b) => b.enduranceIndex - a.enduranceIndex);
       const top3 = scored.slice(0, 3);
 
-      optSummaryEl.innerHTML = `
-        地下主题 <strong>${theme.name}</strong>（HP 延续至下一层 + 每层敌方成长）：以下 3 人队按「单层平均掉血比例」由低到高演算，兼具高爆发秒杀与低承伤站场。
-      `;
+      optSummaryEl.innerHTML = `地下主题 <strong>${theme.name}</strong>：按「单层平均掉血比例」实时演算最优 3 人续航队。`;
       optBestTeamEl.innerHTML = top3
         .map(
           (item, i) => `
@@ -728,15 +945,7 @@
         )
         .join("");
 
-      optTableHeadEl.innerHTML = `
-        <th>排名</th>
-        <th>宝可梦</th>
-        <th>属性</th>
-        <th>面板 HP</th>
-        <th>对主题均伤</th>
-        <th>单层均掉血</th>
-        <th>连战续航指数</th>
-      `;
+      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>属性</th><th>面板 HP</th><th>对主题均伤</th><th>单层均掉血</th><th>连战续航指数</th>`;
       optTableBodyEl.innerHTML = scored
         .slice(0, 12)
         .map(
@@ -744,7 +953,7 @@
           <tr>
             <td class="boss-id">#${idx + 1}</td>
             <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span></td>
-            <td>${item.mon.types.map((t) => typeNameMap[t] || t).join(" / ")}</td>
+            <td>${item.mon.types.map((t) => typePillHtml(t)).join(" ")}</td>
             <td>${item.hp}</td>
             <td><strong>${item.avgHit}</strong></td>
             <td>${item.lossPct}%</td>
@@ -759,21 +968,18 @@
     const btn = e.target.closest("[data-opt-mode]");
     if (!btn) return;
     activeOptMode = btn.dataset.optMode;
-    for (const b of optModeTabsEl.querySelectorAll("[data-opt-mode]")) {
-      b.classList.toggle("is-active", b.dataset.optMode === activeOptMode);
-    }
+    syncOptModeButtons();
     populateOptTargets();
     renderOptimizer();
   });
   optTargetEl.addEventListener("change", renderOptimizer);
   optPoolEl.addEventListener("change", renderOptimizer);
   optNightEl.addEventListener("change", renderOptimizer);
-
   populateOptTargets();
   renderOptimizer();
 
   // =========================================================
-  // 4. Main Story Region Switcher
+  // 6. Main Story, Cave, Gem Rank-Up, Legendary & Systems
   // =========================================================
   const regionTabsEl = document.getElementById("region-tabs");
   const regionDetailEl = document.getElementById("region-detail");
@@ -781,46 +987,22 @@
 
   function renderRegionTabs() {
     regionTabsEl.innerHTML = data.regions
-      .map(
-        (region) => `
-        <button type="button" class="tab-btn ${region.id === activeRegionId ? "is-active" : ""}" data-region-id="${region.id}">
-          ${region.name} (${region.en})
-        </button>`
-      )
+      .map((r) => `<button type="button" class="tab-btn ${r.id === activeRegionId ? "is-active" : ""}" data-region-id="${r.id}">${r.name}</button>`)
       .join("");
   }
-
   function renderRegionDetail() {
     const region = data.regions.find((r) => r.id === activeRegionId) || data.regions[0];
     regionDetailEl.innerHTML = `
       <p class="region-summary">${region.note}</p>
-      <div class="subhead">道馆推进顺序与属性对策</div>
+      <div class="subhead">道馆推进顺序</div>
       <div class="gym-grid">
-        ${region.gyms
-          .map(
-            (g) => `
-            <div class="gym-card">
-              <div class="gym-name">${g.title}</div>
-              <div class="gym-meta">主属性：${g.focus}</div>
-              <div class="gym-meta">建议：${g.tip}</div>
-            </div>`
-          )
-          .join("")}
+        ${region.gyms.map((g) => `<div class="gym-card"><div class="gym-name">${g.title}</div><div class="gym-meta">主属性：${g.focus}</div><div class="gym-meta">建议：${g.tip}</div></div>`).join("")}
       </div>
-      <div class="subhead">本地区推荐培养阵容（主力与核心胚子）</div>
+      <div class="subhead">推荐培养主力</div>
       <div class="team-chips">
-        ${region.team
-          .map(
-            (p) => `
-            <div class="poke-chip">
-              <span>${p.name}</span>
-              <span class="tag tag-cobalt">${p.role}</span>
-            </div>`
-          )
-          .join("")}
+        ${region.team.map((p) => `<div class="poke-chip"><span>${p.name}</span><span class="tag tag-cobalt">${p.role}</span></div>`).join("")}
       </div>`;
   }
-
   regionTabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-region-id]");
     if (!btn) return;
@@ -831,9 +1013,7 @@
   renderRegionTabs();
   renderRegionDetail();
 
-  // =========================================================
-  // 5. Cave Theme Switcher & Save-Aware List
-  // =========================================================
+  // Cave
   const caveTabsEl = document.getElementById("cave-tabs");
   const caveDetailEl = document.getElementById("cave-detail");
   const caveSearchEl = document.getElementById("cave-search");
@@ -842,74 +1022,36 @@
 
   function renderCaveTabs() {
     caveTabsEl.innerHTML = data.caveThemes
-      .map(
-        (theme) => `
-        <button type="button" class="tab-btn ${theme.id === activeCaveId ? "is-active" : ""}" data-cave-id="${theme.id}">
-          ${theme.name} (${theme.en})
-        </button>`
-      )
+      .map((t) => `<button type="button" class="tab-btn ${t.id === activeCaveId ? "is-active" : ""}" data-cave-id="${t.id}">${t.name}</button>`)
       .join("");
   }
-
   function renderCaveList(items, query) {
-    const filtered = items
-      .map((item, idx) => ({ ...item, rank: idx + 1 }))
-      .filter((item) => !query || item.name.toLowerCase().includes(query));
-
-    if (!filtered.length) {
-      return `<div class="empty-state">当前主题下未匹配到“${query}”</div>`;
-    }
-
-    return `
-      <ol class="rank-list">
-        ${filtered
-          .map((item) => {
-            let ownTag = "";
-            if (importedSave) {
-              const info = importedSave.ownedById.get(item.id);
-              ownTag = info
-                ? `<span class="tag tag-teal">Lv.${info.maxLevel}${info.hasShiny ? "★" : ""}</span>`
-                : `<span class="tag tag-muted">缺</span>`;
-            }
-            return `
-              <li class="rank-row ${item.rank <= 3 ? "is-top" : ""}">
-                <span class="rank-left">
-                  <span class="rank-num">${item.rank}</span>
-                  <span>${item.name}</span>
-                  ${ownTag}
-                </span>
-                <span class="rank-floor">${item.floor}</span>
-              </li>`;
-          })
-          .join("")}
-      </ol>`;
+    const filtered = items.map((item, idx) => ({ ...item, rank: idx + 1 })).filter((i) => !query || i.name.toLowerCase().includes(query));
+    if (!filtered.length) return `<div class="empty-state">未匹配到“${query}”</div>`;
+    return `<ol class="rank-list">${filtered
+      .map((item) => {
+        let ownTag = "";
+        if (importedSave) {
+          const info = importedSave.ownedById.get(item.id);
+          ownTag = info ? `<span class="tag tag-teal">Lv.${info.maxLevel}${info.hasShiny ? "★" : ""}</span>` : `<span class="tag tag-muted">缺</span>`;
+        }
+        return `<li class="rank-row ${item.rank <= 3 ? "is-top" : ""}"><span class="rank-left"><span class="rank-num">${item.rank}</span><span>${item.name}</span>${ownTag}</span><span class="rank-floor">${item.floor}</span></li>`;
+      })
+      .join("")}</ol>`;
   }
-
   function renderCaveDetail() {
     const theme = data.caveThemes.find((t) => t.id === activeCaveId) || data.caveThemes[0];
-    const query = caveFilterText.trim().toLowerCase();
-
+    const q = caveFilterText.trim().toLowerCase();
     caveDetailEl.innerHTML = `
       <div class="cave-meta-bar">
-        <span class="tag tag-teal">主题：${theme.name} ${theme.en}</span>
-        ${theme.enemyTypes.map((t) => `<span class="tag tag-cobalt">敌方属性：${t}</span>`).join("")}
+        <span class="tag tag-teal">${theme.name} ${theme.en}</span>
+        ${theme.enemyTypes.map((t) => `<span class="tag tag-cobalt">敌方：${t}</span>`).join("")}
       </div>
       <div class="rank-columns">
-        <div class="rank-box">
-          <h3>综合榜 · 前 8 名</h3>
-          ${renderCaveList(theme.overall, query)}
-        </div>
-        <div class="rank-box">
-          <h3>排除传说及幻之宝可梦 · 前 8 名</h3>
-          ${renderCaveList(theme.nonLegendary, query)}
-        </div>
-      </div>
-      <div class="cave-rules">
-        <strong>v0.5.21 地下探险实操规则：</strong>
-        每日 8 次派遣（每只每天限 1 次），每支 3 宠编队，每 10 层遇到 1 名强度翻倍守卫，最高 500 层（支持跳层起跳，150 层起跳掉落倍率 ×1.3）。图鉴提示“派遣与主题同属性宝可梦无能力加成，应优先克制对手且耐打的宝可梦”；3 颗同级宝石可合成为更高 1 级。
+        <div class="rank-box"><h3>综合榜 · 前 8</h3>${renderCaveList(theme.overall, q)}</div>
+        <div class="rank-box"><h3>排除传说 · 前 8</h3>${renderCaveList(theme.nonLegendary, q)}</div>
       </div>`;
   }
-
   caveTabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-cave-id]");
     if (!btn) return;
@@ -924,9 +1066,7 @@
   renderCaveTabs();
   renderCaveDetail();
 
-  // =========================================================
-  // 6. General Cross-Mode Rank-Up Priority & 3-Mode Gem Charts
-  // =========================================================
+  // Gems
   const gemRankTabsEl = document.getElementById("gem-rankup-tabs");
   const gemRankContentEl = document.getElementById("gem-rankup-content");
   const gemModeTabsEl = document.getElementById("gem-mode-tabs");
@@ -934,7 +1074,6 @@
   const gemFigZoomEl = document.getElementById("gem-fig-zoom");
   const gemFigFrameEl = document.getElementById("gem-fig-frame");
   const gemFigImgEl = document.getElementById("gem-fig-img");
-  const gemFigCaptionEl = document.getElementById("gem-fig-caption");
 
   const gemRankCategories = [
     { id: "rare", label: "常规 / 准神池 (首选)" },
@@ -947,118 +1086,58 @@
 
   function renderGemRankTabs() {
     gemRankTabsEl.innerHTML = gemRankCategories
-      .map(
-        (c) => `
-        <button type="button" class="tab-btn ${c.id === activeGemRankTab ? "is-active" : ""}" data-gem-rank-tab="${c.id}">
-          ${c.label}
-        </button>`
-      )
+      .map((c) => `<button type="button" class="tab-btn ${c.id === activeGemRankTab ? "is-active" : ""}" data-gem-rank-tab="${c.id}">${c.label}</button>`)
       .join("");
   }
-
   function renderGemRankUp() {
     if (activeGemRankTab === "byType") {
       gemRankContentEl.innerHTML = `
-        <p class="region-summary">按<strong>宝石颜色</strong>查最值得喂给谁：传说宝石、稀有宝石、普通宝石分池独立，不会互相冲突；双属性宝可梦自 v0.5.21 起可混搭两系宝石逐颗升阶。</p>
         <div class="table-wrap">
           <table class="data-table">
-            <thead>
-              <tr>
-                <th>宝石属性</th>
-                <th>传说池首选</th>
-                <th>常规 / 准神池首选</th>
-                <th>平民 / 常见池首选</th>
-              </tr>
-            </thead>
+            <thead><tr><th>宝石属性</th><th>传说池首选</th><th>常规 / 准神池首选</th><th>平民 / 常见池首选</th></tr></thead>
             <tbody>
-              ${data.generalRankUp.byType
-                .map(
-                  (row) => `
-                  <tr>
-                    <td class="boss-name">${row.type}</td>
-                    <td>${row.leg}</td>
-                    <td><strong>${row.rare}</strong></td>
-                    <td>${row.common}</td>
-                  </tr>`
-                )
-                .join("")}
+              ${data.generalRankUp.byType.map((row) => `<tr><td class="boss-name">${row.type}</td><td>${row.leg}</td><td><strong>${row.rare}</strong></td><td>${row.common}</td></tr>`).join("")}
             </tbody>
           </table>
         </div>`;
       return;
     }
-
     const list = data.generalRankUp[activeGemRankTab] || [];
-    const introMap = {
-      rare: "综合<strong>地下洞窟 + 周常神兽战 + 对战塔</strong>三榜均分：<strong>请假王（94.05）</strong>断档第一，其次为<strong>班基拉斯、烈咬陆鲨、超甲狂犀、快龙、水晶灯火灵、火神蛾、巨金怪、自爆磁怪</strong>，均在三模式稳定通吃。",
-      legendary: "传说宝石稀缺，建议优先集中喂给三榜均分 90+ 的五大核心：<strong>焰白酋雷姆（97.31）</strong>、<strong>凤王（96.99）</strong>、<strong>盖欧卡（95.75）</strong>、<strong>帝牙卢卡（90.09）</strong>，再补齐捷克罗姆 / 骑拉帝纳 / 洛奇亚 / 固拉多。",
-      common: "低阶普通宝石产出极快，强烈推荐优先拉满<strong>骑士蜗牛（80.45，平民池断档第一）</strong>、<strong>钻角犀兽（75.96）</strong>、<strong>坚果哑铃（74.08）</strong>与<strong>头巾混混（71.81）</strong>，性价比极高。"
-    };
-
     gemRankContentEl.innerHTML = `
-      <p class="region-summary">${introMap[activeGemRankTab] || ""}</p>
       <div class="table-wrap">
         <table class="data-table">
-          <thead>
-            <tr>
-              <th>排名</th>
-              <th>宝可梦</th>
-              <th>消耗宝石</th>
-              <th>地下 / 神兽 / 塔</th>
-              <th>三榜均分</th>
-              <th>综合升阶理由</th>
-            </tr>
-          </thead>
+          <thead><tr><th>排名</th><th>宝可梦</th><th>消耗宝石</th><th>地下 / 神兽 / 塔</th><th>均分</th><th>综合理由</th></tr></thead>
           <tbody>
             ${list
               .map((item, idx) => {
                 let ownTag = "";
                 if (importedSave) {
                   const info = importedSave.ownedById.get(item.id);
-                  ownTag = info
-                    ? `<span class="tag tag-teal">Lv.${info.maxLevel}${info.hasShiny ? "★" : ""}</span>`
-                    : `<span class="tag tag-muted">未有</span>`;
+                  ownTag = info ? `<span class="tag tag-teal">Lv.${info.maxLevel}${info.hasShiny ? "★" : ""}</span>` : `<span class="tag tag-muted">未有</span>`;
                 }
                 const scoreCls = item.avg >= 90 ? "tag-red" : item.avg >= 80 ? "tag-gold" : "tag-cobalt";
-                return `
-                  <tr>
-                    <td class="boss-id">#${idx + 1}</td>
-                    <td class="boss-name">${item.name} ${ownTag}</td>
-                    <td><span class="tag tag-muted">${item.gems}</span></td>
-                    <td class="stat-bar-inline">${item.ug.toFixed(1)} / ${item.boss.toFixed(1)} / ${item.tower.toFixed(1)}</td>
-                    <td><span class="tag ${scoreCls}">${item.avg.toFixed(2)}</span></td>
-                    <td>${item.reason}</td>
-                  </tr>`;
+                return `<tr><td class="boss-id">#${idx + 1}</td><td class="boss-name">${item.name} ${ownTag}</td><td><span class="tag tag-muted">${item.gems}</span></td><td class="stat-bar-inline">${item.ug.toFixed(1)} / ${item.boss.toFixed(1)} / ${item.tower.toFixed(1)}</td><td><span class="tag ${scoreCls}">${item.avg.toFixed(2)}</span></td><td>${item.reason}</td></tr>`;
               })
               .join("")}
           </tbody>
         </table>
       </div>`;
   }
-
   function renderGemModeTabs() {
     gemModeTabsEl.innerHTML = data.gemModeImages
-      .map(
-        (m) => `
-        <button type="button" class="tab-btn ${m.id === activeGemModeId ? "is-active" : ""}" data-gem-mode-id="${m.id}">
-          ${m.label}
-        </button>`
-      )
+      .map((m) => `<button type="button" class="tab-btn ${m.id === activeGemModeId ? "is-active" : ""}" data-gem-mode-id="${m.id}">${m.label}</button>`)
       .join("");
   }
-
   function renderGemModeFigure() {
     const mode = data.gemModeImages.find((m) => m.id === activeGemModeId) || data.gemModeImages[0];
-    gemFigTitleEl.textContent = `配图：${mode.label}`;
+    gemFigTitleEl.textContent = mode.label;
     gemFigZoomEl.dataset.lightboxSrc = mode.src;
     gemFigZoomEl.dataset.lightboxTitle = mode.title;
     gemFigFrameEl.dataset.lightboxSrc = mode.src;
     gemFigFrameEl.dataset.lightboxTitle = mode.title;
     gemFigImgEl.src = mode.src;
     gemFigImgEl.alt = mode.title;
-    gemFigCaptionEl.textContent = mode.caption;
   }
-
   gemRankTabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-gem-rank-tab]");
     if (!btn) return;
@@ -1066,7 +1145,6 @@
     renderGemRankTabs();
     renderGemRankUp();
   });
-
   gemModeTabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-gem-mode-id]");
     if (!btn) return;
@@ -1074,15 +1152,12 @@
     renderGemModeTabs();
     renderGemModeFigure();
   });
-
   renderGemRankTabs();
   renderGemRankUp();
   renderGemModeTabs();
   renderGemModeFigure();
 
-  // =========================================================
-  // 7. Legendary Boss Table (Search + Save Uncaught Filter)
-  // =========================================================
+  // Boss Table
   const bossBodyEl = document.getElementById("boss-table-body");
   const bossSearchEl = document.getElementById("boss-search");
   const bossFilterEl = document.getElementById("boss-filter");
@@ -1094,103 +1169,55 @@
     if (row.bossIds) return row.bossIds.every((id) => importedSave.dexOwnedSet.has(id));
     return false;
   }
-
   function renderBossTable() {
     const q = bossSearchEl.value.trim().toLowerCase();
     const filterMode = bossFilterEl.value;
-
     const rows = data.legendaries.filter((row) => {
       if (filterMode === "uncaught" && importedSave && isBossCaught(row)) return false;
       if (!q) return true;
-      return (
-        row.boss.toLowerCase().includes(q) ||
-        row.team.some((member) => member.name.toLowerCase().includes(q))
-      );
+      return row.boss.toLowerCase().includes(q) || row.team.some((m) => m.name.toLowerCase().includes(q));
     });
-
     bossCountEl.textContent = `共 ${rows.length} / ${data.legendaries.length} 组`;
-
     if (!rows.length) {
-      bossBodyEl.innerHTML = `<tr><td colspan="4" class="empty-state">未找到匹配的神兽或阵容宝可梦</td></tr>`;
+      bossBodyEl.innerHTML = `<tr><td colspan="4" class="empty-state">未匹配到神兽或阵容</td></tr>`;
       return;
     }
-
     bossBodyEl.innerHTML = rows
       .map((row) => {
-        let statusCell = `<span class="tag tag-muted">未导入存档</span>`;
         let readyCount = 0;
-
-        const badgesHtml = row.team
-          .map((member) => {
-            const matched = q && member.name.toLowerCase().includes(q);
-            const info = importedSave ? importedSave.ownedById.get(member.id) : null;
+        const badges = row.team
+          .map((m) => {
+            const matched = q && m.name.toLowerCase().includes(q);
+            const info = importedSave ? importedSave.ownedById.get(m.id) : null;
             if (info) readyCount += 1;
             const cls = matched ? "is-match" : info ? "is-owned" : "";
-            const lvNote = info ? ` Lv.${info.maxLevel}` : "";
-            return `<span class="lineup-badge ${cls}">${member.name}${lvNote}</span>`;
+            return `<span class="lineup-badge ${cls}">${m.name}${info ? ` Lv.${info.maxLevel}` : ""}</span>`;
           })
           .join("");
-
-        if (importedSave) {
-          const caught = isBossCaught(row);
-          const caughtBadge = caught
-            ? `<span class="tag tag-teal">已捕获</span>`
-            : `<span class="tag tag-red">未捕获</span>`;
-          const readyBadge = `<span class="tag ${readyCount >= 5 ? "tag-gold" : "tag-cobalt"}">阵容 ${readyCount}/${row.team.length}</span>`;
-          statusCell = `${caughtBadge} ${readyBadge}`;
-        }
-
-        return `
-          <tr>
-            <td class="boss-id">#${String(row.id).padStart(2, "0")}</td>
-            <td class="boss-name">${row.boss}</td>
-            <td>${statusCell}</td>
-            <td><div class="lineup-cell">${badgesHtml}</div></td>
-          </tr>`;
+        const statusCell = importedSave
+          ? `<span class="tag ${isBossCaught(row) ? "tag-teal" : "tag-red"}">${isBossCaught(row) ? "已捕获" : "未捕获"}</span> <span class="tag ${readyCount >= 5 ? "tag-gold" : "tag-cobalt"}">${readyCount}/${row.team.length}</span>`
+          : `<span class="tag tag-muted">未同步</span>`;
+        return `<tr><td class="boss-id">#${String(row.id).padStart(2, "0")}</td><td class="boss-name">${row.boss}</td><td>${statusCell}</td><td><div class="lineup-cell">${badges}</div></td></tr>`;
       })
       .join("");
   }
-
   bossSearchEl.addEventListener("input", renderBossTable);
   bossFilterEl.addEventListener("change", renderBossTable);
   renderBossTable();
 
-  // =========================================================
-  // 8. Other Systems Guide Tabs
-  // =========================================================
+  // Other Systems
   const sysTabsEl = document.getElementById("sys-tabs");
   const sysDetailEl = document.getElementById("sys-detail");
   let activeSysId = data.otherSystems[0].id;
-
   function renderSysTabs() {
     sysTabsEl.innerHTML = data.otherSystems
-      .map(
-        (s) => `
-        <button type="button" class="tab-btn ${s.id === activeSysId ? "is-active" : ""}" data-sys-id="${s.id}">
-          ${s.name}
-        </button>`
-      )
+      .map((s) => `<button type="button" class="tab-btn ${s.id === activeSysId ? "is-active" : ""}" data-sys-id="${s.id}">${s.name}</button>`)
       .join("");
   }
-
   function renderSysDetail() {
     const sys = data.otherSystems.find((s) => s.id === activeSysId) || data.otherSystems[0];
-    sysDetailEl.innerHTML = `
-      <div class="sys-cards">
-        ${sys.cards
-          .map(
-            (card) => `
-            <article class="sys-card">
-              <h3>${card.title}</h3>
-              <ul>
-                ${card.bullets.map((b) => `<li>${b}</li>`).join("")}
-              </ul>
-            </article>`
-          )
-          .join("")}
-      </div>`;
+    sysDetailEl.innerHTML = `<div class="sys-cards">${sys.cards.map((c) => `<article class="sys-card"><h3>${c.title}</h3><ul>${c.bullets.map((b) => `<li>${b}</li>`).join("")}</ul></article>`).join("")}</div>`;
   }
-
   sysTabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-sys-id]");
     if (!btn) return;
@@ -1201,21 +1228,16 @@
   renderSysTabs();
   renderSysDetail();
 
-  // =========================================================
-  // 9. Image Lightbox with Zoom
-  // =========================================================
+  // Lightbox
   const lightboxEl = document.getElementById("lightbox");
   const lightboxImgEl = document.getElementById("lightbox-img");
   const lightboxTitleEl = document.getElementById("lightbox-title");
   const zoomLabelEl = document.getElementById("lightbox-zoom-label");
   let zoomWidth = 980;
-
   function applyZoom() {
     lightboxImgEl.style.width = `${zoomWidth}px`;
-    const pct = Math.round((zoomWidth / 980) * 100);
-    zoomLabelEl.textContent = `${pct}%`;
+    zoomLabelEl.textContent = `${Math.round((zoomWidth / 980) * 100)}%`;
   }
-
   function openLightbox(src, title) {
     lightboxImgEl.src = src;
     lightboxImgEl.alt = title;
@@ -1225,49 +1247,36 @@
     lightboxEl.hidden = false;
     document.body.style.overflow = "hidden";
   }
-
   function closeLightbox() {
     lightboxEl.hidden = true;
     document.body.style.overflow = "";
   }
-
   document.addEventListener("click", (e) => {
-    const trigger = e.target.closest("[data-lightbox-src]");
-    if (trigger) {
-      openLightbox(trigger.dataset.lightboxSrc, trigger.dataset.lightboxTitle || "攻略原图");
-    }
+    const t = e.target.closest("[data-lightbox-src]");
+    if (t) openLightbox(t.dataset.lightboxSrc, t.dataset.lightboxTitle || "攻略原图");
   });
-  document.getElementById("lightbox-zoom-in").addEventListener("click", () => {
-    zoomWidth = Math.min(2200, zoomWidth + 240);
-    applyZoom();
-  });
-  document.getElementById("lightbox-zoom-out").addEventListener("click", () => {
-    zoomWidth = Math.max(420, zoomWidth - 200);
-    applyZoom();
-  });
-  document.getElementById("lightbox-zoom-reset").addEventListener("click", () => {
-    zoomWidth = Math.min(980, window.innerWidth - 48);
-    applyZoom();
-  });
+  document.getElementById("lightbox-zoom-in").addEventListener("click", () => { zoomWidth = Math.min(2200, zoomWidth + 240); applyZoom(); });
+  document.getElementById("lightbox-zoom-out").addEventListener("click", () => { zoomWidth = Math.max(420, zoomWidth - 200); applyZoom(); });
+  document.getElementById("lightbox-zoom-reset").addEventListener("click", () => { zoomWidth = Math.min(980, window.innerWidth - 48); applyZoom(); });
   document.getElementById("lightbox-close").addEventListener("click", closeLightbox);
-  lightboxEl.addEventListener("click", (e) => {
-    if (e.target === lightboxEl || e.target.id === "lightbox-stage") {
-      closeLightbox();
-    }
-  });
+  lightboxEl.addEventListener("click", (e) => { if (e.target === lightboxEl || e.target.id === "lightbox-stage") closeLightbox(); });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !lightboxEl.hidden) closeLightbox();
+    if (e.key === "Escape") {
+      if (!lightboxEl.hidden) closeLightbox();
+      gsResultsEl.hidden = true;
+    }
   });
 
-  // Restore last synced save from local cache and signal opener for bookmarklet handshake
+  // Restore cached save & initial route
   try {
     const cachedSave = localStorage.getItem(CACHE_SAVE_KEY);
     if (cachedSave) {
       const cachedMetaRaw = localStorage.getItem(CACHE_META_KEY);
-      const cachedMeta = cachedMetaRaw ? JSON.parse(cachedMetaRaw) : { source: "file" };
-      applySaveText(cachedSave, cachedMeta, true);
+      applySaveText(cachedSave, cachedMetaRaw ? JSON.parse(cachedMetaRaw) : { source: "file" }, true, false);
     }
   } catch (_) {}
+
+  applyHashRoute();
 
   if (window.opener) {
     try {
@@ -1275,4 +1284,3 @@
     } catch (_) {}
   }
 })();
-
