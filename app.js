@@ -311,10 +311,11 @@
     const ownedById = new Map();
     for (const m of saveObj.mons || []) {
       const prev = ownedById.get(m.id) || { maxLevel: 0, hasShiny: false, maxRank: 0, count: 0 };
+      const gemRank = Math.min(5, Math.max(0, Number(m.rank || 0) || 0));
       ownedById.set(m.id, {
         maxLevel: Math.max(prev.maxLevel, m.level || 0),
         hasShiny: prev.hasShiny || Boolean(m.shiny),
-        maxRank: Math.max(prev.maxRank, m.ek || 0),
+        maxRank: Math.max(prev.maxRank, gemRank),
         count: prev.count + 1
       });
     }
