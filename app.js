@@ -1457,19 +1457,62 @@
           ? " · Boss 免疫毒/烧"
           : "";
 
-      const ccDiag = sim.avgFreeTurns >= 0.2 ? ` · 控场白嫖 <strong>+${sim.avgFreeTurns.toFixed(1)}</strong> 无风险轮` : "";
-      const debuffDiag = sim.avgPlayerDebuffs >= 0.2 ? ` · 全队均受Boss异常 ${sim.avgPlayerDebuffs.toFixed(1)} 次` : "";
+      const bossReason = (item) => {
+        if (item === statusPicked) {
+          return item.activeStatus === "poison" ? "核心毒手 · 百分比毒伤 + 降Boss特攻25%" : "核心烧手 · 灼烧掉血 + 降Boss物攻25%";
+        }
+        if (useStatusModel && item.monCC === "sleep") return "睡眠控场 · 白嫖无风险轮 + 降防25%";
+        if (useStatusModel && item.monCC === "confuse") return "混乱控场 · 33%跳轮减压 + 补输出";
+        if (useStatusModel && item.monCC === "para" && !bossImmunePara) return "麻痹控场 · 降速÷4 + 25%跳轮";
+        if (item.eff >= 4) return `×4 绝佳爆发 · ${item.moveLabel}超高单发`;
+        if (item.eff >= 2 && item.simSurvPct >= 85) return `×2 克制主力 · 存活${item.simSurvPct}%极稳`;
+        if (item.eff >= 2) return `×2 属性克制 · ${item.moveLabel}主力输出`;
+        if (item.simSurvPct >= 90) return `抗性耐打 · 存活${item.simSurvPct}%稳站输出`;
+        return `高种族综合输出 · ${item.moveLabel}`;
+      };
 
-      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong> · <strong>${eliteLabels[eliteTier]}</strong>（全属性/HP <code>×${eliteMult.toFixed(2)}</code>，预估 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · <strong>限 1 传说</strong>" : ""}${tasteTagLabel}${statusNote}）：逐回合全机制模拟 <strong>均 ${sim.avgTurns.toFixed(1)} 回合</strong>${ccDiag}${debuffDiag} ${verdictHtml}`;
+      const ccVal = sim.avgFreeTurns >= 0.2 ? `+${sim.avgFreeTurns.toFixed(1)} 轮` : "0 轮";
+      const debuffVal = sim.avgPlayerDebuffs >= 0.2 ? `均受 ${sim.avgPlayerDebuffs.toFixed(1)} 次` : "极低";
+      optSummaryEl.innerHTML = `
+        <div class="opt-kpi-row">
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}</div>
+            <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])} <span class="tag tag-muted">×${eliteMult.toFixed(2)}</span></div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">预估 ${bossEstHp.toLocaleString("zh-CN")} HP${eliteTier >= 1 ? " · 限1传说" : ""}${tasteTagLabel}</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">100局胜率 / 均倒</div>
+            <div class="opt-kpi-val">${verdictHtml}</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">逐回合均耗时 / 白嫖</div>
+            <div class="opt-kpi-val">均 ${sim.avgTurns.toFixed(1)} 回合 <span style="font-size:0.78rem;color:var(--teal);font-weight:600;">控场${ccVal}</span></div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">异常手 / 受Boss异常</div>
+            <div class="opt-kpi-val" style="font-size:0.86rem;">${statusPicked ? `${esc(statusPicked.mon.name)}(${statusPicked.activeStatus === "poison" ? "毒" : "烧"})` : "纯直伤队"} <span style="font-size:0.75rem;color:var(--ink-soft);font-weight:500;">· ${debuffVal}</span></div>
+          </div>
+        </div>`;
+
       optBestTeamEl.innerHTML = top6
         .map(
           (item, i) => `
-          <div class="poke-chip" style="flex-wrap:wrap;">
-            <span class="tag tag-red">#${i + 1}</span>
-            <span style="white-space:nowrap;">${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
-            <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>
-            ${item === statusPicked ? `<span class="tag tag-teal">${item.activeStatus === "poison" ? "异常·毒" : "异常·烧"}</span>` : ""}
-            <span class="tag tag-muted">${item.tasteRec.shortPrimary}</span>
+          <div class="opt-squad-card">
+            <div class="opt-squad-head">
+              <div class="opt-squad-name">
+                <span class="tag tag-red">#${i + 1}</span>
+                <span>${esc(item.mon.name)}${item.mon.shiny ? "★" : ""}</span>
+              </div>
+              <div style="display:flex;gap:4px;align-items:center;">
+                <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>
+                <span class="tag tag-muted">${item.tasteRec.primary}</span>
+              </div>
+            </div>
+            <div class="opt-squad-reason">${esc(bossReason(item))}</div>
+            <div class="opt-squad-meta">
+              <span>场均输出 <strong>${item.totalDmg.toLocaleString("zh-CN")}</strong></span>
+              <span>存活 ${item.simSurvPct}% (-${item.simTaken})</span>
+            </div>
           </div>`
         )
         .join("");
@@ -1601,15 +1644,26 @@
       scored.sort((a, b) => b.enduranceIndex - a.enduranceIndex);
       const top3 = scored.slice(0, 3);
 
-      optSummaryEl.innerHTML = `地下主题 <strong>${theme.name}</strong>${tasteTagLabel}：按「单层平均掉血比例」实时演算最优 3 人续航队。`;
+      optSummaryEl.innerHTML = `<div class="region-summary">地下主题 <strong>${theme.name}</strong>${tasteTagLabel}：按「单层平均掉血比例」实时演算最优 3 人续航队。</div>`;
       optBestTeamEl.innerHTML = top3
         .map(
           (item, i) => `
-          <div class="poke-chip">
-            <span class="tag tag-teal">主力 #${i + 1}</span>
-            <span>${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
-            <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
-            <span class="tag tag-muted">${item.tasteRec.primary}</span>
+          <div class="opt-squad-card">
+            <div class="opt-squad-head">
+              <div class="opt-squad-name">
+                <span class="tag tag-teal">#${i + 1}</span>
+                <span>${esc(item.mon.name)}${item.mon.shiny ? "★" : ""}</span>
+              </div>
+              <div style="display:flex;gap:4px;align-items:center;">
+                <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
+                <span class="tag tag-muted">${item.tasteRec.primary}</span>
+              </div>
+            </div>
+            <div class="opt-squad-reason">${Number(item.lossPct) <= 6 ? `抗性极佳 · 单层仅掉血 ${item.lossPct}%` : `高血高伤续航 · 均伤 ${item.avgHit}`}</div>
+            <div class="opt-squad-meta">
+              <span>HP ${item.hp} · 均伤 <strong>${item.avgHit}</strong></span>
+              <span>续航指数 ${item.enduranceIndex}</span>
+            </div>
           </div>`
         )
         .join("");
@@ -1669,16 +1723,39 @@
       scored.sort((a, b) => b.score - a.score);
       const top6 = scored.slice(0, 6);
 
-      optSummaryEl.innerHTML = `糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（每 5 层营地回血，6 人队${tasteTagLabel}）：以下按「输出爆发 ÷ 每 5 层掉血比」实时算出最优 6 人冲层队（满 50 层拿满每日 25 颗神奇糖果）。`;
+      optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（每 5 层营地回血，6 人队${tasteTagLabel}）：按「输出爆发 ÷ 5 层掉血比」实时算出最优冲层队。</div>`;
       optBestTeamEl.innerHTML = top6
         .map(
-          (item, i) => `
-          <div class="poke-chip">
-            <span class="tag tag-gold">#${i + 1}</span>
-            <span>${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
-            <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
-            <span class="tag tag-muted">${item.tasteRec.primary}</span>
-          </div>`
+          (item, i) => {
+            const cReason =
+              item.defMult === 0
+                ? `免疫${ftName}系 · 零伤白嫖冲层`
+                : item.eff >= 2 && item.defMult < 1
+                  ? `×${item.eff}克制 + 抗${ftName}系 · 攻守兼备`
+                  : item.eff >= 2
+                    ? `×${item.eff}属性克制 · ${item.moveLabel}速清`
+                    : item.defMult < 1
+                      ? `抗${ftName}系低战损 · 稳冲高层`
+                      : `高爆发泛用输出 · ${item.moveLabel}`;
+            return `
+          <div class="opt-squad-card">
+            <div class="opt-squad-head">
+              <div class="opt-squad-name">
+                <span class="tag tag-gold">#${i + 1}</span>
+                <span>${esc(item.mon.name)}${item.mon.shiny ? "★" : ""}</span>
+              </div>
+              <div style="display:flex;gap:4px;align-items:center;">
+                <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
+                <span class="tag tag-muted">${item.tasteRec.primary}</span>
+              </div>
+            </div>
+            <div class="opt-squad-reason">${esc(cReason)}</div>
+            <div class="opt-squad-meta">
+              <span>单发 <strong>${item.hit}</strong> (×${item.eff})</span>
+              <span>5层掉血 ${item.loss5Pct}%</span>
+            </div>
+          </div>`;
+          }
         )
         .join("");
 
