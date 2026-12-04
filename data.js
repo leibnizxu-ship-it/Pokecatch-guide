@@ -746,8 +746,17 @@ window.POKECATCH_GUIDE_DATA = {
     { id: 598, name: "坚果哑铃", tier: "平民", types: ["grass", "steel"], base: [74, 94, 131, 54, 116, 20], moves: [["grass", "atk", 90, "强力鞭打"], ["steel", "atk", 85, "铁头"]] },
     { id: 560, name: "头巾混混", tier: "平民", types: ["dark", "fighting"], base: [65, 90, 115, 45, 115, 58], moves: [["dark", "atk", 85, "咬碎"], ["fighting", "atk", 90, "飞膝踢"]] },
     { id: 76, name: "隆隆岩", tier: "平民", types: ["rock", "ground"], base: [80, 120, 130, 55, 65, 45], moves: [["ground", "atk", 95, "地震"], ["rock", "atk", 85, "尖石攻击"]] },
-    { id: 34, name: "尼多王", tier: "平民", types: ["poison", "ground"], base: [81, 102, 77, 85, 75, 85], moves: [["ground", "atk", 95, "地震"], ["poison", "atk", 85, "毒击"]] },
-    { id: 460, name: "暴雪王", tier: "平民", types: ["grass", "ice"], base: [90, 92, 75, 92, 85, 60], moves: [["ice", "spa", 90, "暴风雪"], ["grass", "spa", 85, "能量球"]] }
+    { id: 34, name: "尼多王", tier: "平民", types: ["poison", "ground"], base: [81, 102, 77, 85, 75, 85], moves: [["ground", "atk", 95, "地震"], ["poison", "atk", 85, "毒击"]], status: "poison" },
+    { id: 460, name: "暴雪王", tier: "平民", types: ["grass", "ice"], base: [90, 92, 75, 92, 85, 60], moves: [["ice", "spa", 90, "暴风雪"], ["grass", "spa", 85, "能量球"]] },
+    // Status Specialists (中毒/剧毒 & 灼烧变化技主力)
+    { id: 89, name: "臭臭泥", tier: "平民", types: ["poison"], base: [105, 105, 75, 65, 100, 50], moves: [["poison", "atk", 90, "垃圾射击"], ["dark", "atk", 80, "咬碎"]], status: "poison" },
+    { id: 110, name: "双弹瓦斯", tier: "平民", types: ["poison"], base: [65, 90, 120, 85, 70, 60], moves: [["poison", "spa", 90, "污泥炸弹"], ["fire", "spa", 85, "喷射火焰"]], status: "poison" },
+    { id: 591, name: "败露球菇", tier: "平民", types: ["grass", "poison"], base: [114, 85, 70, 85, 80, 30], moves: [["poison", "spa", 90, "污泥炸弹"], ["grass", "spa", 90, "能量球"]], status: "poison" },
+    { id: 94, name: "耿鬼", tier: "常规", types: ["ghost", "poison"], base: [60, 65, 60, 130, 75, 110], moves: [["ghost", "spa", 90, "暗影球"], ["poison", "spa", 90, "污泥炸弹"]], status: "poison" },
+    { id: 435, name: "坦克臭鼬", tier: "平民", types: ["poison", "dark"], base: [103, 93, 67, 71, 61, 84], moves: [["dark", "atk", 85, "暗袭要害"], ["poison", "atk", 85, "毒击"]], status: "poison" },
+    { id: 452, name: "龙王蝎", tier: "常规", types: ["poison", "dark"], base: [70, 90, 110, 60, 75, 95], moves: [["dark", "atk", 85, "咬碎"], ["poison", "atk", 85, "十字毒刃"]], status: "poison" },
+    { id: 324, name: "煤炭龟", tier: "平民", types: ["fire"], base: [70, 85, 140, 85, 70, 20], moves: [["fire", "spa", 95, "喷烟"], ["ground", "spa", 85, "大地之力"]], status: "burn" },
+    { id: 555, name: "达摩狒狒", tier: "平民", types: ["fire"], base: [105, 140, 55, 30, 55, 95], moves: [["fire", "atk", 95, "闪焰冲锋"], ["fighting", "atk", 90, "蛮力"]], status: "burn" }
   ],
 
   // Complete Gen 1–5 Legendary & Mythical Boss Profiles (48 species + 4 combat forms = 52 targets)

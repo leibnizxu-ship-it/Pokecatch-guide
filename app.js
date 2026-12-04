@@ -922,6 +922,7 @@
   const optPoolEl = document.getElementById("opt-pool");
   const optTasteEl = document.getElementById("opt-taste");
   const optNightEl = document.getElementById("opt-night");
+  const optStatusEl = document.getElementById("opt-status");
   const optSummaryEl = document.getElementById("opt-summary");
   const optBestTeamEl = document.getElementById("opt-best-team");
   const optTableHeadEl = document.getElementById("opt-table-head");
@@ -1049,6 +1050,10 @@
       const bossStats = calcFullStats(boss.base, 100, false, eliteTier, true);
       const bossEstHp = Math.round(bossStats[0] * 28.6);
       const FIGHT_ROUNDS = Math.min(32, Math.max(11, Math.round(13.5 * (bossEstHp / 20500))));
+      const useStatusModel = Boolean(optStatusEl ? optStatusEl.checked : true);
+      const bossImmunePoison = boss.types.includes("steel") || boss.types.includes("poison");
+      const bossImmuneBurn = boss.types.includes("fire");
+      const bossIsSpecial = boss.base[3] >= boss.base[1];
 
       const scored = candidates.map((mon) => {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true);
@@ -1075,9 +1080,36 @@
         const predTaken = Math.round(avgCycleTaken * Math.min(FIGHT_ROUNDS, survTurns));
         const willKO = survTurns < FIGHT_ROUNDS;
         const tasteRec = getTasteRec(mon.base, bestMove.cat);
+        const directDmg = Math.round(bestMove.dmg * effTurns);
+
+        // Status move DoT & -25% offense debuff value (calibrated from live Muk 8,039 on 26,037 HP White Kyurem)
+        const monStatus = mon.status || (mon.types.includes("poison") ? "poison" : mon.types.includes("fire") ? "burn" : null);
+        let activeStatus = null;
+        let statusDot = 0;
+        let statusLabel = "";
+        let debuffBonus = 0;
+        if (useStatusModel && monStatus === "poison" && !bossImmunePoison) {
+          activeStatus = "poison";
+          // Poison DoT ~22% of Boss HP over full fight + Boss SpA -25%
+          statusDot = Math.round(bossEstHp * 0.22 * Math.min(1, survTurns / FIGHT_ROUNDS));
+          statusLabel = "中毒 · 特攻-25%";
+          debuffBonus = bossIsSpecial ? 600 : 150;
+        } else if (useStatusModel && monStatus === "burn" && !bossImmuneBurn) {
+          activeStatus = "burn";
+          // Burn DoT ~14% of Boss HP over full fight + Boss Atk -25%
+          statusDot = Math.round(bossEstHp * 0.14 * Math.min(1, survTurns / FIGHT_ROUNDS));
+          statusLabel = "灼烧 · 物攻-25%";
+          debuffBonus = !bossIsSpecial ? 600 : 150;
+        }
+
         return {
           mon,
-          totalDmg: Math.round(bestMove.dmg * effTurns),
+          directDmg,
+          statusDot,
+          activeStatus,
+          statusLabel,
+          statusScore: directDmg + statusDot + debuffBonus,
+          totalDmg: directDmg,
           hit: Math.round(bestMove.dmg),
           takenStr: `${counterDmg} / ${normalBossDmg} / ${ultBossDmg}`,
           predTaken,
@@ -1089,13 +1121,39 @@
         };
       });
 
-      scored.sort((a, b) => b.totalDmg - a.totalDmg);
-      // Elite I-V enforces max 1 Legendary in the 6-mon team
+      // Smart 6-mon squad selection:
+      // 1) Pick at most 1 optimal Status Enabler (Poison or Burn DoT doesn't stack on a single Boss)
+      // 2) Fill remaining 5 slots with highest direct-DPS mons, always respecting Elite max-1-legendary
       const maxLeg = eliteTier >= 1 ? 1 : 6;
       const top6 = [];
       const top6Set = new Set();
       let legUsed = 0;
+      let statusPicked = null;
+
+      if (useStatusModel) {
+        const statusCandidates = scored
+          .filter((x) => x.statusDot > 0)
+          .sort((a, b) => b.statusScore - a.statusScore);
+        // Only spend a slot on a status enabler if its combined direct+DoT beats the 6th pure DPS mon
+        const pureSorted = [...scored].sort((a, b) => b.directDmg - a.directDmg);
+        const sixthPure = pureSorted[Math.min(5, pureSorted.length - 1)]?.directDmg || 0;
+        for (const cand of statusCandidates) {
+          const isLeg = cand.mon.tier === "传说";
+          if (isLeg && legUsed >= maxLeg) continue;
+          if (cand.directDmg + cand.statusDot > sixthPure) {
+            statusPicked = cand;
+            cand.totalDmg = cand.directDmg + cand.statusDot;
+            top6.push(cand);
+            top6Set.add(cand);
+            if (isLeg) legUsed++;
+            break;
+          }
+        }
+      }
+
+      scored.sort((a, b) => b.directDmg - a.directDmg);
       for (const item of scored) {
+        if (top6Set.has(item)) continue;
         const isLeg = item.mon.tier === "传说";
         if (isLeg && legUsed >= maxLeg) continue;
         top6.push(item);
@@ -1103,6 +1161,11 @@
         if (isLeg) legUsed++;
         if (top6.length >= 6) break;
       }
+
+      // Sort display order by effective battle output (putting selected status enabler at its true contribution rank)
+      top6.sort((a, b) => b.totalDmg - a.totalDmg);
+      scored.sort((a, b) => b.totalDmg - a.totalDmg);
+
       const totalTeamDmg = top6.reduce((acc, x) => acc + x.totalDmg, 0);
       const ratio = totalTeamDmg / Math.max(1, bossEstHp);
       let verdictHtml = "";
@@ -1117,7 +1180,13 @@
         verdictHtml = `<span class="tag tag-red">裸面板/当前练度不足 (${Math.round(ratio * 100)}%) · 建议主力升至 R${recRank} + 口味 +20%</span>`;
       }
 
-      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong> · <strong>${eliteLabels[eliteTier]}</strong>（全属性/血量 <code>×${eliteMult.toFixed(2)}</code>，预估 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong> / ${FIGHT_ROUNDS} 回合${eliteTier >= 1 ? " · <strong>限 1 传说</strong>" : ""}${tasteTagLabel}）：推荐 6 宠合计输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong> ${verdictHtml}`;
+      const statusNote = statusPicked
+        ? ` · 异常手：<strong>${statusPicked.mon.name}</strong>（${statusPicked.statusLabel}，含 DoT 约 +${statusPicked.statusDot.toLocaleString("zh-CN")}）`
+        : useStatusModel && bossImmunePoison && bossImmuneBurn
+          ? " · Boss 免疫毒/烧"
+          : "";
+
+      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong> · <strong>${eliteLabels[eliteTier]}</strong>（全属性/血量 <code>×${eliteMult.toFixed(2)}</code>，预估 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong> / ${FIGHT_ROUNDS} 回合${eliteTier >= 1 ? " · <strong>限 1 传说</strong>" : ""}${tasteTagLabel}${statusNote}）：推荐 6 宠合计输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong> ${verdictHtml}`;
       optBestTeamEl.innerHTML = top6
         .map(
           (item, i) => `
@@ -1125,6 +1194,7 @@
             <span class="tag tag-red">#${i + 1}</span>
             <span style="white-space:nowrap;">${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
             <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>
+            ${item === statusPicked ? `<span class="tag tag-teal">${item.activeStatus === "poison" ? "异常·毒" : "异常·烧"}</span>` : ""}
             <span class="tag tag-muted">${item.tasteRec.shortPrimary}</span>
           </div>`
         )
@@ -1136,12 +1206,18 @@
         .map(
           (item, idx) => {
             const picked = top6Set.has(item);
+            const isStatusSlot = item === statusPicked;
             const blockedLeg = !picked && eliteTier >= 1 && item.mon.tier === "传说";
-            const statusTag = picked
-              ? `<span class="tag tag-gold">入选</span>`
-              : blockedLeg
-                ? `<span class="tag tag-muted">限1传说</span>`
-                : "";
+            const statusTag = isStatusSlot
+              ? `<span class="tag tag-teal">${item.activeStatus === "poison" ? "异常手·毒" : "异常手·烧"}</span>`
+              : picked
+                ? `<span class="tag tag-gold">入选</span>`
+                : blockedLeg
+                  ? `<span class="tag tag-muted">限1传说</span>`
+                  : "";
+            const dotSub = isStatusSlot
+              ? `<div style="font-size:0.72rem;color:var(--teal);margin-top:2px;">含${item.activeStatus === "poison" ? "毒" : "烧"}伤 +${item.statusDot.toLocaleString("zh-CN")}</div>`
+              : "";
             return `
           <tr>
             <td class="boss-id">#${idx + 1}</td>
@@ -1151,7 +1227,7 @@
             <td><strong>${item.hit}</strong></td>
             <td class="stat-bar-inline">${item.takenStr}</td>
             <td>${item.willKO ? `<span class="tag tag-red">倒下 (${item.survTurns}轮)</span>` : `<span class="tag tag-teal">存活 (-${item.predTaken})</span>`}</td>
-            <td><span class="tag ${picked ? "tag-gold" : "tag-cobalt"}">${item.totalDmg.toLocaleString("zh-CN")}</span></td>
+            <td><span class="tag ${picked ? "tag-gold" : "tag-cobalt"}">${item.totalDmg.toLocaleString("zh-CN")}</span>${dotSub}</td>
           </tr>`;
           }
         )
@@ -1322,6 +1398,7 @@
   optPoolEl.addEventListener("change", renderOptimizer);
   if (optTasteEl) optTasteEl.addEventListener("change", renderOptimizer);
   optNightEl.addEventListener("change", renderOptimizer);
+  if (optStatusEl) optStatusEl.addEventListener("change", renderOptimizer);
   populateOptTargets();
   renderOptimizer();
 
