@@ -918,6 +918,7 @@
   // =========================================================
   const optModeTabsEl = document.getElementById("opt-mode-tabs");
   const optTargetEl = document.getElementById("opt-target");
+  const optBossTierEl = document.getElementById("opt-boss-tier");
   const optPoolEl = document.getElementById("opt-pool");
   const optNightEl = document.getElementById("opt-night");
   const optSummaryEl = document.getElementById("opt-summary");
@@ -961,6 +962,7 @@
   }
 
   function populateOptTargets() {
+    if (optBossTierEl) optBossTierEl.hidden = activeOptMode !== "boss";
     if (activeOptMode === "boss") {
       optTargetEl.innerHTML = renderBossOptGroups("id");
     } else if (activeOptMode === "cave") {
@@ -1012,9 +1014,13 @@
     if (activeOptMode === "boss") {
       const bossId = Number(optTargetEl.value);
       const boss = data.bossProfiles.find((b) => b.id === bossId) || data.bossProfiles[0];
-      const bossStats = calcFullStats(boss.base, 100, false, 0, true);
-      // Calibrated from live 6v1 Kyurem log (~20,500 total Boss HP, 6-mon Lv.100 fight ends in ~13 rounds)
-      const FIGHT_ROUNDS = 13;
+      const eliteTier = Math.min(5, Math.max(0, Number(optBossTierEl?.value || 0)));
+      const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V"];
+      const eliteMult = Math.pow(1.15, eliteTier);
+      const bossEstHp = Math.round(20500 * eliteMult);
+      // Elite I-V scales Boss HP & all stats by 1.15^tier (verified on Zapdos: 20,619 -> 23,676 -> 27,231 -> 31,355 -> 36,047 -> 41,451)
+      const bossStats = calcFullStats(boss.base, 100, false, eliteTier, true);
+      const FIGHT_ROUNDS = [13, 15, 17, 20, 25, 30][eliteTier] || 13;
 
       const scored = candidates.map((mon) => {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true);
@@ -1052,10 +1058,32 @@
       });
 
       scored.sort((a, b) => b.totalDmg - a.totalDmg);
-      const top6 = scored.slice(0, 6);
+      // Elite I-V enforces max 1 Legendary in the 6-mon team
+      const maxLeg = eliteTier >= 1 ? 1 : 6;
+      const top6 = [];
+      const top6Set = new Set();
+      let legUsed = 0;
+      for (const item of scored) {
+        const isLeg = item.mon.tier === "传说";
+        if (isLeg && legUsed >= maxLeg) continue;
+        top6.push(item);
+        top6Set.add(item);
+        if (isLeg) legUsed++;
+        if (top6.length >= 6) break;
+      }
       const totalTeamDmg = top6.reduce((acc, x) => acc + x.totalDmg, 0);
+      const ratio = totalTeamDmg / Math.max(1, bossEstHp);
+      let verdictHtml = "";
+      if (ratio >= 1.1) {
+        verdictHtml = `<span class="tag tag-teal">可稳过 (${Math.round(ratio * 100)}% 击杀线)</span>`;
+      } else if (ratio >= 0.85) {
+        verdictHtml = `<span class="tag tag-gold">临界可过 (${Math.round(ratio * 100)}%) · 建议主力补口味 +20% 或升 1–2 阶</span>`;
+      } else {
+        const recRank = Math.min(5, Math.max(2, eliteTier));
+        verdictHtml = `<span class="tag tag-red">裸面板/当前练度不足 (${Math.round(ratio * 100)}%) · 建议主力升至 R${recRank} + 口味 +20%</span>`;
+      }
 
-      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong>（6v1 实机战报校准：约 20,000 HP / <strong>${FIGHT_ROUNDS} 回合封顶</strong>，每回合承伤 <code>反击×1 + 普攻×0.45 + 全力×0.40</code>）：6 宠合计实战输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong>。`;
+      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong> · <strong>${eliteLabels[eliteTier]}</strong>（全属性/血量 <code>×${eliteMult.toFixed(2)}</code>，预估 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong> / ${FIGHT_ROUNDS} 回合${eliteTier >= 1 ? " · <strong>限 1 传说</strong>" : ""}）：推荐 6 宠合计输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong> ${verdictHtml}`;
       optBestTeamEl.innerHTML = top6
         .map(
           (item, i) => `
@@ -1067,20 +1095,29 @@
         )
         .join("");
 
-      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>13回合战损 / 生存</th><th>实战预估总输出</th>`;
+      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>${FIGHT_ROUNDS}回合战损 / 生存</th><th>实战预估总输出</th>`;
       optTableBodyEl.innerHTML = scored
-        .slice(0, 12)
+        .slice(0, 14)
         .map(
-          (item, idx) => `
+          (item, idx) => {
+            const picked = top6Set.has(item);
+            const blockedLeg = !picked && eliteTier >= 1 && item.mon.tier === "传说";
+            const statusTag = picked
+              ? `<span class="tag tag-gold">入选</span>`
+              : blockedLeg
+                ? `<span class="tag tag-muted">限1传说</span>`
+                : "";
+            return `
           <tr>
             <td class="boss-id">#${idx + 1}</td>
-            <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span></td>
+            <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span> ${statusTag}</td>
             <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
             <td><strong>${item.hit}</strong></td>
             <td class="stat-bar-inline">${item.takenStr}</td>
             <td>${item.willKO ? `<span class="tag tag-red">倒下 (${item.survTurns}轮)</span>` : `<span class="tag tag-teal">存活 (-${item.predTaken})</span>`}</td>
-            <td><span class="tag ${idx < 6 ? "tag-gold" : "tag-cobalt"}">${item.totalDmg.toLocaleString("zh-CN")}</span></td>
-          </tr>`
+            <td><span class="tag ${picked ? "tag-gold" : "tag-cobalt"}">${item.totalDmg.toLocaleString("zh-CN")}</span></td>
+          </tr>`;
+          }
         )
         .join("");
     } else if (activeOptMode === "cave") {
@@ -1233,6 +1270,7 @@
     renderOptimizer();
   });
   optTargetEl.addEventListener("change", renderOptimizer);
+  if (optBossTierEl) optBossTierEl.addEventListener("change", renderOptimizer);
   optPoolEl.addEventListener("change", renderOptimizer);
   optNightEl.addEventListener("change", renderOptimizer);
   populateOptTargets();

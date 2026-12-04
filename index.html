@@ -160,6 +160,14 @@
               </div>
               <div class="filter-row">
                 <select id="opt-target" class="select-input" aria-label="选择目标神兽或洞窟主题"></select>
+                <select id="opt-boss-tier" class="select-input" aria-label="选择神兽挑战难度">
+                  <option value="0">普通难度 (×1.00 · 不限传说)</option>
+                  <option value="1">精英 I (×1.15 · 限1传说 · 宝石/特殊道具)</option>
+                  <option value="2">精英 II (×1.32 · 限1传说 · 宝石奖励)</option>
+                  <option value="3">精英 III (×1.52 · 限1传说 · 专属边框)</option>
+                  <option value="4">精英 IV (×1.75 · 限1传说 · 宝石奖励)</option>
+                  <option value="5">精英 V (×2.01 · 限1传说 · 终极边框)</option>
+                </select>
                 <select id="opt-pool" class="select-input" aria-label="候选池范围">
                   <option value="all">全图鉴理论最优</option>
                   <option value="nonleg">排除传说（平民/精英限制）</option>
@@ -507,7 +515,8 @@
                   <h3>神兽 6v1 承伤与异常限制</h3>
                   <ul>
                     <li><strong>6v1 承伤三档压缩</strong>：在 1v1 伤害基础上乘以动作系数——<strong>反击 ≈ ×0.06</strong>（个位数）、<strong>普攻 ≈ ×0.30</strong>（约 50）、<strong>释放全力 ≈ ×0.65</strong>（约 100）。</li>
-                    <li><strong>实机 13 回合封顶模型</strong>：神兽总血量约 20,000，满级 6 宠战约 12–14 回合结束；单宠每回合期望承伤 ≈ <code>反击×1 + 普攻×0.45 + 全力×0.40</code>，避免纯肉盾被高估。</li>
+                    <li><strong>实机 13 回合封顶模型</strong>：普通神兽血量约 20,500（约 13 回合结束）；单宠每回合承伤 ≈ <code>反击×1 + 普攻×0.45 + 全力×0.40</code>。</li>
+                    <li><strong>精英 I–V 倍率与限制</strong>：每升 1 阶精英，神兽 HP 与全五维同步 <code>×1.15^阶</code>（精英 V 达 <code>×2.01</code> / 约 41,200 HP），且强制<strong>限 1 传说</strong>，精英 IV–V 需主力高阶宝石（R4–R5）+ 口味。</li>
                     <li>烧伤 -25% 攻、中毒 -25% 特攻、睡眠 -25% 防、冰冻 -25% 特防、麻痹速度 ÷4；Boss 异常命中上限 75%。</li>
                   </ul>
                 </article>
@@ -637,9 +646,9 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261204e"></script>
-    <script src="dex-data.js?v=20261204e"></script>
-    <script src="secrets-data.js?v=20261204e"></script>
-    <script src="app.js?v=20261204e"></script>
+    <script src="data.js?v=20261204f"></script>
+    <script src="dex-data.js?v=20261204f"></script>
+    <script src="secrets-data.js?v=20261204f"></script>
+    <script src="app.js?v=20261204f"></script>
   </body>
 </html>
