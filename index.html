@@ -49,6 +49,7 @@
           <button type="button" class="ws-tab" role="tab" data-ws="systems" aria-selected="false">全系统百科</button>
         </nav>
       </div>
+      <div id="daily-broadcast" class="broadcast-bar" aria-live="polite"></div>
     </header>
 
     <main id="main-content" class="app-main">
@@ -144,17 +145,18 @@
         <section id="view-optimizer" class="workspace-view" data-view="optimizer" hidden>
           <div class="view-header">
             <p class="view-kicker">Formula Team Optimizer</p>
-            <h2>公式求解最优阵容（神兽 6 人队 &amp; 地下洞窟 3 人队）</h2>
+            <h2>公式求解最优阵容（神兽 · 地下洞窟 · 糖果塔）</h2>
             <p class="view-note">
-              基于实机反推公式（五维、HP 膨胀、神兽区无 +10% HP、STAB ×1.5、18 属性攻防与先手判定）对 60 只核心宝可梦实时演算。同步存档后可直接按你真实的等级与闪光加成求解。
+              基于实机反推公式（五维、HP 膨胀、STAB ×1.5、18 属性攻防与先手判定）对 60 只核心宝可梦实时演算。同步存档后自动带入你的真实等级、闪光与糖果塔属性。
             </p>
           </div>
 
           <div class="panel">
             <div class="toolbar">
               <div id="opt-mode-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="配队求解场景">
-                <button type="button" class="tab-btn is-active" data-opt-mode="boss">神兽挑战 · 最优 6 人队</button>
-                <button type="button" class="tab-btn" data-opt-mode="cave">地下洞窟 · 最优 3 人队</button>
+                <button type="button" class="tab-btn is-active" data-opt-mode="boss">神兽挑战 · 6 人队</button>
+                <button type="button" class="tab-btn" data-opt-mode="cave">地下洞窟 · 3 人队</button>
+                <button type="button" class="tab-btn" data-opt-mode="candy">糖果塔 · 6 人队</button>
               </div>
               <div class="filter-row">
                 <select id="opt-target" class="select-input" aria-label="选择目标神兽或洞窟主题"></select>

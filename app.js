@@ -309,11 +309,96 @@
       underBest: saveObj.under?.best || 0,
       underGems: saveObj.under?.gems || {},
       underPlates: Object.keys(saveObj.under?.plates || {}),
+      raidsInfo: {
+        doneBoss: saveObj.raids?.doneBoss || {},
+        reroll: saveObj.raids?.reroll || null,
+        pity: saveObj.raids?.pity || {},
+        lastTime: saveObj.raids?.lastTime || null
+      },
+      candyInfo: {
+        type: saveObj.candy?.run?.type || saveObj.candy?.last?.type || null,
+        best: saveObj.candy?.best || 0,
+        played: saveObj.candy?.played || null,
+        inRun: Boolean(saveObj.candy?.run)
+      },
+      blocInfo: {
+        taste: saveObj.bloc?.last?.taste || null,
+        boss: saveObj.bloc?.last?.boss || null,
+        day: saveObj.bloc?.played || null
+      },
       teamMons,
       ownedById,
       dexOwnedSet,
       syncMeta: meta || { source: "file", at: new Date().toISOString() }
     };
+  }
+
+  const dailyBroadcastEl = document.getElementById("daily-broadcast");
+  const regCnMap = { kanto: "关都", johto: "城都", hoenn: "丰缘", sinnoh: "神奥", unova: "合众" };
+  const tasteCnMap = { atk: "Spicy(攻击)", def: "Sour(防御)", spa: "Dry(特攻)", spd: "Bitter(特防)", spe: "Sweet(速度)" };
+
+  function getParisSchedule() {
+    const now = new Date();
+    const parisDay = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Paris", weekday: "short" }).format(now);
+    const parisDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(now);
+    const schedule = {
+      Mon: "普通 (Common)",
+      Tue: "普通 (Common)",
+      Wed: "罕见 (Uncommon)",
+      Thu: "普通 (Common)",
+      Fri: "罕见 (Uncommon)",
+      Sat: "稀有 (Rare)",
+      Sun: "高人气稀有 (Top Rare)"
+    };
+    return { date: parisDate, rarity: schedule[parisDay] || "常规" };
+  }
+
+  function renderDailyBroadcast() {
+    if (!dailyBroadcastEl) return;
+    const paris = getParisSchedule();
+    let raidText = `巴黎 ${paris.date} · 今日排期：<strong>${paris.rarity}</strong>`;
+    let candyHtml = `<span class="broadcast-badge is-candy">糖果塔</span> <span>同步存档后自动识别属性</span> <button type="button" class="broadcast-link" data-candy-jump="electric">查 18 属性阵容</button>`;
+
+    if (importedSave) {
+      const r = importedSave.raidsInfo;
+      const parts = [`今日排期 <strong>${paris.rarity}</strong>`];
+      if (r.reroll?.to) {
+        parts.push(`重随区：${regCnMap[r.reroll.to] || r.reroll.to} (${r.reroll.day || paris.date})`);
+      }
+      const doneEntries = Object.entries(r.doneBoss || {}).sort((a, b) => b[0].localeCompare(a[0]));
+      if (doneEntries.length) {
+        const [k, bossId] = doneEntries[0];
+        const [reg, dt] = k.split("|");
+        parts.push(`最近异色团本：<strong>${regCnMap[reg] || reg} · ${getMonName(bossId)} (#${bossId})</strong> (${dt})`);
+      }
+      const pityList = Object.entries(r.pity || {})
+        .filter(([, v]) => v && v.n > 0)
+        .map(([reg, v]) => `${regCnMap[reg] || reg} ${v.n}/200`);
+      if (pityList.length) {
+        parts.push(`保底：${pityList.join(" / ")}`);
+      }
+      raidText = parts.join(" ｜ ");
+
+      const c = importedSave.candyInfo;
+      const cType = c.type || "electric";
+      const cName = typeNameMap[cType] || cType;
+      const blocText = importedSave.blocInfo?.taste ? ` ｜ 能量方块：${tasteCnMap[importedSave.blocInfo.taste] || importedSave.blocInfo.taste}` : "";
+      candyHtml = `
+        <span class="broadcast-badge is-candy">糖果塔</span>
+        <span>${c.inRun ? "进行中" : "最近记录"}：${typePillHtml(cType)} <strong>${cName}系</strong>（最高 ${c.best} 层${blocText}）</span>
+        <button type="button" class="broadcast-link" data-candy-jump="${cType}">一键看${cName}系 6 人队</button>
+      `;
+    }
+
+    dailyBroadcastEl.innerHTML = `
+      <div class="container broadcast-inner">
+        <div class="broadcast-group">
+          <span class="broadcast-badge">异色团本播报</span>
+          <span>${raidText}</span>
+        </div>
+        <div class="broadcast-group">${candyHtml}</div>
+      </div>
+    `;
   }
 
   function formatSyncSource(src) {
@@ -323,6 +408,7 @@
   }
 
   function renderSaveSummary() {
+    renderDailyBroadcast();
     if (!importedSave) {
       summaryEl.hidden = true;
       summaryEl.innerHTML = "";
@@ -809,10 +895,18 @@
   }
 
   function populateOptTargets() {
-    optTargetEl.innerHTML =
-      activeOptMode === "boss"
-        ? data.bossProfiles.map((b) => `<option value="${b.id}">${b.name}</option>`).join("")
-        : caveThemeTargets.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
+    if (activeOptMode === "boss") {
+      optTargetEl.innerHTML = data.bossProfiles.map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+    } else if (activeOptMode === "cave") {
+      optTargetEl.innerHTML = caveThemeTargets.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
+    } else {
+      optTargetEl.innerHTML = data.types
+        .map((t) => `<option value="${t.id}">糖果塔 · ${t.name}系 (${t.id})</option>`)
+        .join("");
+      if (importedSave?.candyInfo?.type) {
+        optTargetEl.value = importedSave.candyInfo.type;
+      }
+    }
   }
 
   function getCandidateRoster(poolMode) {
@@ -916,7 +1010,7 @@
           </tr>`
         )
         .join("");
-    } else {
+    } else if (activeOptMode === "cave") {
       const theme = caveThemeTargets.find((c) => c.id === optTargetEl.value) || caveThemeTargets[0];
       const foeStats = calcFullStats([95, 95, 95, 95, 95, 85], 100, false, 0, false);
 
@@ -979,8 +1073,83 @@
           </tr>`
         )
         .join("");
+    } else {
+      // Candy Factory (糖果塔): Mono-type opponents Lv.80 -> Lv.100 -> Ranks, rest camp every 5 floors, 6-mon team
+      const ft = optTargetEl.value || "electric";
+      const ftName = typeNameMap[ft] || ft;
+      const foeStats = calcFullStats([95, 100, 95, 100, 95, 90], 100, false, 0, false);
+
+      const scored = candidates.map((mon) => {
+        const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, false);
+        let bestMove = { dmg: 1, eff: 1, label: mon.moves[0][3] };
+        for (const [mt, cat, p, label] of mon.moves) {
+          const r = calcExpectedHit(mon.level, cat === "atk" ? stA[1] : stA[3], p, mon.types, mt, 100, cat === "atk" ? foeStats[2] : foeStats[4], [ft], night);
+          if (r.dmg > bestMove.dmg) bestMove = { ...r, label };
+        }
+        const fPhys = calcExpectedHit(100, foeStats[1], 90, [ft], ft, mon.level, stA[2], mon.types, night).dmg;
+        const fSpec = calcExpectedHit(100, foeStats[3], 90, [ft], ft, mon.level, stA[4], mon.types, night).dmg;
+        const foeDmg = (fPhys + fSpec) / 2;
+        const kills = Math.ceil(foeStats[0] / Math.max(1, bestMove.dmg));
+        const hitsTaken = Math.max(0.15, kills - (stA[5] >= foeStats[5] ? 1 : 0));
+        const loss5Floors = (hitsTaken * foeDmg * 5) / stA[0];
+        const score = Math.round(bestMove.dmg / Math.max(0.12, loss5Floors));
+
+        return {
+          mon,
+          score,
+          hit: Math.round(bestMove.dmg),
+          eff: bestMove.eff,
+          moveLabel: bestMove.label,
+          defMult: typeMultVs(ft, mon.types),
+          loss5Pct: Math.min(999, loss5Floors * 100).toFixed(0)
+        };
+      });
+
+      scored.sort((a, b) => b.score - a.score);
+      const top6 = scored.slice(0, 6);
+
+      optSummaryEl.innerHTML = `糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（每 5 层营地回血，6 人队）：以下按「输出爆发 ÷ 每 5 层掉血比」实时算出最优 6 人冲层队（满 50 层拿满每日 25 颗神奇糖果）。`;
+      optBestTeamEl.innerHTML = top6
+        .map(
+          (item, i) => `
+          <div class="poke-chip">
+            <span class="tag tag-gold">#${i + 1}</span>
+            <span>${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
+            <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
+          </div>`
+        )
+        .join("");
+
+      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>最佳招式 / 克制</th><th>单发期望</th><th>受${ftName}系倍率</th><th>5 层均掉血</th><th>冲层评分</th>`;
+      optTableBodyEl.innerHTML = scored
+        .slice(0, 12)
+        .map(
+          (item, idx) => `
+          <tr>
+            <td class="boss-id">#${idx + 1}</td>
+            <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span></td>
+            <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
+            <td><strong>${item.hit}</strong></td>
+            <td><span class="tag ${item.defMult === 0 ? "tag-teal" : item.defMult < 1 ? "tag-cobalt" : item.defMult > 1 ? "tag-red" : "tag-muted"}">×${item.defMult}</span></td>
+            <td>${item.loss5Pct}%</td>
+            <td><span class="tag ${idx < 6 ? "tag-gold" : "tag-cobalt"}">${item.score}</span></td>
+          </tr>`
+        )
+        .join("");
     }
   }
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-candy-jump]");
+    if (!btn) return;
+    activeOptMode = "candy";
+    syncOptModeButtons();
+    populateOptTargets();
+    optTargetEl.value = btn.dataset.candyJump || "electric";
+    renderOptimizer();
+    switchWorkspace("optimizer");
+  });
+  renderDailyBroadcast();
 
   optModeTabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-opt-mode]");
