@@ -950,10 +950,12 @@
   }
 
   function getTasteById(monId) {
-    const rosterMon = data.optimizerRoster.find((m) => m.id === monId);
+    const rosterMon = (data.optimizerRoster || []).find((m) => m.id === monId);
     if (rosterMon) return getTasteRec(rosterMon.base, rosterMon.moves?.[0]?.[1]);
-    const stMon = data.statsTable.find((m) => m.id === monId);
+    const stMon = (data.baseStatsList || []).find((m) => m.id === monId);
     if (stMon) return getTasteRec([stMon.hp, stMon.atk, stMon.def, stMon.spa, stMon.spd, stMon.spe]);
+    const bossMon = (data.bossProfiles || []).find((m) => m.id === monId);
+    if (bossMon) return getTasteRec(bossMon.base, bossMon.moves?.[0]?.[1]);
     return null;
   }
 
