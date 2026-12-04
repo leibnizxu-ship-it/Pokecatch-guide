@@ -1058,54 +1058,71 @@
       const useStatusModel = Boolean(optStatusEl ? optStatusEl.checked : true);
       const bossImmunePoison = boss.types.includes("steel") || boss.types.includes("poison");
       const bossImmuneBurn = boss.types.includes("fire");
+      const bossImmunePara = boss.types.includes("electric");
       const bossIsSpecial = boss.base[3] >= boss.base[1];
+      const eliteStatusCap = Math.max(0.35, 0.75 - eliteTier * 0.06);
+
+      const CC_ROLES = {
+        "败露球菇": "sleep", "妙蛙花": "sleep", "罗丝雷朵": "sleep",
+        "自爆磁怪": "para", "捷克罗姆": "para", "雷公": "para", "闪电鸟": "para",
+        "耿鬼": "confuse", "双弹瓦斯": "confuse"
+      };
+      function moveAcc(pow, type) {
+        if (pow >= 100) return type === "rock" || type === "fighting" || type === "ice" || type === "electric" ? 0.80 : 0.90;
+        if (pow >= 95) return type === "rock" ? 0.85 : 0.95;
+        return 1.00;
+      }
 
       const scored = candidates.map((mon) => {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true);
-        let bestMove = { dmg: 0, eff: 1, label: "-", cat: mon.moves[0]?.[1] || "atk" };
+        let bestMove = { dmg: 0, effDmg: 0, eff: 1, label: "-", cat: mon.moves[0]?.[1] || "atk", acc: 0.95 };
         for (const [mt, cat, p, label] of mon.moves) {
           const atkVal = (cat === "atk" ? stA[1] : stA[3]) * tasteMult;
           const r = calcExpectedHit(mon.level, atkVal, p, mon.types, mt, 100, cat === "atk" ? bossStats[2] : bossStats[4], boss.types, night);
-          if (r.dmg > bestMove.dmg) bestMove = { ...r, label, cat };
+          const acc = moveAcc(p, mt);
+          const effAcc = 1 / (2 - acc); // Exact Markov steady-state hit rate with consecutive-miss pity
+          const effDmg = r.dmg * effAcc;
+          if (effDmg > bestMove.effDmg) bestMove = { ...r, effDmg, label, cat, acc };
         }
-        const bossMoveDmgs = boss.moves.map(([mt, cat, p]) =>
-          calcExpectedHit(100, cat === "atk" ? bossStats[1] : bossStats[3], p, boss.types, mt, mon.level, cat === "atk" ? stA[2] : stA[4], mon.types, night).dmg
-        );
+        const bossMoveDmgs = boss.moves.map(([mt, cat, p]) => {
+          const d = calcExpectedHit(100, cat === "atk" ? bossStats[1] : bossStats[3], p, boss.types, mt, mon.level, cat === "atk" ? stA[2] : stA[4], mon.types, night).dmg;
+          return d * (1 / (2 - moveAcc(p, mt)));
+        });
         const bossMaxDmg = Math.max(1, ...bossMoveDmgs);
         const bossAvgDmg = bossMoveDmgs.reduce((s, x) => s + x, 0) / Math.max(1, bossMoveDmgs.length);
         const effBossHit = bossMaxDmg * 0.55 + bossAvgDmg * 0.45;
-        // Calibrated across Base Kyurem (20,501 HP) & White Kyurem (26,017 HP) 6v1 live logs:
-        // counter ~0.05x, single-target normal ~0.28x (1/6 target share -> 0.18/round), full-power AoE ~0.55x (0.22/round)
         const counterDmg = Math.max(1, Math.round(effBossHit * 0.05));
-        const normalBossDmg = Math.max(1, Math.round(effBossHit * 0.28));
-        const ultBossDmg = Math.max(1, Math.round(effBossHit * 0.55));
-        const avgCycleTaken = counterDmg + normalBossDmg * 0.18 + ultBossDmg * 0.22;
+        const normalBossDmg = Math.max(1, Math.round(effBossHit * 0.38));
+        const ultBossDmg = Math.max(1, Math.round(effBossHit * 0.70));
+        const avgCycleTaken = counterDmg + normalBossDmg * 0.18 + ultBossDmg * 0.25;
         const survTurns = stA[0] / Math.max(1, avgCycleTaken);
         const effTurns = Math.min(FIGHT_ROUNDS, Math.max(1, survTurns + (stA[5] >= bossStats[5] ? 0.5 : -0.25)));
         const predTaken = Math.round(avgCycleTaken * Math.min(FIGHT_ROUNDS, survTurns));
         const willKO = survTurns < FIGHT_ROUNDS;
         const tasteRec = getTasteRec(mon.base, bestMove.cat);
-        const directDmg = Math.round(bestMove.dmg * effTurns);
+        const directDmg = Math.round(bestMove.effDmg * effTurns);
 
-        // Status move DoT & -25% offense debuff value (calibrated across 2 live Muk vs White Kyurem reports: 8,039 & 4,622)
+        // Status move DoT + CC free-turn value + Elite resistance scaling
         const monStatus = mon.status || (mon.types.includes("poison") ? "poison" : mon.types.includes("fire") ? "burn" : null);
+        const monCC = CC_ROLES[mon.name] || null;
         let activeStatus = null;
         let statusDot = 0;
         let statusLabel = "";
         let debuffBonus = 0;
         if (useStatusModel && monStatus === "poison" && !bossImmunePoison) {
           activeStatus = "poison";
-          // Average Poison DoT ~17% of Boss HP (11%-22% depending on landing turn) + team-wide Boss SpA -25%
-          statusDot = Math.round(bossEstHp * 0.17 * Math.min(1, survTurns / FIGHT_ROUNDS));
+          statusDot = Math.round(bossEstHp * 0.17 * (eliteStatusCap / 0.75) * Math.min(1, survTurns / FIGHT_ROUNDS));
           statusLabel = "中毒 · 全队受特攻-25%";
           debuffBonus = bossIsSpecial ? 800 : 150;
         } else if (useStatusModel && monStatus === "burn" && !bossImmuneBurn) {
           activeStatus = "burn";
-          // Average Burn DoT ~11% of Boss HP + team-wide Boss Atk -25%
-          statusDot = Math.round(bossEstHp * 0.11 * Math.min(1, survTurns / FIGHT_ROUNDS));
+          statusDot = Math.round(bossEstHp * 0.11 * (eliteStatusCap / 0.75) * Math.min(1, survTurns / FIGHT_ROUNDS));
           statusLabel = "灼烧 · 全队受物攻-25%";
           debuffBonus = !bossIsSpecial ? 800 : 150;
         }
+        if (useStatusModel && monCC === "sleep") debuffBonus += 500;
+        else if (useStatusModel && monCC === "confuse") debuffBonus += 350;
+        else if (useStatusModel && monCC === "para" && !bossImmunePara) debuffBonus += 300;
 
         return {
           mon,
@@ -1114,10 +1131,13 @@
           directDmg,
           statusDot,
           activeStatus,
+          monCC,
           statusLabel,
           statusScore: directDmg + statusDot + debuffBonus,
           totalDmg: directDmg,
-          hit: Math.round(bestMove.dmg),
+          hit: Math.round(bestMove.effDmg),
+          bestCat: bestMove.cat,
+          bestAcc: bestMove.acc,
           takenStr: `${counterDmg} / ${normalBossDmg} / ${ultBossDmg}`,
           predTaken,
           willKO,
@@ -1141,7 +1161,6 @@
         const statusCandidates = scored
           .filter((x) => x.statusDot > 0)
           .sort((a, b) => b.statusScore - a.statusScore);
-        // Only spend a slot on a status enabler if its combined direct+DoT beats the 6th pure DPS mon
         const pureSorted = [...scored].sort((a, b) => b.directDmg - a.directDmg);
         const sixthPure = pureSorted[Math.min(5, pureSorted.length - 1)]?.directDmg || 0;
         for (const cand of statusCandidates) {
@@ -1158,8 +1177,6 @@
         }
       }
 
-      // If picked status debuffs the Boss's primary offense (Poison vs Special / Burn vs Physical),
-      // apply observed ~-22% team-wide Boss damage reduction (verified: 4,102 -> 3,016 total taken, -26.5%)
       const teamDebuffActive =
         statusPicked &&
         ((statusPicked.activeStatus === "poison" && bossIsSpecial) ||
@@ -1188,10 +1205,10 @@
         if (top6.length >= 6) break;
       }
 
-      // Sort display order by initial estimate, then run real turn-by-turn 6v1 simulation (100 runs)
-      // so in-battle turn count, mid-fight KOs, DoT ticks, and win rate emerge dynamically from the actual 6-mon squad!
       top6.sort((a, b) => b.totalDmg - a.totalDmg);
 
+      // v2 Full-Mechanics Turn-by-Turn 6v1 Simulator (100 runs):
+      // Includes real move accuracy + pity, Hard CC free turns, Boss-to-player debuffs & immunity, and Elite status resistance!
       function simulateSquad(squadItems, runs) {
         let seed = (boss.id * 9301 + eliteTier * 49297 + runs * 233 + Math.round(tasteMult * 100)) >>> 0;
         const rand = () => {
@@ -1199,9 +1216,11 @@
           return seed / 4294967296;
         };
         const units = squadItems.map((it) => {
-          const bestRawHit = it.hit / 0.91;
+          const bestRawHit = it.hit / (0.91 * (1 / (2 - it.bestAcc)));
           const bossMoves = boss.moves.map(([mt, cat, p]) => ({
+            mt,
             cat,
+            acc: moveAcc(p, mt),
             dmg:
               calcExpectedHit(
                 100,
@@ -1217,9 +1236,13 @@
           }));
           return {
             it,
+            types: it.mon.types,
             maxHp: it.stA[0],
             bestRawHit,
+            bestCat: it.bestCat,
+            bestAcc: it.bestAcc,
             bossMoves,
+            cc: useStatusModel ? it.monCC : null,
             isStatusUnit: it === statusPicked && Boolean(it.activeStatus)
           };
         });
@@ -1227,18 +1250,35 @@
         let wins = 0;
         let sumTurns = 0;
         let sumKOs = 0;
+        let sumFreeTurns = 0;
+        let sumPlayerDebuffs = 0;
         const sumDealt = new Array(units.length).fill(0);
         const sumTaken = new Array(units.length).fill(0);
         const sumSurv = new Array(units.length).fill(0);
         const sumTurnsAlive = new Array(units.length).fill(0);
+
+        function tryInflictOnPlayer(u, idx, mv, pStatus, pSkip) {
+          if (pStatus[idx] || mv.dmg <= 0) return;
+          if (mv.mt === "fire" && !u.types.includes("fire") && rand() < 0.16) { pStatus[idx] = "burn"; sumPlayerDebuffs++; }
+          else if (mv.mt === "electric" && !u.types.includes("electric") && !u.types.includes("ground") && rand() < 0.16) { pStatus[idx] = "para"; sumPlayerDebuffs++; }
+          else if (mv.mt === "ice" && !u.types.includes("ice") && rand() < 0.10) { pStatus[idx] = "freeze"; pSkip[idx] = 1; sumPlayerDebuffs++; }
+          else if (mv.mt === "poison" && !u.types.includes("poison") && !u.types.includes("steel") && rand() < 0.18) { pStatus[idx] = "poison"; sumPlayerDebuffs++; }
+          else if (boss.id === 491 && rand() < 0.22) { pStatus[idx] = "sleep"; pSkip[idx] = 2; sumPlayerDebuffs++; }
+        }
 
         for (let r = 0; r < runs; r++) {
           let bossHp = bossEstHp;
           let bossStatus = null;
           let statusOwner = -1;
           let aoeCharge = 0;
+          let sleepLeft = 0;
+          let sleepCount = 0;
+          let confused = 0;
+          let bossMissedPrev = false;
           const hps = units.map((u) => u.maxHp);
           const missedPrev = units.map(() => false);
+          const pStatus = units.map(() => null);
+          const pSkip = units.map(() => 0);
           let turn = 0;
 
           while (bossHp > 0 && turn < 30) {
@@ -1251,16 +1291,35 @@
               if (bossHp <= 0) break;
               sumTurnsAlive[i]++;
               const u = units[i];
-              // Status enabler tries to apply Poison/Burn until landed (75% Boss cap)
-              if (u.isStatusUnit && !bossStatus && rand() < 0.55) {
-                if (rand() < 0.75) {
+              if (pSkip[i] > 0) { pSkip[i]--; continue; }
+              if (pStatus[i] === "para" && rand() < 0.25) continue;
+
+              const canSleep = u.cc === "sleep" && sleepLeft <= 0 && sleepCount < 2;
+              const canConf = u.cc === "confuse" && confused <= 0;
+              const canPara = u.cc === "para" && !bossImmunePara && !bossStatus;
+
+              if (canSleep && rand() < 0.35) {
+                if (rand() < Math.max(0.25, eliteStatusCap - sleepCount * 0.22)) {
+                  sleepLeft = rand() < 0.55 ? 2 : 1;
+                  sleepCount++;
+                }
+              } else if (canConf && rand() < 0.25) {
+                if (rand() < eliteStatusCap) confused = 3;
+              } else if (u.isStatusUnit && !bossStatus && rand() < 0.55) {
+                if (rand() < eliteStatusCap) {
                   bossStatus = u.it.activeStatus;
                   statusOwner = i;
                 }
+              } else if (canPara && rand() < 0.30) {
+                if (rand() < eliteStatusCap) bossStatus = "para";
               } else {
-                if (missedPrev[i] || rand() < 0.92) {
+                if (missedPrev[i] || rand() < u.bestAcc) {
                   missedPrev[i] = false;
-                  const d = Math.round(u.bestRawHit * (0.82 + rand() * 0.18));
+                  let dmgMult = 1.0;
+                  if (sleepLeft > 0 && u.bestCat === "atk") dmgMult *= 1.33;
+                  if (pStatus[i] === "burn" && u.bestCat === "atk") dmgMult *= 0.75;
+                  if (pStatus[i] === "poison" && u.bestCat === "spa") dmgMult *= 0.75;
+                  const d = Math.round(u.bestRawHit * dmgMult * (0.82 + rand() * 0.18));
                   const dealt = Math.min(bossHp, d);
                   bossHp -= dealt;
                   sumDealt[i] += dealt;
@@ -1268,10 +1327,11 @@
                   missedPrev[i] = true;
                 }
               }
-              if (bossHp > 0) {
+              if (bossHp > 0 && sleepLeft <= 0) {
                 const mv = u.bossMoves[Math.floor(rand() * u.bossMoves.length)];
                 const debuff = (bossStatus === "poison" && mv.cat === "spa") || (bossStatus === "burn" && mv.cat === "atk") ? 0.75 : 1.0;
-                const cd = Math.max(1, Math.round(mv.dmg * 0.05 * debuff * (0.82 + rand() * 0.18)));
+                const pDefDeb = (pStatus[i] === "sleep" && mv.cat === "atk") || (pStatus[i] === "freeze" && mv.cat === "spa") ? 1.33 : 1.0;
+                const cd = Math.max(1, Math.round(mv.dmg * 0.05 * debuff * pDefDeb * (0.82 + rand() * 0.18)));
                 hps[i] -= cd;
                 sumTaken[i] += cd;
               }
@@ -1281,32 +1341,58 @@
             const aliveAfter = [];
             for (let i = 0; i < units.length; i++) if (hps[i] > 0) aliveAfter.push(i);
             if (!aliveAfter.length) break;
-            aoeCharge++;
-            if (aoeCharge >= 3 || rand() < 0.12) {
-              aoeCharge = 0;
-              for (const i of aliveAfter) {
-                const u = units[i];
+
+            let bossSkipped = false;
+            if (sleepLeft > 0) { sleepLeft--; bossSkipped = true; sumFreeTurns++; }
+            else if (confused > 0) { confused--; if (rand() < 0.33) { bossSkipped = true; sumFreeTurns++; } }
+            else if (bossStatus === "para" && rand() < 0.25) { bossSkipped = true; sumFreeTurns++; }
+
+            if (!bossSkipped) {
+              aoeCharge++;
+              if (aoeCharge >= 3 || rand() < 0.12) {
+                aoeCharge = 0;
+                for (const i of aliveAfter) {
+                  const u = units[i];
+                  const mv = u.bossMoves[Math.floor(rand() * u.bossMoves.length)];
+                  if (!bossMissedPrev && rand() > mv.acc) { bossMissedPrev = true; continue; }
+                  bossMissedPrev = false;
+                  const debuff = (bossStatus === "poison" && mv.cat === "spa") || (bossStatus === "burn" && mv.cat === "atk") ? 0.75 : 1.0;
+                  const pDefDeb = (pStatus[i] === "sleep" && mv.cat === "atk") || (pStatus[i] === "freeze" && mv.cat === "spa") ? 1.33 : 1.0;
+                  const ud = Math.max(1, Math.round(mv.dmg * 0.70 * debuff * pDefDeb * (0.82 + rand() * 0.18)));
+                  hps[i] -= ud;
+                  sumTaken[i] += ud;
+                  tryInflictOnPlayer(u, i, mv, pStatus, pSkip);
+                }
+              } else {
+                const t = aliveAfter[Math.floor(rand() * aliveAfter.length)];
+                const u = units[t];
                 const mv = u.bossMoves[Math.floor(rand() * u.bossMoves.length)];
-                const debuff = (bossStatus === "poison" && mv.cat === "spa") || (bossStatus === "burn" && mv.cat === "atk") ? 0.75 : 1.0;
-                const ud = Math.max(1, Math.round(mv.dmg * 0.70 * debuff * (0.82 + rand() * 0.18)));
-                hps[i] -= ud;
-                sumTaken[i] += ud;
+                if (bossMissedPrev || rand() < mv.acc) {
+                  bossMissedPrev = false;
+                  const debuff = (bossStatus === "poison" && mv.cat === "spa") || (bossStatus === "burn" && mv.cat === "atk") ? 0.75 : 1.0;
+                  const pDefDeb = (pStatus[t] === "sleep" && mv.cat === "atk") || (pStatus[t] === "freeze" && mv.cat === "spa") ? 1.33 : 1.0;
+                  const nd = Math.max(1, Math.round(mv.dmg * 0.38 * debuff * pDefDeb * (0.82 + rand() * 0.18)));
+                  hps[t] -= nd;
+                  sumTaken[t] += nd;
+                  tryInflictOnPlayer(u, t, mv, pStatus, pSkip);
+                } else {
+                  bossMissedPrev = true;
+                }
               }
-            } else {
-              const t = aliveAfter[Math.floor(rand() * aliveAfter.length)];
-              const u = units[t];
-              const mv = u.bossMoves[Math.floor(rand() * u.bossMoves.length)];
-              const debuff = (bossStatus === "poison" && mv.cat === "spa") || (bossStatus === "burn" && mv.cat === "atk") ? 0.75 : 1.0;
-              const nd = Math.max(1, Math.round(mv.dmg * 0.38 * debuff * (0.82 + rand() * 0.18)));
-              hps[t] -= nd;
-              sumTaken[t] += nd;
             }
 
-            if (bossStatus && bossHp > 0) {
+            if ((bossStatus === "poison" || bossStatus === "burn") && bossHp > 0) {
               const dotPct = bossStatus === "poison" ? 0.015 : 0.010;
               const dot = Math.min(bossHp, Math.round(bossEstHp * dotPct));
               bossHp -= dot;
               if (statusOwner >= 0) sumDealt[statusOwner] += dot;
+            }
+            for (const i of aliveAfter) {
+              if (hps[i] > 0 && (pStatus[i] === "burn" || pStatus[i] === "poison")) {
+                const pdot = Math.round(units[i].maxHp * 0.05);
+                hps[i] -= pdot;
+                sumTaken[i] += pdot;
+              }
             }
           }
 
@@ -1323,6 +1409,8 @@
         const avgTurns = sumTurns / runs;
         const winRate = (wins / runs) * 100;
         const avgKOs = sumKOs / runs;
+        const avgFreeTurns = sumFreeTurns / runs;
+        const avgPlayerDebuffs = sumPlayerDebuffs / runs;
         units.forEach((u, i) => {
           u.it.simDealt = Math.round(sumDealt[i] / runs);
           u.it.simTaken = Math.round(sumTaken[i] / runs);
@@ -1330,10 +1418,10 @@
           u.it.simTurns = (sumTurnsAlive[i] / runs).toFixed(1);
           u.it.totalDmg = u.it.simDealt;
         });
-        return { avgTurns, winRate, avgKOs, runs };
+        return { avgTurns, winRate, avgKOs, avgFreeTurns, avgPlayerDebuffs, runs };
       }
 
-      const sim = top6.length ? simulateSquad(top6, 100) : { avgTurns: FIGHT_ROUNDS, winRate: 0, avgKOs: 6, runs: 100 };
+      const sim = top6.length ? simulateSquad(top6, 100) : { avgTurns: FIGHT_ROUNDS, winRate: 0, avgKOs: 6, avgFreeTurns: 0, avgPlayerDebuffs: 0, runs: 100 };
       const realRounds = Math.max(1, Math.round(sim.avgTurns));
 
       // Re-evaluate bench candidates (#7-#14) against the actual simulated battle turn count
@@ -1367,7 +1455,10 @@
           ? " · Boss 免疫毒/烧"
           : "";
 
-      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong> · <strong>${eliteLabels[eliteTier]}</strong>（全属性/HP <code>×${eliteMult.toFixed(2)}</code>，预估 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · <strong>限 1 传说</strong>" : ""}${tasteTagLabel}${statusNote}）：逐回合动态模拟 <strong>均 ${sim.avgTurns.toFixed(1)} 回合</strong> ${verdictHtml}`;
+      const ccDiag = sim.avgFreeTurns >= 0.2 ? ` · 控场白嫖 <strong>+${sim.avgFreeTurns.toFixed(1)}</strong> 无风险轮` : "";
+      const debuffDiag = sim.avgPlayerDebuffs >= 0.2 ? ` · 全队均受Boss异常 ${sim.avgPlayerDebuffs.toFixed(1)} 次` : "";
+
+      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong> · <strong>${eliteLabels[eliteTier]}</strong>（全属性/HP <code>×${eliteMult.toFixed(2)}</code>，预估 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · <strong>限 1 传说</strong>" : ""}${tasteTagLabel}${statusNote}）：逐回合全机制模拟 <strong>均 ${sim.avgTurns.toFixed(1)} 回合</strong>${ccDiag}${debuffDiag} ${verdictHtml}`;
       optBestTeamEl.innerHTML = top6
         .map(
           (item, i) => `

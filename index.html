@@ -551,12 +551,12 @@
                   </ul>
                 </article>
                 <article class="mech-card">
-                  <h3>神兽 6v1 承伤与异常限制</h3>
+                  <h3>神兽 6v1 承伤、控场与双向异常</h3>
                   <ul>
-                    <li><strong>6v1 承伤三档压缩</strong>：在 1v1 伤害基础上乘以动作系数——<strong>反击 ≈ ×0.06</strong>（个位数）、<strong>普攻 ≈ ×0.30</strong>（约 50）、<strong>释放全力 ≈ ×0.65</strong>（约 100）。</li>
-                    <li><strong>实机 13 回合封顶模型</strong>：普通神兽血量约 20,500（约 13 回合结束）；单宠每回合承伤 ≈ <code>反击×1 + 普攻×0.45 + 全力×0.40</code>。</li>
-                    <li><strong>精英 I–V 倍率与限制</strong>：每升 1 阶精英，神兽 HP 与全五维同步 <code>×1.15^阶</code>（精英 V 达 <code>×2.01</code> / 约 41,200 HP），且强制<strong>限 1 传说</strong>，精英 IV–V 需主力高阶宝石（R4–R5）+ 口味。</li>
-                    <li>烧伤 -25% 攻、中毒 -25% 特攻、睡眠 -25% 防、冰冻 -25% 特防、麻痹速度 ÷4；Boss 异常命中上限 75%。</li>
+                    <li><strong>6v1 承伤三档 + 30 回合上限</strong>：反击 <code>≈×0.05</code>、普攻 <code>≈×0.38</code>（1/6 单体分摊）、全力 AOE <code>≈×0.70</code>（每 3 回合）；神兽 HP 约 <code>满级HP × 28.6 × 1.15^精英阶</code>，精英 I–V 强制<strong>限 1 传说</strong>。</li>
+                    <li><strong>招式命中与连失误保底</strong>：高威力招式按真实命中（80%–100%）计算，连失误保底必中稳态命中率为 <code>1 / (2 − p)</code>（如 80% 招式稳态 83.3%）。</li>
+                    <li><strong>控场白嫖轮次 &amp; 精英递增抗性</strong>：睡眠/冰冻跳过 1–2 轮（无反击/AOE，且分别降防/特防 -25%）、混乱 33% 跳轮、麻痹 25% 跳轮且速度 ÷4；精英阶越高，Boss 异常命中上限越低且递增抗性。</li>
+                    <li><strong>Boss 对玩家反向异常与属性免疫</strong>：火招灼烧（玩家物攻 -25% + 每回 5%HP，<strong>火系免疫</strong>）、电招麻痹（25% 丢回合，<strong>电/地免疫</strong>）、冰招冰冻（<strong>冰系免疫</strong>）、毒招中毒（特攻 -25%，<strong>毒/钢免疫</strong>）。</li>
                   </ul>
                 </article>
               </div>
@@ -685,10 +685,10 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261204o"></script>
-    <script src="dex-data.js?v=20261204o"></script>
-    <script src="secrets-data.js?v=20261204o"></script>
-    <script src="elite-teams-data.js?v=20261204o"></script>
-    <script src="app.js?v=20261204o"></script>
+    <script src="data.js?v=20261204p"></script>
+    <script src="dex-data.js?v=20261204p"></script>
+    <script src="secrets-data.js?v=20261204p"></script>
+    <script src="elite-teams-data.js?v=20261204p"></script>
+    <script src="app.js?v=20261204p"></script>
   </body>
 </html>
