@@ -1044,10 +1044,11 @@
       const eliteTier = Math.min(5, Math.max(0, Number(optBossTierEl?.value || 0)));
       const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V"];
       const eliteMult = Math.pow(1.15, eliteTier);
-      const bossEstHp = Math.round(20500 * eliteMult);
-      // Elite I-V scales Boss HP & all stats by 1.15^tier (verified on Zapdos: 20,619 -> 23,676 -> 27,231 -> 31,355 -> 36,047 -> 41,451)
+      // Elite I-V scales Boss HP & all stats by 1.15^tier; Boss HP scales with its own base HP (~28.6x Lv.100 HP)
+      // Verified: Zapdos Normal 20,735 (real 20,619), Zapdos Elite V 41,699 (real 41,451), White Kyurem Normal 25,740 (real 26,017)
       const bossStats = calcFullStats(boss.base, 100, false, eliteTier, true);
-      const FIGHT_ROUNDS = [13, 15, 17, 20, 25, 30][eliteTier] || 13;
+      const bossEstHp = Math.round(bossStats[0] * 28.6);
+      const FIGHT_ROUNDS = Math.min(32, Math.max(11, Math.round(13.5 * (bossEstHp / 20500))));
 
       const scored = candidates.map((mon) => {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true);
@@ -1057,17 +1058,18 @@
           const r = calcExpectedHit(mon.level, atkVal, p, mon.types, mt, 100, cat === "atk" ? bossStats[2] : bossStats[4], boss.types, night);
           if (r.dmg > bestMove.dmg) bestMove = { ...r, label, cat };
         }
-        let bossBestDmg = 1;
-        for (const [mt, cat, p] of boss.moves) {
-          const r = calcExpectedHit(100, cat === "atk" ? bossStats[1] : bossStats[3], p, boss.types, mt, mon.level, cat === "atk" ? stA[2] : stA[4], mon.types, night);
-          if (r.dmg > bossBestDmg) bossBestDmg = r.dmg;
-        }
-        // 6v1 Boss damage scaling calibrated from live logs:
-        // counter ~0.06x, normal ~0.30x (0.45 share/round), full-power AoE ~0.65x (0.40/round)
-        const counterDmg = Math.max(1, Math.round(bossBestDmg * 0.06));
-        const normalBossDmg = Math.max(1, Math.round(bossBestDmg * 0.30));
-        const ultBossDmg = Math.max(1, Math.round(bossBestDmg * 0.65));
-        const avgCycleTaken = counterDmg + normalBossDmg * 0.45 + ultBossDmg * 0.40;
+        const bossMoveDmgs = boss.moves.map(([mt, cat, p]) =>
+          calcExpectedHit(100, cat === "atk" ? bossStats[1] : bossStats[3], p, boss.types, mt, mon.level, cat === "atk" ? stA[2] : stA[4], mon.types, night).dmg
+        );
+        const bossMaxDmg = Math.max(1, ...bossMoveDmgs);
+        const bossAvgDmg = bossMoveDmgs.reduce((s, x) => s + x, 0) / Math.max(1, bossMoveDmgs.length);
+        const effBossHit = bossMaxDmg * 0.55 + bossAvgDmg * 0.45;
+        // Calibrated across Base Kyurem (20,501 HP) & White Kyurem (26,017 HP) 6v1 live logs:
+        // counter ~0.05x, single-target normal ~0.28x (1/6 target share -> 0.18/round), full-power AoE ~0.55x (0.22/round)
+        const counterDmg = Math.max(1, Math.round(effBossHit * 0.05));
+        const normalBossDmg = Math.max(1, Math.round(effBossHit * 0.28));
+        const ultBossDmg = Math.max(1, Math.round(effBossHit * 0.55));
+        const avgCycleTaken = counterDmg + normalBossDmg * 0.18 + ultBossDmg * 0.22;
         const survTurns = stA[0] / Math.max(1, avgCycleTaken);
         const effTurns = Math.min(FIGHT_ROUNDS, Math.max(1, survTurns + (stA[5] >= bossStats[5] ? 0.5 : -0.25)));
         const predTaken = Math.round(avgCycleTaken * Math.min(FIGHT_ROUNDS, survTurns));
