@@ -853,13 +853,18 @@
           const r = calcExpectedHit(100, cat === "atk" ? bossStats[1] : bossStats[3], p, boss.types, mt, mon.level, cat === "atk" ? stA[2] : stA[4], mon.types, night);
           if (r.dmg > bossBestDmg) bossBestDmg = r.dmg;
         }
-        const survTurns = stA[0] / Math.max(1, bossBestDmg);
+        // 6v1 Boss damage scaling calibrated from live logs: counter ~0.06x, normal ~0.30x, full-power AoE ~0.65x
+        const counterDmg = Math.max(1, Math.round(bossBestDmg * 0.06));
+        const normalBossDmg = Math.max(1, Math.round(bossBestDmg * 0.30));
+        const ultBossDmg = Math.max(1, Math.round(bossBestDmg * 0.65));
+        const avgCycleTaken = counterDmg + normalBossDmg * 0.35 + ultBossDmg * 0.25;
+        const survTurns = stA[0] / Math.max(1, avgCycleTaken);
         const effTurns = Math.max(0.5, survTurns + (stA[5] >= bossStats[5] ? 0.5 : -0.25));
         return {
           mon,
           totalDmg: Math.round(bestMove.dmg * effTurns),
           hit: Math.round(bestMove.dmg),
-          taken: Math.round(bossBestDmg),
+          takenStr: `${counterDmg} / ${normalBossDmg} / ${ultBossDmg}`,
           survTurns: survTurns.toFixed(1),
           moveLabel: bestMove.label,
           eff: bestMove.eff
@@ -870,7 +875,7 @@
       const top6 = scored.slice(0, 6);
       const totalTeamDmg = top6.reduce((acc, x) => acc + x.totalDmg, 0);
 
-      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong>：以下 6 人队按「倒下前理论总输出」实时算出，6 宠合计理论输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong>。`;
+      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong>（6v1 神兽战实机校准：反击 <code>×0.06</code>、普攻 <code>×0.30</code>、释放全力 <code>×0.65</code>）：6 宠合计理论输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong>。`;
       optBestTeamEl.innerHTML = top6
         .map(
           (item, i) => `
@@ -882,7 +887,7 @@
         )
         .join("");
 
-      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>每回合承伤</th><th>生存回合</th><th>倒下前总输出</th>`;
+      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>预估站场</th><th>倒下前总输出</th>`;
       optTableBodyEl.innerHTML = scored
         .slice(0, 12)
         .map(
@@ -892,8 +897,8 @@
             <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span></td>
             <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
             <td><strong>${item.hit}</strong></td>
-            <td>${item.taken}</td>
-            <td>${item.survTurns} 回合</td>
+            <td class="stat-bar-inline">${item.takenStr}</td>
+            <td>${item.survTurns} 轮</td>
             <td><span class="tag ${idx < 6 ? "tag-gold" : "tag-cobalt"}">${item.totalDmg.toLocaleString("zh-CN")}</span></td>
           </tr>`
         )
