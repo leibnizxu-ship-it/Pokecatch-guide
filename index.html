@@ -20,7 +20,8 @@
         <nav class="nav-links" aria-label="主导航">
           <a class="nav-link" href="#save-importer">存档导入</a>
           <a class="nav-link" href="#type-chart">属性克制</a>
-          <a class="nav-link" href="#stats-mechanics">种族值机制</a>
+          <a class="nav-link" href="#stats-mechanics">伤害公式</a>
+          <a class="nav-link" href="#team-optimizer">公式配队</a>
           <a class="nav-link" href="#main-story">主线推图</a>
           <a class="nav-link" href="#cave">地下洞窟</a>
           <a class="nav-link" href="#gems">宝石升阶</a>
@@ -325,6 +326,53 @@
                   </tr>
                 </thead>
                 <tbody id="stats-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2.5: Formula-Driven Optimal Team Solver -->
+      <section id="team-optimizer" class="guide-section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">02.5 · Formula Team Optimizer</p>
+              <h2>公式求解最优阵容（神兽挑战 6 人队 &amp; 地下洞窟 3 人队）</h2>
+              <p class="section-note">
+                不依赖静态配图——直接用实机反推的<strong>面板公式（HP 膨胀 + 五维）</strong>、<strong>18 属性攻防克制</strong>、<strong>STAB ×1.5</strong> 与<strong>换血生存模型</strong>，对 60 只核心宝可梦实时演算。导入存档后还可切换「仅从我的仓库求解」，直接按你真实的等级与闪光加成算出当下最强配队！
+              </p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="toolbar">
+              <div id="opt-mode-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="配队求解场景">
+                <button type="button" class="tab-btn is-active" data-opt-mode="boss">神兽挑战 · 最优 6 人队</button>
+                <button type="button" class="tab-btn" data-opt-mode="cave">地下洞窟 · 最优 3 人队</button>
+              </div>
+              <div class="filter-row">
+                <select id="opt-target" class="select-input" aria-label="选择目标神兽或洞窟主题"></select>
+                <select id="opt-pool" class="select-input" aria-label="候选池范围">
+                  <option value="all">全图鉴理论最优</option>
+                  <option value="nonleg">排除传说（平民/精英限制）</option>
+                  <option value="save">仅从我的存档仓库求解（带真实等级/闪光）</option>
+                </select>
+                <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.86rem; cursor: pointer;">
+                  <input id="opt-night" type="checkbox" /> 夜晚 (幽灵/恶 ×1.1)
+                </label>
+              </div>
+            </div>
+
+            <div id="opt-summary" class="region-summary"></div>
+            <div id="opt-best-team" class="save-team-grid" style="margin-bottom: 16px;"></div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr id="opt-table-head"></tr>
+                </thead>
+                <tbody id="opt-table-body"></tbody>
               </table>
             </div>
           </div>

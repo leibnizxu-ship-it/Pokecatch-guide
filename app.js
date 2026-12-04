@@ -209,6 +209,7 @@
     if (rerenderLists) {
       renderCaveDetail();
       renderStatsTable();
+      renderOptimizer();
       renderGemRankUp();
       renderBossTable();
     }
@@ -245,6 +246,7 @@
     renderSaveSummary();
     renderCaveDetail();
     renderStatsTable();
+    renderOptimizer();
     renderGemRankUp();
     renderBossTable();
   });
@@ -485,6 +487,290 @@
     if (el) el.addEventListener("change", renderDamageCalculator);
   }
   renderDamageCalculator();
+
+  // 3c. Formula-Driven Optimal Team Solver (Boss 6-Mon & Underground 3-Mon)
+  const optModeTabsEl = document.getElementById("opt-mode-tabs");
+  const optTargetEl = document.getElementById("opt-target");
+  const optPoolEl = document.getElementById("opt-pool");
+  const optNightEl = document.getElementById("opt-night");
+  const optSummaryEl = document.getElementById("opt-summary");
+  const optBestTeamEl = document.getElementById("opt-best-team");
+  const optTableHeadEl = document.getElementById("opt-table-head");
+  const optTableBodyEl = document.getElementById("opt-table-body");
+
+  const typeNameMap = Object.fromEntries(data.types.map((t) => [t.id, t.name]));
+  const caveThemeTargets = [
+    { id: "flooded", name: "水淹 Flooded (敌方: 水/草/电)", enemyTypes: ["water", "grass", "electric"] },
+    { id: "volcanic", name: "火山 Volcanic (敌方: 火/岩/地)", enemyTypes: ["fire", "rock", "ground"] },
+    { id: "crystal", name: "水晶 Crystal (敌方: 冰/超/钢)", enemyTypes: ["ice", "psychic", "steel"] },
+    { id: "shadowy", name: "幽暗 Shadowy (敌方: 幽/恶/毒)", enemyTypes: ["ghost", "dark", "poison"] },
+    { id: "ancient", name: "古迹 Ancient (敌方: 龙/格斗)", enemyTypes: ["dragon", "fighting"] },
+    { id: "tunnels", name: "隧道 Tunnels (敌方: 一般/虫/飞)", enemyTypes: ["normal", "bug", "flying"] }
+  ];
+
+  let activeOptMode = "boss";
+
+  function typeMultVs(atkType, defTypes) {
+    return defTypes.reduce((acc, dt) => acc * getMult(atkType, dt), 1);
+  }
+
+  function calcFullStats(base, level, shiny, rank, legZone) {
+    const s = shiny ? 1.1 : 1.0;
+    const r = Math.pow(1.15, rank || 0);
+    const hpStd = Math.floor((2 * base[0] * level) / 100) + level + 10;
+    const hp = Math.floor(hpStd * (1 + (1.5 * level) / 100) * (legZone ? 1.0 : 1.1) * s * r);
+    const rest = base.slice(1).map((b) => Math.round((Math.floor((2 * b * level) / 100) + 5) * s * r));
+    return [hp, ...rest];
+  }
+
+  function calcExpectedHit(La, atkStat, power, atkTypes, moveType, Ld, defStat, defTypes, night) {
+    const base = (Math.floor((2 * La) / 5 + 2) * power * (atkStat / Math.max(1, defStat))) / 50 + 2;
+    const stab = atkTypes.includes(moveType) ? 1.5 : 1.0;
+    const eff = typeMultVs(moveType, defTypes);
+    const lvMult = Math.max(0.2, 1 + 0.1 * (La - Ld));
+    const nightMult = night && (moveType === "ghost" || moveType === "dark") ? 1.1 : 1.0;
+    return {
+      dmg: base * stab * eff * lvMult * nightMult * 0.91,
+      eff,
+      stab
+    };
+  }
+
+  function populateOptTargets() {
+    if (activeOptMode === "boss") {
+      optTargetEl.innerHTML = data.bossProfiles
+        .map((b) => `<option value="${b.id}">${b.name}</option>`)
+        .join("");
+    } else {
+      optTargetEl.innerHTML = caveThemeTargets
+        .map((c) => `<option value="${c.id}">${c.name}</option>`)
+        .join("");
+    }
+  }
+
+  function getCandidateRoster(poolMode) {
+    const seenNames = new Set();
+    const list = [];
+    for (const mon of data.optimizerRoster) {
+      if (poolMode === "nonleg" && mon.tier === "传说") continue;
+      if (poolMode === "save") {
+        if (!importedSave) continue;
+        const info = importedSave.ownedById.get(mon.id);
+        if (!info) continue;
+        const key = `${mon.id}:${mon.name}`;
+        if (seenNames.has(key)) continue;
+        seenNames.add(key);
+        list.push({ ...mon, level: info.maxLevel, shiny: info.hasShiny, rank: 0, fromSave: true });
+      } else {
+        list.push({ ...mon, level: 100, shiny: false, rank: 0, fromSave: false });
+      }
+    }
+    return list;
+  }
+
+  function renderOptimizer() {
+    const poolMode = optPoolEl.value;
+    const night = optNightEl.checked;
+
+    if (poolMode === "save" && !importedSave) {
+      optSummaryEl.innerHTML = "尚未同步或导入存档——请先在顶部同步存档，或切换回「全图鉴理论最优 / 排除传说」。";
+      optBestTeamEl.innerHTML = "";
+      optTableHeadEl.innerHTML = "";
+      optTableBodyEl.innerHTML = "";
+      return;
+    }
+
+    const candidates = getCandidateRoster(poolMode);
+
+    if (activeOptMode === "boss") {
+      const bossId = Number(optTargetEl.value);
+      const boss = data.bossProfiles.find((b) => b.id === bossId) || data.bossProfiles[0];
+      const bossStats = calcFullStats(boss.base, 100, false, 0, true);
+
+      const scored = candidates.map((mon) => {
+        const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true);
+        let bestMove = { dmg: 0, eff: 1, stab: 1, label: "-", type: "" };
+        for (const [mt, cat, p, label] of mon.moves) {
+          const atkS = cat === "atk" ? stA[1] : stA[3];
+          const defS = cat === "atk" ? bossStats[2] : bossStats[4];
+          const r = calcExpectedHit(mon.level, atkS, p, mon.types, mt, 100, defS, boss.types, night);
+          if (r.dmg > bestMove.dmg) bestMove = { ...r, label, type: mt };
+        }
+        let bossBestDmg = 1;
+        for (const [mt, cat, p] of boss.moves) {
+          const atkS = cat === "atk" ? bossStats[1] : bossStats[3];
+          const defS = cat === "atk" ? stA[2] : stA[4];
+          const r = calcExpectedHit(100, atkS, p, boss.types, mt, mon.level, defS, mon.types, night);
+          if (r.dmg > bossBestDmg) bossBestDmg = r.dmg;
+        }
+        const survTurns = stA[0] / Math.max(1, bossBestDmg);
+        const effTurns = Math.max(0.5, survTurns + (stA[5] >= bossStats[5] ? 0.5 : -0.25));
+        const totalDmg = bestMove.dmg * effTurns;
+        return {
+          mon,
+          totalDmg: Math.round(totalDmg),
+          hit: Math.round(bestMove.dmg),
+          taken: Math.round(bossBestDmg),
+          survTurns: survTurns.toFixed(1),
+          moveLabel: bestMove.label,
+          eff: bestMove.eff
+        };
+      });
+
+      scored.sort((a, b) => b.totalDmg - a.totalDmg);
+      const top6 = scored.slice(0, 6);
+      const totalTeamDmg = top6.reduce((acc, x) => acc + x.totalDmg, 0);
+
+      optSummaryEl.innerHTML = `
+        目标 <strong>${boss.name}</strong>（神兽区 Lv.100 无 +10% HP 规则）：以下 6 人队按「倒下前理论总输出 = 单发均值 × 生存回合」实时算出，6 宠合计理论输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong>。
+      `;
+      optBestTeamEl.innerHTML = top6
+        .map(
+          (item, i) => `
+          <div class="poke-chip">
+            <span class="tag tag-red">#${i + 1}</span>
+            <span>${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
+            <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
+          </div>`
+        )
+        .join("");
+
+      optTableHeadEl.innerHTML = `
+        <th>排名</th>
+        <th>宝可梦</th>
+        <th>最佳招式 / 倍率</th>
+        <th>单发期望伤害</th>
+        <th>每回合承伤</th>
+        <th>生存回合</th>
+        <th>倒下前总输出</th>
+      `;
+      optTableBodyEl.innerHTML = scored
+        .slice(0, 12)
+        .map(
+          (item, idx) => `
+          <tr>
+            <td class="boss-id">#${idx + 1}</td>
+            <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span></td>
+            <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
+            <td><strong>${item.hit}</strong></td>
+            <td>${item.taken}</td>
+            <td>${item.survTurns} 回合</td>
+            <td><span class="tag ${idx < 6 ? "tag-gold" : "tag-cobalt"}">${item.totalDmg.toLocaleString("zh-CN")}</span></td>
+          </tr>`
+        )
+        .join("");
+    } else {
+      // Underground 3-mon endurance solver
+      const theme = caveThemeTargets.find((c) => c.id === optTargetEl.value) || caveThemeTargets[0];
+      const foeBase = [95, 95, 95, 95, 95, 85];
+      const foeStats = calcFullStats(foeBase, 100, false, 0, false);
+
+      const scored = candidates.map((mon) => {
+        const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, false);
+        let avgLossPct = 0;
+        let avgHit = 0;
+        let maxEff = 0;
+        let bestMoveName = mon.moves[0][3];
+
+        for (const ft of theme.enemyTypes) {
+          let bestA = { dmg: 1, eff: 1, label: mon.moves[0][3] };
+          for (const [mt, cat, p, label] of mon.moves) {
+            const atkS = cat === "atk" ? stA[1] : stA[3];
+            const defS = cat === "atk" ? foeStats[2] : foeStats[4];
+            const r = calcExpectedHit(mon.level, atkS, p, mon.types, mt, 100, defS, [ft], false);
+            if (r.dmg > bestA.dmg) bestA = { ...r, label };
+          }
+          const foeDmgPhys = calcExpectedHit(100, foeStats[1], 85, [ft], ft, mon.level, stA[2], mon.types, false).dmg;
+          const foeDmgSpec = calcExpectedHit(100, foeStats[3], 85, [ft], ft, mon.level, stA[4], mon.types, false).dmg;
+          const foeAvgDmg = (foeDmgPhys + foeDmgSpec) / 2;
+
+          const turnsToKill = Math.ceil(foeStats[0] / Math.max(1, bestA.dmg));
+          const hitsTaken = Math.max(0.25, turnsToKill - (stA[5] >= foeStats[5] ? 1 : 0));
+          const hpLoss = hitsTaken * foeAvgDmg;
+          avgLossPct += hpLoss / stA[0];
+          avgHit += bestA.dmg;
+          if (bestA.eff > maxEff) {
+            maxEff = bestA.eff;
+            bestMoveName = bestA.label;
+          }
+        }
+
+        avgLossPct /= theme.enemyTypes.length;
+        avgHit /= theme.enemyTypes.length;
+        // Estimated endurance index (higher = clears deeper floors under HP carryover)
+        const enduranceIndex = Math.round(100 / Math.max(0.04, avgLossPct));
+
+        return {
+          mon,
+          enduranceIndex,
+          avgHit: Math.round(avgHit),
+          lossPct: (avgLossPct * 100).toFixed(1),
+          hp: stA[0],
+          bestMoveName,
+          maxEff
+        };
+      });
+
+      scored.sort((a, b) => b.enduranceIndex - a.enduranceIndex);
+      const top3 = scored.slice(0, 3);
+
+      optSummaryEl.innerHTML = `
+        地下主题 <strong>${theme.name}</strong>（HP 延续至下一层 + 每层敌方成长）：以下 3 人队按「单层平均掉血比例」由低到高演算，兼具高爆发秒杀与低承伤站场。
+      `;
+      optBestTeamEl.innerHTML = top3
+        .map(
+          (item, i) => `
+          <div class="poke-chip">
+            <span class="tag tag-teal">主力 #${i + 1}</span>
+            <span>${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
+            <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
+          </div>`
+        )
+        .join("");
+
+      optTableHeadEl.innerHTML = `
+        <th>排名</th>
+        <th>宝可梦</th>
+        <th>属性</th>
+        <th>面板 HP</th>
+        <th>对主题均伤</th>
+        <th>单层均掉血</th>
+        <th>连战续航指数</th>
+      `;
+      optTableBodyEl.innerHTML = scored
+        .slice(0, 12)
+        .map(
+          (item, idx) => `
+          <tr>
+            <td class="boss-id">#${idx + 1}</td>
+            <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span></td>
+            <td>${item.mon.types.map((t) => typeNameMap[t] || t).join(" / ")}</td>
+            <td>${item.hp}</td>
+            <td><strong>${item.avgHit}</strong></td>
+            <td>${item.lossPct}%</td>
+            <td><span class="tag ${idx < 3 ? "tag-gold" : "tag-cobalt"}">${item.enduranceIndex}</span></td>
+          </tr>`
+        )
+        .join("");
+    }
+  }
+
+  optModeTabsEl.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-opt-mode]");
+    if (!btn) return;
+    activeOptMode = btn.dataset.optMode;
+    for (const b of optModeTabsEl.querySelectorAll("[data-opt-mode]")) {
+      b.classList.toggle("is-active", b.dataset.optMode === activeOptMode);
+    }
+    populateOptTargets();
+    renderOptimizer();
+  });
+  optTargetEl.addEventListener("change", renderOptimizer);
+  optPoolEl.addEventListener("change", renderOptimizer);
+  optNightEl.addEventListener("change", renderOptimizer);
+
+  populateOptTargets();
+  renderOptimizer();
 
   // =========================================================
   // 4. Main Story Region Switcher
