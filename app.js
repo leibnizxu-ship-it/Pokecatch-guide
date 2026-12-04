@@ -209,6 +209,7 @@
     if (rerenderLists) {
       renderCaveDetail();
       renderStatsTable();
+      renderGemRankUp();
       renderBossTable();
     }
   }
@@ -244,6 +245,7 @@
     renderSaveSummary();
     renderCaveDetail();
     renderStatsTable();
+    renderGemRankUp();
     renderBossTable();
   });
   dropzoneEl.addEventListener("dragover", (e) => {
@@ -637,30 +639,160 @@
   renderCaveDetail();
 
   // =========================================================
-  // 6. Gem Upgrade Tiers & Type Highlights
+  // 6. General Cross-Mode Rank-Up Priority & 3-Mode Gem Charts
   // =========================================================
-  document.getElementById("gem-tiers").innerHTML = data.gemTiers
-    .map(
-      (tier) => `
-      <div class="tier-card">
-        <h3>${tier.title}</h3>
-        <p>${tier.desc}</p>
-      </div>`
-    )
-    .join("");
+  const gemRankTabsEl = document.getElementById("gem-rankup-tabs");
+  const gemRankContentEl = document.getElementById("gem-rankup-content");
+  const gemModeTabsEl = document.getElementById("gem-mode-tabs");
+  const gemFigTitleEl = document.getElementById("gem-fig-title");
+  const gemFigZoomEl = document.getElementById("gem-fig-zoom");
+  const gemFigFrameEl = document.getElementById("gem-fig-frame");
+  const gemFigImgEl = document.getElementById("gem-fig-img");
+  const gemFigCaptionEl = document.getElementById("gem-fig-caption");
 
-  document.getElementById("gem-highlights").innerHTML = data.gemTypeHighlights
-    .map(
-      (item) => `
-      <div class="type-card">
-        <div class="type-card-head">
-          <span>${item.type}</span>
-          <span class="tag tag-gold">S 档优选</span>
-        </div>
-        <div class="type-card-body">${item.picks}</div>
-      </div>`
-    )
-    .join("");
+  const gemRankCategories = [
+    { id: "rare", label: "常规 / 准神池 (首选)" },
+    { id: "legendary", label: "传说 / 幻之池 (T0)" },
+    { id: "common", label: "平民 / 常见池 (低成本)" },
+    { id: "byType", label: "18 属性宝石分配速查" }
+  ];
+  let activeGemRankTab = "rare";
+  let activeGemModeId = data.gemModeImages[0].id;
+
+  function renderGemRankTabs() {
+    gemRankTabsEl.innerHTML = gemRankCategories
+      .map(
+        (c) => `
+        <button type="button" class="tab-btn ${c.id === activeGemRankTab ? "is-active" : ""}" data-gem-rank-tab="${c.id}">
+          ${c.label}
+        </button>`
+      )
+      .join("");
+  }
+
+  function renderGemRankUp() {
+    if (activeGemRankTab === "byType") {
+      gemRankContentEl.innerHTML = `
+        <p class="region-summary">按<strong>宝石颜色</strong>查最值得喂给谁：传说宝石、稀有宝石、普通宝石分池独立，不会互相冲突；双属性宝可梦自 v0.5.21 起可混搭两系宝石逐颗升阶。</p>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>宝石属性</th>
+                <th>传说池首选</th>
+                <th>常规 / 准神池首选</th>
+                <th>平民 / 常见池首选</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${data.generalRankUp.byType
+                .map(
+                  (row) => `
+                  <tr>
+                    <td class="boss-name">${row.type}</td>
+                    <td>${row.leg}</td>
+                    <td><strong>${row.rare}</strong></td>
+                    <td>${row.common}</td>
+                  </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>`;
+      return;
+    }
+
+    const list = data.generalRankUp[activeGemRankTab] || [];
+    const introMap = {
+      rare: "综合<strong>地下洞窟 + 周常神兽战 + 对战塔</strong>三榜均分：<strong>请假王（94.05）</strong>断档第一，其次为<strong>班基拉斯、烈咬陆鲨、超甲狂犀、快龙、水晶灯火灵、火神蛾、巨金怪、自爆磁怪</strong>，均在三模式稳定通吃。",
+      legendary: "传说宝石稀缺，建议优先集中喂给三榜均分 90+ 的五大核心：<strong>焰白酋雷姆（97.31）</strong>、<strong>凤王（96.99）</strong>、<strong>盖欧卡（95.75）</strong>、<strong>帝牙卢卡（90.09）</strong>，再补齐捷克罗姆 / 骑拉帝纳 / 洛奇亚 / 固拉多。",
+      common: "低阶普通宝石产出极快，强烈推荐优先拉满<strong>骑士蜗牛（80.45，平民池断档第一）</strong>、<strong>钻角犀兽（75.96）</strong>、<strong>坚果哑铃（74.08）</strong>与<strong>头巾混混（71.81）</strong>，性价比极高。"
+    };
+
+    gemRankContentEl.innerHTML = `
+      <p class="region-summary">${introMap[activeGemRankTab] || ""}</p>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>排名</th>
+              <th>宝可梦</th>
+              <th>消耗宝石</th>
+              <th>地下 / 神兽 / 塔</th>
+              <th>三榜均分</th>
+              <th>综合升阶理由</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list
+              .map((item, idx) => {
+                let ownTag = "";
+                if (importedSave) {
+                  const info = importedSave.ownedById.get(item.id);
+                  ownTag = info
+                    ? `<span class="tag tag-teal">Lv.${info.maxLevel}${info.hasShiny ? "★" : ""}</span>`
+                    : `<span class="tag tag-muted">未有</span>`;
+                }
+                const scoreCls = item.avg >= 90 ? "tag-red" : item.avg >= 80 ? "tag-gold" : "tag-cobalt";
+                return `
+                  <tr>
+                    <td class="boss-id">#${idx + 1}</td>
+                    <td class="boss-name">${item.name} ${ownTag}</td>
+                    <td><span class="tag tag-muted">${item.gems}</span></td>
+                    <td class="stat-bar-inline">${item.ug.toFixed(1)} / ${item.boss.toFixed(1)} / ${item.tower.toFixed(1)}</td>
+                    <td><span class="tag ${scoreCls}">${item.avg.toFixed(2)}</span></td>
+                    <td>${item.reason}</td>
+                  </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  function renderGemModeTabs() {
+    gemModeTabsEl.innerHTML = data.gemModeImages
+      .map(
+        (m) => `
+        <button type="button" class="tab-btn ${m.id === activeGemModeId ? "is-active" : ""}" data-gem-mode-id="${m.id}">
+          ${m.label}
+        </button>`
+      )
+      .join("");
+  }
+
+  function renderGemModeFigure() {
+    const mode = data.gemModeImages.find((m) => m.id === activeGemModeId) || data.gemModeImages[0];
+    gemFigTitleEl.textContent = `配图：${mode.label}`;
+    gemFigZoomEl.dataset.lightboxSrc = mode.src;
+    gemFigZoomEl.dataset.lightboxTitle = mode.title;
+    gemFigFrameEl.dataset.lightboxSrc = mode.src;
+    gemFigFrameEl.dataset.lightboxTitle = mode.title;
+    gemFigImgEl.src = mode.src;
+    gemFigImgEl.alt = mode.title;
+    gemFigCaptionEl.textContent = mode.caption;
+  }
+
+  gemRankTabsEl.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-gem-rank-tab]");
+    if (!btn) return;
+    activeGemRankTab = btn.dataset.gemRankTab;
+    renderGemRankTabs();
+    renderGemRankUp();
+  });
+
+  gemModeTabsEl.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-gem-mode-id]");
+    if (!btn) return;
+    activeGemModeId = btn.dataset.gemModeId;
+    renderGemModeTabs();
+    renderGemModeFigure();
+  });
+
+  renderGemRankTabs();
+  renderGemRankUp();
+  renderGemModeTabs();
+  renderGemModeFigure();
 
   // =========================================================
   // 7. Legendary Boss Table (Search + Save Uncaught Filter)

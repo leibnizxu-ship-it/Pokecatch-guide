@@ -433,10 +433,10 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <p class="section-kicker">05 · Gem Upgrades</p>
-              <h2>宝石升阶推荐（全属性 S/A/B/C 榜 · 附原图）</h2>
+              <p class="section-kicker">05 · Gem Upgrades &amp; General Priority</p>
+              <h2>宝石升阶推荐与 General 全模式综合最值得升阶榜</h2>
               <p class="section-note">
-                仅 Lv.100 宝可梦可消耗对应属性宝石升阶（I～V 阶，每阶全属性 ×1.15，Rank V 达 ×2；双属性可混搭两系宝石逐颗投入；<strong>升阶后无法再进化</strong>）。
+                整合<strong>地下洞窟（Underground）</strong>、<strong>周常神兽战（Boss）</strong>与<strong>对战塔（Tower）</strong>三榜评分，结合实机公式（满级 HP 高倍率膨胀 + Rank V 全属性 ×2.0 + 双属性宝石混搭），总结通用最值得优先升阶的宝可梦。<strong>注意：升阶后无法再进化，务必进化至最终形态再喂宝石！</strong>
               </p>
             </div>
           </div>
@@ -444,31 +444,33 @@
           <div class="split-grid">
             <div class="panel">
               <div id="save-gem-inventory" class="save-note" hidden style="margin-bottom: 14px;"></div>
-              <div id="gem-tiers" class="tier-cards"></div>
-              <div class="subhead">重点属性 S 档代表速查（传说 / 常规 / 平民）</div>
-              <div id="gem-highlights" class="type-highlights"></div>
+              <div id="gem-rankup-tabs" class="tabs" role="tablist" aria-label="General 升阶推荐分类"></div>
+              <div id="gem-rankup-content"></div>
             </div>
 
             <aside class="figure-card">
               <div class="figure-header">
-                <span class="figure-title">配图：全属性宝石升阶推荐表</span>
+                <span id="gem-fig-title" class="figure-title">配图：地下洞窟宝石升阶推荐</span>
                 <button
+                  id="gem-fig-zoom"
                   type="button"
                   class="zoom-btn"
-                  data-lightbox-src="images/宝石升阶推荐.jpeg"
-                  data-lightbox-title="宝石升阶推荐（地下区域全属性 S/A/B/C 排行）"
+                  data-lightbox-src="images/地下洞窟宝石升阶推荐.png"
+                  data-lightbox-title="地下洞窟宝石升阶推荐"
                 >
                   放大查看原图
                 </button>
               </div>
+              <div id="gem-mode-tabs" class="tabs" style="margin-bottom: 10px;" role="tablist" aria-label="升阶配图模式切换"></div>
               <div
+                id="gem-fig-frame"
                 class="figure-frame"
-                data-lightbox-src="images/宝石升阶推荐.jpeg"
-                data-lightbox-title="宝石升阶推荐（地下区域全属性 S/A/B/C 排行）"
+                data-lightbox-src="images/地下洞窟宝石升阶推荐.png"
+                data-lightbox-title="地下洞窟宝石升阶推荐"
               >
-                <img src="images/宝石升阶推荐.jpeg" alt="宝石升阶推荐" loading="lazy" />
+                <img id="gem-fig-img" src="images/地下洞窟宝石升阶推荐.png" alt="地下洞窟宝石升阶推荐" loading="lazy" />
               </div>
-              <p class="figure-caption">高分辨率原图（2160×2287），建议点击放大逐格对照具体数值。</p>
+              <p id="gem-fig-caption" class="figure-caption"></p>
             </aside>
           </div>
         </div>
