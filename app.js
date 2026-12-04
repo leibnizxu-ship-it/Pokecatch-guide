@@ -38,6 +38,7 @@
   const hashAliases = {
     overview: ["overview"],
     "save-importer": ["overview"],
+    dex: ["dex"],
     optimizer: ["optimizer"],
     "team-optimizer": ["optimizer"],
     gems: ["gems"],
@@ -420,6 +421,7 @@
       renderOptimizer();
       renderGemRankUp();
       renderBossTable();
+      renderDexPlanner();
     }
     if (notifyUser) showToast(`已同步 ${importedSave.trainerName} 的最新存档`);
   }
@@ -459,6 +461,7 @@
     renderOptimizer();
     renderGemRankUp();
     renderBossTable();
+    renderDexPlanner();
     showToast("已清除本地缓存的存档数据");
   });
   dropzoneEl.addEventListener("dragover", (e) => {
@@ -1272,6 +1275,268 @@
     }
   });
 
+  // =========================================================
+  // 7. Pokédex Completion Planner (Reads save.dex #1-#649)
+  // =========================================================
+  const dexData = window.POKECATCH_DEX_DATA;
+  const dexProgressEl = document.getElementById("dex-progress-strip");
+  const dexCatTabsEl = document.getElementById("dex-cat-tabs");
+  const dexRegFilterEl = document.getElementById("dex-region-filter");
+  const dexBodyEl = document.getElementById("dex-planner-body");
+  const dexWeatherEl = document.getElementById("dex-weather-rules");
+  let activeDexCat = "wild";
+
+  if (dexData && dexWeatherEl) {
+    dexWeatherEl.innerHTML = dexData.weatherRules
+      .map(
+        (w) => `
+        <article class="mech-card">
+          <h3>${w.weather}</h3>
+          <ul>
+            <li><strong>增益效果</strong>：${w.boost}</li>
+            <li><strong>刷图建议</strong>：${w.tip}</li>
+          </ul>
+        </article>`
+      )
+      .join("");
+  }
+
+  function getRegionOfId(id) {
+    if (id <= 151) return "kanto";
+    if (id <= 251) return "johto";
+    if (id <= 386) return "hoenn";
+    if (id <= 493) return "sinnoh";
+    return "unova";
+  }
+
+  function renderDexPlanner() {
+    if (!dexData || !dexProgressEl || !dexBodyEl) return;
+
+    if (!importedSave) {
+      dexProgressEl.innerHTML = `
+        <div class="kpi-box">
+          <div class="kpi-label">等待同步存档</div>
+          <div class="kpi-val">请先在「总览与存档」一键同步或导入 JSON</div>
+        </div>`;
+      dexBodyEl.innerHTML = `
+        <div class="empty-state">
+          同步你的 Poke'Catch 存档后，这里会自动扫描 <strong>#1–#649 全图鉴缺口</strong>，精确告诉你哪些可直接进化/孵蛋白拿，哪些要去什么地图、什么天气、什么时间刷。
+          <div style="margin-top: 12px;">
+            <button type="button" class="btn btn-primary" data-ws-jump="overview">前往同步存档</button>
+          </div>
+        </div>`;
+      return;
+    }
+
+    const owned = importedSave.dexOwnedSet;
+    let totalCaught = 0;
+    const regionCards = dexData.regions.map((r) => {
+      const total = r.end - r.start + 1;
+      let caught = 0;
+      for (let i = r.start; i <= r.end; i++) {
+        if (owned.has(i)) caught++;
+      }
+      totalCaught += caught;
+      const done = caught === total;
+      return `
+        <div class="kpi-box">
+          <div class="kpi-label">${r.name} (#${r.start}–${r.end})</div>
+          <div class="kpi-val">${caught} / ${total} ${done ? '<span class="tag tag-teal">已全图鉴 ×2闪</span>' : `<span class="tag tag-gold">缺 ${total - caught}</span>`}</div>
+        </div>`;
+    });
+
+    dexProgressEl.innerHTML =
+      `<div class="kpi-box"><div class="kpi-label">全国总进度 (Gen 1–5)</div><div class="kpi-val">${totalCaught} / 649 <span class="tag tag-cobalt">缺 ${649 - totalCaught}</span></div></div>` +
+      regionCards.join("");
+
+    const regFilter = dexRegFilterEl.value;
+    const missingIds = [];
+    for (let i = 1; i <= 649; i++) {
+      if (!owned.has(i)) {
+        const reg = getRegionOfId(i);
+        if (regFilter === "all" || regFilter === reg) missingIds.push(i);
+      }
+    }
+
+    const buckets = { wild: [], instant: [], special: [], legendary: [] };
+    for (const id of missingIds) {
+      const meta = dexData.entries[id];
+      const reg = getRegionOfId(id);
+      const name = meta?.name || getMonName(id);
+      if (!meta) {
+        buckets.wild.push({ id, name, reg, map: `${reg.toUpperCase()} 对应地区野外 / 进化`, weather: "配合 Enigma Berry ×3", time: "全时段" });
+        continue;
+      }
+      if (meta.type === "evo" || meta.type === "breed") {
+        const hasSource = (meta.from && owned.has(meta.from)) || (meta.altFrom && owned.has(meta.altFrom));
+        if (hasSource) {
+          buckets.instant.push({ id, name, reg, ...meta });
+        } else {
+          // If pre-evo is also missing, group as follow-up evo or wild
+          buckets.instant.push({ id, name, reg, ...meta, needPre: true });
+        }
+      } else if (meta.type === "wild") {
+        buckets.wild.push({ id, name, reg, ...meta });
+      } else if (meta.type === "quest" || meta.type === "fossil") {
+        buckets.special.push({ id, name, reg, ...meta });
+      } else {
+        buckets.legendary.push({ id, name, reg, ...meta });
+      }
+    }
+
+    // Update counts on tabs
+    for (const btn of dexCatTabsEl.querySelectorAll("[data-dex-cat]")) {
+      const c = btn.dataset.dexCat;
+      const labels = {
+        wild: `野外刷图路线 (${buckets.wild.length})`,
+        instant: `进化 / 孵蛋立得 (${buckets.instant.length})`,
+        special: `任务 / 化石 (${buckets.special.length})`,
+        legendary: `缺失神兽 / 游走 (${buckets.legendary.length})`
+      };
+      btn.textContent = labels[c];
+    }
+
+    const list = buckets[activeDexCat] || [];
+    if (!list.length) {
+      dexBodyEl.innerHTML = `<div class="empty-state">当前筛选条件下没有缺失条目！</div>`;
+      return;
+    }
+
+    if (activeDexCat === "wild") {
+      // Group wild species by map so user knows exactly which maps to camp
+      const byMap = new Map();
+      for (const item of list) {
+        const key = item.map;
+        if (!byMap.has(key)) byMap.set(key, { map: item.map, reg: item.reg, weather: item.weather, time: item.time, mons: [] });
+        byMap.get(key).mons.push(item);
+      }
+      const mapRows = [...byMap.values()];
+      dexBodyEl.innerHTML = `
+        <p class="region-summary">按地图聚合：你只需要蹲点以下 <strong>${mapRows.length} 个地图</strong>（抓到后记得同步把同族进化链升满），刷图时务必吃 <strong>Enigma Berry (未捕获 ×3)</strong>，稀有种再叠 <strong>Nanab Berry (×2)</strong>！</p>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>目标地图</th><th>推荐天气</th><th>推荐时间段</th><th>可刷缺失物种</th></tr>
+            </thead>
+            <tbody>
+              ${mapRows
+                .map(
+                  (r) => `
+                <tr>
+                  <td class="boss-name">${r.map}</td>
+                  <td><span class="tag tag-cobalt">${r.weather}</span></td>
+                  <td><span class="tag tag-gold">${r.time}</span></td>
+                  <td><div class="lineup-cell">${r.mons.map((m) => `<span class="lineup-badge">#${m.id} ${m.name}</span>`).join("")}</div></td>
+                </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>`;
+    } else if (activeDexCat === "instant") {
+      const readyNow = list.filter((x) => !x.needPre);
+      const afterCatch = list.filter((x) => x.needPre);
+      dexBodyEl.innerHTML = `
+        <p class="region-summary">其中 <strong>${readyNow.length} 只</strong>你已经拥有同族宝可梦，<strong>不用刷任何地图</strong>，直接喂糖进化或放培育屋 + 百变怪孵蛋即可立刻点亮图鉴！</p>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>编号</th><th>缺失图鉴</th><th>状态</th><th>具体获取方式</th></tr>
+            </thead>
+            <tbody>
+              ${[...readyNow, ...afterCatch]
+                .map(
+                  (m) => `
+                <tr>
+                  <td class="boss-id">#${m.id}</td>
+                  <td class="boss-name">${m.name}</td>
+                  <td><span class="tag ${m.needPre ? "tag-muted" : "tag-teal"}">${m.needPre ? "先抓前置" : "立即可做"}</span></td>
+                  <td>${m.method}</td>
+                </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>`;
+    } else if (activeDexCat === "special") {
+      dexBodyEl.innerHTML = `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>编号</th><th>宝可梦</th><th>途径</th><th>地点 / 天气 / 时间说明</th></tr>
+            </thead>
+            <tbody>
+              ${list
+                .map(
+                  (m) => `
+                <tr>
+                  <td class="boss-id">#${m.id}</td>
+                  <td class="boss-name">${m.name}</td>
+                  <td><span class="tag tag-gold">${m.type === "quest" ? "地区任务" : "化石复活"}</span></td>
+                  <td><strong>${m.map}</strong> ｜ 天气：${m.weather} ｜ ${m.time}</td>
+                </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>`;
+    } else {
+      dexBodyEl.innerHTML = `
+        <p class="region-summary">注意：神兽挑战区与游走神兽（4% 捕率 / 停留 15 分钟）仅在<strong>在线活跃</strong>时生效，离线挂机不会触发。</p>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>编号</th><th>缺失神兽 / 幻之</th><th>类型</th><th>地点与挑战时机</th><th>快捷配队</th></tr>
+            </thead>
+            <tbody>
+              ${list
+                .map((m) => {
+                  const hasProfile = data.bossProfiles.some((b) => b.id === m.id);
+                  const btnHtml = hasProfile
+                    ? `<button type="button" class="btn btn-secondary" style="min-height: 30px; padding: 3px 10px; font-size: 0.8rem;" data-opt-boss-jump="${m.id}">算 6 人队</button>`
+                    : `<span class="tag tag-muted">—</span>`;
+                  return `
+                    <tr>
+                      <td class="boss-id">#${m.id}</td>
+                      <td class="boss-name">${m.name}</td>
+                      <td><span class="tag ${m.type === "roam" ? "tag-gold" : "tag-red"}">${m.type === "roam" ? "游走神兽" : "固定挑战"}</span></td>
+                      <td><strong>${m.map}</strong> ｜ ${m.time}</td>
+                      <td>${btnHtml}</td>
+                    </tr>`;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>`;
+    }
+  }
+
+  if (dexCatTabsEl) {
+    dexCatTabsEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-dex-cat]");
+      if (!btn) return;
+      activeDexCat = btn.dataset.dexCat;
+      for (const b of dexCatTabsEl.querySelectorAll("[data-dex-cat]")) {
+        b.classList.toggle("is-active", b.dataset.dexCat === activeDexCat);
+      }
+      renderDexPlanner();
+    });
+  }
+  if (dexRegFilterEl) {
+    dexRegFilterEl.addEventListener("change", renderDexPlanner);
+  }
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-opt-boss-jump]");
+    if (!btn) return;
+    activeOptMode = "boss";
+    syncOptModeButtons();
+    populateOptTargets();
+    optTargetEl.value = btn.dataset.optBossJump;
+    renderOptimizer();
+    switchWorkspace("optimizer");
+  });
+  renderDexPlanner();
+
   // Restore cached save & initial route
   try {
     const cachedSave = localStorage.getItem(CACHE_SAVE_KEY);
@@ -1289,3 +1554,4 @@
     } catch (_) {}
   }
 })();
+

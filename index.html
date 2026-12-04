@@ -41,6 +41,7 @@
 
         <nav class="workspace-nav" role="tablist" aria-label="模块化功能导航">
           <button type="button" class="ws-tab is-active" role="tab" data-ws="overview" aria-selected="true">总览与存档</button>
+          <button type="button" class="ws-tab" role="tab" data-ws="dex" aria-selected="false">图鉴补全</button>
           <button type="button" class="ws-tab" role="tab" data-ws="optimizer" aria-selected="false">公式配队</button>
           <button type="button" class="ws-tab" role="tab" data-ws="gems" aria-selected="false">宝石升阶</button>
           <button type="button" class="ws-tab" role="tab" data-ws="guides" aria-selected="false">图文攻略</button>
@@ -517,6 +518,45 @@
             <div id="sys-detail"></div>
           </div>
         </section>
+
+        <!-- =========================================================
+             VIEW 7: POKEDEX COMPLETION PLANNER
+             ========================================================= -->
+        <section id="view-dex" class="workspace-view" data-view="dex" hidden>
+          <div class="view-header">
+            <p class="view-kicker">Pokédex Completion Planner</p>
+            <h2>全图鉴补全路线规划（地图 · 天气 · 时间 · 进化孵蛋）</h2>
+            <p class="view-note">
+              自动读取你同步存档中的 <code>dex</code>（#1–#649），拆分「可直接进化/孵蛋立得」「必须野外刷图（按地图/天气/时段汇总）」「任务与化石」「缺失神兽」，助你最快集齐各地区全图鉴解锁 <strong>野外闪光 ×2</strong>！
+            </p>
+          </div>
+
+          <div class="panel">
+            <div id="dex-progress-strip" class="kpi-strip"></div>
+            <div class="toolbar">
+              <div id="dex-cat-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="图鉴缺口分类">
+                <button type="button" class="tab-btn is-active" data-dex-cat="wild">野外刷图路线 (地图/天气/时段)</button>
+                <button type="button" class="tab-btn" data-dex-cat="instant">免刷图立得 (直接进化/孵蛋)</button>
+                <button type="button" class="tab-btn" data-dex-cat="special">任务 / 化石</button>
+                <button type="button" class="tab-btn" data-dex-cat="legendary">缺失神兽 / 游走</button>
+              </div>
+              <select id="dex-region-filter" class="select-input" aria-label="按地区筛选图鉴缺口">
+                <option value="all">全部 5 大地区</option>
+                <option value="kanto">关都 (#1–151)</option>
+                <option value="johto">城都 (#152–251)</option>
+                <option value="hoenn">丰缘 (#252–386)</option>
+                <option value="sinnoh">神奥 (#387–493)</option>
+                <option value="unova">合众 (#494–649)</option>
+              </select>
+            </div>
+            <div id="dex-planner-body"></div>
+          </div>
+
+          <div class="panel">
+            <div class="subhead" style="margin-top: 0;">Poke'Catch 天气与昼夜时段刷图机制速查</div>
+            <div id="dex-weather-rules" class="mechanics-grid" style="margin-bottom: 0;"></div>
+          </div>
+        </section>
       </div>
     </main>
 
@@ -547,6 +587,7 @@
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script src="data.js"></script>
+    <script src="dex-data.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
