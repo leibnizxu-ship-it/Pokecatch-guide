@@ -718,12 +718,36 @@
   const dcIds = ["dc-atk-base", "dc-atk-lv", "dc-hp-base", "dc-power", "dc-def-base", "dc-def-lv", "dc-rank", "dc-taste", "dc-eff", "dc-shiny", "dc-stab", "dc-night", "dc-leg-zone"];
   const dcOutputEl = document.getElementById("dc-output");
 
+  const BOSS_GEN_LABELS = {
+    1: "第一世代 · 关都 (5)",
+    2: "第二世代 · 城都 (6)",
+    3: "第三世代 · 丰缘 (10)",
+    4: "第四世代 · 神奥 (16)",
+    5: "第五世代 · 合众 (15)"
+  };
+
+  function renderBossOptGroups(valueMode) {
+    const groups = [1, 2, 3, 4, 5];
+    return groups
+      .map((g) => {
+        const opts = data.bossProfiles
+          .map((b, i) => ({ b, i }))
+          .filter(({ b }) => (b.gen || 1) === g)
+          .map(({ b, i }) =>
+            valueMode === "index"
+              ? `<option value="${i}">守方：${b.name}</option>`
+              : `<option value="${b.id}">${b.name}</option>`
+          )
+          .join("");
+        return `<optgroup label="${BOSS_GEN_LABELS[g]}">${opts}</optgroup>`;
+      })
+      .join("");
+  }
+
   dcPresetAtkEl.innerHTML =
     `<option value="">快速填充攻方宝可梦…</option>` +
     data.optimizerRoster.map((m, i) => `<option value="${i}">攻方：${m.name} (${m.tier})</option>`).join("");
-  dcPresetDefEl.innerHTML =
-    `<option value="">快速填充守方神兽…</option>` +
-    data.bossProfiles.map((b, i) => `<option value="${i}">守方：${b.name}</option>`).join("");
+  dcPresetDefEl.innerHTML = `<option value="">快速填充守方神兽…</option>` + renderBossOptGroups("index");
 
   function applyDamagePresets() {
     const atkIdx = dcPresetAtkEl.value;
@@ -929,7 +953,7 @@
 
   function populateOptTargets() {
     if (activeOptMode === "boss") {
-      optTargetEl.innerHTML = data.bossProfiles.map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+      optTargetEl.innerHTML = renderBossOptGroups("id");
     } else if (activeOptMode === "cave") {
       optTargetEl.innerHTML = caveThemeTargets.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
     } else {
