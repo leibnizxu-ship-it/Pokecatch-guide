@@ -931,6 +931,7 @@
   const optBestTeamEl = document.getElementById("opt-best-team");
   const optTableHeadEl = document.getElementById("opt-table-head");
   const optTableBodyEl = document.getElementById("opt-table-body");
+  const optEliteRefEl = document.getElementById("opt-elite-ref");
 
   function getTasteRec(base, bestCat) {
     const useAtk = bestCat ? bestCat === "atk" : base[1] >= base[3];
@@ -1421,7 +1422,52 @@
           }
         )
         .join("");
+      if (optEliteRefEl) {
+        const allElite = (window.POKECATCH_ELITE_TEAMS || []).flatMap((r) => r.bosses);
+        const refBoss = allElite.find((b) => b.id === boss.id) || allElite.find((b) => b.id === (boss.id > 1000 ? Math.floor(boss.id / 100) : boss.id));
+        if (refBoss && refBoss.tierStats) {
+          const tIdx = Math.min(4, Math.max(0, eliteTier >= 1 ? eliteTier - 1 : 0));
+          const tierRoman = ["I", "II", "III", "IV", "V"];
+          const slotStats = refBoss.tierStats[tIdx] || [];
+          const refBadges = refBoss.refWin.map((v, i) => `<span class="tag ${v >= 85 ? "tag-teal" : v >= 20 ? "tag-gold" : "tag-muted"}">${tierRoman[i]} ${v}%</span>`).join(" ");
+          const rows = refBoss.slots
+            .map((row, idx) => {
+              const st = slotStats[idx] || [0, 0, 0, 0, 0];
+              const mId = refBoss.slotIds?.[idx];
+              const ownTag = importedSave && mId && importedSave.ownedById.get(mId)
+                ? `<span class="tag tag-teal">Lv.${importedSave.ownedById.get(mId).maxLevel}</span>`
+                : "";
+              const sCls = st[3] >= 75 ? "tag-teal" : st[3] >= 35 ? "tag-gold" : "tag-red";
+              return `<tr>
+                <td style="color:var(--ink-soft);font-weight:600;">#${idx + 1}</td>
+                <td class="boss-name"><strong>${esc(row[0])}</strong> ${ownTag}</td>
+                <td class="dex-wrap-cell">${row.slice(1).map((a) => `<span class="tag tag-muted" style="margin:1px 3px 1px 0;">${esc(a)}</span>`).join("")}</td>
+                <td><span class="tag tag-cobalt">${esc(refBoss.slotTastes?.[idx] || "—")}</span></td>
+                <td><strong>${st[0]}</strong></td>
+                <td><span class="tag ${sCls}">存活${st[3]}% (-${st[2]})</span> <span style="font-size:0.72rem;color:var(--ink-soft);">${st[4]}回</span></td>
+                <td><span class="tag tag-gold">${st[1].toLocaleString("zh-CN")}</span></td>
+              </tr>`;
+            })
+            .join("");
+          optEliteRefEl.innerHTML = `
+            <div style="border-top:1px solid var(--border);padding-top:14px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <strong style="font-size:0.94rem;">实测 55 神兽表参照：${esc(refBoss.name)}（当前展示：精英 ${tierRoman[tIdx]} 承伤/输出 · 均 ${refBoss.simTurns[tIdx]} 回合）</strong>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;font-size:0.76rem;"><span style="color:var(--ink-soft);">原表五阶胜率：</span>${refBadges}</div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>位次</th><th>实测核心</th><th>替补 (OR)</th><th>推荐口味</th><th>单发期望</th><th>精英 ${tierRoman[tIdx]} 承伤 / 存活</th><th>场均输出</th></tr></thead>
+                  <tbody>${rows}</tbody>
+                </table>
+              </div>
+            </div>`;
+        } else {
+          optEliteRefEl.innerHTML = "";
+        }
+      }
     } else if (activeOptMode === "cave") {
+      if (optEliteRefEl) optEliteRefEl.innerHTML = "";
       const theme = caveThemeTargets.find((c) => c.id === optTargetEl.value) || caveThemeTargets[0];
       const foeStats = calcFullStats([95, 95, 95, 95, 95, 85], 100, false, 0, false);
 
@@ -1493,6 +1539,7 @@
         )
         .join("");
     } else {
+      if (optEliteRefEl) optEliteRefEl.innerHTML = "";
       // Candy Factory (糖果塔): Mono-type opponents Lv.80 -> Lv.100 -> Ranks, rest camp every 5 floors, 6-mon team
       const ft = optTargetEl.value || "electric";
       const ftName = typeNameMap[ft] || ft;
@@ -2304,11 +2351,12 @@
   renderSecrets();
 
   // =========================================================
-  // 14. 55-Boss Elite I–V Tested & Re-Simulated Roster Table
+  // 14. 55-Boss Elite I–V Unified Roster + Damage/Taken Table
   // =========================================================
   const eliteTeamsData = window.POKECATCH_ELITE_TEAMS || [];
   const eliteSearchEl = document.getElementById("elite-search");
   const eliteRegionEl = document.getElementById("elite-region-filter");
+  const eliteTierSelEl = document.getElementById("elite-tier-select");
   const eliteCountEl = document.getElementById("elite-count");
   const eliteListEl = document.getElementById("elite-teams-list");
 
@@ -2316,6 +2364,7 @@
     if (!eliteListEl || !eliteTeamsData.length) return;
     const q = (eliteSearchEl?.value || "").trim().toLowerCase();
     const regFilter = eliteRegionEl?.value || "all";
+    const tIdx = Math.min(4, Math.max(0, Number(eliteTierSelEl?.value ?? 1)));
     const tierRoman = ["I", "II", "III", "IV", "V"];
     let totalMatched = 0;
 
@@ -2344,24 +2393,34 @@
               : "";
 
             const refBadges = b.refWin
-              .map((v, i) => `<span class="tag ${v >= 85 ? "tag-teal" : v >= 20 ? "tag-gold" : "tag-muted"}">${tierRoman[i]} ${v}%</span>`)
+              .map((v, i) => `<span class="tag ${i === tIdx ? "tag-cobalt" : v >= 85 ? "tag-teal" : v >= 20 ? "tag-gold" : "tag-muted"}">${tierRoman[i]} ${v}%</span>`)
               .join(" ");
             const simBadges = b.simWin
-              .map((v, i) => `<span class="tag ${v >= 85 ? "tag-cobalt" : v >= 20 ? "tag-gold" : "tag-muted"}">${tierRoman[i]} ${v}% (${b.simTurns[i]}回)</span>`)
+              .map((v, i) => `<span class="tag ${i === tIdx ? "tag-cobalt" : v >= 85 ? "tag-teal" : v >= 20 ? "tag-gold" : "tag-muted"}">${tierRoman[i]} ${v}% (${b.simTurns[i]}回)</span>`)
               .join(" ");
 
+            const slotStats = b.tierStats?.[tIdx] || [];
             const rowsHtml = b.slots
-              .map(
-                (row, idx) => `
+              .map((row, idx) => {
+                const st = slotStats[idx] || [0, 0, 0, 0, 0];
+                const mId = b.slotIds?.[idx];
+                const ownInfo = importedSave && mId ? importedSave.ownedById.get(mId) : null;
+                const ownBadge = ownInfo ? `<span class="tag tag-teal">Lv.${ownInfo.maxLevel}${ownInfo.hasShiny ? "★" : ""}</span>` : "";
+                const sCls = st[3] >= 75 ? "tag-teal" : st[3] >= 35 ? "tag-gold" : "tag-red";
+                return `
                 <tr>
-                  <td style="width:42px;color:var(--ink-soft);font-weight:600;">#${idx + 1}</td>
-                  <td class="boss-name"><strong>${esc(row[0])}</strong>${idx === 0 ? ` <span class="tag tag-cobalt" style="font-size:0.7rem;">首发/限1传说位</span>` : ""}</td>
+                  <td style="width:38px;color:var(--ink-soft);font-weight:600;">#${idx + 1}</td>
+                  <td class="boss-name"><strong>${esc(row[0])}</strong> ${ownBadge}${idx === 0 ? ` <span class="tag tag-cobalt" style="font-size:0.7rem;">限1传说位</span>` : ""}</td>
                   <td class="dex-wrap-cell">${row
                     .slice(1)
                     .map((alt) => `<span class="tag tag-muted" style="margin:2px 4px 2px 0;">${esc(alt)}</span>`)
                     .join("")}</td>
-                </tr>`
-              )
+                  <td><span class="tag tag-cobalt">${esc(b.slotTastes?.[idx] || "—")}</span></td>
+                  <td><strong>${st[0]}</strong></td>
+                  <td><span class="tag ${sCls}">存活${st[3]}% (-${st[2]})</span><div style="font-size:0.72rem;color:var(--ink-soft);margin-top:2px;">均站场 ${st[4]} 回合</div></td>
+                  <td><span class="tag tag-gold">${st[1].toLocaleString("zh-CN")}</span></td>
+                </tr>`;
+              })
               .join("");
 
             return `
@@ -2371,6 +2430,7 @@
                     <strong style="font-size:1rem;">${esc(b.name)}</strong>
                     <span style="font-size:0.8rem;color:var(--ink-soft);">${esc(b.en)}</span>
                     ${caughtBadge}
+                    <span class="tag tag-muted">当前：精英 ${tierRoman[tIdx]} · 均 ${b.simTurns[tIdx]} 回合</span>
                   </div>
                   ${jumpBtn}
                 </div>
@@ -2380,7 +2440,7 @@
                 </div>
                 <div class="table-wrap">
                   <table class="data-table">
-                    <thead><tr><th>位次</th><th>核心宝可梦</th><th>替补（OR）</th></tr></thead>
+                    <thead><tr><th>位次</th><th>核心宝可梦</th><th>替补（OR）</th><th>推荐口味</th><th>单发期望</th><th>精英 ${tierRoman[tIdx]} 承伤 / 存活</th><th>场均实战输出</th></tr></thead>
                     <tbody>${rowsHtml}</tbody>
                   </table>
                 </div>
@@ -2404,6 +2464,7 @@
 
   if (eliteSearchEl) eliteSearchEl.addEventListener("input", renderEliteTeams);
   if (eliteRegionEl) eliteRegionEl.addEventListener("change", renderEliteTeams);
+  if (eliteTierSelEl) eliteTierSelEl.addEventListener("change", renderEliteTeams);
   renderEliteTeams();
 
   // Restore cached save & initial route
