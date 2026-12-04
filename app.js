@@ -419,6 +419,71 @@
   statsSearchEl.addEventListener("input", renderStatsTable);
   renderStatsTable();
 
+  // 3b. Interactive Stat & Damage Calculator
+  const dcIds = ["dc-atk-base", "dc-atk-lv", "dc-hp-base", "dc-power", "dc-def-base", "dc-def-lv", "dc-rank", "dc-taste", "dc-eff", "dc-shiny", "dc-stab", "dc-night", "dc-leg-zone"];
+  const dcOutputEl = document.getElementById("dc-output");
+
+  function renderDamageCalculator() {
+    const atkBase = Math.max(1, Number(document.getElementById("dc-atk-base").value) || 100);
+    const atkLv = Math.min(100, Math.max(1, Number(document.getElementById("dc-atk-lv").value) || 100));
+    const hpBase = Math.max(1, Number(document.getElementById("dc-hp-base").value) || 100);
+    const power = Math.max(1, Number(document.getElementById("dc-power").value) || 80);
+    const defBase = Math.max(1, Number(document.getElementById("dc-def-base").value) || 100);
+    const defLv = Math.min(100, Math.max(1, Number(document.getElementById("dc-def-lv").value) || 100));
+    const rank = Number(document.getElementById("dc-rank").value) || 0;
+    const taste = Number(document.getElementById("dc-taste").value) || 1;
+    const eff = Number(document.getElementById("dc-eff").value) || 1;
+    const isShiny = document.getElementById("dc-shiny").checked;
+    const isStab = document.getElementById("dc-stab").checked;
+    const isNight = document.getElementById("dc-night").checked;
+    const isLegZone = document.getElementById("dc-leg-zone").checked;
+
+    const rankMult = Math.pow(1.15, rank);
+    const shinyMult = isShiny ? 1.1 : 1.0;
+
+    // Verified HP formula: floor((floor(2*HP*L/100)+L+10) * (1 + 1.5*L/100) * (legZone ? 1 : 1.1) * shiny * rank)
+    const hpStd = Math.floor((2 * hpBase * atkLv) / 100) + atkLv + 10;
+    const hpZoneMult = isLegZone ? 1.0 : 1.1;
+    const calcHp = Math.floor(hpStd * (1 + (1.5 * atkLv) / 100) * hpZoneMult * shinyMult * rankMult);
+
+    // Verified Atk / Def formula: floor(2*Base*L/100)+5
+    const baseAtkStat = Math.floor((2 * atkBase * atkLv) / 100) + 5;
+    const effAtkStat = Math.round(baseAtkStat * shinyMult * rankMult * taste);
+    const defStat = Math.floor((2 * defBase * defLv) / 100) + 5;
+
+    // Verified Damage formula: (floor(2*L/5+2) * Power * Atk / Def / 50 + 2) * STAB * Eff * (1 + 0.1*(La-Ld)) * Night * Rand
+    const lvFactor = Math.floor((2 * atkLv) / 5 + 2);
+    const baseDmg = (lvFactor * power * (effAtkStat / defStat)) / 50 + 2;
+    const stabMult = isStab ? 1.5 : 1.0;
+    const lvDiffMult = Math.max(0.2, 1 + 0.1 * (atkLv - defLv));
+    const nightMult = isNight ? 1.1 : 1.0;
+    const maxDmg = Math.round(baseDmg * stabMult * eff * lvDiffMult * nightMult);
+    const minDmg = Math.round(maxDmg * 0.82);
+
+    dcOutputEl.innerHTML = `
+      <div>
+        <div class="kpi-label">预估单发伤害范围（随机浮动 ~0.82–1.00）</div>
+        <div class="dmg-big">${minDmg} ～ ${maxDmg}</div>
+      </div>
+      <div class="kpi-box">
+        <div class="kpi-label">攻方实机面板（估算）</div>
+        <div class="kpi-val">HP ${calcHp} ｜ 攻端 ${effAtkStat}</div>
+      </div>
+      <div class="kpi-box">
+        <div class="kpi-label">守方基础防御 / 等级压制倍率</div>
+        <div class="kpi-val">防端 ${defStat} ｜ 等级倍率 ×${lvDiffMult.toFixed(2)}</div>
+      </div>
+      <p class="dropzone-sub">说明：总乘区 = STAB(×${stabMult}) × 克制(×${eff}) × 等级差(×${lvDiffMult.toFixed(2)})${isNight ? " × 夜晚(×1.1)" : ""}；若攻方烧伤/中毒则相应端再 -25%。</p>
+    `;
+  }
+
+  for (const id of dcIds) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("input", renderDamageCalculator);
+    if (el) el.addEventListener("change", renderDamageCalculator);
+  }
+  renderDamageCalculator();
+
   // =========================================================
   // 4. Main Story Region Switcher
   // =========================================================

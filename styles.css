@@ -1182,6 +1182,61 @@ select {
   transition: width 0.15s ease;
 }
 
+.calc-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 16px;
+  margin-bottom: 18px;
+}
+
+.dmg-calc-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(250px, 0.85fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.dmg-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.dmg-checks {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 4px;
+  font-size: 0.85rem;
+  color: var(--ink);
+}
+
+.dmg-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.dmg-output {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.dmg-big {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--accent);
+  line-height: 1.25;
+}
+
 /* Footer */
 .site-footer {
   padding: 28px 0 44px;
@@ -1202,7 +1257,8 @@ select {
   .hero-layout,
   .split-grid,
   .rank-columns,
-  .calc-grid {
+  .calc-grid,
+  .dmg-calc-grid {
     grid-template-columns: 1fr;
   }
 

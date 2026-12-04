@@ -196,33 +196,100 @@
           <div class="panel">
             <div class="mechanics-grid">
               <article class="mech-card">
-                <h3>战力乘区叠乘规律</h3>
+                <h3>面板与战力乘区公式（实机反推验证）</h3>
                 <ul>
-                  <li><strong>闪光加成</strong>：全属性 <code>+10%</code>（金色数值展示）。</li>
-                  <li><strong>宝石升阶 (Rank I–V)</strong>：每阶全属性 <code>×1.15</code>，满阶 Rank V 达 <code>×2.0</code>（仅 Lv.100 可升，升阶后回退 Lv.5 且无法再进化）。</li>
-                  <li><strong>口味 (Tastes)</strong>：喜欢属性最高 <code>+20%</code>，厌恶属性 <code>-20%</code>（HP 不受影响）。</li>
-                  <li><strong>时段/天气与吸血</strong>：吸取类技能按自身最大 HP 比例回血；连续未命中保底下次必中。</li>
+                  <li><strong>基础攻击/防御/速度</strong>：<code>⌊2 × 种族值 × 等级 / 100⌋ + 5</code>（无个体值与努力值）。</li>
+                  <li><strong>基础 HP（高倍率膨胀）</strong>：<code>⌊(⌊2×HP种族×L/100⌋ + L + 10) × (1 + 1.5L/100) × 1.1⌋</code>，满级基础 HP 为标准宝可梦 <code>2.75×</code>（神兽区/精英模式取消 <code>×1.1</code>，为 <code>2.5×</code>）。</li>
+                  <li><strong>养成叠乘</strong>：闪光 <code>×1.1</code> × 升阶 <code>×1.15^Rank</code>（Rank V 为 <code>×2.0</code>）× 口味（喜欢最高 <code>+20%</code>，厌恶 <code>-20%</code>，HP 不变）。</li>
+                </ul>
+              </article>
+
+              <article class="mech-card">
+                <h3>伤害计算模式与核心倍率</h3>
+                <ul>
+                  <li><strong>单次伤害主体</strong>：<code>(⌊2×L攻/5 + 2⌋ × 威力 × 攻 / 防 / 50 + 2)</code> × <strong>STAB (<code>×1.5</code>)</strong> × <strong>属性克制</strong> × <strong>等级压制</strong> × <strong>随机浮动 (<code>~0.82–1.00</code>)</strong>。</li>
+                  <li><strong>等级压制系数</strong>：约为 <code>1 + 0.10 × (攻方等级 − 守方等级)</code>，每差 1 级约 ±10% 伤害（因此越级/跨级压制极为明显）。</li>
+                  <li><strong>特殊环境与技能</strong>：夜晚幽灵/恶 <code>×1.1</code>（洞窟除外）；团本 Boss 本系天气 <code>×1.2</code>；无暴击提示；v0.5.141 起吸取类招式<strong>不再回血</strong>；连失误保底必中。</li>
                 </ul>
               </article>
 
               <article class="mech-card">
                 <h3>异常状态与 Boss 战规则</h3>
                 <ul>
-                  <li><strong>烧伤 BRN</strong>：攻击 <code>-25%</code>，每回合 <code>1/8</code> 最大 HP 伤害持续 5 回合（火免）。</li>
-                  <li><strong>中毒 PSN</strong>：特攻 <code>-25%</code>，每回合 <code>1/8</code> 最大 HP 伤害持续 5 回合（毒/钢免）。</li>
-                  <li><strong>麻痹 PAR / 睡眠 SLP / 冰冻 FRZ</strong>：麻痹速度 <code>÷4</code> 且 25% 无法行动；睡眠降防 25%；冰冻降特防 25%（冰免）。</li>
-                  <li><strong>Boss 战限制</strong>：状态技能命中上限 75%，睡眠/冰冻最多跳过 Boss 2 次行动且会随次数产生抗性；烧毒按 Boss 基础 HP 扣血（4 回合）。</li>
+                  <li><strong>烧伤 BRN / 中毒 PSN</strong>：分别降低 <code>25%</code> 物攻 / 特攻，每回合扣 <code>1/8</code> 最大 HP 持续 5 回合（火免烧、毒/钢免毒）。</li>
+                  <li><strong>麻痹 PAR / 睡眠 SLP / 冰冻 FRZ</strong>：麻痹速度 <code>÷4</code> 且 25% 停手；睡眠降防 25%；冰冻降特防 25%（冰免）。</li>
+                  <li><strong>Boss 战限制</strong>：异常命中上限 75%，睡眠/冰冻最多跳过 Boss 2 次行动且递增抗性；烧毒按 Boss 基础 HP 扣血（4 回合）。</li>
                 </ul>
               </article>
+            </div>
 
-              <article class="mech-card">
-                <h3>如何用种族值选主力？</h3>
-                <ul>
-                  <li><strong>看有效进攻端</strong>：物攻手（请假王 160、班基拉斯 134、超甲狂犀 140）优先配 <code>Spicy</code>；特攻手（焰白酋雷姆 170、水晶灯火灵 145）优先配 <code>Dry</code>。</li>
-                  <li><strong>看 HP 与双防</strong>：自动连战（地下洞窟 HP 延续到下一层）非常看重 HP 与双防，<code>骑拉帝纳 (150 HP)</code>、<code>请假王 (150 HP)</code>、<code>卡比兽 (160 HP)</code> 因此强于脆皮高速怪。</li>
-                  <li><strong>平民战神优先升阶</strong>：在升到 Rank V 前，请假王（670 种族）、600 准神与自爆磁怪/暴鲤龙性价比远超低阶神兽。</li>
-                </ul>
-              </article>
+            <div class="calc-box">
+              <div class="subhead" style="margin-top: 0;">Poke'Catch 面板与单发伤害计算器（按实机公式实时计算）</div>
+              <div class="dmg-calc-grid">
+                <div class="dmg-inputs">
+                  <div>
+                    <label class="field-label" for="dc-atk-base">攻方进攻种族值（物攻/特攻）</label>
+                    <input id="dc-atk-base" class="select-input" type="number" min="5" max="255" value="134" style="width: 100%;" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-atk-lv">攻方等级 (1–100)</label>
+                    <input id="dc-atk-lv" class="select-input" type="number" min="1" max="100" value="100" style="width: 100%;" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-hp-base">自身 HP 种族值（测算面板）</label>
+                    <input id="dc-hp-base" class="select-input" type="number" min="1" max="255" value="100" style="width: 100%;" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-power">招式威力 (Power)</label>
+                    <input id="dc-power" class="select-input" type="number" min="10" max="250" value="80" style="width: 100%;" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-def-base">守方防御种族值（物防/特防）</label>
+                    <input id="dc-def-base" class="select-input" type="number" min="5" max="255" value="100" style="width: 100%;" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-def-lv">守方等级 (1–100)</label>
+                    <input id="dc-def-lv" class="select-input" type="number" min="1" max="100" value="100" style="width: 100%;" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-rank">攻方升阶 (Rank)</label>
+                    <select id="dc-rank" class="select-input" style="width: 100%;">
+                      <option value="0">0 阶 (×1.00)</option>
+                      <option value="1">Rank I (×1.15)</option>
+                      <option value="2">Rank II (×1.32)</option>
+                      <option value="3">Rank III (×1.52)</option>
+                      <option value="4">Rank IV (×1.75)</option>
+                      <option value="5">Rank V (×2.00)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-taste">攻方口味 / 闪光</label>
+                    <select id="dc-taste" class="select-input" style="width: 100%;">
+                      <option value="1">无口味加成 (×1.00)</option>
+                      <option value="1.1">喜欢该项 (+10%)</option>
+                      <option value="1.2">彩色方块满加成 (+20%)</option>
+                      <option value="0.8">厌恶该项 (-20%)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="dc-eff">属性克制倍率</label>
+                    <select id="dc-eff" class="select-input" style="width: 100%;">
+                      <option value="4">×4 极度弱点</option>
+                      <option value="2" selected>×2 效果绝佳</option>
+                      <option value="1">×1 一般倍率</option>
+                      <option value="0.5">×0.5 效果微弱</option>
+                      <option value="0.25">×0.25 双抗微弱</option>
+                    </select>
+                  </div>
+                  <div class="dmg-checks">
+                    <label><input id="dc-shiny" type="checkbox" /> 闪光 (×1.1)</label>
+                    <label><input id="dc-stab" type="checkbox" checked /> 本系 STAB (×1.5)</label>
+                    <label><input id="dc-night" type="checkbox" /> 夜晚幽灵/恶 (×1.1)</label>
+                    <label><input id="dc-leg-zone" type="checkbox" /> 神兽区/精英 (无 +10% HP)</label>
+                  </div>
+                </div>
+                <div id="dc-output" class="dmg-output"></div>
+              </div>
             </div>
 
             <div class="toolbar">
