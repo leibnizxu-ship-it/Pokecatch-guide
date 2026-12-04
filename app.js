@@ -1106,6 +1106,8 @@
       let verdictHtml = "";
       if (ratio >= 1.1) {
         verdictHtml = `<span class="tag tag-teal">可稳过 (${Math.round(ratio * 100)}% 击杀线)</span>`;
+      } else if (ratio >= 1.0) {
+        verdictHtml = `<span class="tag tag-teal">已达击杀线 (${Math.round(ratio * 100)}%)</span>`;
       } else if (ratio >= 0.85) {
         verdictHtml = `<span class="tag tag-gold">临界可过 (${Math.round(ratio * 100)}%) · 建议主力补口味 +20% 或升 1–2 阶</span>`;
       } else {
@@ -1117,11 +1119,11 @@
       optBestTeamEl.innerHTML = top6
         .map(
           (item, i) => `
-          <div class="poke-chip">
+          <div class="poke-chip" style="flex-wrap:wrap;">
             <span class="tag tag-red">#${i + 1}</span>
-            <span>${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
+            <span style="white-space:nowrap;">${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
             <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>
-            <span class="tag tag-muted">${item.tasteRec.primary}</span>
+            <span class="tag tag-muted">${item.tasteRec.shortPrimary}</span>
           </div>`
         )
         .join("");
@@ -1490,10 +1492,12 @@
                 const triScore = hasScores ? `${item.ug.toFixed(1)} / ${item.boss.toFixed(1)} / ${item.tower.toFixed(1)}` : "本系首选";
                 const avgBadge = hasScores ? `<span class="tag ${scoreCls}">${item.avg.toFixed(2)}</span>` : `<span class="tag tag-cobalt">S 推荐</span>`;
                 const tasteInfo = getTasteById(item.id);
-                const tasteLine = tasteInfo ? ` · 口味：${tasteInfo.full}` : "";
+                const tasteDiv = tasteInfo
+                  ? `<div style="font-size:0.74rem;color:var(--cobalt);font-weight:500;margin-top:1px;white-space:normal;">口味：${esc(tasteInfo.full)}</div>`
+                  : "";
                 return `<tr>
                   <td>${typePillHtml(item.typeId)}</td>
-                  <td class="boss-name">${esc(item.name)} ${ownTag}<div style="font-size:0.75rem;color:var(--ink-soft);font-weight:400;margin-top:2px;">宝石：${esc(item.gems)}${esc(tasteLine)}</div></td>
+                  <td class="boss-name">${esc(item.name)} ${ownTag}<div style="font-size:0.74rem;color:var(--ink-soft);font-weight:400;margin-top:2px;white-space:normal;">宝石：${esc(item.gems)}</div>${tasteDiv}</td>
                   <td class="dex-map-cell" style="font-size:0.82rem;color:var(--ink-soft);">${esc(item.alt || "—")}</td>
                   <td class="stat-bar-inline">${triScore}</td>
                   <td>${avgBadge}</td>
