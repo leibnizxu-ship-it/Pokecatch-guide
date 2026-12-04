@@ -1082,7 +1082,7 @@
         const tasteRec = getTasteRec(mon.base, bestMove.cat);
         const directDmg = Math.round(bestMove.dmg * effTurns);
 
-        // Status move DoT & -25% offense debuff value (calibrated from live Muk 8,039 on 26,037 HP White Kyurem)
+        // Status move DoT & -25% offense debuff value (calibrated across 2 live Muk vs White Kyurem reports: 8,039 & 4,622)
         const monStatus = mon.status || (mon.types.includes("poison") ? "poison" : mon.types.includes("fire") ? "burn" : null);
         let activeStatus = null;
         let statusDot = 0;
@@ -1090,20 +1090,22 @@
         let debuffBonus = 0;
         if (useStatusModel && monStatus === "poison" && !bossImmunePoison) {
           activeStatus = "poison";
-          // Poison DoT ~22% of Boss HP over full fight + Boss SpA -25%
-          statusDot = Math.round(bossEstHp * 0.22 * Math.min(1, survTurns / FIGHT_ROUNDS));
-          statusLabel = "中毒 · 特攻-25%";
-          debuffBonus = bossIsSpecial ? 600 : 150;
+          // Average Poison DoT ~17% of Boss HP (11%-22% depending on landing turn) + team-wide Boss SpA -25%
+          statusDot = Math.round(bossEstHp * 0.17 * Math.min(1, survTurns / FIGHT_ROUNDS));
+          statusLabel = "中毒 · 全队受特攻-25%";
+          debuffBonus = bossIsSpecial ? 800 : 150;
         } else if (useStatusModel && monStatus === "burn" && !bossImmuneBurn) {
           activeStatus = "burn";
-          // Burn DoT ~14% of Boss HP over full fight + Boss Atk -25%
-          statusDot = Math.round(bossEstHp * 0.14 * Math.min(1, survTurns / FIGHT_ROUNDS));
-          statusLabel = "灼烧 · 物攻-25%";
-          debuffBonus = !bossIsSpecial ? 600 : 150;
+          // Average Burn DoT ~11% of Boss HP + team-wide Boss Atk -25%
+          statusDot = Math.round(bossEstHp * 0.11 * Math.min(1, survTurns / FIGHT_ROUNDS));
+          statusLabel = "灼烧 · 全队受物攻-25%";
+          debuffBonus = !bossIsSpecial ? 800 : 150;
         }
 
         return {
           mon,
+          stA,
+          avgCycleTaken,
           directDmg,
           statusDot,
           activeStatus,
@@ -1148,6 +1150,25 @@
             if (isLeg) legUsed++;
             break;
           }
+        }
+      }
+
+      // If picked status debuffs the Boss's primary offense (Poison vs Special / Burn vs Physical),
+      // apply observed ~-22% team-wide Boss damage reduction (verified: 4,102 -> 3,016 total taken, -26.5%)
+      const teamDebuffActive =
+        statusPicked &&
+        ((statusPicked.activeStatus === "poison" && bossIsSpecial) ||
+          (statusPicked.activeStatus === "burn" && !bossIsSpecial));
+      if (teamDebuffActive) {
+        for (const item of scored) {
+          const debuffedCycle = item.avgCycleTaken * 0.78;
+          const newSurv = item.stA[0] / Math.max(1, debuffedCycle);
+          const newEffTurns = Math.min(FIGHT_ROUNDS, Math.max(1, newSurv + (item.stA[5] >= bossStats[5] ? 0.5 : -0.25)));
+          item.directDmg = Math.round(item.hit * newEffTurns);
+          item.predTaken = Math.round(debuffedCycle * Math.min(FIGHT_ROUNDS, newSurv));
+          item.willKO = newSurv < FIGHT_ROUNDS;
+          item.survTurns = newSurv.toFixed(1);
+          item.totalDmg = item === statusPicked ? item.directDmg + item.statusDot : item.directDmg;
         }
       }
 
