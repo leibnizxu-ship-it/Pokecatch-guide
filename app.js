@@ -344,9 +344,9 @@
     const schedule = {
       Mon: "普通 (Common)",
       Tue: "普通 (Common)",
-      Wed: "罕见 (Uncommon)",
+      Wed: "少见 (Uncommon)",
       Thu: "普通 (Common)",
-      Fri: "罕见 (Uncommon)",
+      Fri: "少见 (Uncommon)",
       Sat: "稀有 (Rare)",
       Sun: "高人气稀有 (Top Rare)"
     };
