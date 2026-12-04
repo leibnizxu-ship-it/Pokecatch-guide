@@ -686,8 +686,8 @@ window.POKECATCH_GUIDE_DATA = {
   optimizerRoster: [
     // Legendaries / Mythicals
     { id: 646, name: "酋雷姆", tier: "传说", types: ["dragon", "ice"], base: [125, 130, 90, 130, 90, 95], moves: [["ice", "spa", 95, "冰冻世界"], ["dragon", "spa", 95, "龙之波动"], ["dragon", "atk", 90, "逆鳞"]] },
-    { id: 64601, name: "焰白酋雷姆", tier: "传说", types: ["dragon", "ice"], base: [125, 120, 90, 170, 100, 95], moves: [["ice", "spa", 100, "极寒冷焰"], ["dragon", "spa", 100, "流星群"], ["fire", "spa", 90, "交错火焰"]] },
-    { id: 64602, name: "暗黑酋雷姆", tier: "传说", types: ["dragon", "ice"], base: [125, 170, 100, 120, 90, 95], moves: [["ice", "atk", 100, "冰冻伏特"], ["dragon", "atk", 100, "逆鳞"], ["electric", "atk", 90, "交错闪电"]] },
+    { id: 64602, name: "焰白酋雷姆", tier: "传说", types: ["dragon", "ice"], base: [125, 120, 90, 170, 100, 95], moves: [["ice", "spa", 100, "极寒冷焰"], ["dragon", "spa", 100, "流星群"], ["fire", "spa", 90, "交错火焰"]] },
+    { id: 64601, name: "暗黑酋雷姆", tier: "传说", types: ["dragon", "ice"], base: [125, 170, 100, 120, 90, 95], moves: [["ice", "atk", 100, "冰冻伏特"], ["dragon", "atk", 100, "逆鳞"], ["electric", "atk", 90, "交错闪电"]] },
     { id: 250, name: "凤王", tier: "传说", types: ["fire", "flying"], base: [106, 130, 90, 110, 154, 90], moves: [["fire", "atk", 100, "神圣之火"], ["flying", "atk", 90, "勇鸟猛攻"], ["ground", "atk", 85, "地震"]] },
     { id: 382, name: "盖欧卡", tier: "传说", types: ["water"], base: [100, 100, 90, 150, 140, 90], moves: [["water", "spa", 100, "根源波动"], ["ice", "spa", 90, "冰冻光束"], ["electric", "spa", 85, "打雷"]] },
     { id: 383, name: "固拉多", tier: "传说", types: ["ground"], base: [100, 150, 140, 100, 90, 90], moves: [["ground", "atk", 100, "断崖之剑"], ["rock", "atk", 85, "尖石攻击"], ["fire", "atk", 85, "火焰拳"]] },
@@ -813,8 +813,8 @@ window.POKECATCH_GUIDE_DATA = {
     { id: 644, gen: 5, name: "捷克罗姆 (#644 · 龙/电)", types: ["dragon", "electric"], base: [100, 150, 120, 120, 100, 90], moves: [["electric", "atk", 100], ["dragon", "atk", 95]] },
     { id: 645, gen: 5, name: "土地云 (#645 · 地面/飞行)", types: ["ground", "flying"], base: [89, 125, 90, 115, 80, 101], moves: [["ground", "atk", 100], ["rock", "atk", 90]] },
     { id: 646, gen: 5, name: "酋雷姆 (#646 · 龙/冰)", types: ["dragon", "ice"], base: [125, 130, 90, 130, 90, 95], moves: [["ice", "spa", 95], ["dragon", "spa", 95]] },
-    { id: 64601, gen: 5, name: "焰白酋雷姆 (#646 · 龙/冰)", types: ["dragon", "ice"], base: [125, 120, 90, 170, 100, 95], moves: [["ice", "spa", 100], ["dragon", "spa", 100], ["fire", "spa", 95]] },
-    { id: 64602, gen: 5, name: "暗黑酋雷姆 (#646 · 龙/冰)", types: ["dragon", "ice"], base: [125, 170, 100, 120, 90, 95], moves: [["dragon", "atk", 100], ["ice", "atk", 95], ["electric", "atk", 95]] },
+    { id: 64602, gen: 5, name: "焰白酋雷姆 (#646 · 龙/冰)", types: ["dragon", "ice"], base: [125, 120, 90, 170, 100, 95], moves: [["ice", "spa", 100], ["dragon", "spa", 100], ["fire", "spa", 95]] },
+    { id: 64601, gen: 5, name: "暗黑酋雷姆 (#646 · 龙/冰)", types: ["dragon", "ice"], base: [125, 170, 100, 120, 90, 95], moves: [["dragon", "atk", 100], ["ice", "atk", 95], ["electric", "atk", 95]] },
     { id: 647, gen: 5, name: "凯路迪欧 (#647 · 水/格斗)", types: ["water", "fighting"], base: [91, 72, 90, 129, 90, 108], moves: [["water", "spa", 95], ["fighting", "spa", 90]] },
     { id: 648, gen: 5, name: "美洛耶塔 (#648 · 一般/超能力)", types: ["normal", "psychic"], base: [100, 77, 77, 128, 128, 90], moves: [["psychic", "spa", 95], ["normal", "spa", 90]] },
     { id: 649, gen: 5, name: "盖诺赛克特 (#649 · 虫/钢)", types: ["bug", "steel"], base: [71, 120, 95, 120, 95, 99], moves: [["bug", "spa", 90], ["steel", "spa", 90]] }
