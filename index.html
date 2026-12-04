@@ -236,14 +236,15 @@
         <section id="view-guides" class="workspace-view" data-view="guides" hidden>
           <div class="view-header">
             <p class="view-kicker">Illustrated Reference Guides</p>
-            <h2>图文攻略图鉴（主线 · 地下洞窟 · 神兽阵容）</h2>
-            <p class="view-note">点击下方子模块切换对应攻略表与原图，右侧原图点击即可全屏缩放查看细节。</p>
+            <h2>图文攻略图鉴（主线 · 地下洞窟 · 神兽阵容 · 关卡解密）</h2>
+            <p class="view-note">点击下方子模块切换对应攻略表、原图与全部神兽石碑门解密答案。</p>
           </div>
 
           <div id="guide-sub-tabs" class="tabs" role="tablist" aria-label="图文攻略子模块">
             <button type="button" class="tab-btn is-active" data-guide-sub="main">主线 5 地区速推</button>
             <button type="button" class="tab-btn" data-guide-sub="cave">地下洞窟 6 主题前 8</button>
             <button type="button" class="tab-btn" data-guide-sub="legendary">26 组神兽挑战表</button>
+            <button type="button" class="tab-btn" data-guide-sub="secrets">神兽解密与解锁大全</button>
           </div>
 
           <!-- Sub-panel: Main Story -->
@@ -324,6 +325,50 @@
                   <img src="images/神兽阵容推荐.jpeg" alt="神兽阵容推荐" loading="lazy" />
                 </div>
               </aside>
+            </div>
+          </div>
+
+          <!-- Sub-panel: Legendary Puzzles & Unlocks -->
+          <div id="sub-secrets" class="guide-subview" hidden>
+            <div class="panel">
+              <div class="subhead" style="margin-top: 0;">1. 六大神兽石碑门扉谜题答案（盲文 / 未知图腾密文破译）</div>
+              <div id="secrets-doors-grid" class="mechanics-grid" style="margin-bottom: 0;"></div>
+            </div>
+
+            <div class="panel">
+              <div class="subhead" style="margin-top: 0;">2. 全地区神兽与特殊形态解锁条件总表（同步存档自动标出已捕获）</div>
+              <div class="toolbar">
+                <div class="filter-row">
+                  <input id="secrets-search" class="search-input" type="search" placeholder="搜索神兽、形态或道具（如：酋雷姆、卡带、满月）" aria-label="搜索神兽解锁条件" />
+                  <select id="secrets-region-filter" class="select-input" aria-label="按地区筛选神兽解锁">
+                    <option value="all">全部 5 大地区</option>
+                    <option value="关都">关都</option>
+                    <option value="城都">城都</option>
+                    <option value="丰缘">丰缘</option>
+                    <option value="神奥">神奥</option>
+                    <option value="合众">合众</option>
+                  </select>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>地区</th>
+                      <th>神兽 / 形态</th>
+                      <th>状态</th>
+                      <th>地点</th>
+                      <th>完整解锁与解密条件</th>
+                    </tr>
+                  </thead>
+                  <tbody id="secrets-unlocks-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="subhead" style="margin-top: 0;">3. 隐藏机关、任务与特殊形态收集解密</div>
+              <div id="secrets-hidden-grid" class="mechanics-grid" style="margin-bottom: 0;"></div>
             </div>
           </div>
         </section>
@@ -594,6 +639,7 @@
 
     <script src="data.js"></script>
     <script src="dex-data.js"></script>
+    <script src="secrets-data.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

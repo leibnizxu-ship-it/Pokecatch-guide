@@ -46,6 +46,7 @@
     "main-story": ["guides", "main"],
     cave: ["guides", "cave"],
     legendary: ["guides", "legendary"],
+    secrets: ["guides", "secrets"],
     calc: ["calc"],
     "type-chart": ["calc"],
     "stats-mechanics": ["calc"],
@@ -168,6 +169,35 @@
             switchWorkspace("optimizer");
           }
         });
+      }
+    }
+
+    const secData = window.POKECATCH_SECRETS_DATA;
+    if (secData) {
+      for (const d of secData.doors || []) {
+        if (
+          d.name.toLowerCase().includes(q) ||
+          d.location.toLowerCase().includes(q) ||
+          d.cipher.toLowerCase().includes(q) ||
+          d.answer.toLowerCase().includes(q)
+        ) {
+          results.push({
+            title: `石碑谜题：${d.name}`,
+            sub: `${d.location} · ${d.cipher}`,
+            badge: "神兽解密",
+            action: () => switchWorkspace("guides", "secrets")
+          });
+        }
+      }
+      for (const h of secData.hiddenSecrets || []) {
+        if (h.title.toLowerCase().includes(q) || h.detail.toLowerCase().includes(q)) {
+          results.push({
+            title: `隐藏机关：${h.title}`,
+            sub: `${h.region} · 跳转至神兽解密与解锁大全`,
+            badge: "隐藏解密",
+            action: () => switchWorkspace("guides", "secrets")
+          });
+        }
       }
     }
 
@@ -329,6 +359,7 @@
       teamMons,
       ownedById,
       dexOwnedSet,
+      zoneDoors: saveObj.zoneDoors || {},
       syncMeta: meta || { source: "file", at: new Date().toISOString() }
     };
   }
@@ -518,6 +549,7 @@
       renderGemRankUp();
       renderBossTable();
       renderDexPlanner();
+      renderSecrets();
     }
     if (notifyUser) showToast(`已同步 ${importedSave.trainerName} 的最新存档`);
   }
@@ -558,6 +590,7 @@
     renderGemRankUp();
     renderBossTable();
     renderDexPlanner();
+    renderSecrets();
     showToast("已清除本地缓存的存档数据");
   });
   dropzoneEl.addEventListener("dragover", (e) => {
@@ -1723,6 +1756,104 @@
     switchWorkspace("optimizer");
   });
   renderDexPlanner();
+
+  // =========================================================
+  // 13. Legendary Puzzles, Unlocks & Hidden Secrets
+  // =========================================================
+  const secretsData = window.POKECATCH_SECRETS_DATA;
+  const secretsDoorsEl = document.getElementById("secrets-doors-grid");
+  const secretsSearchEl = document.getElementById("secrets-search");
+  const secretsRegionEl = document.getElementById("secrets-region-filter");
+  const secretsUnlocksBodyEl = document.getElementById("secrets-unlocks-body");
+  const secretsHiddenEl = document.getElementById("secrets-hidden-grid");
+
+  function renderSecrets() {
+    if (!secretsData || !secretsDoorsEl || !secretsUnlocksBodyEl || !secretsHiddenEl) return;
+
+    // 1. Six Stone Door Puzzles
+    secretsDoorsEl.innerHTML = (secretsData.doors || [])
+      .map((d) => {
+        const doorOpened = Boolean(importedSave?.zoneDoors?.[d.doorKey]);
+        const bossCaught = Boolean(importedSave?.dexOwnedSet?.has(d.bossId));
+        let statusHtml = `<span class="tag">${esc(d.region)}</span>`;
+        if (importedSave) {
+          statusHtml = doorOpened
+            ? `<span class="tag owned">已开门${bossCaught ? " · 已捕获" : ""}</span>`
+            : `<span class="tag missing">未开门</span>`;
+        }
+        return `
+          <article class="mech-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+              <h3 style="margin:0;">${esc(d.name)}</h3>
+              ${statusHtml}
+            </div>
+            <ul>
+              <li><strong>地点：</strong>${esc(d.location)}</li>
+              <li><strong>密文：</strong><code>${esc(d.cipher)}</code></li>
+              <li><strong>前置：</strong>${esc(d.prereq)}</li>
+              <li><strong>解法：</strong>${esc(d.answer)}</li>
+            </ul>
+          </article>
+        `;
+      })
+      .join("");
+
+    // 2. Legendary & Special Form Unlocks Table
+    const q = (secretsSearchEl?.value || "").trim().toLowerCase();
+    const reg = secretsRegionEl?.value || "all";
+    const rows = (secretsData.legendaryUnlocks || []).filter((item) => {
+      if (reg !== "all" && item.region !== reg) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.zone.toLowerCase().includes(q) ||
+        item.condition.toLowerCase().includes(q) ||
+        item.region.toLowerCase().includes(q)
+      );
+    });
+
+    secretsUnlocksBodyEl.innerHTML = rows.length
+      ? rows
+          .map((item) => {
+            let statusCell = `<span class="tag">待同步</span>`;
+            if (importedSave) {
+              const owned = importedSave.dexOwnedSet.has(item.id);
+              statusCell = owned
+                ? `<span class="tag owned">已捕获</span>`
+                : `<span class="tag missing">未捕获</span>`;
+            }
+            return `
+              <tr>
+                <td><span class="tag">${esc(item.region)}</span></td>
+                <td><strong>${esc(item.name)}</strong> <span style="color:var(--ink-soft);font-size:0.82rem;">#${item.id}</span></td>
+                <td>${statusCell}</td>
+                <td class="dex-map-cell">${esc(item.zone)}</td>
+                <td class="dex-wrap-cell">${esc(item.condition)}</td>
+              </tr>
+            `;
+          })
+          .join("")
+      : `<tr><td colspan="5" style="text-align:center;color:var(--ink-soft);padding:20px;">未匹配到相关神兽或形态解锁条目</td></tr>`;
+
+    // 3. Hidden Secrets & Quests
+    secretsHiddenEl.innerHTML = (secretsData.hiddenSecrets || [])
+      .map(
+        (h) => `
+          <article class="mech-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+              <h3 style="margin:0;">${esc(h.title)}</h3>
+              <span class="tag">${esc(h.region)}</span>
+            </div>
+            <p style="margin:0;color:var(--ink-soft);font-size:0.88rem;line-height:1.58;">${esc(h.detail)}</p>
+          </article>
+        `
+      )
+      .join("");
+  }
+
+  if (secretsSearchEl) secretsSearchEl.addEventListener("input", renderSecrets);
+  if (secretsRegionEl) secretsRegionEl.addEventListener("change", renderSecrets);
+  renderSecrets();
 
   // Restore cached save & initial route
   try {
