@@ -920,11 +920,36 @@
   const optTargetEl = document.getElementById("opt-target");
   const optBossTierEl = document.getElementById("opt-boss-tier");
   const optPoolEl = document.getElementById("opt-pool");
+  const optTasteEl = document.getElementById("opt-taste");
   const optNightEl = document.getElementById("opt-night");
   const optSummaryEl = document.getElementById("opt-summary");
   const optBestTeamEl = document.getElementById("opt-best-team");
   const optTableHeadEl = document.getElementById("opt-table-head");
   const optTableBodyEl = document.getElementById("opt-table-body");
+
+  function getTasteRec(base, bestCat) {
+    const useAtk = bestCat ? bestCat === "atk" : base[1] >= base[3];
+    const primary = useAtk ? "辣(物攻)" : "涩(特攻)";
+    const shortPrimary = useAtk ? "辣" : "涩";
+    const def = base[2], spd = base[4], spe = base[5];
+    let secondary = "甜(速)";
+    if (spe >= 100 && spe >= def && spe >= spd) {
+      secondary = "甜(速)";
+    } else if (def >= spd) {
+      secondary = "酸(物防)";
+    } else {
+      secondary = "苦(特防)";
+    }
+    return { primary, secondary, shortPrimary, full: `${primary} / ${secondary}` };
+  }
+
+  function getTasteById(monId) {
+    const rosterMon = data.optimizerRoster.find((m) => m.id === monId);
+    if (rosterMon) return getTasteRec(rosterMon.base, rosterMon.moves?.[0]?.[1]);
+    const stMon = data.statsTable.find((m) => m.id === monId);
+    if (stMon) return getTasteRec([stMon.hp, stMon.atk, stMon.def, stMon.spa, stMon.spd, stMon.spe]);
+    return null;
+  }
 
   const caveThemeTargets = [
     { id: "flooded", name: "水淹 Flooded (敌方: 水/草/电)", enemyTypes: ["water", "grass", "electric"] },
@@ -1000,6 +1025,8 @@
   function renderOptimizer() {
     const poolMode = optPoolEl.value;
     const night = optNightEl.checked;
+    const tasteMult = Number(optTasteEl?.value || 1);
+    const tasteTagLabel = tasteMult > 1 ? ` · 口味 ×${tasteMult.toFixed(1)}` : "";
 
     if (poolMode === "save" && !importedSave) {
       optSummaryEl.innerHTML = `尚未同步存档——请先在「总览与存档」同步，或切换回「全图鉴理论最优 / 排除传说」。`;
@@ -1024,10 +1051,11 @@
 
       const scored = candidates.map((mon) => {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true);
-        let bestMove = { dmg: 0, eff: 1, label: "-" };
+        let bestMove = { dmg: 0, eff: 1, label: "-", cat: mon.moves[0]?.[1] || "atk" };
         for (const [mt, cat, p, label] of mon.moves) {
-          const r = calcExpectedHit(mon.level, cat === "atk" ? stA[1] : stA[3], p, mon.types, mt, 100, cat === "atk" ? bossStats[2] : bossStats[4], boss.types, night);
-          if (r.dmg > bestMove.dmg) bestMove = { ...r, label };
+          const atkVal = (cat === "atk" ? stA[1] : stA[3]) * tasteMult;
+          const r = calcExpectedHit(mon.level, atkVal, p, mon.types, mt, 100, cat === "atk" ? bossStats[2] : bossStats[4], boss.types, night);
+          if (r.dmg > bestMove.dmg) bestMove = { ...r, label, cat };
         }
         let bossBestDmg = 1;
         for (const [mt, cat, p] of boss.moves) {
@@ -1044,6 +1072,7 @@
         const effTurns = Math.min(FIGHT_ROUNDS, Math.max(1, survTurns + (stA[5] >= bossStats[5] ? 0.5 : -0.25)));
         const predTaken = Math.round(avgCycleTaken * Math.min(FIGHT_ROUNDS, survTurns));
         const willKO = survTurns < FIGHT_ROUNDS;
+        const tasteRec = getTasteRec(mon.base, bestMove.cat);
         return {
           mon,
           totalDmg: Math.round(bestMove.dmg * effTurns),
@@ -1053,7 +1082,8 @@
           willKO,
           survTurns: survTurns.toFixed(1),
           moveLabel: bestMove.label,
-          eff: bestMove.eff
+          eff: bestMove.eff,
+          tasteRec
         };
       });
 
@@ -1083,7 +1113,7 @@
         verdictHtml = `<span class="tag tag-red">裸面板/当前练度不足 (${Math.round(ratio * 100)}%) · 建议主力升至 R${recRank} + 口味 +20%</span>`;
       }
 
-      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong> · <strong>${eliteLabels[eliteTier]}</strong>（全属性/血量 <code>×${eliteMult.toFixed(2)}</code>，预估 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong> / ${FIGHT_ROUNDS} 回合${eliteTier >= 1 ? " · <strong>限 1 传说</strong>" : ""}）：推荐 6 宠合计输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong> ${verdictHtml}`;
+      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong> · <strong>${eliteLabels[eliteTier]}</strong>（全属性/血量 <code>×${eliteMult.toFixed(2)}</code>，预估 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong> / ${FIGHT_ROUNDS} 回合${eliteTier >= 1 ? " · <strong>限 1 传说</strong>" : ""}${tasteTagLabel}）：推荐 6 宠合计输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong> ${verdictHtml}`;
       optBestTeamEl.innerHTML = top6
         .map(
           (item, i) => `
@@ -1091,11 +1121,12 @@
             <span class="tag tag-red">#${i + 1}</span>
             <span>${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
             <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>
+            <span class="tag tag-muted">${item.tasteRec.primary}</span>
           </div>`
         )
         .join("");
 
-      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>${FIGHT_ROUNDS}回合战损 / 生存</th><th>实战预估总输出</th>`;
+      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>${FIGHT_ROUNDS}回合战损 / 生存</th><th>实战预估总输出</th>`;
       optTableBodyEl.innerHTML = scored
         .slice(0, 14)
         .map(
@@ -1111,6 +1142,7 @@
           <tr>
             <td class="boss-id">#${idx + 1}</td>
             <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span> ${statusTag}</td>
+            <td><span class="tag tag-cobalt">${item.tasteRec.primary}</span> <span style="font-size:0.76rem;color:var(--ink-soft);">副:${item.tasteRec.secondary}</span></td>
             <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
             <td><strong>${item.hit}</strong></td>
             <td class="stat-bar-inline">${item.takenStr}</td>
@@ -1128,11 +1160,16 @@
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, false);
         let avgLossPct = 0;
         let avgHit = 0;
+        let mainCat = mon.moves[0]?.[1] || "atk";
         for (const ft of theme.enemyTypes) {
           let bestA = 1;
           for (const [mt, cat, p] of mon.moves) {
-            const r = calcExpectedHit(mon.level, cat === "atk" ? stA[1] : stA[3], p, mon.types, mt, 100, cat === "atk" ? foeStats[2] : foeStats[4], [ft], false);
-            if (r.dmg > bestA) bestA = r.dmg;
+            const atkVal = (cat === "atk" ? stA[1] : stA[3]) * tasteMult;
+            const r = calcExpectedHit(mon.level, atkVal, p, mon.types, mt, 100, cat === "atk" ? foeStats[2] : foeStats[4], [ft], false);
+            if (r.dmg > bestA) {
+              bestA = r.dmg;
+              mainCat = cat;
+            }
           }
           const fPhys = calcExpectedHit(100, foeStats[1], 85, [ft], ft, mon.level, stA[2], mon.types, false).dmg;
           const fSpec = calcExpectedHit(100, foeStats[3], 85, [ft], ft, mon.level, stA[4], mon.types, false).dmg;
@@ -1148,14 +1185,15 @@
           enduranceIndex: Math.round(100 / Math.max(0.04, avgLossPct)),
           avgHit: Math.round(avgHit),
           lossPct: (avgLossPct * 100).toFixed(1),
-          hp: stA[0]
+          hp: stA[0],
+          tasteRec: getTasteRec(mon.base, mainCat)
         };
       });
 
       scored.sort((a, b) => b.enduranceIndex - a.enduranceIndex);
       const top3 = scored.slice(0, 3);
 
-      optSummaryEl.innerHTML = `地下主题 <strong>${theme.name}</strong>：按「单层平均掉血比例」实时演算最优 3 人续航队。`;
+      optSummaryEl.innerHTML = `地下主题 <strong>${theme.name}</strong>${tasteTagLabel}：按「单层平均掉血比例」实时演算最优 3 人续航队。`;
       optBestTeamEl.innerHTML = top3
         .map(
           (item, i) => `
@@ -1163,11 +1201,12 @@
             <span class="tag tag-teal">主力 #${i + 1}</span>
             <span>${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
             <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
+            <span class="tag tag-muted">${item.tasteRec.primary}</span>
           </div>`
         )
         .join("");
 
-      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>属性</th><th>面板 HP</th><th>对主题均伤</th><th>单层均掉血</th><th>连战续航指数</th>`;
+      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>属性</th><th>面板 HP</th><th>对主题均伤</th><th>单层均掉血</th><th>连战续航指数</th>`;
       optTableBodyEl.innerHTML = scored
         .slice(0, 12)
         .map(
@@ -1175,6 +1214,7 @@
           <tr>
             <td class="boss-id">#${idx + 1}</td>
             <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span></td>
+            <td><span class="tag tag-cobalt">${item.tasteRec.primary}</span> <span style="font-size:0.76rem;color:var(--ink-soft);">副:${item.tasteRec.secondary}</span></td>
             <td>${item.mon.types.map((t) => typePillHtml(t)).join(" ")}</td>
             <td>${item.hp}</td>
             <td><strong>${item.avgHit}</strong></td>
@@ -1191,10 +1231,11 @@
 
       const scored = candidates.map((mon) => {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, false);
-        let bestMove = { dmg: 1, eff: 1, label: mon.moves[0][3] };
+        let bestMove = { dmg: 1, eff: 1, label: mon.moves[0][3], cat: mon.moves[0][1] };
         for (const [mt, cat, p, label] of mon.moves) {
-          const r = calcExpectedHit(mon.level, cat === "atk" ? stA[1] : stA[3], p, mon.types, mt, 100, cat === "atk" ? foeStats[2] : foeStats[4], [ft], night);
-          if (r.dmg > bestMove.dmg) bestMove = { ...r, label };
+          const atkVal = (cat === "atk" ? stA[1] : stA[3]) * tasteMult;
+          const r = calcExpectedHit(mon.level, atkVal, p, mon.types, mt, 100, cat === "atk" ? foeStats[2] : foeStats[4], [ft], night);
+          if (r.dmg > bestMove.dmg) bestMove = { ...r, label, cat };
         }
         const fPhys = calcExpectedHit(100, foeStats[1], 90, [ft], ft, mon.level, stA[2], mon.types, night).dmg;
         const fSpec = calcExpectedHit(100, foeStats[3], 90, [ft], ft, mon.level, stA[4], mon.types, night).dmg;
@@ -1211,14 +1252,15 @@
           eff: bestMove.eff,
           moveLabel: bestMove.label,
           defMult: typeMultVs(ft, mon.types),
-          loss5Pct: Math.min(999, loss5Floors * 100).toFixed(0)
+          loss5Pct: Math.min(999, loss5Floors * 100).toFixed(0),
+          tasteRec: getTasteRec(mon.base, bestMove.cat)
         };
       });
 
       scored.sort((a, b) => b.score - a.score);
       const top6 = scored.slice(0, 6);
 
-      optSummaryEl.innerHTML = `糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（每 5 层营地回血，6 人队）：以下按「输出爆发 ÷ 每 5 层掉血比」实时算出最优 6 人冲层队（满 50 层拿满每日 25 颗神奇糖果）。`;
+      optSummaryEl.innerHTML = `糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（每 5 层营地回血，6 人队${tasteTagLabel}）：以下按「输出爆发 ÷ 每 5 层掉血比」实时算出最优 6 人冲层队（满 50 层拿满每日 25 颗神奇糖果）。`;
       optBestTeamEl.innerHTML = top6
         .map(
           (item, i) => `
@@ -1226,11 +1268,12 @@
             <span class="tag tag-gold">#${i + 1}</span>
             <span>${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
             <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
+            <span class="tag tag-muted">${item.tasteRec.primary}</span>
           </div>`
         )
         .join("");
 
-      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>最佳招式 / 克制</th><th>单发期望</th><th>受${ftName}系倍率</th><th>5 层均掉血</th><th>冲层评分</th>`;
+      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>最佳招式 / 克制</th><th>单发期望</th><th>受${ftName}系倍率</th><th>5 层均掉血</th><th>冲层评分</th>`;
       optTableBodyEl.innerHTML = scored
         .slice(0, 12)
         .map(
@@ -1238,6 +1281,7 @@
           <tr>
             <td class="boss-id">#${idx + 1}</td>
             <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span></td>
+            <td><span class="tag tag-cobalt">${item.tasteRec.primary}</span> <span style="font-size:0.76rem;color:var(--ink-soft);">副:${item.tasteRec.secondary}</span></td>
             <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
             <td><strong>${item.hit}</strong></td>
             <td><span class="tag ${item.defMult === 0 ? "tag-teal" : item.defMult < 1 ? "tag-cobalt" : item.defMult > 1 ? "tag-red" : "tag-muted"}">×${item.defMult}</span></td>
@@ -1272,6 +1316,7 @@
   optTargetEl.addEventListener("change", renderOptimizer);
   if (optBossTierEl) optBossTierEl.addEventListener("change", renderOptimizer);
   optPoolEl.addEventListener("change", renderOptimizer);
+  if (optTasteEl) optTasteEl.addEventListener("change", renderOptimizer);
   optNightEl.addEventListener("change", renderOptimizer);
   populateOptTargets();
   renderOptimizer();
@@ -1444,9 +1489,11 @@
                 const scoreCls = hasScores ? (item.avg >= 90 ? "tag-red" : item.avg >= 80 ? "tag-gold" : "tag-cobalt") : "tag-muted";
                 const triScore = hasScores ? `${item.ug.toFixed(1)} / ${item.boss.toFixed(1)} / ${item.tower.toFixed(1)}` : "本系首选";
                 const avgBadge = hasScores ? `<span class="tag ${scoreCls}">${item.avg.toFixed(2)}</span>` : `<span class="tag tag-cobalt">S 推荐</span>`;
+                const tasteInfo = getTasteById(item.id);
+                const tasteLine = tasteInfo ? ` · 口味：${tasteInfo.full}` : "";
                 return `<tr>
                   <td>${typePillHtml(item.typeId)}</td>
-                  <td class="boss-name">${esc(item.name)} ${ownTag}<div style="font-size:0.75rem;color:var(--ink-soft);font-weight:400;margin-top:2px;">宝石：${esc(item.gems)}</div></td>
+                  <td class="boss-name">${esc(item.name)} ${ownTag}<div style="font-size:0.75rem;color:var(--ink-soft);font-weight:400;margin-top:2px;">宝石：${esc(item.gems)}${esc(tasteLine)}</div></td>
                   <td class="dex-map-cell" style="font-size:0.82rem;color:var(--ink-soft);">${esc(item.alt || "—")}</td>
                   <td class="stat-bar-inline">${triScore}</td>
                   <td>${avgBadge}</td>
