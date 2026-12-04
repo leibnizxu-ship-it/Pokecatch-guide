@@ -1328,12 +1328,14 @@
   const gemFigImgEl = document.getElementById("gem-fig-img");
 
   const gemRankCategories = [
-    { id: "rare", label: "常规 / 准神池 (首选)" },
-    { id: "legendary", label: "传说 / 幻之池 (T0)" },
-    { id: "common", label: "平民 / 常见池 (低成本)" },
-    { id: "byType", label: "18 属性宝石分配速查" }
+    { id: "rare", label: "常规 / 准神池 (18系)" },
+    { id: "legendary", label: "传说 / 幻之池 (18系)" },
+    { id: "common", label: "平民 / 常见池 (18系)" },
+    { id: "byType", label: "18 属性三池对比速查" }
   ];
   let activeGemRankTab = "rare";
+  let activeGemTypeFilter = "all";
+  let gemSortByScore = false;
   let activeGemModeId = data.gemModeImages[0].id;
 
   function renderGemRankTabs() {
@@ -1348,27 +1350,62 @@
           <table class="data-table">
             <thead><tr><th>宝石属性</th><th>传说池首选</th><th>常规 / 准神池首选</th><th>平民 / 常见池首选</th></tr></thead>
             <tbody>
-              ${data.generalRankUp.byType.map((row) => `<tr><td class="boss-name">${row.type}</td><td>${row.leg}</td><td><strong>${row.rare}</strong></td><td>${row.common}</td></tr>`).join("")}
+              ${data.generalRankUp.byType
+                .map(
+                  (row) =>
+                    `<tr><td class="boss-name">${row.typeId ? typePillHtml(row.typeId) : esc(row.type)}</td><td class="dex-wrap-cell">${esc(row.leg)}</td><td class="dex-wrap-cell"><strong>${esc(row.rare)}</strong></td><td class="dex-wrap-cell">${esc(row.common)}</td></tr>`
+                )
+                .join("")}
             </tbody>
           </table>
         </div>`;
       return;
     }
-    const list = data.generalRankUp[activeGemRankTab] || [];
+
+    const rawList = data.generalRankUp[activeGemRankTab] || [];
+    let list = activeGemTypeFilter === "all" ? [...rawList] : rawList.filter((item) => item.typeId === activeGemTypeFilter);
+    if (gemSortByScore) {
+      list.sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1));
+    }
+
+    const typeFilterHtml = `
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px;">
+        <button type="button" class="tab-btn ${activeGemTypeFilter === "all" ? "is-active" : ""}" data-gem-type-filter="all" style="padding:4px 10px;font-size:0.78rem;">全部 18 系</button>
+        ${data.types
+          .map(
+            (t) =>
+              `<button type="button" class="tab-btn ${activeGemTypeFilter === t.id ? "is-active" : ""}" data-gem-type-filter="${t.id}" style="padding:4px 9px;font-size:0.76rem;">${t.name}</button>`
+          )
+          .join("")}
+        <button type="button" class="btn-secondary" data-gem-sort-toggle="1" style="margin-left:auto;padding:5px 10px;font-size:0.78rem;">${gemSortByScore ? "切换：按 18 系顺序" : "切换：按均分总榜排序"}</button>
+      </div>
+    `;
+
     gemRankContentEl.innerHTML = `
+      ${typeFilterHtml}
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>排名</th><th>宝可梦</th><th>消耗宝石</th><th>地下 / 神兽 / 塔</th><th>均分</th><th>综合理由</th></tr></thead>
+          <thead><tr><th>宝石属性</th><th>该系首选宝可梦</th><th>次选 / 备选</th><th>地下 / 神兽 / 塔</th><th>均分</th><th>综合理由</th></tr></thead>
           <tbody>
             ${list
-              .map((item, idx) => {
+              .map((item) => {
                 let ownTag = "";
                 if (importedSave) {
                   const info = importedSave.ownedById.get(item.id);
                   ownTag = info ? `<span class="tag tag-teal">Lv.${info.maxLevel}${info.hasShiny ? "★" : ""}</span>` : `<span class="tag tag-muted">未有</span>`;
                 }
-                const scoreCls = item.avg >= 90 ? "tag-red" : item.avg >= 80 ? "tag-gold" : "tag-cobalt";
-                return `<tr><td class="boss-id">#${idx + 1}</td><td class="boss-name">${item.name} ${ownTag}</td><td><span class="tag tag-muted">${item.gems}</span></td><td class="stat-bar-inline">${item.ug.toFixed(1)} / ${item.boss.toFixed(1)} / ${item.tower.toFixed(1)}</td><td><span class="tag ${scoreCls}">${item.avg.toFixed(2)}</span></td><td>${item.reason}</td></tr>`;
+                const hasScores = typeof item.avg === "number";
+                const scoreCls = hasScores ? (item.avg >= 90 ? "tag-red" : item.avg >= 80 ? "tag-gold" : "tag-cobalt") : "tag-muted";
+                const triScore = hasScores ? `${item.ug.toFixed(1)} / ${item.boss.toFixed(1)} / ${item.tower.toFixed(1)}` : "本系首选";
+                const avgBadge = hasScores ? `<span class="tag ${scoreCls}">${item.avg.toFixed(2)}</span>` : `<span class="tag tag-cobalt">S 推荐</span>`;
+                return `<tr>
+                  <td>${typePillHtml(item.typeId)}</td>
+                  <td class="boss-name">${esc(item.name)} ${ownTag}<div style="font-size:0.75rem;color:var(--ink-soft);font-weight:400;margin-top:2px;">宝石：${esc(item.gems)}</div></td>
+                  <td class="dex-map-cell" style="font-size:0.82rem;color:var(--ink-soft);">${esc(item.alt || "—")}</td>
+                  <td class="stat-bar-inline">${triScore}</td>
+                  <td>${avgBadge}</td>
+                  <td class="dex-wrap-cell">${esc(item.reason)}</td>
+                </tr>`;
               })
               .join("")}
           </tbody>
@@ -1394,8 +1431,22 @@
     const btn = e.target.closest("[data-gem-rank-tab]");
     if (!btn) return;
     activeGemRankTab = btn.dataset.gemRankTab;
+    activeGemTypeFilter = "all";
     renderGemRankTabs();
     renderGemRankUp();
+  });
+  gemRankContentEl.addEventListener("click", (e) => {
+    const typeBtn = e.target.closest("[data-gem-type-filter]");
+    if (typeBtn) {
+      activeGemTypeFilter = typeBtn.dataset.gemTypeFilter;
+      renderGemRankUp();
+      return;
+    }
+    const sortBtn = e.target.closest("[data-gem-sort-toggle]");
+    if (sortBtn) {
+      gemSortByScore = !gemSortByScore;
+      renderGemRankUp();
+    }
   });
   gemModeTabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-gem-mode-id]");
