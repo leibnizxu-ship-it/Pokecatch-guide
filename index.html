@@ -260,6 +260,7 @@
             <button type="button" class="tab-btn is-active" data-guide-sub="main">主线 5 地区速推</button>
             <button type="button" class="tab-btn" data-guide-sub="cave">地下洞窟 6 主题前 8</button>
             <button type="button" class="tab-btn" data-guide-sub="legendary">26 组神兽挑战表</button>
+            <button type="button" class="tab-btn" data-guide-sub="elite">55 神兽精英 I–V 复测表</button>
             <button type="button" class="tab-btn" data-guide-sub="secrets">神兽解密与解锁大全</button>
           </div>
 
@@ -385,6 +386,28 @@
             <div class="panel">
               <div class="subhead" style="margin-top: 0;">3. 隐藏机关、任务与特殊形态收集解密</div>
               <div id="secrets-hidden-grid" class="mechanics-grid" style="margin-bottom: 0;"></div>
+            </div>
+          </div>
+
+          <!-- Sub-panel: 55-Boss Elite I-V Tested & Re-Simulated Roster Table -->
+          <div id="sub-elite" class="guide-subview" hidden>
+            <div class="panel">
+              <div class="subhead" style="margin-top: 0;">55 神兽精英 I–V 实测阵容与 27,500 场逐回合复测总表（每槽 = 核心 + 2 替补 OR）</div>
+              <div class="toolbar">
+                <div class="filter-row">
+                  <input id="elite-search" class="search-input" type="search" placeholder="搜索神兽或核心/替补宝可梦（如：闪电鸟、臭臭泥、战槌龙）" aria-label="搜索 55 神兽精英阵容" />
+                  <select id="elite-region-filter" class="select-input" aria-label="按地区筛选 55 神兽">
+                    <option value="all">全部 5 大地区 (55 Boss)</option>
+                    <option value="关都地区">关都地区 (5)</option>
+                    <option value="城都地区">城都地区 (6)</option>
+                    <option value="丰缘地区">丰缘地区 (12)</option>
+                    <option value="神奥地区">神奥地区 (13)</option>
+                    <option value="合众地区">合众地区 (19)</option>
+                  </select>
+                </div>
+                <span id="elite-count" class="count-pill">55 个 Boss</span>
+              </div>
+              <div id="elite-teams-list" style="display: grid; gap: 14px;"></div>
             </div>
           </div>
         </section>
@@ -654,9 +677,10 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261204m"></script>
-    <script src="dex-data.js?v=20261204m"></script>
-    <script src="secrets-data.js?v=20261204m"></script>
-    <script src="app.js?v=20261204m"></script>
+    <script src="data.js?v=20261204n"></script>
+    <script src="dex-data.js?v=20261204n"></script>
+    <script src="secrets-data.js?v=20261204n"></script>
+    <script src="elite-teams-data.js?v=20261204n"></script>
+    <script src="app.js?v=20261204n"></script>
   </body>
 </html>

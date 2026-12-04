@@ -54,6 +54,8 @@
     "main-story": ["guides", "main"],
     cave: ["guides", "cave"],
     legendary: ["guides", "legendary"],
+    elite: ["guides", "elite"],
+    "elite-teams": ["guides", "elite"],
     secrets: ["guides", "secrets"],
     calc: ["calc"],
     "type-chart": ["calc"],
@@ -559,6 +561,7 @@
       renderBossTable();
       renderDexPlanner();
       renderSecrets();
+      renderEliteTeams();
     }
     if (notifyUser) showToast(`已同步 ${importedSave.trainerName} 的最新存档`);
   }
@@ -600,6 +603,7 @@
     renderBossTable();
     renderDexPlanner();
     renderSecrets();
+    renderEliteTeams();
     showToast("已清除本地缓存的存档数据");
   });
   dropzoneEl.addEventListener("dragover", (e) => {
@@ -1236,7 +1240,7 @@
           const missedPrev = units.map(() => false);
           let turn = 0;
 
-          while (bossHp > 0 && turn < 45) {
+          while (bossHp > 0 && turn < 30) {
             const alive = [];
             for (let i = 0; i < units.length; i++) if (hps[i] > 0) alive.push(i);
             if (!alive.length) break;
@@ -1277,13 +1281,13 @@
             for (let i = 0; i < units.length; i++) if (hps[i] > 0) aliveAfter.push(i);
             if (!aliveAfter.length) break;
             aoeCharge++;
-            if (aoeCharge >= 4 || rand() < 0.12) {
+            if (aoeCharge >= 3 || rand() < 0.12) {
               aoeCharge = 0;
               for (const i of aliveAfter) {
                 const u = units[i];
                 const mv = u.bossMoves[Math.floor(rand() * u.bossMoves.length)];
                 const debuff = (bossStatus === "poison" && mv.cat === "spa") || (bossStatus === "burn" && mv.cat === "atk") ? 0.75 : 1.0;
-                const ud = Math.max(1, Math.round(mv.dmg * 0.55 * debuff * (0.82 + rand() * 0.18)));
+                const ud = Math.max(1, Math.round(mv.dmg * 0.70 * debuff * (0.82 + rand() * 0.18)));
                 hps[i] -= ud;
                 sumTaken[i] += ud;
               }
@@ -1292,7 +1296,7 @@
               const u = units[t];
               const mv = u.bossMoves[Math.floor(rand() * u.bossMoves.length)];
               const debuff = (bossStatus === "poison" && mv.cat === "spa") || (bossStatus === "burn" && mv.cat === "atk") ? 0.75 : 1.0;
-              const nd = Math.max(1, Math.round(mv.dmg * 0.30 * debuff * (0.82 + rand() * 0.18)));
+              const nd = Math.max(1, Math.round(mv.dmg * 0.38 * debuff * (0.82 + rand() * 0.18)));
               hps[t] -= nd;
               sumTaken[t] += nd;
             }
@@ -2298,6 +2302,109 @@
   if (secretsSearchEl) secretsSearchEl.addEventListener("input", renderSecrets);
   if (secretsRegionEl) secretsRegionEl.addEventListener("change", renderSecrets);
   renderSecrets();
+
+  // =========================================================
+  // 14. 55-Boss Elite I–V Tested & Re-Simulated Roster Table
+  // =========================================================
+  const eliteTeamsData = window.POKECATCH_ELITE_TEAMS || [];
+  const eliteSearchEl = document.getElementById("elite-search");
+  const eliteRegionEl = document.getElementById("elite-region-filter");
+  const eliteCountEl = document.getElementById("elite-count");
+  const eliteListEl = document.getElementById("elite-teams-list");
+
+  function renderEliteTeams() {
+    if (!eliteListEl || !eliteTeamsData.length) return;
+    const q = (eliteSearchEl?.value || "").trim().toLowerCase();
+    const regFilter = eliteRegionEl?.value || "all";
+    const tierRoman = ["I", "II", "III", "IV", "V"];
+    let totalMatched = 0;
+
+    const sectionsHtml = eliteTeamsData
+      .filter((reg) => regFilter === "all" || reg.region === regFilter)
+      .map((reg) => {
+        const matched = reg.bosses.filter((b) => {
+          if (!q) return true;
+          if (b.name.toLowerCase().includes(q) || b.en.toLowerCase().includes(q)) return true;
+          return b.slots.some((row) => row.some((mon) => mon.toLowerCase().includes(q)));
+        });
+        if (!matched.length) return "";
+        totalMatched += matched.length;
+        const cards = matched
+          .map((b) => {
+            const baseId = b.id > 1000 ? Math.floor(b.id / 100) : b.id;
+            const caughtBadge = importedSave
+              ? importedSave.dexOwnedSet.has(baseId)
+                ? `<span class="tag tag-teal">已捕获</span>`
+                : `<span class="tag tag-muted">未捕获</span>`
+              : "";
+            const hasOptProfile = data.bossProfiles.some((p) => p.id === b.id || p.id === baseId);
+            const jumpId = data.bossProfiles.some((p) => p.id === b.id) ? b.id : baseId;
+            const jumpBtn = hasOptProfile
+              ? `<button type="button" class="btn-secondary" data-opt-boss-jump="${jumpId}" style="padding:3px 9px;font-size:0.75rem;">公式细算</button>`
+              : "";
+
+            const refBadges = b.refWin
+              .map((v, i) => `<span class="tag ${v >= 85 ? "tag-teal" : v >= 20 ? "tag-gold" : "tag-muted"}">${tierRoman[i]} ${v}%</span>`)
+              .join(" ");
+            const simBadges = b.simWin
+              .map((v, i) => `<span class="tag ${v >= 85 ? "tag-cobalt" : v >= 20 ? "tag-gold" : "tag-muted"}">${tierRoman[i]} ${v}% (${b.simTurns[i]}回)</span>`)
+              .join(" ");
+
+            const rowsHtml = b.slots
+              .map(
+                (row, idx) => `
+                <tr>
+                  <td style="width:42px;color:var(--ink-soft);font-weight:600;">#${idx + 1}</td>
+                  <td class="boss-name"><strong>${esc(row[0])}</strong>${idx === 0 ? ` <span class="tag tag-cobalt" style="font-size:0.7rem;">首发/限1传说位</span>` : ""}</td>
+                  <td class="dex-wrap-cell">${row
+                    .slice(1)
+                    .map((alt) => `<span class="tag tag-muted" style="margin:2px 4px 2px 0;">${esc(alt)}</span>`)
+                    .join("")}</td>
+                </tr>`
+              )
+              .join("");
+
+            return `
+              <article class="panel" style="margin:0;padding:14px 16px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <strong style="font-size:1rem;">${esc(b.name)}</strong>
+                    <span style="font-size:0.8rem;color:var(--ink-soft);">${esc(b.en)}</span>
+                    ${caughtBadge}
+                  </div>
+                  ${jumpBtn}
+                </div>
+                <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:10px;font-size:0.78rem;">
+                  <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;"><span style="color:var(--ink-soft);min-width:66px;">原表胜率：</span>${refBadges}</div>
+                  <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;"><span style="color:var(--ink-soft);min-width:66px;">逐回合复测：</span>${simBadges}</div>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead><tr><th>位次</th><th>核心宝可梦</th><th>替补（OR）</th></tr></thead>
+                    <tbody>${rowsHtml}</tbody>
+                  </table>
+                </div>
+              </article>
+            `;
+          })
+          .join("");
+        return `
+          <div>
+            <div class="subhead" style="margin:8px 0 10px;">${esc(reg.region)} · ${esc(reg.en)}（${matched.length} 个 Boss）</div>
+            <div style="display:grid;gap:12px;">${cards}</div>
+          </div>
+        `;
+      })
+      .filter(Boolean)
+      .join("");
+
+    if (eliteCountEl) eliteCountEl.textContent = `${totalMatched} 个 Boss`;
+    eliteListEl.innerHTML = sectionsHtml || `<div class="empty-state">未匹配到相关神兽或阵容宝可梦</div>`;
+  }
+
+  if (eliteSearchEl) eliteSearchEl.addEventListener("input", renderEliteTeams);
+  if (eliteRegionEl) eliteRegionEl.addEventListener("change", renderEliteTeams);
+  renderEliteTeams();
 
   // Restore cached save & initial route
   try {
