@@ -685,8 +685,9 @@ window.POKECATCH_GUIDE_DATA = {
   // moves: [type, cat ('atk'|'spa'), power, label]
   optimizerRoster: [
     // Legendaries / Mythicals
-    { id: 646, name: "焰白酋雷姆", tier: "传说", types: ["dragon", "ice"], base: [125, 120, 90, 170, 100, 95], moves: [["ice", "spa", 100, "极寒冷焰"], ["dragon", "spa", 100, "流星群"], ["fire", "spa", 90, "交错火焰"]] },
-    { id: 646, name: "暗黑酋雷姆", tier: "传说", types: ["dragon", "ice"], base: [125, 170, 100, 120, 90, 95], moves: [["ice", "atk", 100, "冰冻伏特"], ["dragon", "atk", 100, "逆鳞"], ["electric", "atk", 90, "交错闪电"]] },
+    { id: 646, name: "酋雷姆", tier: "传说", types: ["dragon", "ice"], base: [125, 130, 90, 130, 90, 95], moves: [["ice", "spa", 95, "冰冻世界"], ["dragon", "spa", 95, "龙之波动"], ["dragon", "atk", 90, "逆鳞"]] },
+    { id: 64601, name: "焰白酋雷姆", tier: "传说", types: ["dragon", "ice"], base: [125, 120, 90, 170, 100, 95], moves: [["ice", "spa", 100, "极寒冷焰"], ["dragon", "spa", 100, "流星群"], ["fire", "spa", 90, "交错火焰"]] },
+    { id: 64602, name: "暗黑酋雷姆", tier: "传说", types: ["dragon", "ice"], base: [125, 170, 100, 120, 90, 95], moves: [["ice", "atk", 100, "冰冻伏特"], ["dragon", "atk", 100, "逆鳞"], ["electric", "atk", 90, "交错闪电"]] },
     { id: 250, name: "凤王", tier: "传说", types: ["fire", "flying"], base: [106, 130, 90, 110, 154, 90], moves: [["fire", "atk", 100, "神圣之火"], ["flying", "atk", 90, "勇鸟猛攻"], ["ground", "atk", 85, "地震"]] },
     { id: 382, name: "盖欧卡", tier: "传说", types: ["water"], base: [100, 100, 90, 150, 140, 90], moves: [["water", "spa", 100, "根源波动"], ["ice", "spa", 90, "冰冻光束"], ["electric", "spa", 85, "打雷"]] },
     { id: 383, name: "固拉多", tier: "传说", types: ["ground"], base: [100, 150, 140, 100, 90, 90], moves: [["ground", "atk", 100, "断崖之剑"], ["rock", "atk", 85, "尖石攻击"], ["fire", "atk", 85, "火焰拳"]] },
