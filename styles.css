@@ -1112,6 +1112,8 @@ details.collapsible[open] summary {
 
 .boss-id { font-family: var(--font-mono); color: var(--ink-soft); font-size: 0.8rem; width: 42px; }
 .boss-name { font-weight: 700; color: var(--ink); white-space: nowrap; }
+.dex-map-cell { font-weight: 700; color: var(--ink); min-width: 170px; max-width: 240px; }
+.dex-wrap-cell { font-size: 0.84rem; color: var(--ink-muted); min-width: 150px; max-width: 240px; line-height: 1.5; }
 .stat-bar-inline { font-family: var(--font-mono); font-size: 0.8rem; color: var(--ink-muted); }
 
 .lineup-cell {

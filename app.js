@@ -283,14 +283,24 @@
 
     const monsByUid = new Map((saveObj.mons || []).map((m) => [m.uid, m]));
     const teamMons = (saveObj.team || []).map((uid) => monsByUid.get(uid)).filter(Boolean);
-    const dexOwnedSet = new Set(Object.keys(saveObj.dex || {}).map((k) => Number(k)));
+    const dexOwnedSet = new Set();
+    for (const k of Object.keys(saveObj.dex || {})) {
+      const id = Number(k);
+      if (!Number.isFinite(id)) continue;
+      dexOwnedSet.add(id);
+      if (id > 1000) dexOwnedSet.add(Math.floor(id / 100));
+    }
+    let dexCount = 0;
+    for (let i = 1; i <= 649; i++) {
+      if (dexOwnedSet.has(i)) dexCount++;
+    }
     const lv100Count = (saveObj.mons || []).filter((m) => (m.level || 0) >= 100).length;
 
     return {
       trainerName: `${saveObj.trainer?.name || "训练师"}#${saveObj.trainer?.tag || "0000"}`,
       playHours: ((saveObj.stats?.playMs || 0) / 3600000).toFixed(1),
       money: Number(saveObj.money || 0).toLocaleString("zh-CN"),
-      dexCount: dexOwnedSet.size,
+      dexCount,
       lv100Count,
       badgesCount: Object.keys(saveObj.badgeShine || {}).length,
       currentFoeId: saveObj.adv?.zone?.foe || null,
@@ -1280,6 +1290,7 @@
   // =========================================================
   const dexData = window.POKECATCH_DEX_DATA;
   const dexProgressEl = document.getElementById("dex-progress-strip");
+  const dexToolbarEl = document.getElementById("dex-toolbar");
   const dexCatTabsEl = document.getElementById("dex-cat-tabs");
   const dexRegFilterEl = document.getElementById("dex-region-filter");
   const dexBodyEl = document.getElementById("dex-planner-body");
@@ -1313,6 +1324,7 @@
     if (!dexData || !dexProgressEl || !dexBodyEl) return;
 
     if (!importedSave) {
+      if (dexToolbarEl) dexToolbarEl.hidden = true;
       dexProgressEl.innerHTML = `
         <div class="kpi-box">
           <div class="kpi-label">等待同步存档</div>
@@ -1328,7 +1340,9 @@
       return;
     }
 
+    if (dexToolbarEl) dexToolbarEl.hidden = false;
     const owned = importedSave.dexOwnedSet;
+    const pcOwned = importedSave.ownedById;
     let totalCaught = 0;
     const regionCards = dexData.regions.map((r) => {
       const total = r.end - r.start + 1;
@@ -1364,17 +1378,13 @@
       const reg = getRegionOfId(id);
       const name = meta?.name || getMonName(id);
       if (!meta) {
-        buckets.wild.push({ id, name, reg, map: `${reg.toUpperCase()} 对应地区野外 / 进化`, weather: "配合 Enigma Berry ×3", time: "全时段" });
+        buckets.wild.push({ id, name, reg, map: `${reg.toUpperCase()} 对应地区野外 / 进化`, weather: "全天气（建议 Enigma Berry ×3）", time: "全时段" });
         continue;
       }
       if (meta.type === "evo" || meta.type === "breed") {
-        const hasSource = (meta.from && owned.has(meta.from)) || (meta.altFrom && owned.has(meta.altFrom));
-        if (hasSource) {
-          buckets.instant.push({ id, name, reg, ...meta });
-        } else {
-          // If pre-evo is also missing, group as follow-up evo or wild
-          buckets.instant.push({ id, name, reg, ...meta, needPre: true });
-        }
+        const inPc = (meta.from && pcOwned.has(meta.from)) || (meta.altFrom && pcOwned.has(meta.altFrom));
+        const inDex = (meta.from && owned.has(meta.from)) || (meta.altFrom && owned.has(meta.altFrom));
+        buckets.instant.push({ id, name, reg, ...meta, inPc, needPre: !inPc && !inDex });
       } else if (meta.type === "wild") {
         buckets.wild.push({ id, name, reg, ...meta });
       } else if (meta.type === "quest" || meta.type === "fossil") {
@@ -1384,7 +1394,6 @@
       }
     }
 
-    // Update counts on tabs
     for (const btn of dexCatTabsEl.querySelectorAll("[data-dex-cat]")) {
       const c = btn.dataset.dexCat;
       const labels = {
@@ -1396,14 +1405,18 @@
       btn.textContent = labels[c];
     }
 
+    if (!missingIds.length) {
+      dexBodyEl.innerHTML = `<div class="save-note">当前所选地区图鉴已全部集齐（100%），该地区已解锁 <strong>野外闪光 ×2</strong>！</div>`;
+      return;
+    }
+
     const list = buckets[activeDexCat] || [];
     if (!list.length) {
-      dexBodyEl.innerHTML = `<div class="empty-state">当前筛选条件下没有缺失条目！</div>`;
+      dexBodyEl.innerHTML = `<div class="empty-state">当前分类下没有缺失条目，请切换上方其他分类标签查看剩余缺口。</div>`;
       return;
     }
 
     if (activeDexCat === "wild") {
-      // Group wild species by map so user knows exactly which maps to camp
       const byMap = new Map();
       for (const item of list) {
         const key = item.map;
@@ -1412,7 +1425,7 @@
       }
       const mapRows = [...byMap.values()];
       dexBodyEl.innerHTML = `
-        <p class="region-summary">按地图聚合：你只需要蹲点以下 <strong>${mapRows.length} 个地图</strong>（抓到后记得同步把同族进化链升满），刷图时务必吃 <strong>Enigma Berry (未捕获 ×3)</strong>，稀有种再叠 <strong>Nanab Berry (×2)</strong>！</p>
+        <p class="region-summary">按地图聚合：你只需要蹲点以下 <strong>${mapRows.length} 个地图</strong>，刷图时吃 <strong>Enigma Berry (未捕获 ×3)</strong>，稀有种再叠 <strong>Nanab Berry (×2)</strong>。</p>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
@@ -1423,9 +1436,9 @@
                 .map(
                   (r) => `
                 <tr>
-                  <td class="boss-name">${r.map}</td>
-                  <td><span class="tag tag-cobalt">${r.weather}</span></td>
-                  <td><span class="tag tag-gold">${r.time}</span></td>
+                  <td class="dex-map-cell">${r.map}</td>
+                  <td class="dex-wrap-cell">${r.weather}</td>
+                  <td class="dex-wrap-cell">${r.time}</td>
                   <td><div class="lineup-cell">${r.mons.map((m) => `<span class="lineup-badge">#${m.id} ${m.name}</span>`).join("")}</div></td>
                 </tr>`
                 )
@@ -1434,26 +1447,31 @@
           </table>
         </div>`;
     } else if (activeDexCat === "instant") {
-      const readyNow = list.filter((x) => !x.needPre);
-      const afterCatch = list.filter((x) => x.needPre);
+      const readyInPc = list.filter((x) => x.inPc);
+      const others = list.filter((x) => !x.inPc);
       dexBodyEl.innerHTML = `
-        <p class="region-summary">其中 <strong>${readyNow.length} 只</strong>你已经拥有同族宝可梦，<strong>不用刷任何地图</strong>，直接喂糖进化或放培育屋 + 百变怪孵蛋即可立刻点亮图鉴！</p>
+        <p class="region-summary">其中 <strong>${readyInPc.length} 只</strong>你仓库中现在就有前置/亲代宝可梦，<strong>不用刷任何地图</strong>，直接喂糖进化或放培育屋 + 百变怪孵蛋即可点亮！</p>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
               <tr><th>编号</th><th>缺失图鉴</th><th>状态</th><th>具体获取方式</th></tr>
             </thead>
             <tbody>
-              ${[...readyNow, ...afterCatch]
-                .map(
-                  (m) => `
-                <tr>
-                  <td class="boss-id">#${m.id}</td>
-                  <td class="boss-name">${m.name}</td>
-                  <td><span class="tag ${m.needPre ? "tag-muted" : "tag-teal"}">${m.needPre ? "先抓前置" : "立即可做"}</span></td>
-                  <td>${m.method}</td>
-                </tr>`
-                )
+              ${[...readyInPc, ...others]
+                .map((m) => {
+                  const badge = m.inPc
+                    ? `<span class="tag tag-teal">仓库立即可做</span>`
+                    : m.needPre
+                    ? `<span class="tag tag-muted">需先抓前置</span>`
+                    : `<span class="tag tag-gold">图鉴已有/需补前置</span>`;
+                  return `
+                    <tr>
+                      <td class="boss-id">#${m.id}</td>
+                      <td class="boss-name">${m.name}</td>
+                      <td>${badge}</td>
+                      <td class="dex-wrap-cell" style="max-width: none;">${m.method}</td>
+                    </tr>`;
+                })
                 .join("")}
             </tbody>
           </table>
@@ -1473,7 +1491,7 @@
                   <td class="boss-id">#${m.id}</td>
                   <td class="boss-name">${m.name}</td>
                   <td><span class="tag tag-gold">${m.type === "quest" ? "地区任务" : "化石复活"}</span></td>
-                  <td><strong>${m.map}</strong> ｜ 天气：${m.weather} ｜ ${m.time}</td>
+                  <td class="dex-wrap-cell" style="max-width: none;"><strong>${m.map}</strong> ｜ 天气：${m.weather} ｜ ${m.time}</td>
                 </tr>`
                 )
                 .join("")}
@@ -1500,7 +1518,7 @@
                       <td class="boss-id">#${m.id}</td>
                       <td class="boss-name">${m.name}</td>
                       <td><span class="tag ${m.type === "roam" ? "tag-gold" : "tag-red"}">${m.type === "roam" ? "游走神兽" : "固定挑战"}</span></td>
-                      <td><strong>${m.map}</strong> ｜ ${m.time}</td>
+                      <td class="dex-wrap-cell" style="max-width: none;"><strong>${m.map}</strong> ｜ ${m.time}</td>
                       <td>${btnHtml}</td>
                     </tr>`;
                 })

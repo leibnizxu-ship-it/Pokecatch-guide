@@ -66,6 +66,10 @@
           </div>
 
           <div class="quick-cards">
+            <button type="button" class="quick-card" data-ws-jump="dex">
+              <div class="quick-card-title">全图鉴补全路线</div>
+              <div class="quick-card-desc">扫描存档 #1–#649 缺口，列出刷图地图、天气、时段与免刷图进化/孵蛋</div>
+            </button>
             <button type="button" class="quick-card" data-ws-jump="optimizer">
               <div class="quick-card-title">公式求解最优阵容</div>
               <div class="quick-card-desc">用实机公式直算 28 只神兽 6 人队与 6 大地下洞窟 3 人队，支持只看自己仓库</div>
@@ -533,7 +537,7 @@
 
           <div class="panel">
             <div id="dex-progress-strip" class="kpi-strip"></div>
-            <div class="toolbar">
+            <div id="dex-toolbar" class="toolbar">
               <div id="dex-cat-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="图鉴缺口分类">
                 <button type="button" class="tab-btn is-active" data-dex-cat="wild">野外刷图路线 (地图/天气/时段)</button>
                 <button type="button" class="tab-btn" data-dex-cat="instant">免刷图立得 (直接进化/孵蛋)</button>
