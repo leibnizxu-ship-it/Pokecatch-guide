@@ -986,7 +986,7 @@
         const key = `${mon.id}:${mon.name}`;
         if (seenNames.has(key)) continue;
         seenNames.add(key);
-        list.push({ ...mon, level: info.maxLevel, shiny: info.hasShiny, rank: 0, fromSave: true });
+        list.push({ ...mon, level: info.maxLevel, shiny: info.hasShiny, rank: info.maxRank || 0, fromSave: true });
       } else {
         list.push({ ...mon, level: 100, shiny: false, rank: 0, fromSave: false });
       }
@@ -1012,6 +1012,8 @@
       const bossId = Number(optTargetEl.value);
       const boss = data.bossProfiles.find((b) => b.id === bossId) || data.bossProfiles[0];
       const bossStats = calcFullStats(boss.base, 100, false, 0, true);
+      // Calibrated from live 6v1 Kyurem log (~20,500 total Boss HP, 6-mon Lv.100 fight ends in ~13 rounds)
+      const FIGHT_ROUNDS = 13;
 
       const scored = candidates.map((mon) => {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true);
@@ -1025,18 +1027,23 @@
           const r = calcExpectedHit(100, cat === "atk" ? bossStats[1] : bossStats[3], p, boss.types, mt, mon.level, cat === "atk" ? stA[2] : stA[4], mon.types, night);
           if (r.dmg > bossBestDmg) bossBestDmg = r.dmg;
         }
-        // 6v1 Boss damage scaling calibrated from live logs: counter ~0.06x, normal ~0.30x, full-power AoE ~0.65x
+        // 6v1 Boss damage scaling calibrated from live logs:
+        // counter ~0.06x, normal ~0.30x (0.45 share/round), full-power AoE ~0.65x (0.40/round)
         const counterDmg = Math.max(1, Math.round(bossBestDmg * 0.06));
         const normalBossDmg = Math.max(1, Math.round(bossBestDmg * 0.30));
         const ultBossDmg = Math.max(1, Math.round(bossBestDmg * 0.65));
-        const avgCycleTaken = counterDmg + normalBossDmg * 0.35 + ultBossDmg * 0.25;
+        const avgCycleTaken = counterDmg + normalBossDmg * 0.45 + ultBossDmg * 0.40;
         const survTurns = stA[0] / Math.max(1, avgCycleTaken);
-        const effTurns = Math.max(0.5, survTurns + (stA[5] >= bossStats[5] ? 0.5 : -0.25));
+        const effTurns = Math.min(FIGHT_ROUNDS, Math.max(1, survTurns + (stA[5] >= bossStats[5] ? 0.5 : -0.25)));
+        const predTaken = Math.round(avgCycleTaken * Math.min(FIGHT_ROUNDS, survTurns));
+        const willKO = survTurns < FIGHT_ROUNDS;
         return {
           mon,
           totalDmg: Math.round(bestMove.dmg * effTurns),
           hit: Math.round(bestMove.dmg),
           takenStr: `${counterDmg} / ${normalBossDmg} / ${ultBossDmg}`,
+          predTaken,
+          willKO,
           survTurns: survTurns.toFixed(1),
           moveLabel: bestMove.label,
           eff: bestMove.eff
@@ -1047,30 +1054,30 @@
       const top6 = scored.slice(0, 6);
       const totalTeamDmg = top6.reduce((acc, x) => acc + x.totalDmg, 0);
 
-      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong>（6v1 神兽战实机校准：反击 <code>×0.06</code>、普攻 <code>×0.30</code>、释放全力 <code>×0.65</code>）：6 宠合计理论输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong>。`;
+      optSummaryEl.innerHTML = `目标 <strong>${boss.name}</strong>（6v1 实机战报校准：约 20,000 HP / <strong>${FIGHT_ROUNDS} 回合封顶</strong>，每回合承伤 <code>反击×1 + 普攻×0.45 + 全力×0.40</code>）：6 宠合计实战输出约 <strong>${totalTeamDmg.toLocaleString("zh-CN")}</strong>。`;
       optBestTeamEl.innerHTML = top6
         .map(
           (item, i) => `
           <div class="poke-chip">
             <span class="tag tag-red">#${i + 1}</span>
             <span>${item.mon.name}${item.mon.shiny ? "★" : ""}</span>
-            <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
+            <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>
           </div>`
         )
         .join("");
 
-      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>预估站场</th><th>倒下前总输出</th>`;
+      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>13回合战损 / 生存</th><th>实战预估总输出</th>`;
       optTableBodyEl.innerHTML = scored
         .slice(0, 12)
         .map(
           (item, idx) => `
           <tr>
             <td class="boss-id">#${idx + 1}</td>
-            <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span></td>
+            <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span></td>
             <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
             <td><strong>${item.hit}</strong></td>
             <td class="stat-bar-inline">${item.takenStr}</td>
-            <td>${item.survTurns} 轮</td>
+            <td>${item.willKO ? `<span class="tag tag-red">倒下 (${item.survTurns}轮)</span>` : `<span class="tag tag-teal">存活 (-${item.predTaken})</span>`}</td>
             <td><span class="tag ${idx < 6 ? "tag-gold" : "tag-cobalt"}">${item.totalDmg.toLocaleString("zh-CN")}</span></td>
           </tr>`
         )
