@@ -15,6 +15,10 @@
 
   function getMonName(id) {
     if (data.pokemonNames[id]) return data.pokemonNames[id];
+    const pm = window.POKECATCH_EDISON_EXTRA?.pokeMeta?.[id];
+    if (pm?.n) return pm.n;
+    const md = window.POKECATCH_EDISON_DATA?.monDex?.[id];
+    if (md?.n) return md.n;
     const baseId = id > 1000 ? Math.floor(id / 100) : id;
     if (data.pokemonNames[baseId]) return `${data.pokemonNames[baseId]}(形态)`;
     return `#${id}`;
@@ -738,6 +742,7 @@
       renderStatsTable();
       renderOptimizer();
       renderGemRankUp();
+      if (typeof renderPriority2D === "function") renderPriority2D();
       renderDexPlanner();
       renderSecrets();
     }
@@ -777,6 +782,7 @@
     renderStatsTable();
     renderOptimizer();
     renderGemRankUp();
+    if (typeof renderPriority2D === "function") renderPriority2D();
     renderDexPlanner();
     renderSecrets();
     showToast("已清除本地缓存的存档数据");
