@@ -220,15 +220,27 @@
             </p>
           </div>
 
-          <div id="gems-priority-2d" style="margin-bottom: 14px;"></div>
-
-          <div class="panel">
-            <div id="save-gem-inventory" class="save-note" hidden style="margin-bottom: 14px;"></div>
-            <div id="gem-rankup-tabs" class="tabs" role="tablist" aria-label="宝石升阶分类"></div>
-            <div id="gem-rankup-content"></div>
+          <div id="gems-sub-tabs" class="tabs" role="tablist" aria-label="养成与宝石子模块">
+            <button type="button" class="tab-btn is-active" data-gems-sub="rankup">18系宝石升阶表</button>
+            <button type="button" class="tab-btn" data-gems-sub="priority">二维优先养成 Top 5</button>
+            <button type="button" class="tab-btn" data-gems-sub="taste">口味与能量方块</button>
           </div>
 
-          <div id="gems-taste-section" class="panel" style="margin-top: 14px;"></div>
+          <div id="gems-sub-rankup" class="gems-subpanel" data-gems-panel="rankup">
+            <div class="panel">
+              <div id="save-gem-inventory" class="save-note" hidden style="margin-bottom: 14px;"></div>
+              <div id="gem-rankup-tabs" class="tabs" role="tablist" aria-label="宝石升阶分类"></div>
+              <div id="gem-rankup-content"></div>
+            </div>
+          </div>
+
+          <div id="gems-sub-priority" class="gems-subpanel" data-gems-panel="priority" hidden>
+            <div id="gems-priority-2d"></div>
+          </div>
+
+          <div id="gems-sub-taste" class="gems-subpanel" data-gems-panel="taste" hidden>
+            <div id="gems-taste-section" class="panel"></div>
+          </div>
         </section>
 
         <!-- =========================================================
@@ -643,6 +655,6 @@
     <script src="secrets-data.js?v=20261204s"></script>
     <script src="edison-data.js?v=20261205k"></script>
     <script src="edison-extra-data.js?v=20261205l"></script>
-    <script src="app.js?v=20261205l"></script>
+    <script src="app.js?v=20261205m"></script>
   </body>
 </html>

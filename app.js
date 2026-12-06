@@ -42,6 +42,8 @@
   const wsViews = [...document.querySelectorAll(".workspace-view")];
   const guideSubTabs = [...document.querySelectorAll("[data-guide-sub]")];
   const guideSubViews = [...document.querySelectorAll(".guide-subview")];
+  const gemsSubTabs = [...document.querySelectorAll("[data-gems-sub]")];
+  const gemsSubViews = [...document.querySelectorAll(".gems-subpanel")];
 
   const hashAliases = {
     overview: ["overview"],
@@ -49,7 +51,9 @@
     dex: ["dex"],
     optimizer: ["optimizer"],
     "team-optimizer": ["optimizer"],
-    gems: ["gems"],
+    gems: ["gems", "rankup"],
+    priority: ["gems", "priority"],
+    taste: ["gems", "taste"],
     guides: ["guides", "main"],
     "main-story": ["guides", "main"],
     cave: ["optimizer"],
@@ -79,6 +83,15 @@
     }
   }
 
+  function switchGemsSub(subId) {
+    for (const btn of gemsSubTabs) {
+      btn.classList.toggle("is-active", btn.dataset.gemsSub === subId);
+    }
+    for (const view of gemsSubViews) {
+      view.hidden = view.dataset.gemsPanel !== subId;
+    }
+  }
+
   function switchWorkspace(wsId, subId, updateHash = true) {
     if (wsId === "systems") {
       wsId = "guides";
@@ -96,6 +109,9 @@
     if (targetWs === "guides" && subId) {
       switchGuideSub(subId);
     }
+    if (targetWs === "gems" && subId) {
+      switchGemsSub(subId);
+    }
     if (updateHash) {
       history.replaceState(null, "", `#${targetWs}`);
     }
@@ -107,6 +123,9 @@
   }
   for (const btn of guideSubTabs) {
     btn.addEventListener("click", () => switchGuideSub(btn.dataset.guideSub));
+  }
+  for (const btn of gemsSubTabs) {
+    btn.addEventListener("click", () => switchGemsSub(btn.dataset.gemsSub));
   }
   document.addEventListener("click", (e) => {
     const jump = e.target.closest("[data-ws-jump]");
@@ -2877,12 +2896,13 @@
                 const triScore = hasScores ? `${item.ug.toFixed(1)} / ${item.boss.toFixed(1)} / ${item.tower.toFixed(1)}` : "本系首选";
                 const avgBadge = hasScores ? `<span class="tag ${scoreCls}">${item.avg.toFixed(2)}</span>` : `<span class="tag tag-cobalt">S 推荐</span>`;
                 const tasteInfo = getTasteById(item.id);
-                const tasteDiv = tasteInfo
-                  ? `<div style="font-size:0.74rem;color:var(--cobalt);font-weight:500;margin-top:1px;white-space:normal;">口味：${esc(tasteInfo.full)}</div>`
-                  : "";
+                const nameHtml = item.name.startsWith("—")
+                  ? esc(item.name)
+                  : `<button type="button" class="pk-name-link" data-qdex-id="${item.id}">${esc(item.name)}</button>`;
+                const metaLine = `宝石:${esc(item.gems)}${tasteInfo ? ` · <span style="color:var(--cobalt);">口味:${esc(tasteInfo.primary)}</span>` : ""}`;
                 return `<tr>
                   <td>${typePillHtml(item.typeId)}</td>
-                  <td class="boss-name">${esc(item.name)} ${ownTag}<div style="font-size:0.74rem;color:var(--ink-soft);font-weight:400;margin-top:2px;white-space:normal;">宝石：${esc(item.gems)}</div>${tasteDiv}</td>
+                  <td class="boss-name">${nameHtml} ${ownTag}<div style="font-size:0.73rem;color:var(--ink-soft);font-weight:400;margin-top:2px;white-space:normal;">${metaLine}</div></td>
                   <td class="dex-map-cell" style="font-size:0.82rem;color:var(--ink-soft);">${esc(item.alt || "—")}</td>
                   <td class="stat-bar-inline">${triScore}</td>
                   <td>${avgBadge}</td>
