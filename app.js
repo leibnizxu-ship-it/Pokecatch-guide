@@ -2938,50 +2938,163 @@
   renderGemRankTabs();
   renderGemRankUp();
 
+  let _p2dNameIdx = null;
+  function pokeIdByName(name) {
+    if (!_p2dNameIdx) {
+      _p2dNameIdx = new Map();
+      const pmAll = window.POKECATCH_EDISON_EXTRA?.pokeMeta || {};
+      for (const k of Object.keys(pmAll)) if (!_p2dNameIdx.has(pmAll[k].n)) _p2dNameIdx.set(pmAll[k].n, Number(k));
+      for (const m of data.bossOptimizerPool || []) if (!_p2dNameIdx.has(m.name)) _p2dNameIdx.set(m.name, m.id);
+    }
+    return _p2dNameIdx.get(String(name).trim()) || 0;
+  }
+
+  // 小立绘芯片：用于阵容速览中的"宝可梦名单"
+  function pokeChipRow(namesStr) {
+    return String(namesStr)
+      .split("/")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((n) => {
+        const id = pokeIdByName(n);
+        if (!id) return `<span class="p2d-chip">${esc(n)}</span>`;
+        return `<button type="button" class="p2d-chip" data-qdex-id="${id}"><img src="${getPokeSpriteUrl(id)}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />${esc(n)}</button>`;
+      })
+      .join("");
+  }
+
   function renderPriority2D() {
     const el = document.getElementById("gems-priority-2d");
     const p2d = data.priority2D;
     const eb = data.endgameBenchmarks;
     if (!el || !p2d) return;
-    const renderList = (rows, showDays) =>
-      rows
-        .map(
-          (r, i) => `
-          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:4px 0;border-bottom:1px dashed var(--border);font-size:0.82rem;">
-            <span><strong>#${i + 1} ${esc(r.name)}</strong> <span style="color:var(--ink-soft);font-size:0.75rem;">${esc(r.note)}</span></span>
-            <span style="white-space:nowrap;">${showDays && r.days15 ? `<span class="tag tag-muted">${esc(r.days15)}</span> ` : ""}<span class="tag tag-teal">${esc(r.score)}</span></span>
-          </div>`
-        )
-        .join("");
+
+    const dims = [
+      { key: "shiny", rows: p2d.shinyTop5, title: "异色优先", scope: "314 非传说", tag: "全属性 +10%", tone: "gold", desc: "先抓/先刷闪光收益最高的常规宝可梦" },
+      { key: "taste", rows: p2d.tasteTop5, title: "口味优先", scope: "376 全图鉴", tag: "主攻 +20%", tone: "cobalt", desc: "最值得优先喂满主味的宝可梦" },
+      { key: "rank", rows: p2d.rankTop5, title: "宝石进阶优先", scope: "R5 综合", tag: "面板 ×2.01", tone: "teal", desc: "15 颗宝石投入回报最高（含攒满所需天数）" }
+    ];
+
+    // 多维重合：同一只宝可梦出现在 ≥2 个维度
+    const overlap = new Map();
+    dims.forEach((d) =>
+      d.rows.forEach((r, i) => {
+        if (!overlap.has(r.name)) overlap.set(r.name, []);
+        overlap.get(r.name).push({ d, rank: i + 1 });
+      })
+    );
+    const multi = [...overlap.entries()]
+      .filter(([, hits]) => hits.length >= 2)
+      .sort((a, b) => b[1].length - a[1].length || a[1].reduce((s, h) => s + h.rank, 0) - b[1].reduce((s, h) => s + h.rank, 0));
+
+    const metaOf = (name) => {
+      const id = pokeIdByName(name);
+      const pm = id ? getPokeRichMeta(id, name) : null;
+      return { id, pm };
+    };
+
+    const renderRow = (d, r, i) => {
+      const { id, pm } = metaOf(r.name);
+      const scoreNum = Math.max(0, Math.min(100, parseFloat(r.score) || 0));
+      const typesHtml = pm ? (pm.t || []).map((t) => typePillHtml(t)).join("") : "";
+      const rarity = pm && pm.c === "legendary" ? `<span class="p2d-rar">传说</span>` : "";
+      const hits = overlap.get(r.name) || [];
+      const crossHtml = hits.length >= 2
+        ? `<span class="p2d-cross" title="同时上榜多个维度">${hits.filter((h) => h.d.key !== d.key).map((h) => `${h.d.title.replace("优先", "")}#${h.rank}`).join(" · ")}</span>`
+        : "";
+      const daysHtml = r.days15 ? `<span class="p2d-days">R5 需 ${esc(r.days15)}</span>` : "";
+      const sprite = id
+        ? `<button type="button" class="p2d-sprite" data-qdex-id="${id}" title="查看 ${esc(r.name)} 深度解析"><img src="${getPokeSpriteUrl(id)}" alt="${esc(r.name)}" loading="lazy" onerror="this.style.opacity='0.2'" /></button>`
+        : `<span class="p2d-sprite"></span>`;
+      const nameHtml = id ? `<button type="button" class="pk-name-link" data-qdex-id="${id}">${esc(r.name)}</button>` : esc(r.name);
+      return `
+        <div class="p2d-row ${i === 0 ? "is-top" : ""}">
+          <span class="p2d-rank">${i + 1}</span>
+          ${sprite}
+          <div class="p2d-body">
+            <div class="p2d-line1">${nameHtml}${rarity}<span class="p2d-types">${typesHtml}</span></div>
+            <div class="p2d-note">${esc(r.note)}</div>
+            <div class="p2d-tags">${daysHtml}${crossHtml}</div>
+          </div>
+          <div class="p2d-score">
+            <strong>${esc(r.score)}</strong>
+            <span class="p2d-bar"><i class="tone-${d.tone}" style="width:${scoreNum}%"></i></span>
+          </div>
+        </div>`;
+    };
+
+    const overlapHtml = multi.length
+      ? `<div class="p2d-overlap">
+          <span class="p2d-overlap-label">多维重合 · 优先投入</span>
+          ${multi
+            .map(([name, hits]) => {
+              const { id } = metaOf(name);
+              return `<button type="button" class="p2d-ov-item" ${id ? `data-qdex-id="${id}"` : ""}>
+                ${id ? `<img src="${getPokeSpriteUrl(id)}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />` : ""}
+                <span class="p2d-ov-name">${esc(name)}</span>
+                <span class="p2d-ov-hits">${hits.map((h) => `<em class="tone-${h.d.tone}">${h.d.title.replace("优先", "")}#${h.rank}</em>`).join("")}</span>
+              </button>`;
+            })
+            .join("")}
+        </div>`
+      : "";
+
     el.innerHTML = `
       <div class="panel" style="padding:16px 18px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
           <strong style="font-size:0.95rem;">二维优先养成矩阵 Top 5（终局 + 资源综合 · 零传说闪光）</strong>
-          <span class="tag tag-cobalt">升阶含 15 颗宝石省时分</span>
+          <span class="tag tag-cobalt">点击立绘查看深度解析</span>
         </div>
-        <div class="opt-squad-grid" style="margin-bottom:10px;">
-          <div class="opt-squad-card">
-            <div class="opt-squad-head"><div class="opt-squad-name"><span>异色优先（314 非传说）</span></div><span class="tag tag-gold">全属性+10%</span></div>
-            ${renderList(p2d.shinyTop5, false)}
-          </div>
-          <div class="opt-squad-card">
-            <div class="opt-squad-head"><div class="opt-squad-name"><span>口味优先（376 全图鉴）</span></div><span class="tag tag-cobalt">主攻+20%</span></div>
-            ${renderList(p2d.tasteTop5, false)}
-          </div>
-          <div class="opt-squad-card">
-            <div class="opt-squad-head"><div class="opt-squad-name"><span>宝石进阶优先（R5 综合）</span></div><span class="tag tag-teal">×2.01面板</span></div>
-            ${renderList(p2d.rankTop5, true)}
-          </div>
+        ${overlapHtml}
+        <div class="p2d-grid">
+          ${dims
+            .map(
+              (d) => `
+            <div class="p2d-col">
+              <div class="p2d-col-head tone-${d.tone}">
+                <div><strong>${d.title}</strong><span class="p2d-scope">${d.scope}</span></div>
+                <span class="p2d-col-tag">${d.tag}</span>
+              </div>
+              <div class="p2d-desc">${d.desc}</div>
+              ${d.rows.map((r, i) => renderRow(d, r, i)).join("")}
+            </div>`
+            )
+            .join("")}
         </div>
         ${
           eb
-            ? `<details class="collapsible">
+            ? `<details class="collapsible" style="margin-top:12px;">
                 <summary>展开终局阵容速览（从零滚雪球 4 宠 / 世界首领阿尔宙斯 / 宝可方块首领）</summary>
-                <div style="display:grid;gap:8px;padding-top:10px;font-size:0.83rem;line-height:1.55;">
-                  <div><strong>从零神兽滚雪球（11波收服全 53+7 神兽）：</strong>${eb.snowball.map((s) => `${esc(s.name)}：<code>${esc(s.mons)}</code>（${esc(s.stat)}）`).join(" ｜ ")}</div>
-                  <div><strong>世界首领阿尔宙斯 · 护盾 Top 5 (R2/R5)：</strong>${esc(eb.worldBoss.shieldTop5)}</div>
-                  <div><strong>世界首领阿尔宙斯 · 捕获速刷 / 0宝石低保：</strong>速刷 <code>${esc(eb.worldBoss.speedCapture)}</code> ｜ 低保 <code>${esc(eb.worldBoss.budgetCapture)}</code></div>
-                  <div><strong>宝可方块首领：</strong>${esc(eb.blocBoss)}</div>
+                <div class="p2d-bench">
+                  ${eb.snowball
+                    .map(
+                      (s) => `<div class="p2d-bench-card">
+                        <div class="p2d-bench-title">神兽滚雪球 · ${esc(s.name)}</div>
+                        <div class="p2d-chip-row">${pokeChipRow(s.mons)}</div>
+                        <div class="p2d-bench-stat">${esc(s.stat)}</div>
+                      </div>`
+                    )
+                    .join("")}
+                  <div class="p2d-bench-card">
+                    <div class="p2d-bench-title">世界首领阿尔宙斯 · 护盾 Top 5（R2 / R5）</div>
+                    <div class="p2d-chip-row">${pokeChipRow(eb.worldBoss.shieldTop5.replace(/\([^)]*\)/g, "").replace(/·/g, "/"))}</div>
+                    <div class="p2d-bench-stat">${esc(eb.worldBoss.shieldTop5)}</div>
+                  </div>
+                  <div class="p2d-bench-card">
+                    <div class="p2d-bench-title">世界首领阿尔宙斯 · 捕获速刷</div>
+                    <div class="p2d-chip-row">${pokeChipRow(eb.worldBoss.speedCapture.replace(/（.*$/, ""))}</div>
+                    <div class="p2d-bench-stat">${esc((eb.worldBoss.speedCapture.match(/（(.*)）/) || [])[1] || "")}</div>
+                  </div>
+                  <div class="p2d-bench-card">
+                    <div class="p2d-bench-title">世界首领阿尔宙斯 · 0 宝石低保</div>
+                    <div class="p2d-chip-row">${pokeChipRow(eb.worldBoss.budgetCapture.replace(/（.*$/, ""))}</div>
+                    <div class="p2d-bench-stat">${esc((eb.worldBoss.budgetCapture.match(/（(.*)）/) || [])[1] || "")}</div>
+                  </div>
+                  <div class="p2d-bench-card">
+                    <div class="p2d-bench-title">宝可方块首领 · 高频王牌</div>
+                    <div class="p2d-chip-row">${pokeChipRow((eb.blocBoss.split("高频王牌：")[1] || ""))}</div>
+                    <div class="p2d-bench-stat">${esc(eb.blocBoss.split(" · 高频王牌")[0])}</div>
+                  </div>
                 </div>
               </details>`
             : ""
