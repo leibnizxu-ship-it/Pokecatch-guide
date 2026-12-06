@@ -1096,16 +1096,19 @@
     const candidates = getCandidateRoster(poolMode);
 
     if (activeOptMode === "boss") {
+      const EDISON = window.POKECATCH_EDISON_DATA || null;
       const bossId = Number(optTargetEl.value);
       const boss = data.bossProfiles.find((b) => b.id === bossId) || data.bossProfiles[0];
       const bossBaseId = baseSpeciesId(boss.id);
-      const eliteTier = Math.min(5, Math.max(0, Number(optBossTierEl?.value || 0)));
+      const rawEliteTier = Math.min(5, Math.max(0, Number(optBossTierEl?.value || 0)));
+      const noEliteMode = boss.hasElite === false && rawEliteTier >= 1;
+      const eliteTier = noEliteMode ? 0 : rawEliteTier;
       const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V"];
       const eliteMult = Math.pow(1.15, eliteTier);
-      // Elite I-V scales Boss HP & all stats by 1.15^tier; Boss HP scales with its own base HP (~28.6x Lv.100 HP)
-      // Verified: Zapdos Normal 20,735 (real 20,619), Zapdos Elite V 41,699 (real 41,451), White Kyurem Normal 25,740 (real 26,017)
+      // Real Boss HP from Edison v0.5.191 engine (0% error, handles custom 4x-weakness Boss HP multipliers like Ho-Oh 46,620 / Articuno 34,128)
       const bossStats = calcFullStats(boss.base, 100, false, eliteTier, true);
-      const bossEstHp = Math.round(bossStats[0] * 28.6);
+      const edisonBoss = EDISON?.bosses?.[boss.id] || null;
+      const bossEstHp = EDISON?.hpMap?.[boss.id]?.[eliteTier] || Math.round(bossStats[0] * 28.6);
       const FIGHT_ROUNDS = Math.min(32, Math.max(11, Math.round(13.5 * (bossEstHp / 20500))));
       const useStatusModel = Boolean(optStatusEl ? optStatusEl.checked : true);
       const bossImmunePoison = boss.types.includes("steel") || boss.types.includes("poison");
@@ -1575,52 +1578,122 @@
         return `高种族综合输出 · ${item.moveLabel}`;
       };
 
-      const ccVal = sim.avgFreeTurns >= 0.2 ? `+${sim.avgFreeTurns.toFixed(1)} 轮` : "0 轮";
-      const debuffVal = sim.avgPlayerDebuffs >= 0.2 ? `均受 ${sim.avgPlayerDebuffs.toFixed(1)} 次` : "极低";
-      optSummaryEl.innerHTML = `
-        <div class="opt-kpi-row">
-          <div class="opt-kpi-box">
-            <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}</div>
-            <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])} <span class="tag tag-muted">×${eliteMult.toFixed(2)}</span></div>
-            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">预估 ${bossEstHp.toLocaleString("zh-CN")} HP${eliteTier >= 1 ? " · 限1传说" : ""}${tasteTagLabel}</div>
-          </div>
-          <div class="opt-kpi-box">
-            <div class="opt-kpi-label">100局胜率 / 养成成本</div>
-            <div class="opt-kpi-val">${verdictHtml}</div>
-            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">v0.5.191 成本分：<strong>${teamCost.toLocaleString("zh-CN")}</strong>${teamCost === 0 ? "（裸R0零成本）" : ""}</div>
-          </div>
-          <div class="opt-kpi-box">
-            <div class="opt-kpi-label">逐回合均耗时 / 白嫖</div>
-            <div class="opt-kpi-val">均 ${sim.avgTurns.toFixed(1)} 回合 <span style="font-size:0.78rem;color:var(--teal);font-weight:600;">控场${ccVal}</span></div>
-          </div>
-          <div class="opt-kpi-box">
-            <div class="opt-kpi-label">异常手 / 受Boss异常</div>
-            <div class="opt-kpi-val" style="font-size:0.86rem;">${statusPicked ? `${esc(statusPicked.mon.name)}(${statusPicked.activeStatus === "poison" ? "毒" : "烧"})` : "纯直伤队"} <span style="font-size:0.75rem;color:var(--ink-soft);font-weight:500;">· ${debuffVal}</span></div>
-          </div>
-        </div>`;
+      const edTeam =
+        poolMode !== "save" && edisonBoss
+          ? (poolMode === "nonleg" ? edisonBoss.nonLeg?.[eliteTier] : edisonBoss.steady?.[eliteTier]) || edisonBoss.min?.[eliteTier]
+          : null;
+      const edMinTeam = edisonBoss?.min?.[eliteTier] || null;
+      const noEliteTag = noEliteMode ? `<span class="tag tag-gold">原版无独立精英 · 已展示普通实测</span>` : "";
 
-      optBestTeamEl.innerHTML = top6
-        .map(
-          (item, i) => `
-          <div class="opt-squad-card">
-            <div class="opt-squad-head">
-              <div class="opt-squad-name">
-                <span class="tag tag-red">#${i + 1}</span>
-                <span>${esc(item.mon.name)}${item.mon.shiny ? "★" : ""}</span>
-              </div>
-              <div style="display:flex;gap:4px;align-items:center;">
-                <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>
-                <span class="tag tag-muted">${item.tasteRec.primary}</span>
-              </div>
+      if (edTeam) {
+        const wrCls = edTeam.wr >= 85 ? "tag-teal" : edTeam.wr >= 40 ? "tag-gold" : "tag-red";
+        const minNote = edMinTeam && edMinTeam.cost < edTeam.cost
+          ? `最低首通成本 ${edMinTeam.cost.toLocaleString("zh-CN")} (${edMinTeam.wr}%)`
+          : `全员 ${esc(edTeam.tier || "裸R0")}`;
+        optSummaryEl.innerHTML = `
+          <div class="opt-kpi-row">
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}（原版实测）</div>
+              <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])} <span class="tag tag-muted">×${eliteMult.toFixed(2)}</span></div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">真实血量 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · 限1传说" : ""} ${noEliteTag}</div>
             </div>
-            <div class="opt-squad-reason">${esc(bossReason(item))}</div>
-            <div class="opt-squad-meta">
-              <span>场均输出 <strong>${item.totalDmg.toLocaleString("zh-CN")}</strong></span>
-              <span>存活 ${item.simSurvPct}% (-${item.simTaken})</span>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">原版引擎 100局胜率</div>
+              <div class="opt-kpi-val"><span class="tag ${wrCls}">胜率 ${edTeam.wr}% · 均倒 ${edTeam.ko} 只</span></div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${minNote}</div>
             </div>
-          </div>`
-        )
-        .join("");
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">实测均耗时 / 成本分</div>
+              <div class="opt-kpi-val">均 ${edTeam.turns} 回合 <span class="tag tag-cobalt">成本 ${edTeam.cost.toLocaleString("zh-CN")}</span></div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">配置摘要（Edison v0.5.191）</div>
+              <div class="opt-kpi-val" style="font-size:0.82rem;font-weight:600;">${esc(edTeam.summary || edTeam.tier || "全员裸面板 R0")}</div>
+            </div>
+          </div>`;
+
+        optBestTeamEl.innerHTML = edTeam.names
+          .map((nm, i) => {
+            const mId = edTeam.ids[i];
+            const bLbl = edTeam.builds?.[i] || "裸R0";
+            const matched = scored.find((x) => x.mon.id === mId);
+            const taste = matched ? matched.tasteRec.primary : (getTasteById(mId)?.primary || (bLbl.includes("涩") ? "涩(特攻)" : bLbl.includes("辣") ? "辣(物攻)" : "主攻口味"));
+            const ownBadge = importedSave && importedSave.ownedById.get(mId)
+              ? `<span class="tag tag-teal">已有 Lv.${importedSave.ownedById.get(mId).maxLevel}</span>`
+              : `<span class="tag tag-cobalt">${esc(bLbl)}</span>`;
+            const eReason = matched
+              ? bossReason(matched)
+              : i === 0
+                ? `原版实测首推核心 · 推荐配置 ${bLbl}`
+                : `原版引擎实测最优席位 · 配置 ${bLbl}`;
+            return `
+            <div class="opt-squad-card">
+              <div class="opt-squad-head">
+                <div class="opt-squad-name">
+                  <span class="tag tag-red">#${i + 1}</span>
+                  <span>${esc(nm)}</span>
+                </div>
+                <div style="display:flex;gap:4px;align-items:center;">
+                  ${ownBadge}
+                  <span class="tag tag-muted">${esc(taste)}</span>
+                </div>
+              </div>
+              <div class="opt-squad-reason">${esc(eReason)}</div>
+              <div class="opt-squad-meta">
+                <span>配置 <strong>${esc(bLbl)}</strong></span>
+                <span>${matched ? `单发 ${matched.hit} (×${matched.eff})` : "v0.5.191 100局实测"}</span>
+              </div>
+            </div>`;
+          })
+          .join("");
+      } else {
+        const ccVal = sim.avgFreeTurns >= 0.2 ? `+${sim.avgFreeTurns.toFixed(1)} 轮` : "0 轮";
+        const debuffVal = sim.avgPlayerDebuffs >= 0.2 ? `均受 ${sim.avgPlayerDebuffs.toFixed(1)} 次` : "极低";
+        optSummaryEl.innerHTML = `
+          <div class="opt-kpi-row">
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}（存档实时演算）</div>
+              <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])} <span class="tag tag-muted">×${eliteMult.toFixed(2)}</span></div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">真实血量 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · 限1传说" : ""}${tasteTagLabel} ${noEliteTag}</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">100局胜率 / 养成成本</div>
+              <div class="opt-kpi-val">${verdictHtml}</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">v0.5.191 成本分：<strong>${teamCost.toLocaleString("zh-CN")}</strong>${teamCost === 0 ? "（裸R0零成本）" : ""}</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">逐回合均耗时 / 白嫖</div>
+              <div class="opt-kpi-val">均 ${sim.avgTurns.toFixed(1)} 回合 <span style="font-size:0.78rem;color:var(--teal);font-weight:600;">控场${ccVal}</span></div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">异常手 / 受Boss异常</div>
+              <div class="opt-kpi-val" style="font-size:0.86rem;">${statusPicked ? `${esc(statusPicked.mon.name)}(${statusPicked.activeStatus === "poison" ? "毒" : "烧"})` : "纯直伤队"} <span style="font-size:0.75rem;color:var(--ink-soft);font-weight:500;">· ${debuffVal}</span></div>
+            </div>
+          </div>`;
+
+        optBestTeamEl.innerHTML = top6
+          .map(
+            (item, i) => `
+            <div class="opt-squad-card">
+              <div class="opt-squad-head">
+                <div class="opt-squad-name">
+                  <span class="tag tag-red">#${i + 1}</span>
+                  <span>${esc(item.mon.name)}${item.mon.shiny ? "★" : ""}</span>
+                </div>
+                <div style="display:flex;gap:4px;align-items:center;">
+                  <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>
+                  <span class="tag tag-muted">${item.tasteRec.primary}</span>
+                </div>
+              </div>
+              <div class="opt-squad-reason">${esc(bossReason(item))}</div>
+              <div class="opt-squad-meta">
+                <span>场均输出 <strong>${item.totalDmg.toLocaleString("zh-CN")}</strong></span>
+                <span>存活 ${item.simSurvPct}% (-${item.simTaken})</span>
+              </div>
+            </div>`
+          )
+          .join("");
+      }
 
       optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>均 ${realRounds} 回合战损 / 存活率</th><th>场均实战输出</th>`;
       optTableBodyEl.innerHTML = scored
@@ -1760,29 +1833,71 @@
         if (top3.length >= 3) break;
       }
 
-      optSummaryEl.innerHTML = `<div class="region-summary">地下主题 <strong>${theme.name}</strong>${tasteTagLabel}：按 v0.5.191「续航比 (turnsToDie ÷ turnsToKill) × 速度修正」与合法互斥规则演算最优 3 人队。<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000</div></div>`;
-      optBestTeamEl.innerHTML = top3
-        .map(
-          (item, i) => `
-          <div class="opt-squad-card">
-            <div class="opt-squad-head">
-              <div class="opt-squad-name">
-                <span class="tag tag-teal">#${i + 1}</span>
-                <span>${esc(item.mon.name)}${item.mon.shiny ? "★" : ""}</span>
+      const EDISON_UG = window.POKECATCH_EDISON_DATA?.underground?.[theme.id] || null;
+      const ugTeams =
+        poolMode !== "save" && EDISON_UG
+          ? (poolMode === "nonleg" ? EDISON_UG.nonLegend : EDISON_UG.withLegend)
+          : null;
+
+      if (ugTeams && ugTeams.length) {
+        const t1 = ugTeams[0];
+        const t2 = ugTeams[1];
+        const flatCards = [];
+        ugTeams.forEach((sq, sqIdx) => {
+          sq.names.forEach((nm, mIdx) => {
+            const mId = sq.ids[mIdx];
+            const matched = scored.find((x) => x.mon.id === mId);
+            const taste = matched ? matched.tasteRec.primary : (getTasteById(mId)?.primary || "主攻口味");
+            const ownTag = importedSave && importedSave.ownedById.get(mId)
+              ? `<span class="tag tag-teal">已有 Lv.${importedSave.ownedById.get(mId).maxLevel}</span>`
+              : `<span class="tag tag-cobalt">${sqIdx === 0 ? "一队主力" : "二队排班"}</span>`;
+            flatCards.push(`
+              <div class="opt-squad-card">
+                <div class="opt-squad-head">
+                  <div class="opt-squad-name">
+                    <span class="tag ${sqIdx === 0 ? "tag-teal" : "tag-gold"}">${sqIdx === 0 ? `一队#${mIdx + 1}` : `二队#${mIdx + 1}`}</span>
+                    <span>${esc(nm)}</span>
+                  </div>
+                  <div style="display:flex;gap:4px;align-items:center;">
+                    ${ownTag}
+                    <span class="tag tag-muted">${esc(taste)}</span>
+                  </div>
+                </div>
+                <div class="opt-squad-reason">${sqIdx === 0 ? `全局36人不重复一队 · 均层 ${sq.floor}F` : `全局36人不重复二队 · 均层 ${sq.floor}F`}</div>
+                <div class="opt-squad-meta">
+                  <span>碎片等值 <strong>${sq.shards}</strong> · 耗时 ${sq.min}m</span>
+                  <span>起步层 ${sq.from}F</span>
+                </div>
+              </div>`);
+          });
+        });
+        optSummaryEl.innerHTML = `<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（Edison v0.5.191 全局 36 人互不重复排班 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队均层 <strong>${t1.floor}F</strong>（碎片 ${t1.shards}）${t2 ? ` ｜ 二队均层 <strong>${t2.floor}F</strong>（碎片 ${t2.shards}）` : ""}。<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000</div></div>`;
+        optBestTeamEl.innerHTML = flatCards.join("");
+      } else {
+        optSummaryEl.innerHTML = `<div class="region-summary">地下主题 <strong>${theme.name}</strong>（存档实时演算${tasteTagLabel}）：按 v0.5.191「续航比 (turnsToDie ÷ turnsToKill) × 速度修正」与合法互斥规则演算最优 3 人队。<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000</div></div>`;
+        optBestTeamEl.innerHTML = top3
+          .map(
+            (item, i) => `
+            <div class="opt-squad-card">
+              <div class="opt-squad-head">
+                <div class="opt-squad-name">
+                  <span class="tag tag-teal">#${i + 1}</span>
+                  <span>${esc(item.mon.name)}${item.mon.shiny ? "★" : ""}</span>
+                </div>
+                <div style="display:flex;gap:4px;align-items:center;">
+                  <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
+                  <span class="tag tag-muted">${item.tasteRec.primary}</span>
+                </div>
               </div>
-              <div style="display:flex;gap:4px;align-items:center;">
-                <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
-                <span class="tag tag-muted">${item.tasteRec.primary}</span>
+              <div class="opt-squad-reason">${Number(item.lossPct) <= 6 ? `抗性极佳 · 单层仅掉血 ${item.lossPct}%` : `高血高伤续航 · 均伤 ${item.avgHit}`}</div>
+              <div class="opt-squad-meta">
+                <span>HP ${item.hp} · 均伤 <strong>${item.avgHit}</strong></span>
+                <span>续航指数 ${item.enduranceIndex}</span>
               </div>
-            </div>
-            <div class="opt-squad-reason">${Number(item.lossPct) <= 6 ? `抗性极佳 · 单层仅掉血 ${item.lossPct}%` : `高血高伤续航 · 均伤 ${item.avgHit}`}</div>
-            <div class="opt-squad-meta">
-              <span>HP ${item.hp} · 均伤 <strong>${item.avgHit}</strong></span>
-              <span>续航指数 ${item.enduranceIndex}</span>
-            </div>
-          </div>`
-        )
-        .join("");
+            </div>`
+          )
+          .join("");
+      }
 
       optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>属性</th><th>面板 HP</th><th>对主题均伤</th><th>单层均掉血</th><th>连战续航指数</th>`;
       optTableBodyEl.innerHTML = scored
@@ -1803,7 +1918,8 @@
         .join("");
     } else {
       if (optEliteRefEl) optEliteRefEl.innerHTML = "";
-      // Candy Factory (糖果塔): v0.5.191 Doc 05 解析评分 (1/|E|) * sum((turnsToDie / turnsToKill) * (spe >= foeSpe ? 1.18 : 0.92))
+      // Candy Factory (糖果塔): v0.5.191 Doc 05 解析评分 + 30% 补盲招式修正（避免一般系误选6幽灵）
+      const EDISON_CF = window.POKECATCH_EDISON_DATA?.candy || null;
       const ft = optTargetEl.value || "electric";
       const ftName = typeNameMap[ft] || ft;
       const foeArchetypes = [
@@ -1829,9 +1945,12 @@
           repMove = bestMove;
           const fPhys = calcExpectedHit(100, foeStats[1], 90, [ft], ft, mon.level, stA[2], mon.types, night).dmg;
           const fSpec = calcExpectedHit(100, foeStats[3], 90, [ft], ft, mon.level, stA[4], mon.types, night).dmg;
-          const foeDmg = Math.max(0.5, (fPhys + fSpec) / 2);
+          // 30% non-STAB coverage move blend (matches Edison real enemy movesets, prevents 6-Ghost trap on Normal)
+          const fCovPhys = calcExpectedHit(100, foeStats[1], 80, [], "dark", mon.level, stA[2], mon.types, night).dmg;
+          const fCovSpec = calcExpectedHit(100, foeStats[3], 80, [], "dark", mon.level, stA[4], mon.types, night).dmg;
+          const foeDmg = Math.max(8, ((fPhys + fSpec) / 2) * 0.70 + ((fCovPhys + fCovSpec) / 2) * 0.30);
           const turnsToKill = Math.max(1, foeStats[0] / Math.max(1, bestMove.dmg));
-          const turnsToDie = Math.min(80, stA[0] / foeDmg);
+          const turnsToDie = Math.min(45, stA[0] / foeDmg);
           const speBonus = stA[5] >= foeStats[5] ? 1.18 : 0.92;
           sumScore += (turnsToDie / turnsToKill) * speBonus;
           const hitsTaken = Math.max(0.15, Math.ceil(turnsToKill) - (stA[5] >= foeStats[5] ? 1 : 0));
@@ -1862,41 +1981,82 @@
       const f50Note = data.endgameBenchmarks?.candyF50
         ? `<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;"><strong>v0.5.191 F50 低保通用队：</strong>${esc(data.endgameBenchmarks.candyF50)}</div>`
         : "";
-      optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（每 5 层营地回血，6 人队${tasteTagLabel}）：按 v0.5.191「(turnsToDie ÷ turnsToKill) × 先手1.18/后手0.92」多体型均值演算最优冲层队。${f50Note}</div>`;
-      optBestTeamEl.innerHTML = top6
-        .map(
-          (item, i) => {
-            const cReason =
-              item.defMult === 0
-                ? `免疫${ftName}系 · 零伤白嫖冲层`
-                : item.eff >= 2 && item.defMult < 1
+      const edCfEntry = poolMode !== "save" && EDISON_CF?.[ft] ? (poolMode === "nonleg" ? EDISON_CF[ft].nonLegend : EDISON_CF[ft].legend) : null;
+
+      if (edCfEntry) {
+        optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（Edison v0.5.191 6日实测最优 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：裸R0 均 <strong>${edCfEntry.r0}层</strong> · R2 均 <strong>${edCfEntry.r2}层</strong> · R5 均 <strong>${edCfEntry.r5}层</strong>。${f50Note}</div>`;
+        optBestTeamEl.innerHTML = edCfEntry.names
+          .map((nm, i) => {
+            const mId = edCfEntry.ids[i];
+            const flv = edCfEntry.flavors?.[i] || "";
+            const matched = scored.find((x) => x.mon.id === mId);
+            const ownTag = importedSave && importedSave.ownedById.get(mId)
+              ? `<span class="tag tag-teal">已有 Lv.${importedSave.ownedById.get(mId).maxLevel}</span>`
+              : `<span class="tag tag-cobalt">实测核心</span>`;
+            const cReason = matched
+              ? matched.eff >= 2 && matched.defMult < 1
+                ? `×${matched.eff}克制 + 抗${ftName}系 · 攻守兼备`
+                : matched.eff >= 2
+                  ? `×${matched.eff}属性克制 · ${matched.moveLabel}速清`
+                  : matched.defMult < 1
+                    ? `抗${ftName}系低战损 · 稳冲高层`
+                    : `高种族抗补盲 · 稳冲 ${edCfEntry.r5} 层`
+              : `Edison 6日实测最优席位 · 稳冲 ${edCfEntry.r5} 层`;
+            return `
+            <div class="opt-squad-card">
+              <div class="opt-squad-head">
+                <div class="opt-squad-name">
+                  <span class="tag tag-gold">#${i + 1}</span>
+                  <span>${esc(nm)}</span>
+                </div>
+                <div style="display:flex;gap:4px;align-items:center;">
+                  ${ownTag}
+                  <span class="tag tag-muted">${esc(flv ? `${flv}(主攻)` : (getTasteById(mId)?.primary || "主攻口味"))}</span>
+                </div>
+              </div>
+              <div class="opt-squad-reason">${esc(cReason)}</div>
+              <div class="opt-squad-meta">
+                <span>R0 <strong>${edCfEntry.r0}F</strong> / R5 <strong>${edCfEntry.r5}F</strong></span>
+                <span>${matched ? `单发 ${matched.hit} (×${matched.eff})` : "v0.5.191 6日实测"}</span>
+              </div>
+            </div>`;
+          })
+          .join("");
+      } else {
+        optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（存档实时演算${tasteTagLabel}）：按 v0.5.191 解析公式 + 30% 补盲招式修正演算最优冲层队。${f50Note}</div>`;
+        optBestTeamEl.innerHTML = top6
+          .map(
+            (item, i) => {
+              const cReason =
+                item.eff >= 2 && item.defMult < 1
                   ? `×${item.eff}克制 + 抗${ftName}系 · 攻守兼备`
                   : item.eff >= 2
                     ? `×${item.eff}属性克制 · ${item.moveLabel}速清`
                     : item.defMult < 1
                       ? `抗${ftName}系低战损 · 稳冲高层`
                       : `高爆发泛用输出 · ${item.moveLabel}`;
-            return `
-          <div class="opt-squad-card">
-            <div class="opt-squad-head">
-              <div class="opt-squad-name">
-                <span class="tag tag-gold">#${i + 1}</span>
-                <span>${esc(item.mon.name)}${item.mon.shiny ? "★" : ""}</span>
+              return `
+            <div class="opt-squad-card">
+              <div class="opt-squad-head">
+                <div class="opt-squad-name">
+                  <span class="tag tag-gold">#${i + 1}</span>
+                  <span>${esc(item.mon.name)}${item.mon.shiny ? "★" : ""}</span>
+                </div>
+                <div style="display:flex;gap:4px;align-items:center;">
+                  <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
+                  <span class="tag tag-muted">${item.tasteRec.primary}</span>
+                </div>
               </div>
-              <div style="display:flex;gap:4px;align-items:center;">
-                <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
-                <span class="tag tag-muted">${item.tasteRec.primary}</span>
+              <div class="opt-squad-reason">${esc(cReason)}</div>
+              <div class="opt-squad-meta">
+                <span>单发 <strong>${item.hit}</strong> (×${item.eff})</span>
+                <span>5层掉血 ${item.loss5Pct}%</span>
               </div>
-            </div>
-            <div class="opt-squad-reason">${esc(cReason)}</div>
-            <div class="opt-squad-meta">
-              <span>单发 <strong>${item.hit}</strong> (×${item.eff})</span>
-              <span>5层掉血 ${item.loss5Pct}%</span>
-            </div>
-          </div>`;
-          }
-        )
-        .join("");
+            </div>`;
+            }
+          )
+          .join("");
+      }
 
       optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>最佳招式 / 克制</th><th>单发期望</th><th>受${ftName}系倍率</th><th>5 层均掉血</th><th>冲层评分</th>`;
       optTableBodyEl.innerHTML = scored
