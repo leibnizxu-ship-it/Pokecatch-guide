@@ -2918,6 +2918,21 @@
       }
       renderOptimizer();
       switchWorkspace("optimizer");
+      return;
+    }
+    const benchBtn = e.target.closest("[data-bench-jump]");
+    if (benchBtn) {
+      const [mode, target] = String(benchBtn.dataset.benchJump || "").split(":");
+      if (mode) {
+        activeOptMode = mode;
+        syncOptModeButtons();
+        populateOptTargets();
+        if (target && [...optTargetEl.options].some((o) => o.value === target)) {
+          optTargetEl.value = target;
+        }
+        renderOptimizer();
+        switchWorkspace("optimizer");
+      }
     }
   });
   if (dailyBroadcastEl) {
@@ -3011,7 +3026,7 @@
   renderRegionDetail();
 
   // 名称 → 图鉴 ID（含别名 / 阿尔宙斯属性形态）
-  const POKE_NAME_ALIAS = { "死神棺": 563, "席多兰恩": 485, "帕路奇犽": 484, "谢米(天空)": 49201, "谢米（天空）": 49201, "裂空座": 384, "焰白": 64602, "焰白酋雷姆": 64602 };
+  const POKE_NAME_ALIAS = { "死神棺": 563, "席多兰恩": 485, "帕路奇犽": 484, "谢米(天空)": 49201, "谢米（天空）": 49201, "裂空座": 384, "焰白": 64602, "焰白酋雷姆": 64602, "攻代欧奇希斯": 38601 };
   let _p2dNameIdx = null;
   function pokeIdByName(name) {
     if (!_p2dNameIdx) {
@@ -3302,40 +3317,131 @@
         </div>
         ${
           eb
-            ? `<details class="collapsible" style="margin-top:12px;">
-                <summary>展开终局阵容速览（从零滚雪球 4 宠 / 世界首领阿尔宙斯 / 宝可方块首领）</summary>
-                <div class="p2d-bench">
-                  ${eb.snowball
-                    .map(
-                      (s) => `<div class="p2d-bench-card">
-                        <div class="p2d-bench-title">神兽滚雪球 · ${esc(s.name)}</div>
-                        <div class="p2d-chip-row">${pokeChipRow(s.mons)}</div>
-                        <div class="p2d-bench-stat">${esc(s.stat)}</div>
-                      </div>`
-                    )
-                    .join("")}
-                  <div class="p2d-bench-card">
-                    <div class="p2d-bench-title">世界首领阿尔宙斯 · 护盾 Top 5（R2 / R5）</div>
-                    <div class="p2d-chip-row">${pokeChipRow(eb.worldBoss.shieldTop5.replace(/\([^)]*\)/g, "").replace(/·/g, "/"))}</div>
-                    <div class="p2d-bench-stat">${esc(eb.worldBoss.shieldTop5)}</div>
+            ? (() => {
+                const renderBenchMon = (rawName, extraBadge = "") => {
+                  const n = String(rawName).trim();
+                  const id = pokeIdByName(n);
+                  const pm = id ? getPokeRichMeta(id, n) : null;
+                  const types = pm ? (arceusFormTypes(n) || pm.t || []).map((t) => typePillHtml(t)).join("") : "";
+                  const flav = pm ? shortFlavor(pm.tr?.[1]) : "";
+                  const owned = id && importedSave?.ownedById?.get(id);
+                  const ownHtml = owned ? `<span class="p2d-mon-own">Lv.${owned.maxLevel}${owned.hasShiny ? "★" : ""}</span>` : "";
+                  const subLine = extraBadge
+                    ? `<span class="p2d-mon-metric">${esc(extraBadge)}</span>`
+                    : `<span class="p2d-mon-sub">${flav ? `<b>${esc(flav)}</b>` : ""}${pm?.b ? `<i>种族 ${pm.b}</i>` : ""}</span>`;
+                  return `<button type="button" class="p2d-mon-card" ${id ? `data-qdex-id="${id}"` : ""} title="查看 ${esc(n)} 深度解析">
+                      ${id ? `<img src="${getPokeSpriteUrl(id)}" alt="${esc(n)}" loading="lazy" onerror="this.style.opacity='0.2'" />` : ""}
+                      <span class="p2d-mon-info">
+                        <span class="p2d-mon-name">${esc(n)}${ownHtml}</span>
+                        <span class="p2d-mon-types">${types}</span>
+                        ${subLine}
+                      </span>
+                    </button>`;
+                };
+
+                const shieldItems = eb.worldBoss.shieldTop5.split("·").map((part) => {
+                  const m = part.trim().match(/^(.+?)\(([^)]+)\)$/);
+                  return m ? { name: m[1].trim(), metric: `R2/R5 ${m[2]}` } : { name: part.trim(), metric: "" };
+                });
+
+                const speedMons = eb.worldBoss.speedCapture.replace(/（.*$/, "").split("/").map((x) => x.trim()).filter(Boolean);
+                const speedStat = (eb.worldBoss.speedCapture.match(/（(.*)）/) || [])[1] || "";
+
+                const budgetMons = eb.worldBoss.budgetCapture.replace(/（.*$/, "").split("/").map((x) => x.trim()).filter(Boolean);
+                const budgetStat = (eb.worldBoss.budgetCapture.match(/（(.*)）/) || [])[1] || "";
+
+                const candyMons = (eb.candyF50 || "").replace(/（.*$/, "").split("/").map((x) => x.trim()).filter(Boolean);
+                const candyStat = ((eb.candyF50 || "").match(/（(.*)）/) || [])[1] || "";
+
+                const blocMons = (eb.blocBoss.split("高频王牌：")[1] || "").split("/").map((x) => x.trim()).filter(Boolean);
+                const blocStat = eb.blocBoss.split(" · 高频王牌")[0] || "";
+
+                return `<section class="p2d-bench-section">
+                  <div class="p2d-bench-head">
+                    <div>
+                      <strong>终局核心阵容详表</strong>
+                      <span class="p2d-scope">从零神兽滚雪球 · 世界首领阿尔宙斯 · 糖果塔 F50 · 宝可方块首领</span>
+                    </div>
+                    <span class="tag tag-muted">点击任意宝可梦查看深度解析</span>
                   </div>
-                  <div class="p2d-bench-card">
-                    <div class="p2d-bench-title">世界首领阿尔宙斯 · 捕获速刷</div>
-                    <div class="p2d-chip-row">${pokeChipRow(eb.worldBoss.speedCapture.replace(/（.*$/, ""))}</div>
-                    <div class="p2d-bench-stat">${esc((eb.worldBoss.speedCapture.match(/（(.*)）/) || [])[1] || "")}</div>
+                  <div class="p2d-bench-grid">
+                    ${eb.snowball
+                      .map(
+                        (s, idx) => `<article class="p2d-bench-card">
+                          <div class="p2d-bench-card-head">
+                            <div>
+                              <span class="p2d-bench-kicker tone-gold">${idx === 0 ? "神兽滚雪球 · 方案 A" : "神兽滚雪球 · 方案 B"}</span>
+                              <h4 class="p2d-bench-title">${esc(s.name.replace(/^方案 [AB]（|）$/g, ""))}</h4>
+                            </div>
+                            <button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="boss:">神兽配队 ↗</button>
+                          </div>
+                          <div class="p2d-mon-grid">${s.mons.split("/").map((n) => renderBenchMon(n)).join("")}</div>
+                          <div class="p2d-bench-stat">${esc(s.stat)}</div>
+                        </article>`
+                      )
+                      .join("")}
+                    <article class="p2d-bench-card">
+                      <div class="p2d-bench-card-head">
+                        <div>
+                          <span class="p2d-bench-kicker tone-red">世界首领 · 阿尔宙斯</span>
+                          <h4 class="p2d-bench-title">护盾破盾单宠 Top 5（R2 / R5 伤害）</h4>
+                        </div>
+                        <button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="world:shield_r2">护盾 18 人队 ↗</button>
+                      </div>
+                      <div class="p2d-mon-grid">${shieldItems.map((it) => renderBenchMon(it.name, it.metric)).join("")}</div>
+                      <div class="p2d-bench-stat">护盾阶段每天 3 队共 18 宠轮番破盾，优先拉满高单宠输出核心。</div>
+                    </article>
+                    <article class="p2d-bench-card">
+                      <div class="p2d-bench-card-head">
+                        <div>
+                          <span class="p2d-bench-kicker tone-red">世界首领 · 阿尔宙斯</span>
+                          <h4 class="p2d-bench-title">捕获战 · 全格斗速刷 6 人队</h4>
+                        </div>
+                        <button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="world:capture_speed">捕获速刷队 ↗</button>
+                      </div>
+                      <div class="p2d-mon-grid">${speedMons.map((n) => renderBenchMon(n)).join("")}</div>
+                      <div class="p2d-bench-stat">${esc(speedStat)}</div>
+                    </article>
+                    <article class="p2d-bench-card">
+                      <div class="p2d-bench-card-head">
+                        <div>
+                          <span class="p2d-bench-kicker tone-cobalt">世界首领 · 阿尔宙斯</span>
+                          <h4 class="p2d-bench-title">捕获战 · 0 宝石幽灵低保 6 人队</h4>
+                        </div>
+                        <button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="world:capture_budget">低保捕获队 ↗</button>
+                      </div>
+                      <div class="p2d-mon-grid">${budgetMons.map((n) => renderBenchMon(n)).join("")}</div>
+                      <div class="p2d-bench-stat">${esc(budgetStat)}</div>
+                    </article>
+                    ${
+                      candyMons.length
+                        ? `<article class="p2d-bench-card">
+                            <div class="p2d-bench-card-head">
+                              <div>
+                                <span class="p2d-bench-kicker tone-teal">糖果塔 · 每日 25 神奇糖</span>
+                                <h4 class="p2d-bench-title">F50 稳保通用 6 人队（免每日换队）</h4>
+                              </div>
+                              <button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="candy:">糖果塔配队 ↗</button>
+                            </div>
+                            <div class="p2d-mon-grid">${candyMons.map((n) => renderBenchMon(n)).join("")}</div>
+                            <div class="p2d-bench-stat">${esc(candyStat)}</div>
+                          </article>`
+                        : ""
+                    }
+                    <article class="p2d-bench-card is-wide">
+                      <div class="p2d-bench-card-head">
+                        <div>
+                          <span class="p2d-bench-kicker tone-purple">宝可方块首领 · 10 人队 150 秒</span>
+                          <h4 class="p2d-bench-title">全 16 首领高频核心王牌（固定 1.1s 普攻 / 12s 大招 · 不吃速度）</h4>
+                        </div>
+                        <button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="bloc:universal">方块 10 人队 ↗</button>
+                      </div>
+                      <div class="p2d-mon-grid is-wide">${blocMons.map((n) => renderBenchMon(n)).join("")}</div>
+                      <div class="p2d-bench-stat">${esc(blocStat)}</div>
+                    </article>
                   </div>
-                  <div class="p2d-bench-card">
-                    <div class="p2d-bench-title">世界首领阿尔宙斯 · 0 宝石低保</div>
-                    <div class="p2d-chip-row">${pokeChipRow(eb.worldBoss.budgetCapture.replace(/（.*$/, ""))}</div>
-                    <div class="p2d-bench-stat">${esc((eb.worldBoss.budgetCapture.match(/（(.*)）/) || [])[1] || "")}</div>
-                  </div>
-                  <div class="p2d-bench-card">
-                    <div class="p2d-bench-title">宝可方块首领 · 高频王牌</div>
-                    <div class="p2d-chip-row">${pokeChipRow((eb.blocBoss.split("高频王牌：")[1] || ""))}</div>
-                    <div class="p2d-bench-stat">${esc(eb.blocBoss.split(" · 高频王牌")[0])}</div>
-                  </div>
-                </div>
-              </details>`
+                </section>`;
+              })()
             : ""
         }
       </div>`;

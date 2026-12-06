@@ -2195,3 +2195,38 @@ span.p2d-chip { padding-left:8px; cursor:default; }
 .gr-alt-flav { display:flex; flex-wrap:wrap; column-gap:6px; }
 .gr-alt-flav b, .gr-alt-flav i { font-weight:600; font-style:normal; white-space:nowrap; }
 .gr-alt-flav i { color:var(--ink-muted); font-family:var(--font-mono); }
+
+/* ===== 终局核心阵容详表（常驻展开） ===== */
+.p2d-bench-section { margin-top:18px; padding-top:16px; border-top:1px solid var(--border); }
+.p2d-bench-head { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+.p2d-bench-head strong { font-size:0.95rem; }
+.p2d-bench-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:14px; }
+.p2d-bench-card { border:1px solid var(--border); border-radius:var(--radius-md); padding:14px 16px; background:var(--bg-subtle); display:flex; flex-direction:column; gap:10px; min-width:0; }
+.p2d-bench-card.is-wide { grid-column:1 / -1; }
+.p2d-bench-card-head { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+.p2d-bench-kicker { display:inline-block; font-size:0.68rem; font-weight:800; padding:1px 8px; border-radius:999px; margin-bottom:4px; }
+.p2d-bench-kicker.tone-gold { background:var(--gold-soft); color:var(--gold); }
+.p2d-bench-kicker.tone-red { background:var(--accent-soft); color:var(--accent-ink); }
+.p2d-bench-kicker.tone-cobalt { background:var(--cobalt-soft); color:var(--cobalt); }
+.p2d-bench-kicker.tone-teal { background:var(--teal-soft); color:var(--teal); }
+.p2d-bench-kicker.tone-purple { background:var(--purple-soft); color:var(--purple); }
+.p2d-bench-title { margin:0; font-size:0.9rem; font-weight:800; color:var(--ink); }
+.p2d-jump-btn { padding:4px 10px; font-size:0.74rem; white-space:nowrap; flex-shrink:0; }
+
+.p2d-mon-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(168px,1fr)); gap:8px; }
+.p2d-mon-grid.is-wide { grid-template-columns:repeat(auto-fill, minmax(190px,1fr)); }
+.p2d-mon-card { display:flex; align-items:center; gap:8px; padding:7px 10px 7px 6px; border:1px solid var(--border); border-radius:12px; background:var(--bg-elevated); font:inherit; color:var(--ink); text-align:left; cursor:pointer; min-width:0; transition:border-color .15s, box-shadow .15s, transform .15s; }
+.p2d-mon-card:hover { border-color:var(--cobalt); box-shadow:var(--shadow-sm); transform:translateY(-1px); }
+.p2d-mon-card img { flex:0 0 48px; width:48px; height:48px; image-rendering:pixelated; object-fit:contain; }
+.p2d-mon-info { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.p2d-mon-name { font-size:0.86rem; font-weight:800; display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+.p2d-mon-own { font-size:0.64rem; font-weight:700; padding:0 5px; border-radius:4px; background:var(--teal-soft); color:var(--teal); }
+.p2d-mon-types { display:flex; gap:3px; flex-wrap:wrap; }
+.p2d-mon-types .type-pill { font-size:0.6rem; padding:0 6px; }
+.p2d-mon-sub { font-size:0.68rem; display:flex; flex-wrap:wrap; column-gap:6px; }
+.p2d-mon-sub b { color:var(--cobalt); font-weight:600; white-space:nowrap; }
+.p2d-mon-sub i { color:var(--ink-muted); font-style:normal; font-family:var(--font-mono); white-space:nowrap; }
+.p2d-mon-metric { font-size:0.7rem; font-weight:700; font-family:var(--font-mono); color:var(--accent-ink); }
+.p2d-bench-stat { font-size:0.76rem; color:var(--ink-muted); line-height:1.5; background:var(--bg-elevated); border:1px dashed var(--border); border-radius:var(--radius-sm); padding:6px 10px; }
+
+@media (max-width: 960px) { .p2d-bench-grid { grid-template-columns:1fr; } }
