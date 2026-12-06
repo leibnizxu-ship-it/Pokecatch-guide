@@ -2821,6 +2821,48 @@
   renderRegionTabs();
   renderRegionDetail();
 
+  // 名称 → 图鉴 ID（含别名 / 阿尔宙斯属性形态）
+  const POKE_NAME_ALIAS = { "死神棺": 563, "席多兰恩": 485, "帕路奇犽": 484, "谢米(天空)": 49201, "谢米（天空）": 49201, "裂空座": 384, "焰白": 64602, "焰白酋雷姆": 64602 };
+  let _p2dNameIdx = null;
+  function pokeIdByName(name) {
+    if (!_p2dNameIdx) {
+      _p2dNameIdx = new Map();
+      const pmAll = window.POKECATCH_EDISON_EXTRA?.pokeMeta || {};
+      for (const k of Object.keys(pmAll)) if (!_p2dNameIdx.has(pmAll[k].n)) _p2dNameIdx.set(pmAll[k].n, Number(k));
+      for (const m of data.bossOptimizerPool || []) if (!_p2dNameIdx.has(m.name)) _p2dNameIdx.set(m.name, m.id);
+    }
+    const n = String(name).trim();
+    if (POKE_NAME_ALIAS[n]) return POKE_NAME_ALIAS[n];
+    if (/^阿尔宙斯[(（]/.test(n)) return 493;
+    return _p2dNameIdx.get(n) || _p2dNameIdx.get(n.replace(/\s*[(（].*[)）]\s*$/, "")) || 0;
+  }
+  // 阿尔宙斯(草) → ["grass"]；其余返回 null
+  function arceusFormTypes(name) {
+    const m = String(name).match(/^阿尔宙斯[(（](.+?)[)）]/);
+    if (!m) return null;
+    const t = data.types.find((x) => x.name === m[1] || x.name.startsWith(m[1]));
+    return t ? [t.id] : null;
+  }
+  function shortFlavor(str) {
+    if (!str) return "";
+    const m = String(str).match(/^(.)[（(]\s*([^\s+\-）)]+)/);
+    return m ? `${m[1]}·${m[2]}` : String(str);
+  }
+
+  // 小立绘芯片：用于阵容速览中的"宝可梦名单"
+  function pokeChipRow(namesStr) {
+    return String(namesStr)
+      .split("/")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((n) => {
+        const id = pokeIdByName(n);
+        if (!id) return `<span class="p2d-chip">${esc(n)}</span>`;
+        return `<button type="button" class="p2d-chip" data-qdex-id="${id}"><img src="${getPokeSpriteUrl(id)}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />${esc(n)}</button>`;
+      })
+      .join("");
+  }
+
   // Gems
   const gemRankTabsEl = document.getElementById("gem-rankup-tabs");
   const gemRankContentEl = document.getElementById("gem-rankup-content");
@@ -2850,7 +2892,7 @@
               ${data.generalRankUp.byType
                 .map(
                   (row) =>
-                    `<tr><td class="boss-name">${row.typeId ? typePillHtml(row.typeId) : esc(row.type)}</td><td class="dex-wrap-cell">${esc(row.leg)}</td><td class="dex-wrap-cell"><strong>${esc(row.rare)}</strong></td><td class="dex-wrap-cell">${esc(row.common)}</td></tr>`
+                    `<tr><td class="boss-name">${row.typeId ? typePillHtml(row.typeId) : esc(row.type)}</td><td><div class="p2d-chip-row">${pokeChipRow(row.leg)}</div></td><td><div class="p2d-chip-row gr-strong">${pokeChipRow(row.rare)}</div></td><td><div class="p2d-chip-row">${pokeChipRow(row.common)}</div></td></tr>`
                 )
                 .join("")}
             </tbody>
@@ -2878,40 +2920,73 @@
       </div>
     `;
 
+    const altCard = (rawName, idx) => {
+      const name = rawName.trim();
+      const id = pokeIdByName(name);
+      const label = idx === 0 ? "次选" : `备选 ${idx}`;
+      if (!id) return `<div class="gr-alt is-empty"><span class="gr-alt-label">${label}</span><span class="gr-alt-name">${esc(name)}</span></div>`;
+      const pm = getPokeRichMeta(id, name);
+      const types = arceusFormTypes(name) || pm.t || [];
+      const flav = shortFlavor(pm.tr?.[1]);
+      return `<button type="button" class="gr-alt" data-qdex-id="${id}" title="查看 ${esc(name)} 深度解析">
+          <img src="${getPokeSpriteUrl(id)}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />
+          <span class="gr-alt-info">
+            <span class="gr-alt-label">${label}</span>
+            <span class="gr-alt-name">${esc(name)}</span>
+            <span class="gr-alt-types">${types.map((t) => typePillHtml(t)).join("")}</span>
+            <span class="gr-alt-flav">${flav ? `<b>${esc(flav)}</b>` : ""}${pm.b ? `<i>种族 ${pm.b}</i>` : ""}</span>
+          </span>
+        </button>`;
+    };
+    const scoreBar = (label, v) => `<div class="gr-sbar"><span>${label}</span><i><b style="width:${Math.max(0, Math.min(100, v))}%"></b></i><em>${v.toFixed(1)}</em></div>`;
+
     gemRankContentEl.innerHTML = `
       ${typeFilterHtml}
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead><tr><th>宝石属性</th><th>该系首选宝可梦</th><th>次选 / 备选</th><th>地下 / 神兽 / 塔</th><th>均分</th><th>综合理由</th></tr></thead>
-          <tbody>
-            ${list
-              .map((item) => {
-                let ownTag = "";
-                if (importedSave) {
-                  const info = importedSave.ownedById.get(item.id);
-                  ownTag = info ? `<span class="tag tag-teal">Lv.${info.maxLevel}${info.hasShiny ? "★" : ""}</span>` : `<span class="tag tag-muted">未有</span>`;
-                }
-                const hasScores = typeof item.avg === "number";
-                const scoreCls = hasScores ? (item.avg >= 90 ? "tag-red" : item.avg >= 80 ? "tag-gold" : "tag-cobalt") : "tag-muted";
-                const triScore = hasScores ? `${item.ug.toFixed(1)} / ${item.boss.toFixed(1)} / ${item.tower.toFixed(1)}` : "本系首选";
-                const avgBadge = hasScores ? `<span class="tag ${scoreCls}">${item.avg.toFixed(2)}</span>` : `<span class="tag tag-cobalt">S 推荐</span>`;
-                const tasteInfo = getTasteById(item.id);
-                const nameHtml = item.name.startsWith("—")
-                  ? esc(item.name)
-                  : `<button type="button" class="pk-name-link" data-qdex-id="${item.id}">${esc(item.name)}</button>`;
-                const metaLine = `宝石:${esc(item.gems)}${tasteInfo ? ` · <span style="color:var(--cobalt);">口味:${esc(tasteInfo.primary)}</span>` : ""}`;
-                return `<tr>
-                  <td>${typePillHtml(item.typeId)}</td>
-                  <td class="boss-name">${nameHtml} ${ownTag}<div style="font-size:0.73rem;color:var(--ink-soft);font-weight:400;margin-top:2px;white-space:normal;">${metaLine}</div></td>
-                  <td class="dex-map-cell" style="font-size:0.82rem;color:var(--ink-soft);">${esc(item.alt || "—")}</td>
-                  <td class="stat-bar-inline">${triScore}</td>
-                  <td>${avgBadge}</td>
-                  <td class="dex-wrap-cell">${esc(item.reason)}</td>
-                </tr>`;
-              })
-              .join("")}
-          </tbody>
-        </table>
+      <div class="gr-list">
+        <div class="gr-head"><span>属性</span><span>首选宝可梦</span><span>次选 / 备选</span><span>地下 / 神兽 / 塔</span><span>综合理由</span></div>
+        ${list
+          .map((item) => {
+            let ownTag = "";
+            if (importedSave) {
+              const info = importedSave.ownedById.get(item.id);
+              ownTag = info ? `<span class="tag tag-teal">Lv.${info.maxLevel}${info.hasShiny ? "★" : ""}</span>` : `<span class="tag tag-muted">未有</span>`;
+            }
+            const hasScores = typeof item.avg === "number";
+            const scoreCls = hasScores ? (item.avg >= 90 ? "tag-red" : item.avg >= 80 ? "tag-gold" : "tag-cobalt") : "tag-muted";
+            const isPlaceholder = item.name.startsWith("—") || !item.id;
+            const pm = isPlaceholder ? null : getPokeRichMeta(item.id, item.name);
+            const types = isPlaceholder ? [] : arceusFormTypes(item.name) || pm.t || [];
+            const tasteInfo = isPlaceholder ? null : getTasteById(item.id);
+            const mainFlav = tasteInfo?.primary || pm?.tr?.[1] || "";
+            const subFlav = tasteInfo?.secondary || pm?.tr?.[2] || "";
+            const alts = (item.alt || "")
+              .split("/")
+              .map((x) => x.trim())
+              .filter((x) => x && !x.startsWith("（") && !x.startsWith("("));
+            const altNote = (item.alt || "").split("/").map((x) => x.trim()).find((x) => x.startsWith("（") || x.startsWith("("));
+            const mainHtml = isPlaceholder
+              ? `<div class="gr-main is-empty">${esc(item.name)}</div>`
+              : `<div class="gr-main">
+                  <button type="button" class="gr-main-sprite" data-qdex-id="${item.id}" title="查看 ${esc(item.name)} 深度解析"><img src="${getPokeSpriteUrl(item.id)}" alt="${esc(item.name)}" loading="lazy" onerror="this.style.opacity='0.2'" /></button>
+                  <div class="gr-main-info">
+                    <div class="gr-main-name"><span class="gr-first">首选</span><button type="button" class="pk-name-link" data-qdex-id="${item.id}">${esc(item.name)}</button>${ownTag}</div>
+                    <div class="gr-main-types">${types.map((t) => typePillHtml(t)).join("")}${pm?.c === "legendary" ? `<span class="p2d-rar">传说</span>` : ""}${pm?.b ? `<span class="gr-bst">种族 ${pm.b}</span>` : ""}</div>
+                    <div class="gr-main-meta">宝石：${esc(item.gems)}</div>
+                    ${mainFlav ? `<div class="gr-main-meta"><span class="gr-flav">主味 ${esc(mainFlav)}</span>${subFlav ? `<span class="gr-flav-sub">备选 ${esc(subFlav)}</span>` : ""}</div>` : ""}
+                  </div>
+                </div>`;
+            const scoresHtml = hasScores
+              ? `${scoreBar("地下", item.ug)}${scoreBar("神兽", item.boss)}${scoreBar("塔", item.tower)}<div class="gr-avg"><span>均分</span><span class="tag ${scoreCls}">${item.avg.toFixed(2)}</span></div>`
+              : `<div class="gr-avg"><span>本系首选</span><span class="tag tag-cobalt">S 推荐</span></div>`;
+            return `<div class="gr-row">
+                <div class="gr-type">${typePillHtml(item.typeId)}</div>
+                ${mainHtml}
+                <div class="gr-alts">${alts.length ? alts.map(altCard).join("") : `<span class="gr-none">—</span>`}${altNote ? `<div class="gr-alt-note">${esc(altNote)}</div>` : ""}</div>
+                <div class="gr-scores">${scoresHtml}</div>
+                <div class="gr-reason">${esc(item.reason)}</div>
+              </div>`;
+          })
+          .join("")}
       </div>`;
   }
   gemRankTabsEl.addEventListener("click", (e) => {
@@ -2937,31 +3012,6 @@
   });
   renderGemRankTabs();
   renderGemRankUp();
-
-  let _p2dNameIdx = null;
-  function pokeIdByName(name) {
-    if (!_p2dNameIdx) {
-      _p2dNameIdx = new Map();
-      const pmAll = window.POKECATCH_EDISON_EXTRA?.pokeMeta || {};
-      for (const k of Object.keys(pmAll)) if (!_p2dNameIdx.has(pmAll[k].n)) _p2dNameIdx.set(pmAll[k].n, Number(k));
-      for (const m of data.bossOptimizerPool || []) if (!_p2dNameIdx.has(m.name)) _p2dNameIdx.set(m.name, m.id);
-    }
-    return _p2dNameIdx.get(String(name).trim()) || 0;
-  }
-
-  // 小立绘芯片：用于阵容速览中的"宝可梦名单"
-  function pokeChipRow(namesStr) {
-    return String(namesStr)
-      .split("/")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((n) => {
-        const id = pokeIdByName(n);
-        if (!id) return `<span class="p2d-chip">${esc(n)}</span>`;
-        return `<button type="button" class="p2d-chip" data-qdex-id="${id}"><img src="${getPokeSpriteUrl(id)}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />${esc(n)}</button>`;
-      })
-      .join("");
-  }
 
   function renderPriority2D() {
     const el = document.getElementById("gems-priority-2d");

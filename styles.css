@@ -2073,3 +2073,61 @@ span.p2d-chip { padding-left:8px; cursor:default; }
 
 @media (max-width: 1100px) { .p2d-grid { grid-template-columns:1fr 1fr; } }
 @media (max-width: 720px) { .p2d-grid { grid-template-columns:1fr; } }
+
+/* ===== 18系宝石升阶表 (gr) ===== */
+.gr-list { display:flex; flex-direction:column; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--bg-elevated); overflow:hidden; }
+.gr-head, .gr-row { display:grid; grid-template-columns:60px minmax(220px,1.1fr) minmax(400px,2.2fr) 160px minmax(180px,1fr); gap:14px; align-items:center; padding:12px 14px; }
+.gr-head { background:var(--bg-subtle); font-size:0.74rem; font-weight:700; color:var(--ink-muted); padding-top:9px; padding-bottom:9px; border-bottom:1px solid var(--border); }
+.gr-row + .gr-row { border-top:1px solid var(--border); }
+.gr-row:hover { background:#fbfcfe; }
+.gr-type .type-pill { font-size:0.78rem; padding:3px 10px; }
+.gr-main { display:flex; align-items:center; gap:10px; min-width:0; }
+.gr-main.is-empty { color:var(--ink-soft); font-size:0.82rem; }
+.gr-main-sprite { flex:0 0 72px; width:72px; height:72px; border:1px solid var(--border); border-radius:14px; background:var(--bg-subtle); padding:0; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:border-color .15s, box-shadow .15s; }
+.gr-main-sprite:hover { border-color:var(--cobalt); box-shadow:var(--shadow-sm); }
+.gr-main-sprite img { width:84px; height:84px; image-rendering:pixelated; object-fit:contain; }
+.gr-main-info { min-width:0; display:flex; flex-direction:column; gap:3px; }
+.gr-main-name { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.gr-main-name .pk-name-link { font-size:1rem; font-weight:800; }
+.gr-first { font-size:0.64rem; font-weight:800; padding:1px 6px; border-radius:5px; background:var(--accent); color:#fff; }
+.gr-main-types { display:flex; gap:4px; align-items:center; flex-wrap:wrap; }
+.gr-main-types .type-pill { font-size:0.66rem; padding:1px 7px; }
+.gr-bst { font-size:0.68rem; font-weight:700; color:var(--ink-muted); font-family:var(--font-mono); }
+.gr-main-meta { font-size:0.74rem; color:var(--ink-soft); display:flex; gap:6px; flex-wrap:wrap; }
+.gr-flav { color:var(--cobalt); font-weight:700; }
+.gr-flav-sub { color:var(--ink-muted); }
+
+.gr-alts { display:grid; grid-template-columns:repeat(auto-fill, minmax(126px,1fr)); gap:8px; }
+.gr-alt { display:flex; align-items:center; gap:6px; padding:6px 8px 6px 4px; border:1px solid var(--border); border-radius:12px; background:var(--bg-elevated); font:inherit; color:var(--ink); text-align:left; cursor:pointer; min-width:0; transition:border-color .15s, box-shadow .15s, transform .15s; }
+.gr-alt:hover { border-color:var(--cobalt); box-shadow:var(--shadow-sm); transform:translateY(-1px); }
+.gr-alt img { flex:0 0 52px; width:52px; height:52px; image-rendering:pixelated; object-fit:contain; }
+.gr-alt.is-empty { padding:8px 10px; flex-direction:column; align-items:flex-start; cursor:default; background:var(--bg-subtle); }
+.gr-alt-info { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.gr-alt-label { font-size:0.62rem; font-weight:700; color:var(--ink-soft); letter-spacing:.02em; }
+.gr-alt-name { font-size:0.88rem; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.gr-alt-types { display:flex; gap:3px; flex-wrap:wrap; }
+.gr-alt-types .type-pill { font-size:0.6rem; padding:0 6px; }
+.gr-alt-flav { font-size:0.66rem; color:var(--cobalt); font-weight:600; }
+.gr-alt-note { grid-column:1/-1; font-size:0.72rem; color:var(--ink-soft); }
+.gr-none { color:var(--ink-soft); }
+
+.gr-scores { display:flex; flex-direction:column; gap:4px; }
+.gr-sbar { display:grid; grid-template-columns:28px 1fr 34px; align-items:center; gap:6px; font-size:0.7rem; color:var(--ink-muted); }
+.gr-sbar i { height:6px; border-radius:3px; background:var(--bg-subtle); overflow:hidden; display:block; }
+.gr-sbar b { display:block; height:100%; background:var(--cobalt); border-radius:3px; }
+.gr-sbar em { font-style:normal; font-family:var(--font-mono); text-align:right; color:var(--ink); }
+.gr-avg { display:flex; justify-content:space-between; align-items:center; font-size:0.72rem; color:var(--ink-muted); margin-top:2px; }
+.gr-reason { font-size:0.8rem; line-height:1.55; color:var(--ink-muted); }
+.gr-strong .p2d-chip { font-weight:800; border-color:var(--border-strong); }
+
+@media (max-width: 1200px) {
+  .gr-head { display:none; }
+  .gr-row { grid-template-columns:64px minmax(0,1fr) 170px; grid-template-areas:"type main scores" "alts alts alts" "reason reason reason"; }
+  .gr-type { grid-area:type; } .gr-main { grid-area:main; } .gr-scores { grid-area:scores; } .gr-alts { grid-area:alts; } .gr-reason { grid-area:reason; }
+}
+@media (max-width: 640px) {
+  .gr-row { grid-template-columns:1fr; grid-template-areas:"type" "main" "alts" "scores" "reason"; }
+}
+.gr-alt-flav { display:flex; flex-wrap:wrap; column-gap:6px; }
+.gr-alt-flav b, .gr-alt-flav i { font-weight:600; font-style:normal; white-space:nowrap; }
+.gr-alt-flav i { color:var(--ink-muted); font-family:var(--font-mono); }
