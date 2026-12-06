@@ -2684,13 +2684,85 @@
         if (top6.length >= 6) break;
       }
 
+      const candyView = window._candyViewMode || "type";
+      const baselines = window.POKECATCH_EDISON_DATA?.candyBaselines || [];
+      const candyBarHtml = baselines.length
+        ? `<div class="tier-ladder-bar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:8px 12px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:var(--radius-sm);">
+            <span style="font-size:0.78rem;font-weight:700;color:var(--ink-muted);">糖果塔方案</span>
+            <button type="button" class="tab-btn ${candyView === "type" ? "is-active" : ""}" data-candy-view="type" style="padding:4px 12px;font-size:0.78rem;">当前属性专属 6 人队</button>
+            <button type="button" class="tab-btn ${candyView === "baseline" ? "is-active" : ""}" data-candy-view="baseline" style="padding:4px 12px;font-size:0.78rem;">免换队 F50 通用队（3 套）</button>
+          </div>`
+        : "";
+
+      const edCfObj = EDISON_CF?.[ft] || null;
+      const edCfEntry = poolMode !== "save" && edCfObj ? (poolMode === "nonleg" ? edCfObj.nonLegend : edCfObj.legend) : null;
       const f50Note = data.endgameBenchmarks?.candyF50
         ? `<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;"><strong>F50 低保通用队：</strong>${esc(data.endgameBenchmarks.candyF50)}</div>`
         : "";
-      const edCfEntry = poolMode !== "save" && EDISON_CF?.[ft] ? (poolMode === "nonleg" ? EDISON_CF[ft].nonLegend : EDISON_CF[ft].legend) : null;
 
-      if (edCfEntry) {
-        optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：裸R0 均 <strong>${edCfEntry.r0}层</strong> · R2 均 <strong>${edCfEntry.r2}层</strong> · R5 均 <strong>${edCfEntry.r5}层</strong>。${f50Note}</div>`;
+      if (candyView === "baseline" && baselines.length) {
+        const pickedBase =
+          poolMode === "nonleg"
+            ? baselines[0]
+            : baselines.find((b) => b.id === (window._candyBaseId || "mixed")) || baselines[1] || baselines[0];
+        const baseTabsHtml = baselines
+          .map(
+            (b) =>
+              `<button type="button" class="tab-btn ${b.id === pickedBase.id ? "is-active" : ""}" data-candy-base="${b.id}" style="padding:4px 10px;font-size:0.76rem;">${esc(b.title)}</button>`
+          )
+          .join("");
+        optSummaryEl.innerHTML = `${candyBarHtml}<div class="region-summary"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${baseTabsHtml}</div><strong>${esc(pickedBase.title)}</strong>（${esc(pickedBase.tierTag)}）：${esc(pickedBase.note)}</div>`;
+        if (optTestedTiersEl) {
+          const tiers = [
+            ["裸 R0", pickedBase.r0, "tag-cobalt"],
+            ["单味 +20%", pickedBase.t20, "tag-teal"],
+            ["推荐 R2", pickedBase.r2, "tag-gold"],
+            ["满配 R5", pickedBase.r5, "tag-red"]
+          ].filter(([, st]) => st);
+          optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>18 属性通刷实测均层（全属性免换队）</span><span class="tag tag-muted">点击宝可梦立绘查看图鉴</span></div><div class="variant-compare-grid">${tiers
+            .map(
+              ([lbl, st, cls]) =>
+                `<div class="variant-card"><div class="variant-card-head"><span class="tag ${cls}">${lbl}</span><strong>均 ${st.avgFloor} 层</strong></div><div class="variant-card-sum">最弱属性 ${st.minFloor} 层 · ${st.clear50Types ?? "—"}/18 属性稳过 F50</div></div>`
+            )
+            .join("")}</div></div>`;
+        }
+        optBestTeamEl.innerHTML = pickedBase.names
+          .map((nm, i) => {
+            const mId = pickedBase.ids[i];
+            const flv = pickedBase.flavors?.[i] || "";
+            const owned = importedSave?.ownedById?.get(mId);
+            const ownTag = owned
+              ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}${owned.hasShiny ? "★" : ""}</span>`
+              : `<span class="tag tag-cobalt">通用核心</span>`;
+            return renderRichPokeCard({
+              id: mId,
+              name: nm,
+              slotLabel: `#${i + 1}`,
+              slotTone: "is-gold",
+              badgeHtml: ownTag,
+              flavorOverride: flv ? `${flv}（主攻 +20%）` : "",
+              reason: `18/18 全属性免换队成员 · 稳拿每日 25 颗神奇糖`,
+              metaLeft: pickedBase.r0 ? `裸 R0 均 <strong>${pickedBase.r0.avgFloor}F</strong>` : "",
+              metaRight: pickedBase.r5 ? `R5 均 <strong>${pickedBase.r5.avgFloor}F</strong>` : ""
+            });
+          })
+          .join("");
+        optTableHeadEl.innerHTML = `<th>通用队方案</th><th>定位</th><th>裸 R0 均层</th><th>+20% 味均层</th><th>R2 均层</th><th>R5 均层</th><th>6 人核心成员</th>`;
+        optTableBodyEl.innerHTML = baselines
+          .map(
+            (b) => `<tr>
+              <td class="boss-name">${esc(b.title)}</td>
+              <td><span class="tag tag-cobalt">${esc(b.tierTag)}</span></td>
+              <td>${b.r0 ? `${b.r0.avgFloor}F` : "—"}</td>
+              <td>${b.t20 ? `${b.t20.avgFloor}F` : "—"}</td>
+              <td><strong>${b.r2 ? `${b.r2.avgFloor}F` : "—"}</strong></td>
+              <td><span class="tag tag-gold">${b.r5 ? `${b.r5.avgFloor}F` : "—"}</span></td>
+              <td class="dex-wrap-cell">${b.names.map((n, idx) => `<button type="button" class="pk-name-link" data-qdex-id="${b.ids[idx]}">${esc(n)}</button>`).join(" / ")}</td>
+            </tr>`
+          )
+          .join("");
+      } else if (edCfEntry) {
+        optSummaryEl.innerHTML = `${candyBarHtml}<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：裸R0 均 <strong>${edCfEntry.r0}层</strong> · R2 均 <strong>${edCfEntry.r2}层</strong> · R5 均 <strong>${edCfEntry.r5}层</strong>。${f50Note}</div>`;
         if (optTestedTiersEl) {
           optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>测试阶数冲层对照（裸 R0 / R2 / R5）</span><span class="tag tag-muted">点击宝可梦立绘查看图鉴</span></div><div class="variant-compare-grid">
             <div class="variant-card"><div class="variant-card-head"><span class="tag tag-cobalt">裸面板 R0</span><strong>均 ${edCfEntry.r0} 层</strong></div><div class="variant-card-sum">零宝石投入起步基准，适合快速拿每日低保</div></div>
@@ -2728,8 +2800,44 @@
             });
           })
           .join("");
+
+        // 实测替补池（legSubs / nonLegSubs，按 R2 单刷层数降序）
+        const rawSubs =
+          poolMode === "nonleg"
+            ? (edCfObj.nonLegSubs || [])
+            : [...(edCfObj.legSubs || []), ...(edCfObj.nonLegSubs || [])];
+        const seenSub = new Set();
+        const subList = rawSubs
+          .filter((m) => (seenSub.has(m.id) ? false : (seenSub.add(m.id), true)))
+          .sort((a, b) => (b.r2 || 0) - (a.r2 || 0));
+        if (subList.length) {
+          optTableHeadEl.innerHTML = `<th>排名</th><th>实测替补宝可梦</th><th>池别</th><th>推荐口味</th><th>属性</th><th>R2 单刷实测层</th><th>对${ftName}系克制</th>`;
+          optTableBodyEl.innerHTML = subList
+            .map((m, idx) => {
+              const pm = getPokeRichMeta(m.id, m.name);
+              const types = (pm.t || []).map((t) => typePillHtml(t)).join(" ");
+              const owned = importedSave?.ownedById?.get(m.id);
+              const ownBadge = owned ? ` <span class="tag tag-teal">Lv.${owned.maxLevel}${owned.hasShiny ? "★" : ""}</span>` : "";
+              const defMult = typeMultVs(ft, pm.t && pm.t.length ? pm.t : ["normal"]);
+              return `<tr>
+                <td class="boss-id">#${idx + 1}</td>
+                <td class="boss-name">
+                  <button type="button" class="pk-name-link" data-qdex-id="${m.id}" style="display:inline-flex;align-items:center;gap:6px;">
+                    <img src="${getPokeSpriteUrl(m.id)}" alt="" style="width:30px;height:30px;image-rendering:pixelated;" loading="lazy" onerror="this.style.opacity='0.2'" />
+                    <span>${esc(m.name)}</span>
+                  </button>${ownBadge}
+                </td>
+                <td><span class="tag ${m.leg ? "tag-gold" : "tag-muted"}">${m.leg ? "传说" : "常规"}</span></td>
+                <td><span class="tag tag-cobalt">${esc(m.flavor || "—")}（+20%）</span></td>
+                <td>${types}</td>
+                <td><span class="tag ${idx < 3 ? "tag-red" : idx < 6 ? "tag-gold" : "tag-teal"}">${m.r2}F</span></td>
+                <td><span class="tag ${defMult === 0 ? "tag-teal" : defMult < 1 ? "tag-cobalt" : defMult > 1 ? "tag-red" : "tag-muted"}">受${ftName} ×${defMult}</span></td>
+              </tr>`;
+            })
+            .join("");
+        }
       } else {
-        optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（我的存档${tasteTagLabel}）：最优冲层队。${f50Note}</div>`;
+        optSummaryEl.innerHTML = `${candyBarHtml}<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（我的存档${tasteTagLabel}）：最优冲层队。${f50Note}</div>`;
         optBestTeamEl.innerHTML = top6
           .map((item, i) => {
             const cReason =
@@ -2753,25 +2861,24 @@
             });
           })
           .join("");
+        optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>最佳招式 / 克制</th><th>单发期望</th><th>受${ftName}系倍率</th><th>5 层均掉血</th><th>冲层评分</th>`;
+        optTableBodyEl.innerHTML = scored
+          .slice(0, 12)
+          .map(
+            (item, idx) => `
+            <tr>
+              <td class="boss-id">#${idx + 1}</td>
+              <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${item.mon.id}">${esc(item.mon.name)}</button>${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span></td>
+              <td><span class="tag tag-cobalt">${item.tasteRec.primary}</span> <span style="font-size:0.76rem;color:var(--ink-soft);">副:${item.tasteRec.secondary}</span></td>
+              <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
+              <td><strong>${item.hit}</strong></td>
+              <td><span class="tag ${item.defMult === 0 ? "tag-teal" : item.defMult < 1 ? "tag-cobalt" : item.defMult > 1 ? "tag-red" : "tag-muted"}">×${item.defMult}</span></td>
+              <td>${item.loss5Pct}%</td>
+              <td><span class="tag ${idx < 6 ? "tag-gold" : "tag-cobalt"}">${item.score}</span></td>
+            </tr>`
+          )
+          .join("");
       }
-
-      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>最佳招式 / 克制</th><th>单发期望</th><th>受${ftName}系倍率</th><th>5 层均掉血</th><th>冲层评分</th>`;
-      optTableBodyEl.innerHTML = scored
-        .slice(0, 12)
-        .map(
-          (item, idx) => `
-          <tr>
-            <td class="boss-id">#${idx + 1}</td>
-            <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span></td>
-            <td><span class="tag tag-cobalt">${item.tasteRec.primary}</span> <span style="font-size:0.76rem;color:var(--ink-soft);">副:${item.tasteRec.secondary}</span></td>
-            <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
-            <td><strong>${item.hit}</strong></td>
-            <td><span class="tag ${item.defMult === 0 ? "tag-teal" : item.defMult < 1 ? "tag-cobalt" : item.defMult > 1 ? "tag-red" : "tag-muted"}">×${item.defMult}</span></td>
-            <td>${item.loss5Pct}%</td>
-            <td><span class="tag ${idx < 6 ? "tag-gold" : "tag-cobalt"}">${item.score}</span></td>
-          </tr>`
-        )
-        .join("");
     }
 
     // Extra Mode: World Boss (Arceus Shield 18-mon 3x6 & Capture Speed/Budget)
@@ -3011,6 +3118,19 @@
     const caveTierBtn = e.target.closest("[data-cave-tier]");
     if (caveTierBtn) {
       window._caveTierMode = caveTierBtn.dataset.caveTier;
+      renderOptimizer();
+      return;
+    }
+    const candyViewBtn = e.target.closest("[data-candy-view]");
+    if (candyViewBtn) {
+      window._candyViewMode = candyViewBtn.dataset.candyView;
+      renderOptimizer();
+      return;
+    }
+    const candyBaseBtn = e.target.closest("[data-candy-base]");
+    if (candyBaseBtn) {
+      window._candyViewMode = "baseline";
+      window._candyBaseId = candyBaseBtn.dataset.candyBase;
       renderOptimizer();
       return;
     }
@@ -3264,7 +3384,7 @@
     gemRankContentEl.innerHTML = `
       ${typeFilterHtml}
       <div class="gr-list">
-        <div class="gr-head"><span>属性</span><span>首选宝可梦</span><span>次选 / 备选</span><span>地下 / 神兽 / 塔</span><span>综合理由</span></div>
+        <div class="gr-head"><span>属性</span><span>首选宝可梦</span><span>次选 / 备选</span><span>地下 / 精英 / 糖果</span><span>综合理由</span></div>
         ${list
           .map((item) => {
             let ownTag = "";
@@ -3273,7 +3393,7 @@
               ownTag = info ? `<span class="tag tag-teal">Lv.${info.maxLevel}${info.hasShiny ? "★" : ""}</span>` : `<span class="tag tag-muted">未有</span>`;
             }
             const hasScores = typeof item.avg === "number";
-            const scoreCls = hasScores ? (item.avg >= 90 ? "tag-red" : item.avg >= 80 ? "tag-gold" : "tag-cobalt") : "tag-muted";
+            const scoreCls = hasScores ? (item.avg >= 85 ? "tag-red" : item.avg >= 65 ? "tag-gold" : "tag-cobalt") : "tag-muted";
             const isPlaceholder = item.name.startsWith("—") || !item.id;
             const pm = isPlaceholder ? null : getPokeRichMeta(item.id, item.name);
             const types = isPlaceholder ? [] : arceusFormTypes(item.name) || pm.t || [];
@@ -3285,6 +3405,7 @@
               .map((x) => x.trim())
               .filter((x) => x && !x.startsWith("（") && !x.startsWith("("));
             const altNote = (item.alt || "").split("/").map((x) => x.trim()).find((x) => x.startsWith("（") || x.startsWith("("));
+            const daysBadge = item.days15 ? `<span class="p2d-days">R5 需 ${item.days15} 天</span>` : "";
             const mainHtml = isPlaceholder
               ? `<div class="gr-main is-empty">${esc(item.name)}</div>`
               : `<div class="gr-main">
@@ -3292,13 +3413,13 @@
                   <div class="gr-main-info">
                     <div class="gr-main-name"><span class="gr-first">首选</span><button type="button" class="pk-name-link" data-qdex-id="${item.id}">${esc(item.name)}</button>${ownTag}</div>
                     <div class="gr-main-types">${types.map((t) => typePillHtml(t)).join("")}${pm?.c === "legendary" ? `<span class="p2d-rar">传说</span>` : ""}${pm?.b ? `<span class="gr-bst">种族 ${pm.b}</span>` : ""}</div>
-                    <div class="gr-main-meta">宝石：${esc(item.gems)}</div>
+                    <div class="gr-main-meta"><span>宝石：${esc(item.gems)}</span>${daysBadge}</div>
                     ${mainFlav ? `<div class="gr-main-meta"><span class="gr-flav">主味 ${esc(mainFlav)}</span>${subFlav ? `<span class="gr-flav-sub">备选 ${esc(subFlav)}</span>` : ""}</div>` : ""}
                   </div>
                 </div>`;
             const scoresHtml = hasScores
-              ? `${scoreBar("地下", item.ug)}${scoreBar("神兽", item.boss)}${scoreBar("塔", item.tower)}<div class="gr-avg"><span>均分</span><span class="tag ${scoreCls}">${item.avg.toFixed(2)}</span></div>`
-              : `<div class="gr-avg"><span>本系首选</span><span class="tag tag-cobalt">S 推荐</span></div>`;
+              ? `${scoreBar("地下", item.ug)}${scoreBar("精英", item.boss)}${scoreBar("糖果", item.tower)}<div class="gr-avg"><span>综合分</span><span class="tag ${scoreCls}">${item.avg.toFixed(1)}</span></div>`
+              : `<div class="gr-avg"><span>—</span><span class="tag tag-muted">无原生</span></div>`;
             return `<div class="gr-row">
                 <div class="gr-type">${typePillHtml(item.typeId)}</div>
                 ${mainHtml}
