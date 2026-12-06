@@ -2189,10 +2189,36 @@
         return `高种族综合输出 · ${item.moveLabel}`;
       };
 
-      const edTeam =
+      const bvAll = window.POKECATCH_EDISON_EXTRA?.bossVariants?.[boss.id] || null;
+      const curVars = bvAll?.[eliteTier]?.variants || [];
+      const varKey = `${boss.id}:${eliteTier}:${poolMode}`;
+      if (!window._bossVariantSel || window._bossVariantSel.key !== varKey) {
+        const recIdx = curVars.findIndex((v) => v.tag === "稳刷推荐");
+        window._bossVariantSel = { key: varKey, idx: recIdx >= 0 ? recIdx : 0 };
+      }
+      const activeVarIdx =
+        window._bossVariantSel.idx >= 0 && window._bossVariantSel.idx < curVars.length
+          ? window._bossVariantSel.idx
+          : 0;
+      const selectedVar = poolMode === "all" && curVars[activeVarIdx]?.ids?.length ? curVars[activeVarIdx] : null;
+
+      const baseEdTeam =
         poolMode !== "save" && edisonBoss
           ? (poolMode === "nonleg" ? (edisonBoss.nonLeg?.[eliteTier] || edisonBoss.steady?.[eliteTier]) : edisonBoss.steady?.[eliteTier]) || edisonBoss.min?.[eliteTier]
           : null;
+      const edTeam = selectedVar
+        ? {
+            ids: selectedVar.ids,
+            names: selectedVar.names,
+            builds: selectedVar.builds,
+            wr: selectedVar.wr,
+            turns: selectedVar.turns,
+            cost: selectedVar.cost,
+            tier: selectedVar.tier,
+            summary: selectedVar.summary,
+            tag: selectedVar.tag
+          }
+        : baseEdTeam;
       const edMinTeam = edisonBoss?.min?.[eliteTier] || edisonBoss?.steady?.[eliteTier] || null;
       const noEliteTag = noEliteMode ? `<span class="tag tag-gold">无独立精英 · 已展示普通难度</span>` : "";
 
@@ -2201,7 +2227,6 @@
       let tableRealRounds = realRounds;
 
       if (optTestedTiersEl) {
-        const bvAll = window.POKECATCH_EDISON_EXTRA?.bossVariants?.[boss.id] || null;
         if (bvAll) {
           const ladderHtml = eliteLabels
             .map((lbl, idx) => {
@@ -2218,25 +2243,24 @@
               </button>`;
             })
             .join("");
-          const curVars = bvAll[eliteTier]?.variants || [];
           const varsHtml = curVars.length
             ? `<div class="variant-compare-panel">
                 <div class="variant-compare-title">
-                  <span>测试阶数与口味配置方案（${eliteLabels[eliteTier]} · 先看阶数/闪光/口味门槛，再看下方推荐 6 人队）</span>
+                  <span>测试阶数与口味配置方案（${eliteLabels[eliteTier]} · 点击方案卡片切换下方 6 人队）</span>
                   <span class="tag tag-muted">点击任意宝可梦立绘可看完整图鉴</span>
                 </div>
                 <div class="variant-compare-grid">
                   ${curVars
                     .map((v, idx) => {
-                      const isRec = v.tag === "稳刷推荐" || (curVars.length === 1 && idx === 0);
+                      const isSel = idx === activeVarIdx && poolMode === "all";
                       const wrTag = v.wr >= 85 ? "tag-teal" : v.wr >= 40 ? "tag-gold" : "tag-red";
-                      return `<div class="variant-card ${isRec ? "is-rec" : ""}">
+                      return `<button type="button" class="variant-card is-clickable ${isSel ? "is-rec" : ""}" data-boss-variant="${idx}" title="点击切换至 ${esc(v.tag || `方案 #${idx + 1}`)} 6 人队">
                         <div class="variant-card-head">
-                          <span class="tag ${isRec ? "tag-teal" : "tag-cobalt"}">${esc(v.tag || `方案 #${idx + 1}`)} · ${esc(v.tier)}</span>
+                          <span class="tag ${isSel ? "tag-teal" : "tag-cobalt"}">${esc(v.tag || `方案 #${idx + 1}`)} · ${esc(v.tier)}</span>
                           <span class="tag ${wrTag}">胜率 ${v.wr}% · ${v.turns}回</span>
                         </div>
                         <div class="variant-card-sum">${esc(v.summary || "全员裸面板 R0")}</div>
-                      </div>`;
+                      </button>`;
                     })
                     .join("")}
                 </div>
@@ -3118,6 +3142,15 @@
     const tierBtn = e.target.closest("[data-tier-step]");
     if (tierBtn && optBossTierEl) {
       optBossTierEl.value = tierBtn.dataset.tierStep;
+      renderOptimizer();
+      return;
+    }
+    const bossVarBtn = e.target.closest("[data-boss-variant]");
+    if (bossVarBtn) {
+      if (optPoolEl && optPoolEl.value !== "all") optPoolEl.value = "all";
+      const bossVal = optTargetEl?.value || "";
+      const tierVal = optBossTierEl?.value || "0";
+      window._bossVariantSel = { key: `${bossVal}:${tierVal}:all`, idx: Number(bossVarBtn.dataset.bossVariant) || 0 };
       renderOptimizer();
       return;
     }
