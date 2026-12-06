@@ -53,9 +53,9 @@
     guides: ["guides", "main"],
     "main-story": ["guides", "main"],
     cave: ["optimizer"],
-    legendary: ["guides", "elite"],
-    elite: ["guides", "elite"],
-    "elite-teams": ["guides", "elite"],
+    legendary: ["optimizer"],
+    elite: ["optimizer"],
+    "elite-teams": ["optimizer"],
     secrets: ["guides", "secrets"],
     calc: ["calc"],
     "type-chart": ["calc"],
@@ -564,7 +564,6 @@
       renderGemRankUp();
       renderDexPlanner();
       renderSecrets();
-      renderEliteTeams();
     }
     if (notifyUser) showToast(`已同步 ${importedSave.trainerName} 的最新存档`);
   }
@@ -604,7 +603,6 @@
     renderGemRankUp();
     renderDexPlanner();
     renderSecrets();
-    renderEliteTeams();
     showToast("已清除本地缓存的存档数据");
   });
   dropzoneEl.addEventListener("dragover", (e) => {
@@ -1080,60 +1078,26 @@
     return list;
   }
 
-  function buildEliteTeamsFromEdison() {
-    const ED = window.POKECATCH_EDISON_DATA;
-    if (!ED || !ED.bosses) return [];
-    const regOrder = [
-      { key: "kanto", name: "关都地区" },
-      { key: "johto", name: "城都地区" },
-      { key: "hoenn", name: "丰缘地区" },
-      { key: "sinnoh", name: "神奥地区" },
-      { key: "unova", name: "合众地区" }
-    ];
-    const regions = regOrder.map((r) => ({ region: r.name, bosses: [] }));
-    const regMap = new Map(regOrder.map((r, i) => [r.key, regions[i]]));
-    const rosterMap = new Map((data.optimizerRoster || []).map((m) => [m.id, m]));
-    for (const b of Object.values(ED.bosses)) {
-      if (!b.hasElite) continue;
-      const bucket = regMap.get(b.region) || regions[4];
-      const st1 = b.steady?.[1];
-      const st5 = b.steady?.[5] || st1;
-      const nl1 = b.nonLeg?.[1] || st1;
-      if (!st1) continue;
-      const hps = [1, 2, 3, 4, 5].map((e) => ED.hpMap?.[b.id]?.[e] || 25000);
-      const refWin = [1, 2, 3, 4, 5].map((e) => b.steady?.[e]?.wr || 0);
-      const simWin = [1, 2, 3, 4, 5].map((e) => (b.min?.[e] || b.steady?.[e])?.wr || 0);
-      const simTurns = [1, 2, 3, 4, 5].map((e) => b.steady?.[e]?.turns || 12);
-      const slots = st1.names.map((nm, idx) => {
-        const alts = [];
-        if (st5?.names?.[idx] && st5.names[idx] !== nm) alts.push(st5.names[idx]);
-        if (nl1?.names?.[idx] && nl1.names[idx] !== nm && !alts.includes(nl1.names[idx])) alts.push(nl1.names[idx]);
-        return [nm, ...alts];
-      });
-      const slotIds = st1.ids;
-      const slotTastes = slotIds.map((id) => {
-        const m = rosterMap.get(id);
-        return m ? (m.base[1] >= m.base[3] ? "辣(物攻)" : "涩(特攻)") : "主攻口味";
-      });
-      const tierStats = [0, 1, 2, 3, 4].map((tIdx) => {
-        const st = b.steady?.[tIdx + 1] || st1;
-        const hp = hps[tIdx];
-        const turns = Math.max(5, st.turns || 12);
-        const baseSurv = Math.max(5, Math.min(100, Math.round((1 - (st.ko || 0) / 6) * 100)));
-        return slotIds.map((_, idx) => {
-          const share = idx === 0 ? 0.21 : idx === 1 ? 0.18 : idx === 2 ? 0.17 : idx === 3 ? 0.16 : idx === 4 ? 0.15 : 0.13;
-          const totalDmg = Math.round(hp * share);
-          const hit = Math.round(totalDmg / turns);
-          const surv = Math.max(0, Math.min(100, baseSurv + (idx < 2 ? 4 : -2)));
-          const taken = Math.round(350 + tIdx * 110 + (100 - surv) * 3.5);
-          return [hit, totalDmg, taken, surv, turns];
-        });
-      });
-      bucket.bosses.push({ id: b.id, name: b.name, en: "", refWin, simWin, simTurns, slots, slotIds, slotTastes, tierStats });
-    }
-    return regions;
+  function parseEdisonBuild(buildLbl, isLegend) {
+    const lbl = String(buildLbl || "");
+    const rMatch = lbl.match(/R([0-5])/);
+    const rank = rMatch ? Number(rMatch[1]) : 0;
+    const shiny = isLegend ? false : lbl.includes("闪");
+    const tasteMult = lbl.includes("+20%") ? 1.2 : lbl.includes("+10%") ? 1.1 : 1.0;
+    return { rank, shiny, tasteMult };
   }
-  const eliteTeamsData = buildEliteTeamsFromEdison();
+
+  function resolveEdisonMon(id, buildLbl, fallbackName) {
+    const rosterMon = (data.optimizerRoster || []).find((m) => m.id === id);
+    const dexMon = window.POKECATCH_EDISON_DATA?.monDex?.[id];
+    const baseMon = rosterMon
+      ? rosterMon
+      : dexMon
+        ? { id, name: dexMon.n, tier: dexMon.r, types: dexMon.t, base: dexMon.b, moves: dexMon.m }
+        : { id, name: fallbackName || `#${id}`, tier: "常规", types: ["normal"], base: [90, 100, 90, 100, 90, 85], moves: [["normal", "atk", 90, "主攻招式"]] };
+    const { rank, shiny, tasteMult } = parseEdisonBuild(buildLbl, baseMon.tier === "传说");
+    return { ...baseMon, level: 100, rank, shiny, buildTasteMult: tasteMult, buildLbl: buildLbl || "裸R0", fromSave: false };
+  }
   const optDetailsDrawerEl = document.getElementById("opt-details-drawer");
 
   function renderOptimizer() {
@@ -1188,11 +1152,11 @@
 
       // Exclude Boss's own species & same-form group from candidates (v0.5.191 legality)
       const legalCandidates = candidates.filter((m) => baseSpeciesId(m.id) !== bossBaseId);
-      const scored = legalCandidates.map((mon) => {
+      function scoreBossMon(mon, monTasteMult = tasteMult) {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true);
         let bestMove = { dmg: 0, effDmg: 0, eff: 1, label: "-", cat: mon.moves[0]?.[1] || "atk", acc: 0.95 };
         for (const [mt, cat, p, label] of mon.moves) {
-          const atkVal = (cat === "atk" ? stA[1] : stA[3]) * tasteMult;
+          const atkVal = (cat === "atk" ? stA[1] : stA[3]) * monTasteMult;
           const r = calcExpectedHit(mon.level, atkVal, p, mon.types, mt, 100, cat === "atk" ? bossStats[2] : bossStats[4], boss.types, night);
           const acc = moveAcc(p, mt);
           const effAcc = 1 / (2 - acc); // Exact Markov steady-state hit rate with consecutive-miss pity
@@ -1264,7 +1228,8 @@
           eff: bestMove.eff,
           tasteRec
         };
-      });
+      }
+      const scored = legalCandidates.map((m) => scoreBossMon(m, tasteMult));
 
       // Smart 6-mon squad selection (v0.5.191 legality + Doc 01 staticScore pre-ranking):
       // 1) Pick at most 1 optimal Status Enabler (Poison or Burn DoT doesn't stack on a single Boss)
@@ -1643,7 +1608,25 @@
       const edMinTeam = edisonBoss?.min?.[eliteTier] || edisonBoss?.steady?.[eliteTier] || null;
       const noEliteTag = noEliteMode ? `<span class="tag tag-gold">原版无独立精英 · 已展示普通实测</span>` : "";
 
+      let tableRowsSource = scored;
+      let tablePickedSet = top6Set;
+      let tableRealRounds = realRounds;
+
       if (edTeam) {
+        // Precision-simulate Edison's exact 6-mon squad with each member's real Rank/Shiny/Taste build against real Boss HP
+        const edScored = edTeam.ids.map((mId, i) => {
+          const bLbl = edTeam.builds?.[i] || "裸R0";
+          const rMon = resolveEdisonMon(mId, bLbl, edTeam.names[i]);
+          const item = scoreBossMon(rMon, Math.max(rMon.buildTasteMult || 1, tasteMult));
+          item.buildLbl = bLbl;
+          return item;
+        });
+        const edSim = simulateSquad(edScored, 100);
+        const edIdSet = new Set(edTeam.ids);
+        tableRealRounds = Math.max(1, Math.round(edTeam.turns || edSim.avgTurns));
+        tablePickedSet = new Set(edScored);
+        tableRowsSource = [...edScored, ...scored.filter((x) => !edIdSet.has(x.mon.id))];
+
         const wrCls = edTeam.wr >= 85 ? "tag-teal" : edTeam.wr >= 40 ? "tag-gold" : "tag-red";
         const minNote = edMinTeam && edMinTeam.cost < edTeam.cost
           ? `最低首通成本 ${edMinTeam.cost.toLocaleString("zh-CN")} (${edMinTeam.wr}%)`
@@ -1670,36 +1653,30 @@
             </div>
           </div>`;
 
-        optBestTeamEl.innerHTML = edTeam.names
-          .map((nm, i) => {
-            const mId = edTeam.ids[i];
-            const bLbl = edTeam.builds?.[i] || "裸R0";
-            const matched = scored.find((x) => x.mon.id === mId);
-            const taste = matched ? matched.tasteRec.primary : (getTasteById(mId)?.primary || (bLbl.includes("涩") ? "涩(特攻)" : bLbl.includes("辣") ? "辣(物攻)" : "主攻口味"));
+        optBestTeamEl.innerHTML = edScored
+          .map((item, i) => {
+            const mId = item.mon.id;
+            const bLbl = item.buildLbl || "裸R0";
             const ownBadge = importedSave && importedSave.ownedById.get(mId)
               ? `<span class="tag tag-teal">已有 Lv.${importedSave.ownedById.get(mId).maxLevel}</span>`
               : `<span class="tag tag-cobalt">${esc(bLbl)}</span>`;
-            const eReason = matched
-              ? bossReason(matched)
-              : i === 0
-                ? `原版实测首推核心 · 推荐配置 ${bLbl}`
-                : `原版引擎实测最优席位 · 配置 ${bLbl}`;
+            const eReason = bossReason(item);
             return `
             <div class="opt-squad-card">
               <div class="opt-squad-head">
                 <div class="opt-squad-name">
                   <span class="tag tag-red">#${i + 1}</span>
-                  <span>${esc(nm)}</span>
+                  <span>${esc(item.mon.name)}</span>
                 </div>
                 <div style="display:flex;gap:4px;align-items:center;">
                   ${ownBadge}
-                  <span class="tag tag-muted">${esc(taste)}</span>
+                  <span class="tag tag-muted">${esc(item.tasteRec.primary)}</span>
                 </div>
               </div>
               <div class="opt-squad-reason">${esc(eReason)}</div>
               <div class="opt-squad-meta">
-                <span>配置 <strong>${esc(bLbl)}</strong></span>
-                <span>${matched ? `单发 ${matched.hit} (×${matched.eff})` : "v0.5.191 100局实测"}</span>
+                <span>输出 <strong>${item.totalDmg.toLocaleString("zh-CN")}</strong> · 单发 ${item.hit}(×${item.eff})</span>
+                <span>站场 <strong>${item.simTurns}回</strong> · 存${item.simSurvPct}%(-${item.simTaken})</span>
               </div>
             </div>`;
           })
@@ -1745,20 +1722,20 @@
               </div>
               <div class="opt-squad-reason">${esc(bossReason(item))}</div>
               <div class="opt-squad-meta">
-                <span>场均输出 <strong>${item.totalDmg.toLocaleString("zh-CN")}</strong></span>
-                <span>存活 ${item.simSurvPct}% (-${item.simTaken})</span>
+                <span>输出 <strong>${item.totalDmg.toLocaleString("zh-CN")}</strong> · 单发 ${item.hit}(×${item.eff})</span>
+                <span>站场 <strong>${item.simTurns}回</strong> · 存${item.simSurvPct}%(-${item.simTaken})</span>
               </div>
             </div>`
           )
           .join("");
       }
 
-      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>均 ${realRounds} 回合战损 / 存活率</th><th>场均实战输出</th>`;
-      optTableBodyEl.innerHTML = scored
+      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦 / 配置</th><th>推荐口味</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>均 ${tableRealRounds} 回合站场 / 存活率</th><th>场均实战输出</th>`;
+      optTableBodyEl.innerHTML = tableRowsSource
         .slice(0, 14)
         .map(
           (item, idx) => {
-            const picked = top6Set.has(item);
+            const picked = tablePickedSet.has(item);
             const isStatusSlot = item === statusPicked;
             const blockedLeg = !picked && eliteTier >= 1 && item.mon.tier === "传说";
             const statusTag = isStatusSlot
@@ -1768,6 +1745,11 @@
                 : blockedLeg
                   ? `<span class="tag tag-muted">限1传说</span>`
                   : "";
+            const cfgBadge = item.buildLbl
+              ? item.buildLbl
+              : item.mon.fromSave
+                ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}`
+                : item.mon.tier;
             let survCell = "";
             if (picked && item.simSurvPct != null) {
               const cls = item.simSurvPct >= 75 ? "tag-teal" : item.simSurvPct >= 35 ? "tag-gold" : "tag-red";
@@ -1783,9 +1765,9 @@
             return `
           <tr>
             <td class="boss-id">#${idx + 1}</td>
-            <td class="boss-name">${item.mon.name}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span> ${statusTag}</td>
+            <td class="boss-name">${esc(item.mon.name)}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${esc(cfgBadge)}</span> ${statusTag}</td>
             <td><span class="tag tag-cobalt">${item.tasteRec.primary}</span> <span style="font-size:0.76rem;color:var(--ink-soft);">副:${item.tasteRec.secondary}</span></td>
-            <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
+            <td>${esc(item.moveLabel)} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
             <td><strong>${item.hit}</strong></td>
             <td class="stat-bar-inline">${item.takenStr}</td>
             <td>${survCell}</td>
@@ -1794,50 +1776,6 @@
           }
         )
         .join("");
-      if (optEliteRefEl) {
-        const allElite = eliteTeamsData.flatMap((r) => r.bosses);
-        const refBoss = allElite.find((b) => b.id === boss.id) || allElite.find((b) => b.id === (boss.id > 1000 ? Math.floor(boss.id / 100) : boss.id));
-        if (refBoss && refBoss.tierStats) {
-          const tIdx = Math.min(4, Math.max(0, eliteTier >= 1 ? eliteTier - 1 : 0));
-          const tierRoman = ["I", "II", "III", "IV", "V"];
-          const slotStats = refBoss.tierStats[tIdx] || [];
-          const refBadges = refBoss.refWin.map((v, i) => `<span class="tag ${v >= 85 ? "tag-teal" : v >= 20 ? "tag-gold" : "tag-muted"}">${tierRoman[i]} ${v}%</span>`).join(" ");
-          const rows = refBoss.slots
-            .map((row, idx) => {
-              const st = slotStats[idx] || [0, 0, 0, 0, 0];
-              const mId = refBoss.slotIds?.[idx];
-              const ownTag = importedSave && mId && importedSave.ownedById.get(mId)
-                ? `<span class="tag tag-teal">Lv.${importedSave.ownedById.get(mId).maxLevel}</span>`
-                : "";
-              const sCls = st[3] >= 75 ? "tag-teal" : st[3] >= 35 ? "tag-gold" : "tag-red";
-              return `<tr>
-                <td style="color:var(--ink-soft);font-weight:600;">#${idx + 1}</td>
-                <td class="boss-name"><strong>${esc(row[0])}</strong> ${ownTag}</td>
-                <td class="dex-wrap-cell">${row.slice(1).map((a) => `<span class="tag tag-muted" style="margin:1px 3px 1px 0;">${esc(a)}</span>`).join("")}</td>
-                <td><span class="tag tag-cobalt">${esc(refBoss.slotTastes?.[idx] || "—")}</span></td>
-                <td><strong>${st[0]}</strong></td>
-                <td><span class="tag ${sCls}">存活${st[3]}% (-${st[2]})</span> <span style="font-size:0.72rem;color:var(--ink-soft);">${st[4]}回</span></td>
-                <td><span class="tag tag-gold">${st[1].toLocaleString("zh-CN")}</span></td>
-              </tr>`;
-            })
-            .join("");
-          optEliteRefEl.innerHTML = `
-            <div style="border-top:1px solid var(--border);padding-top:14px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                <strong style="font-size:0.94rem;">实测 55 神兽表参照：${esc(refBoss.name)}（当前展示：精英 ${tierRoman[tIdx]} 承伤/输出 · 均 ${refBoss.simTurns[tIdx]} 回合）</strong>
-                <div style="display:flex;gap:4px;flex-wrap:wrap;font-size:0.76rem;"><span style="color:var(--ink-soft);">原表五阶胜率：</span>${refBadges}</div>
-              </div>
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead><tr><th>位次</th><th>实测核心</th><th>替补 (OR)</th><th>推荐口味</th><th>单发期望</th><th>精英 ${tierRoman[tIdx]} 承伤 / 存活</th><th>场均输出</th></tr></thead>
-                  <tbody>${rows}</tbody>
-                </table>
-              </div>
-            </div>`;
-        } else {
-          optEliteRefEl.innerHTML = "";
-        }
-      }
     } else if (activeOptMode === "cave") {
       if (optEliteRefEl) optEliteRefEl.innerHTML = "";
       const theme = caveThemeTargets.find((c) => c.id === optTargetEl.value) || caveThemeTargets[0];

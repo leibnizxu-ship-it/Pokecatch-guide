@@ -190,7 +190,7 @@
             <div id="opt-best-team" class="opt-squad-grid"></div>
 
             <details id="opt-details-drawer" class="collapsible" style="margin-top: 14px;">
-              <summary>展开候选模拟明细与 53 精英参照表（存档模式默认展开）</summary>
+              <summary>展开本队精算站场 / 承伤 / 输出明细与替补对比（存档模式默认展开）</summary>
               <div style="margin-top: 10px;">
                 <div class="table-wrap">
                   <table class="data-table">
@@ -200,7 +200,6 @@
                     <tbody id="opt-table-body"></tbody>
                   </table>
                 </div>
-                <div id="opt-elite-ref" style="margin-top: 16px;"></div>
               </div>
             </details>
           </div>
@@ -233,13 +232,12 @@
         <section id="view-guides" class="workspace-view" data-view="guides" hidden>
           <div class="view-header">
             <p class="view-kicker">Guides, Secrets &amp; Systems</p>
-            <h2>攻略与解密（主线速推 · 53 精英表 · 神兽解密 · 全系统百科）</h2>
-            <p class="view-note">已精简过时旧图，保留主线开荒、53 精英神兽实测总表、全石碑解密答案与全系统机制速查。</p>
+            <h2>攻略与解密（主线速推 · 神兽解密 · 全系统百科）</h2>
+            <p class="view-note">精英 I–V 神兽配队已整合至「公式配队 → 难度选择」；本页保留主线开荒、石碑解密答案与全系统玩法百科。</p>
           </div>
 
           <div id="guide-sub-tabs" class="tabs" role="tablist" aria-label="攻略与解密子模块">
             <button type="button" class="tab-btn is-active" data-guide-sub="main">主线 5 地区速推</button>
-            <button type="button" class="tab-btn" data-guide-sub="elite">53 精英神兽实测总表</button>
             <button type="button" class="tab-btn" data-guide-sub="secrets">神兽解密与解锁大全</button>
             <button type="button" class="tab-btn" data-guide-sub="systems">全系统玩法百科</button>
           </div>
@@ -304,35 +302,6 @@
             <div class="panel">
               <div class="subhead" style="margin-top: 0;">3. 隐藏机关、任务与特殊形态收集解密</div>
               <div id="secrets-hidden-grid" class="mechanics-grid" style="margin-bottom: 0;"></div>
-            </div>
-          </div>
-
-          <!-- Sub-panel: 53-Boss Elite I-V Edison Benchmark Table -->
-          <div id="sub-elite" class="guide-subview" hidden>
-            <div class="panel">
-              <div class="subhead" style="margin-top: 0;">53 精英神兽 I–V 原版引擎实测总表（Edison v0.5.191 · 含基拉祈 #385）</div>
-              <div class="toolbar">
-                <div class="filter-row">
-                  <input id="elite-search" class="search-input" type="search" placeholder="搜索神兽或核心/替补宝可梦（如：闪电鸟、战槌龙、凤王）" aria-label="搜索 53 精英神兽阵容" />
-                  <select id="elite-region-filter" class="select-input" aria-label="按地区筛选 53 精英神兽">
-                    <option value="all">全部 5 大地区 (53 Boss)</option>
-                    <option value="关都地区">关都地区 (5)</option>
-                    <option value="城都地区">城都地区 (6)</option>
-                    <option value="丰缘地区">丰缘地区 (10)</option>
-                    <option value="神奥地区">神奥地区 (13)</option>
-                    <option value="合众地区">合众地区 (19)</option>
-                  </select>
-                  <select id="elite-tier-select" class="select-input" aria-label="选择查看精英阶级">
-                    <option value="0" selected>查看：精英 I 实测</option>
-                    <option value="1">查看：精英 II 实测</option>
-                    <option value="2">查看：精英 III 实测</option>
-                    <option value="3">查看：精英 IV 实测</option>
-                    <option value="4">查看：精英 V 实测</option>
-                  </select>
-                </div>
-                <span id="elite-count" class="count-pill">53 个 Boss</span>
-              </div>
-              <div id="elite-teams-list" style="display: grid; gap: 14px;"></div>
             </div>
           </div>
 
@@ -597,7 +566,7 @@
     <script src="data.js?v=20261205c"></script>
     <script src="dex-data.js?v=20261204s"></script>
     <script src="secrets-data.js?v=20261204s"></script>
-    <script src="edison-data.js?v=20261205c"></script>
-    <script src="app.js?v=20261205c"></script>
+    <script src="edison-data.js?v=20261205d"></script>
+    <script src="app.js?v=20261205d"></script>
   </body>
 </html>
