@@ -1627,7 +1627,7 @@
           ? (poolMode === "nonleg" ? (edisonBoss.nonLeg?.[eliteTier] || edisonBoss.steady?.[eliteTier]) : edisonBoss.steady?.[eliteTier]) || edisonBoss.min?.[eliteTier]
           : null;
       const edMinTeam = edisonBoss?.min?.[eliteTier] || edisonBoss?.steady?.[eliteTier] || null;
-      const noEliteTag = noEliteMode ? `<span class="tag tag-gold">原版无独立精英 · 已展示普通实测</span>` : "";
+      const noEliteTag = noEliteMode ? `<span class="tag tag-gold">无独立精英 · 已展示普通难度</span>` : "";
 
       let tableRowsSource = scored;
       let tablePickedSet = top6Set;
@@ -1655,21 +1655,21 @@
         optSummaryEl.innerHTML = `
           <div class="opt-kpi-row">
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}（原版实测）</div>
+              <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}</div>
               <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])} <span class="tag tag-muted">×${eliteMult.toFixed(2)}</span></div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">真实血量 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · 限1传说" : ""} ${noEliteTag}</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">血量 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · 限1传说" : ""} ${noEliteTag}</div>
             </div>
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">原版引擎 100局胜率</div>
+              <div class="opt-kpi-label">100局胜率</div>
               <div class="opt-kpi-val"><span class="tag ${wrCls}">胜率 ${edTeam.wr}% · 均倒 ${edTeam.ko} 只</span></div>
               <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${minNote}</div>
             </div>
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">实测均耗时 / 成本分</div>
+              <div class="opt-kpi-label">均耗时 / 成本分</div>
               <div class="opt-kpi-val">均 ${edTeam.turns} 回合 <span class="tag tag-cobalt">成本 ${edTeam.cost.toLocaleString("zh-CN")}</span></div>
             </div>
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">配置摘要（Edison v0.5.191）</div>
+              <div class="opt-kpi-label">配置摘要</div>
               <div class="opt-kpi-val" style="font-size:0.82rem;font-weight:600;">${esc(edTeam.summary || edTeam.tier || "全员裸面板 R0")}</div>
             </div>
           </div>`;
@@ -1708,14 +1708,14 @@
         optSummaryEl.innerHTML = `
           <div class="opt-kpi-row">
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}（存档实时演算）</div>
+              <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}（我的存档）</div>
               <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])} <span class="tag tag-muted">×${eliteMult.toFixed(2)}</span></div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">真实血量 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · 限1传说" : ""}${tasteTagLabel} ${noEliteTag}</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">血量 <strong>${bossEstHp.toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · 限1传说" : ""}${tasteTagLabel} ${noEliteTag}</div>
             </div>
             <div class="opt-kpi-box">
               <div class="opt-kpi-label">100局胜率 / 养成成本</div>
               <div class="opt-kpi-val">${verdictHtml}</div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">v0.5.191 成本分：<strong>${teamCost.toLocaleString("zh-CN")}</strong>${teamCost === 0 ? "（裸R0零成本）" : ""}</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">养成成本分：<strong>${teamCost.toLocaleString("zh-CN")}</strong>${teamCost === 0 ? "（裸R0零成本）" : ""}</div>
             </div>
             <div class="opt-kpi-box">
               <div class="opt-kpi-label">逐回合均耗时 / 白嫖</div>
@@ -1888,10 +1888,10 @@
               </div>`);
           });
         });
-        optSummaryEl.innerHTML = `<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（Edison v0.5.191 全局 36 人互不重复排班 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队均层 <strong>${t1.floor}F</strong>（碎片 ${t1.shards}）${t2 ? ` ｜ 二队均层 <strong>${t2.floor}F</strong>（碎片 ${t2.shards}）` : ""}。<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000</div></div>`;
+        optSummaryEl.innerHTML = `<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（全局 36 人互不重复排班 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队均层 <strong>${t1.floor}F</strong>（碎片 ${t1.shards}）${t2 ? ` ｜ 二队均层 <strong>${t2.floor}F</strong>（碎片 ${t2.shards}）` : ""}。<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000</div></div>`;
         optBestTeamEl.innerHTML = flatCards.join("");
       } else {
-        optSummaryEl.innerHTML = `<div class="region-summary">地下主题 <strong>${theme.name}</strong>（存档实时演算${tasteTagLabel}）：按 v0.5.191「续航比 (turnsToDie ÷ turnsToKill) × 速度修正」与合法互斥规则演算最优 3 人队。<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000</div></div>`;
+        optSummaryEl.innerHTML = `<div class="region-summary">地下主题 <strong>${theme.name}</strong>（我的存档${tasteTagLabel}）：最优 3 人队。<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000</div></div>`;
         optBestTeamEl.innerHTML = top3
           .map(
             (item, i) => `
@@ -1996,12 +1996,12 @@
       }
 
       const f50Note = data.endgameBenchmarks?.candyF50
-        ? `<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;"><strong>v0.5.191 F50 低保通用队：</strong>${esc(data.endgameBenchmarks.candyF50)}</div>`
+        ? `<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;"><strong>F50 低保通用队：</strong>${esc(data.endgameBenchmarks.candyF50)}</div>`
         : "";
       const edCfEntry = poolMode !== "save" && EDISON_CF?.[ft] ? (poolMode === "nonleg" ? EDISON_CF[ft].nonLegend : EDISON_CF[ft].legend) : null;
 
       if (edCfEntry) {
-        optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（Edison v0.5.191 6日实测最优 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：裸R0 均 <strong>${edCfEntry.r0}层</strong> · R2 均 <strong>${edCfEntry.r2}层</strong> · R5 均 <strong>${edCfEntry.r5}层</strong>。${f50Note}</div>`;
+        optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：裸R0 均 <strong>${edCfEntry.r0}层</strong> · R2 均 <strong>${edCfEntry.r2}层</strong> · R5 均 <strong>${edCfEntry.r5}层</strong>。${f50Note}</div>`;
         optBestTeamEl.innerHTML = edCfEntry.names
           .map((nm, i) => {
             const mId = edCfEntry.ids[i];
@@ -2009,7 +2009,7 @@
             const matched = scored.find((x) => x.mon.id === mId);
             const ownTag = importedSave && importedSave.ownedById.get(mId)
               ? `<span class="tag tag-teal">已有 Lv.${importedSave.ownedById.get(mId).maxLevel}</span>`
-              : `<span class="tag tag-cobalt">实测核心</span>`;
+              : `<span class="tag tag-cobalt">推荐核心</span>`;
             const cReason = matched
               ? matched.eff >= 2 && matched.defMult < 1
                 ? `×${matched.eff}克制 + 抗${ftName}系 · 攻守兼备`
@@ -2018,7 +2018,7 @@
                   : matched.defMult < 1
                     ? `抗${ftName}系低战损 · 稳冲高层`
                     : `高种族抗补盲 · 稳冲 ${edCfEntry.r5} 层`
-              : `Edison 6日实测最优席位 · 稳冲 ${edCfEntry.r5} 层`;
+              : `推荐席位 · 稳冲 ${edCfEntry.r5} 层`;
             return `
             <div class="opt-squad-card">
               <div class="opt-squad-head">
@@ -2034,13 +2034,13 @@
               <div class="opt-squad-reason">${esc(cReason)}</div>
               <div class="opt-squad-meta">
                 <span>R0 <strong>${edCfEntry.r0}F</strong> / R5 <strong>${edCfEntry.r5}F</strong></span>
-                <span>${matched ? `单发 ${matched.hit} (×${matched.eff})` : "v0.5.191 6日实测"}</span>
+                <span>${matched ? `单发 ${matched.hit} (×${matched.eff})` : `均层 ${edCfEntry.r5}F`}</span>
               </div>
             </div>`;
           })
           .join("");
       } else {
-        optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（存档实时演算${tasteTagLabel}）：按 v0.5.191 解析公式 + 30% 补盲招式修正演算最优冲层队。${f50Note}</div>`;
+        optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（我的存档${tasteTagLabel}）：最优冲层队。${f50Note}</div>`;
         optBestTeamEl.innerHTML = top6
           .map(
             (item, i) => {
@@ -2274,17 +2274,17 @@
             <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">150秒 · 固定 1.1s 普攻 / 12s 大招 · <strong>完全不吃速度</strong></div>
           </div>
           <div class="opt-kpi-box">
-            <div class="opt-kpi-label">R2 平日实测（上限 13 阶 / 3 彩虹）</div>
+            <div class="opt-kpi-label">R2 平日（上限 13 阶 / 3 彩虹）</div>
             <div class="opt-kpi-val"><span class="tag tag-teal">${r2.wdStep} 阶 · ${r2.wdRb} 彩虹</span></div>
             <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">裸 R0 平日：${r0.wdStep} 阶 (${r0.wdRb} 彩虹)</div>
           </div>
           <div class="opt-kpi-box">
-            <div class="opt-kpi-label">R2 周末实测（上限 17 阶 / 5 彩虹）</div>
+            <div class="opt-kpi-label">R2 周末（上限 17 阶 / 5 彩虹）</div>
             <div class="opt-kpi-val"><span class="tag tag-gold">${r2.weStep} 阶 · ${r2.weRb} 彩虹</span></div>
             <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">裸 R0 周末：${r0.weStep} 阶 (${r0.weRb} 彩虹)</div>
           </div>
           <div class="opt-kpi-box">
-            <div class="opt-kpi-label">R5 满配实测</div>
+            <div class="opt-kpi-label">R5 满配</div>
             <div class="opt-kpi-val">平日 ${r5.wdStep} 阶 (${r5.wdRb}虹) / 周末 ${r5.weStep} 阶 (${r5.weRb}虹)</div>
           </div>
         </div>`;
@@ -2357,7 +2357,7 @@
     const lg = window.POKECATCH_EDISON_EXTRA?.leagues?.[region.id] || null;
     const lgHtml = lg
       ? `
-      <div class="subhead">联盟压级通关最优 6 人队（Edison v0.5.191 · 本土 0 传说 / 0 闪 / 裸 R0 · 压级 Lv.${lg.stressLv}）</div>
+      <div class="subhead">联盟压级通关最优 6 人队（本土 0 传说 / 0 闪 / 裸 R0 · 压级 Lv.${lg.stressLv}）</div>
       <div class="team-chips">
         ${lg.names
           .map((nm, i) => {
@@ -2523,7 +2523,7 @@
     el.innerHTML = `
       <div class="panel" style="padding:16px 18px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-          <strong style="font-size:0.95rem;">v0.5.191 新版二维优先养成矩阵 Top 5（50% 终局 + 50% 资源 · 零传说闪光铁律）</strong>
+          <strong style="font-size:0.95rem;">二维优先养成矩阵 Top 5（终局 + 资源综合 · 零传说闪光）</strong>
           <span class="tag tag-cobalt">升阶含 15 颗宝石省时分</span>
         </div>
         <div class="opt-squad-grid" style="margin-bottom:10px;">
@@ -2543,7 +2543,7 @@
         ${
           eb
             ? `<details class="collapsible">
-                <summary>展开 v0.5.191 终局基准速览（从零滚雪球 4 宠 / 世界首领阿尔宙斯 / 宝可方块首领）</summary>
+                <summary>展开终局阵容速览（从零滚雪球 4 宠 / 世界首领阿尔宙斯 / 宝可方块首领）</summary>
                 <div style="display:grid;gap:8px;padding-top:10px;font-size:0.83rem;line-height:1.55;">
                   <div><strong>从零神兽滚雪球（11波收服全 53+7 神兽）：</strong>${eb.snowball.map((s) => `${esc(s.name)}：<code>${esc(s.mons)}</code>（${esc(s.stat)}）`).join(" ｜ ")}</div>
                   <div><strong>世界首领阿尔宙斯 · 护盾 Top 5 (R2/R5)：</strong>${esc(eb.worldBoss.shieldTop5)}</div>
@@ -3119,7 +3119,7 @@
     const cs = EX.casino;
     el.innerHTML = `
       <div class="panel">
-        <div class="subhead" style="margin-top:0;">1. 挂机刷钱 / 靛莓果 / 花岩怪灵魂实测基准（Edison v${esc(fm.version || "0.5.21")}）</div>
+        <div class="subhead" style="margin-top:0;">1. 挂机刷钱 / 靛莓果 / 花岩怪灵魂推荐地图</div>
         <p class="region-summary" style="margin-bottom:12px;">训练师金钱公式：<code>${esc(fm.formula)}</code>；跨区落后衰减 0.75 / 0.60 / 0.50×，优先在最新已通地区高收益章节挂机。</p>
         <div class="table-wrap" style="margin-bottom:14px;">
           <table class="data-table">
@@ -3192,7 +3192,7 @@
             <div class="opt-squad-name"><span class="tag ${i === 0 ? "tag-gold" : "tag-cobalt"}">#${i + 1}</span><span>${esc(m.name)}</span></div>
             <div style="display:flex;gap:4px;">${own ? `<span class="tag tag-teal">已有 Lv.${own.maxLevel}</span>` : ""}<span class="tag ${m.leg ? "tag-red" : "tag-muted"}">${m.leg ? "传说" : "常规/平民"}</span></div>
           </div>
-          <div class="opt-squad-reason">377 宠实测配对：场均 DPR ${m.dpr} · 均存活 ${m.surv} 回合</div>
+          <div class="opt-squad-reason">场均输出 DPR ${m.dpr} · 均存活 ${m.surv} 回合</div>
           <div class="opt-squad-meta"><span>裸 R0 综合战力 <strong>${m.power.toLocaleString("zh-CN")}</strong></span><span>${typeNameMap[activeTypeTier] || activeTypeTier}系 Top ${i + 1}</span></div>
         </div>`;
       })

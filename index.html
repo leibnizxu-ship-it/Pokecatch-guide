@@ -61,7 +61,7 @@
             <p class="view-kicker">Poke'Catch v0.5.191 / v0.5.21 · 模块化实战工作台</p>
             <h1>同步本地存档，按场景直达最优配队与养成</h1>
             <p class="view-note">
-              全站核心数据已对齐原版引擎实测；纯本地解析 <code>gachamon-save-v1</code>，绝不上传任何进度或凭证。
+              纯本地解析 <code>gachamon-save-v1</code>，绝不上传任何进度或凭证。
             </p>
           </div>
 
@@ -143,10 +143,10 @@
              ========================================================= -->
         <section id="view-optimizer" class="workspace-view" data-view="optimizer" hidden>
           <div class="view-header">
-            <p class="view-kicker">Formula Team Optimizer · v0.5.191</p>
+            <p class="view-kicker">Formula Team Optimizer</p>
             <h2>公式求解最优阵容（神兽 · 地下洞窟 · 糖果塔）</h2>
             <p class="view-note">
-              理论最优 / 排除传说模式直接对齐原版引擎实测解；同步存档后切「仅从我的存档仓库求解」，基于 101 只核心池与真实 Boss 血量实时演算。
+              切换场景、目标与候选池即可查看推荐阵容；同步存档后可切换「仅从我的存档仓库求解」。
             </p>
           </div>
 
@@ -215,7 +215,7 @@
             <p class="view-kicker">Growth Priority &amp; Gem Upgrades</p>
             <h2>养成优先级与 18 系宝石升阶总表</h2>
             <p class="view-note">
-              整合 <code>v0.5.191</code> 二维优先养成矩阵与 18 属性分池升阶表；升阶每阶全属性 ×1.15（Rank V 达 ×2.01，累计 15 颗宝石），<strong>升阶后无法再进化</strong>。
+              包含二维优先养成矩阵与 18 属性分池升阶表；升阶每阶全属性 ×1.15（Rank V 达 ×2.01，累计 15 颗宝石），<strong>升阶后无法再进化</strong>。
             </p>
           </div>
 
@@ -558,34 +558,9 @@
           </div>
 
           <div class="panel">
-            <div class="subhead" style="margin-top: 0;">4. 18 属性实测强度梯队（Edison v0.5.191 · 377 只完全体 × 100 局配对）</div>
+            <div class="subhead" style="margin-top: 0;">4. 18 属性强度梯队</div>
             <div id="type-tiers-tabs" class="tabs" role="tablist" aria-label="18属性强度筛选"></div>
             <div id="type-tiers-grid" class="opt-squad-grid"></div>
-          </div>
-
-          <div class="panel">
-            <div class="subhead" style="margin-top: 0;">5. 计算模型来源与误差对照（Edison 原版引擎 vs 浏览器实时模拟器）</div>
-            <div class="opt-kpi-row" style="margin-bottom: 10px;">
-              <div class="opt-kpi-box">
-                <div class="opt-kpi-label">Edison 离线模型（0% 引擎误差）</div>
-                <div class="opt-kpi-val" style="font-size:0.86rem;">直接运行原版 <code>app.js</code> 引擎</div>
-                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">完整 4 招式池 · 区域天气/满月 · 精确 Boss HP · 固定种子蒙特卡洛</div>
-              </div>
-              <div class="opt-kpi-box">
-                <div class="opt-kpi-label">本站非存档模式</div>
-                <div class="opt-kpi-val"><span class="tag tag-teal">100% 对齐 Edison 原版实测</span></div>
-                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">神兽 60 只 / 地下 36 人 / 糖果 18 系 / 世界首领 / 方块首领零偏差</div>
-              </div>
-              <div class="opt-kpi-box">
-                <div class="opt-kpi-label">本站存档实时模拟器（166 档实测误差）</div>
-                <div class="opt-kpi-val"><span class="tag tag-cobalt">精英 I 均误差 2.5 回 (14.8%)</span></div>
-                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">普通 MAE 2.4 回 (20.8%) · 精英 V MAE 5.1 回 (15.8%)</div>
-              </div>
-              <div class="opt-kpi-box">
-                <div class="opt-kpi-label">残差主要来源（3 项）</div>
-                <div class="opt-kpi-val" style="font-size:0.82rem;">① 简化 2–3 招式威力偏保守 ② 高血坦剧毒/降防加速 ③ 极端天候加成</div>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -656,11 +631,11 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261205c"></script>
+    <script src="data.js?v=20261205g"></script>
     <script src="dex-data.js?v=20261204s"></script>
     <script src="secrets-data.js?v=20261204s"></script>
     <script src="edison-data.js?v=20261205d"></script>
     <script src="edison-extra-data.js?v=20261205f"></script>
-    <script src="app.js?v=20261205f"></script>
+    <script src="app.js?v=20261205g"></script>
   </body>
 </html>
