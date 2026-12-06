@@ -1010,6 +1010,53 @@
     }
   }
 
+  // v0.5.191 跨模块通用底层规则：零传说闪光、同族/单形态/官方互斥、统一成本公式
+  function baseSpeciesId(id) {
+    return id > 1000 ? Math.floor(id / 100) : id;
+  }
+  const TEAM_APART_PAIRS = [
+    [64601, 644], // 暗黑酋雷姆 <-> 捷克罗姆
+    [64602, 643]  // 焰白酋雷姆 <-> 莱希拉姆
+  ];
+  const CANDY_FAMILY_GROUPS = [
+    [282, 475], // 拉鲁拉丝线（沙奈朵 / 艾路雷朵）
+    [112, 464], // 独角犀牛线（钻角犀兽 / 超甲狂犀）
+    [221, 473], // 小山猪线（长毛猪 / 象牙猪）
+    [356, 477], // 夜巡灵线（彷徨夜灵 / 黑夜魔灵）
+    [134, 135, 136, 196, 197, 470, 471], // 伊布家族
+    [106, 107, 237], // 巴尔郎家族
+    [80, 199] // 呆呆兽家族
+  ];
+  const CANDY_FAMILY_MAP = new Map();
+  CANDY_FAMILY_GROUPS.forEach((grp, idx) => grp.forEach((id) => CANDY_FAMILY_MAP.set(id, `fam_${idx}`)));
+
+  function getCandyFamily(id) {
+    const base = baseSpeciesId(id);
+    return CANDY_FAMILY_MAP.get(base) || `base_${base}`;
+  }
+
+  function isLegalTeamMember(currentMons, candMon, excludeBossBaseId) {
+    const cBase = baseSpeciesId(candMon.id);
+    if (excludeBossBaseId && cBase === excludeBossBaseId) return false;
+    const cFam = getCandyFamily(candMon.id);
+    for (const m of currentMons) {
+      if (baseSpeciesId(m.id) === cBase) return false; // 同单形态组 (FORMS.single)
+      if (getCandyFamily(m.id) === cFam) return false; // 同糖果家族 (candyFamily)
+      for (const [a, b] of TEAM_APART_PAIRS) {
+        if ((m.id === a && candMon.id === b) || (m.id === b && candMon.id === a)) return false; // 官方互斥 (TEAM_APART)
+      }
+    }
+    return true;
+  }
+
+  function calcMonCost(mon, tasteMult) {
+    const gemCost = mon.tier === "传说" ? 1000 : mon.tier === "平民" ? 100 : 340;
+    const r = Number(mon.rank || 0);
+    const s = mon.tier === "传说" ? 0 : (mon.shiny ? 1 : 0);
+    const t = tasteMult >= 1.19 ? 17 : tasteMult >= 1.09 ? 1 : 0;
+    return 10 * r * gemCost + 1200 * s + (t === 0 ? 0 : 20 + 6 * (t - 1));
+  }
+
   function getCandidateRoster(poolMode) {
     const seenNames = new Set();
     const list = [];
@@ -1022,7 +1069,9 @@
         const key = `${mon.id}:${mon.name}`;
         if (seenNames.has(key)) continue;
         seenNames.add(key);
-        list.push({ ...mon, level: info.maxLevel, shiny: info.hasShiny, rank: info.maxRank || 0, fromSave: true });
+        // 零传说闪光铁律：传说/幻兽强制 shiny = false
+        const effShiny = mon.tier === "传说" ? false : Boolean(info.hasShiny);
+        list.push({ ...mon, level: info.maxLevel, shiny: effShiny, rank: info.maxRank || 0, fromSave: true });
       } else {
         list.push({ ...mon, level: 100, shiny: false, rank: 0, fromSave: false });
       }
@@ -1049,6 +1098,7 @@
     if (activeOptMode === "boss") {
       const bossId = Number(optTargetEl.value);
       const boss = data.bossProfiles.find((b) => b.id === bossId) || data.bossProfiles[0];
+      const bossBaseId = baseSpeciesId(boss.id);
       const eliteTier = Math.min(5, Math.max(0, Number(optBossTierEl?.value || 0)));
       const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V"];
       const eliteMult = Math.pow(1.15, eliteTier);
@@ -1075,7 +1125,9 @@
         return 1.00;
       }
 
-      const scored = candidates.map((mon) => {
+      // Exclude Boss's own species & same-form group from candidates (v0.5.191 legality)
+      const legalCandidates = candidates.filter((m) => baseSpeciesId(m.id) !== bossBaseId);
+      const scored = legalCandidates.map((mon) => {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true);
         let bestMove = { dmg: 0, effDmg: 0, eff: 1, label: "-", cat: mon.moves[0]?.[1] || "atk", acc: 0.95 };
         for (const [mt, cat, p, label] of mon.moves) {
@@ -1103,6 +1155,8 @@
         const willKO = survTurns < FIGHT_ROUNDS;
         const tasteRec = getTasteRec(mon.base, bestMove.cat);
         const directDmg = Math.round(bestMove.effDmg * effTurns);
+        // v0.5.191 Doc 01 静态预筛评分：myDps * max(0.1, HP / foeDps)^0.72 * (spe >= foeSpe ? 1.08 : 1.0)
+        const staticScore = bestMove.effDmg * Math.pow(Math.max(0.1, survTurns), 0.72) * (stA[5] >= bossStats[5] ? 1.08 : 1.0);
 
         // Status move DoT + CC free-turn value + Elite resistance scaling
         const monStatus = mon.status || (mon.types.includes("poison") ? "poison" : mon.types.includes("fire") ? "burn" : null);
@@ -1130,6 +1184,7 @@
           mon,
           stA,
           avgCycleTaken,
+          staticScore,
           directDmg,
           statusDot,
           activeStatus,
@@ -1150,9 +1205,9 @@
         };
       });
 
-      // Smart 6-mon squad selection:
+      // Smart 6-mon squad selection (v0.5.191 legality + Doc 01 staticScore pre-ranking):
       // 1) Pick at most 1 optimal Status Enabler (Poison or Burn DoT doesn't stack on a single Boss)
-      // 2) Fill remaining 5 slots with highest direct-DPS mons, always respecting Elite max-1-legendary
+      // 2) Fill remaining 5 slots by staticScore, respecting Elite max-1-legendary & 3-way legality
       const maxLeg = eliteTier >= 1 ? 1 : 6;
       const top6 = [];
       const top6Set = new Set();
@@ -1163,11 +1218,12 @@
         const statusCandidates = scored
           .filter((x) => x.statusDot > 0)
           .sort((a, b) => b.statusScore - a.statusScore);
-        const pureSorted = [...scored].sort((a, b) => b.directDmg - a.directDmg);
+        const pureSorted = [...scored].sort((a, b) => b.staticScore - a.staticScore);
         const sixthPure = pureSorted[Math.min(5, pureSorted.length - 1)]?.directDmg || 0;
         for (const cand of statusCandidates) {
           const isLeg = cand.mon.tier === "传说";
           if (isLeg && legUsed >= maxLeg) continue;
+          if (!isLegalTeamMember(top6.map((x) => x.mon), cand.mon, bossBaseId)) continue;
           if (cand.directDmg + cand.statusDot > sixthPure) {
             statusPicked = cand;
             cand.totalDmg = cand.directDmg + cand.statusDot;
@@ -1189,6 +1245,7 @@
           const newSurv = item.stA[0] / Math.max(1, debuffedCycle);
           const newEffTurns = Math.min(FIGHT_ROUNDS, Math.max(1, newSurv + (item.stA[5] >= bossStats[5] ? 0.5 : -0.25)));
           item.directDmg = Math.round(item.hit * newEffTurns);
+          item.staticScore = item.hit * Math.pow(Math.max(0.1, newSurv), 0.72) * (item.stA[5] >= bossStats[5] ? 1.08 : 1.0);
           item.predTaken = Math.round(debuffedCycle * Math.min(FIGHT_ROUNDS, newSurv));
           item.willKO = newSurv < FIGHT_ROUNDS;
           item.survTurns = newSurv.toFixed(1);
@@ -1196,11 +1253,12 @@
         }
       }
 
-      scored.sort((a, b) => b.directDmg - a.directDmg);
+      scored.sort((a, b) => b.staticScore - a.staticScore);
       for (const item of scored) {
         if (top6Set.has(item)) continue;
         const isLeg = item.mon.tier === "传说";
         if (isLeg && legUsed >= maxLeg) continue;
+        if (!isLegalTeamMember(top6.map((x) => x.mon), item.mon, bossBaseId)) continue;
         top6.push(item);
         top6Set.add(item);
         if (isLeg) legUsed++;
@@ -1423,8 +1481,54 @@
         return { avgTurns, winRate, avgKOs, avgFreeTurns, avgPlayerDebuffs, runs };
       }
 
-      const sim = top6.length ? simulateSquad(top6, 100) : { avgTurns: FIGHT_ROUNDS, winRate: 0, avgKOs: 6, avgFreeTurns: 0, avgPlayerDebuffs: 0, runs: 100 };
+      let sim = top6.length ? simulateSquad(top6, 100) : { avgTurns: FIGHT_ROUNDS, winRate: 0, avgKOs: 6, avgFreeTurns: 0, avgPlayerDebuffs: 0, runs: 100 };
+
+      // v0.5.191 Doc 01/02 逐槽局部搜索：若 100 局胜率 < 95%，从前 18 候选中合法逐位试换以提升胜率
+      if (top6.length === 6 && sim.winRate < 95 && scored.length > 6) {
+        const bench = scored.filter((x) => !top6Set.has(x)).slice(0, 12);
+        let bestWin = sim.winRate;
+        let bestKOs = sim.avgKOs;
+        let bestTurns = sim.avgTurns;
+        let improved = false;
+        for (let slot = 0; slot < 6; slot++) {
+          const cur = top6[slot];
+          const others = top6.filter((_, j) => j !== slot);
+          const otherLegs = others.filter((x) => x.mon.tier === "传说").length;
+          let bestCand = null;
+          for (const cand of bench) {
+            if (top6Set.has(cand)) continue;
+            if (cand.mon.tier === "传说" && otherLegs >= maxLeg) continue;
+            if (!isLegalTeamMember(others.map((x) => x.mon), cand.mon, bossBaseId)) continue;
+            const trial = [...others, cand];
+            const res = simulateSquad(trial, 30);
+            const better =
+              res.winRate > bestWin + 2 ||
+              (Math.abs(res.winRate - bestWin) <= 2 && res.avgKOs < bestKOs - 0.15) ||
+              (Math.abs(res.winRate - bestWin) <= 2 && Math.abs(res.avgKOs - bestKOs) <= 0.15 && res.avgTurns < bestTurns - 0.3);
+            if (better) {
+              bestWin = res.winRate;
+              bestKOs = res.avgKOs;
+              bestTurns = res.avgTurns;
+              bestCand = cand;
+            }
+          }
+          if (bestCand) {
+            top6Set.delete(cur);
+            top6[slot] = bestCand;
+            top6Set.add(bestCand);
+            improved = true;
+          }
+        }
+        if (improved) {
+          sim = simulateSquad(top6, 100);
+        } else {
+          // Restore 100-run per-unit stats on original top6 after 30-run trial probes
+          sim = simulateSquad(top6, 100);
+        }
+      }
+
       const realRounds = Math.max(1, Math.round(sim.avgTurns));
+      const teamCost = top6.reduce((sum, it) => sum + calcMonCost(it.mon, tasteMult), 0);
 
       // Re-evaluate bench candidates (#7-#14) against the actual simulated battle turn count
       for (const item of scored) {
@@ -1481,8 +1585,9 @@
             <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">预估 ${bossEstHp.toLocaleString("zh-CN")} HP${eliteTier >= 1 ? " · 限1传说" : ""}${tasteTagLabel}</div>
           </div>
           <div class="opt-kpi-box">
-            <div class="opt-kpi-label">100局胜率 / 均倒</div>
+            <div class="opt-kpi-label">100局胜率 / 养成成本</div>
             <div class="opt-kpi-val">${verdictHtml}</div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">v0.5.191 成本分：<strong>${teamCost.toLocaleString("zh-CN")}</strong>${teamCost === 0 ? "（裸R0零成本）" : ""}</div>
           </div>
           <div class="opt-kpi-box">
             <div class="opt-kpi-label">逐回合均耗时 / 白嫖</div>
@@ -1611,6 +1716,7 @@
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, false);
         let avgLossPct = 0;
         let avgHit = 0;
+        let avgRatio = 0;
         let mainCat = mon.moves[0]?.[1] || "atk";
         for (const ft of theme.enemyTypes) {
           let bestA = 1;
@@ -1624,16 +1730,21 @@
           }
           const fPhys = calcExpectedHit(100, foeStats[1], 85, [ft], ft, mon.level, stA[2], mon.types, false).dmg;
           const fSpec = calcExpectedHit(100, foeStats[3], 85, [ft], ft, mon.level, stA[4], mon.types, false).dmg;
-          const kills = Math.ceil(foeStats[0] / Math.max(1, bestA));
-          const hitsTaken = Math.max(0.25, kills - (stA[5] >= foeStats[5] ? 1 : 0));
-          avgLossPct += (hitsTaken * ((fPhys + fSpec) / 2)) / stA[0];
+          const foeDmg = Math.max(1, (fPhys + fSpec) / 2);
+          const turnsToKill = Math.max(1, foeStats[0] / Math.max(1, bestA));
+          const turnsToDie = stA[0] / foeDmg;
+          const speMult = stA[5] >= foeStats[5] ? 1.10 : 0.94;
+          avgRatio += (turnsToDie / turnsToKill) * speMult;
+          const hitsTaken = Math.max(0.25, Math.ceil(turnsToKill) - (stA[5] >= foeStats[5] ? 1 : 0));
+          avgLossPct += (hitsTaken * foeDmg) / stA[0];
           avgHit += bestA;
         }
         avgLossPct /= theme.enemyTypes.length;
         avgHit /= theme.enemyTypes.length;
+        avgRatio /= theme.enemyTypes.length;
         return {
           mon,
-          enduranceIndex: Math.round(100 / Math.max(0.04, avgLossPct)),
+          enduranceIndex: Math.round(avgRatio * 100),
           avgHit: Math.round(avgHit),
           lossPct: (avgLossPct * 100).toFixed(1),
           hp: stA[0],
@@ -1642,9 +1753,14 @@
       });
 
       scored.sort((a, b) => b.enduranceIndex - a.enduranceIndex);
-      const top3 = scored.slice(0, 3);
+      const top3 = [];
+      for (const item of scored) {
+        if (!isLegalTeamMember(top3.map((x) => x.mon), item.mon, null)) continue;
+        top3.push(item);
+        if (top3.length >= 3) break;
+      }
 
-      optSummaryEl.innerHTML = `<div class="region-summary">地下主题 <strong>${theme.name}</strong>${tasteTagLabel}：按「单层平均掉血比例」实时演算最优 3 人续航队。</div>`;
+      optSummaryEl.innerHTML = `<div class="region-summary">地下主题 <strong>${theme.name}</strong>${tasteTagLabel}：按 v0.5.191「续航比 (turnsToDie ÷ turnsToKill) × 速度修正」与合法互斥规则演算最优 3 人队。<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000</div></div>`;
       optBestTeamEl.innerHTML = top3
         .map(
           (item, i) => `
@@ -1687,43 +1803,66 @@
         .join("");
     } else {
       if (optEliteRefEl) optEliteRefEl.innerHTML = "";
-      // Candy Factory (糖果塔): Mono-type opponents Lv.80 -> Lv.100 -> Ranks, rest camp every 5 floors, 6-mon team
+      // Candy Factory (糖果塔): v0.5.191 Doc 05 解析评分 (1/|E|) * sum((turnsToDie / turnsToKill) * (spe >= foeSpe ? 1.18 : 0.92))
       const ft = optTargetEl.value || "electric";
       const ftName = typeNameMap[ft] || ft;
-      const foeStats = calcFullStats([95, 100, 95, 100, 95, 90], 100, false, 0, false);
+      const foeArchetypes = [
+        calcFullStats([75, 110, 75, 110, 75, 110], 100, false, 0, false), // 高速脆皮
+        calcFullStats([95, 100, 95, 100, 95, 90], 100, false, 0, false),  // 均衡主力
+        calcFullStats([110, 105, 120, 75, 85, 65], 100, false, 0, false), // 物耐坦
+        calcFullStats([110, 75, 85, 105, 120, 65], 100, false, 0, false)  // 特耐坦
+      ];
 
       const scored = candidates.map((mon) => {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, false);
-        let bestMove = { dmg: 1, eff: 1, label: mon.moves[0][3], cat: mon.moves[0][1] };
-        for (const [mt, cat, p, label] of mon.moves) {
-          const atkVal = (cat === "atk" ? stA[1] : stA[3]) * tasteMult;
-          const r = calcExpectedHit(mon.level, atkVal, p, mon.types, mt, 100, cat === "atk" ? foeStats[2] : foeStats[4], [ft], night);
-          if (r.dmg > bestMove.dmg) bestMove = { ...r, label, cat };
+        let sumScore = 0;
+        let sumHit = 0;
+        let sumLoss5 = 0;
+        let repMove = { eff: 1, label: mon.moves[0][3], cat: mon.moves[0][1] };
+        for (const foeStats of foeArchetypes) {
+          let bestMove = { dmg: 1, eff: 1, label: mon.moves[0][3], cat: mon.moves[0][1] };
+          for (const [mt, cat, p, label] of mon.moves) {
+            const atkVal = (cat === "atk" ? stA[1] : stA[3]) * tasteMult;
+            const r = calcExpectedHit(mon.level, atkVal, p, mon.types, mt, 100, cat === "atk" ? foeStats[2] : foeStats[4], [ft], night);
+            if (r.dmg > bestMove.dmg) bestMove = { ...r, label, cat };
+          }
+          repMove = bestMove;
+          const fPhys = calcExpectedHit(100, foeStats[1], 90, [ft], ft, mon.level, stA[2], mon.types, night).dmg;
+          const fSpec = calcExpectedHit(100, foeStats[3], 90, [ft], ft, mon.level, stA[4], mon.types, night).dmg;
+          const foeDmg = Math.max(0.5, (fPhys + fSpec) / 2);
+          const turnsToKill = Math.max(1, foeStats[0] / Math.max(1, bestMove.dmg));
+          const turnsToDie = Math.min(80, stA[0] / foeDmg);
+          const speBonus = stA[5] >= foeStats[5] ? 1.18 : 0.92;
+          sumScore += (turnsToDie / turnsToKill) * speBonus;
+          const hitsTaken = Math.max(0.15, Math.ceil(turnsToKill) - (stA[5] >= foeStats[5] ? 1 : 0));
+          sumLoss5 += (hitsTaken * foeDmg * 5) / stA[0];
+          sumHit += bestMove.dmg;
         }
-        const fPhys = calcExpectedHit(100, foeStats[1], 90, [ft], ft, mon.level, stA[2], mon.types, night).dmg;
-        const fSpec = calcExpectedHit(100, foeStats[3], 90, [ft], ft, mon.level, stA[4], mon.types, night).dmg;
-        const foeDmg = (fPhys + fSpec) / 2;
-        const kills = Math.ceil(foeStats[0] / Math.max(1, bestMove.dmg));
-        const hitsTaken = Math.max(0.15, kills - (stA[5] >= foeStats[5] ? 1 : 0));
-        const loss5Floors = (hitsTaken * foeDmg * 5) / stA[0];
-        const score = Math.round(bestMove.dmg / Math.max(0.12, loss5Floors));
-
+        const n = foeArchetypes.length;
         return {
           mon,
-          score,
-          hit: Math.round(bestMove.dmg),
-          eff: bestMove.eff,
-          moveLabel: bestMove.label,
+          score: Math.round((sumScore / n) * 100),
+          hit: Math.round(sumHit / n),
+          eff: repMove.eff,
+          moveLabel: repMove.label,
           defMult: typeMultVs(ft, mon.types),
-          loss5Pct: Math.min(999, loss5Floors * 100).toFixed(0),
-          tasteRec: getTasteRec(mon.base, bestMove.cat)
+          loss5Pct: Math.min(999, (sumLoss5 / n) * 100).toFixed(0),
+          tasteRec: getTasteRec(mon.base, repMove.cat)
         };
       });
 
       scored.sort((a, b) => b.score - a.score);
-      const top6 = scored.slice(0, 6);
+      const top6 = [];
+      for (const item of scored) {
+        if (!isLegalTeamMember(top6.map((x) => x.mon), item.mon, null)) continue;
+        top6.push(item);
+        if (top6.length >= 6) break;
+      }
 
-      optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（每 5 层营地回血，6 人队${tasteTagLabel}）：按「输出爆发 ÷ 5 层掉血比」实时算出最优冲层队。</div>`;
+      const f50Note = data.endgameBenchmarks?.candyF50
+        ? `<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;"><strong>v0.5.191 F50 低保通用队：</strong>${esc(data.endgameBenchmarks.candyF50)}</div>`
+        : "";
+      optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（每 5 层营地回血，6 人队${tasteTagLabel}）：按 v0.5.191「(turnsToDie ÷ turnsToKill) × 先手1.18/后手0.92」多体型均值演算最优冲层队。${f50Note}</div>`;
       optBestTeamEl.innerHTML = top6
         .map(
           (item, i) => {
@@ -2041,6 +2180,58 @@
   renderGemRankUp();
   renderGemModeTabs();
   renderGemModeFigure();
+
+  function renderPriority2D() {
+    const el = document.getElementById("gems-priority-2d");
+    const p2d = data.priority2D;
+    const eb = data.endgameBenchmarks;
+    if (!el || !p2d) return;
+    const renderList = (rows, showDays) =>
+      rows
+        .map(
+          (r, i) => `
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:4px 0;border-bottom:1px dashed var(--border);font-size:0.82rem;">
+            <span><strong>#${i + 1} ${esc(r.name)}</strong> <span style="color:var(--ink-soft);font-size:0.75rem;">${esc(r.note)}</span></span>
+            <span style="white-space:nowrap;">${showDays && r.days15 ? `<span class="tag tag-muted">${esc(r.days15)}</span> ` : ""}<span class="tag tag-teal">${esc(r.score)}</span></span>
+          </div>`
+        )
+        .join("");
+    el.innerHTML = `
+      <div class="panel" style="padding:16px 18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <strong style="font-size:0.95rem;">v0.5.191 新版二维优先养成矩阵 Top 5（50% 终局 + 50% 资源 · 零传说闪光铁律）</strong>
+          <span class="tag tag-cobalt">升阶含 15 颗宝石省时分</span>
+        </div>
+        <div class="opt-squad-grid" style="margin-bottom:10px;">
+          <div class="opt-squad-card">
+            <div class="opt-squad-head"><div class="opt-squad-name"><span>异色优先（314 非传说）</span></div><span class="tag tag-gold">全属性+10%</span></div>
+            ${renderList(p2d.shinyTop5, false)}
+          </div>
+          <div class="opt-squad-card">
+            <div class="opt-squad-head"><div class="opt-squad-name"><span>口味优先（376 全图鉴）</span></div><span class="tag tag-cobalt">主攻+20%</span></div>
+            ${renderList(p2d.tasteTop5, false)}
+          </div>
+          <div class="opt-squad-card">
+            <div class="opt-squad-head"><div class="opt-squad-name"><span>宝石进阶优先（R5 综合）</span></div><span class="tag tag-teal">×2.01面板</span></div>
+            ${renderList(p2d.rankTop5, true)}
+          </div>
+        </div>
+        ${
+          eb
+            ? `<details class="collapsible">
+                <summary>展开 v0.5.191 终局基准速览（从零滚雪球 4 宠 / 世界首领阿尔宙斯 / 宝可方块首领）</summary>
+                <div style="display:grid;gap:8px;padding-top:10px;font-size:0.83rem;line-height:1.55;">
+                  <div><strong>从零神兽滚雪球（11波收服全 53+7 神兽）：</strong>${eb.snowball.map((s) => `${esc(s.name)}：<code>${esc(s.mons)}</code>（${esc(s.stat)}）`).join(" ｜ ")}</div>
+                  <div><strong>世界首领阿尔宙斯 · 护盾 Top 5 (R2/R5)：</strong>${esc(eb.worldBoss.shieldTop5)}</div>
+                  <div><strong>世界首领阿尔宙斯 · 捕获速刷 / 0宝石低保：</strong>速刷 <code>${esc(eb.worldBoss.speedCapture)}</code> ｜ 低保 <code>${esc(eb.worldBoss.budgetCapture)}</code></div>
+                  <div><strong>宝可方块首领：</strong>${esc(eb.blocBoss)}</div>
+                </div>
+              </details>`
+            : ""
+        }
+      </div>`;
+  }
+  renderPriority2D();
 
   // Boss Table
   const bossBodyEl = document.getElementById("boss-table-body");

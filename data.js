@@ -756,7 +756,24 @@ window.POKECATCH_GUIDE_DATA = {
     { id: 435, name: "坦克臭鼬", tier: "平民", types: ["poison", "dark"], base: [103, 93, 67, 71, 61, 84], moves: [["dark", "atk", 85, "暗袭要害"], ["poison", "atk", 85, "毒击"]], status: "poison" },
     { id: 452, name: "龙王蝎", tier: "常规", types: ["poison", "dark"], base: [70, 90, 110, 60, 75, 95], moves: [["dark", "atk", 85, "咬碎"], ["poison", "atk", 85, "十字毒刃"]], status: "poison" },
     { id: 324, name: "煤炭龟", tier: "平民", types: ["fire"], base: [70, 85, 140, 85, 70, 20], moves: [["fire", "spa", 95, "喷烟"], ["ground", "spa", 85, "大地之力"]], status: "burn" },
-    { id: 555, name: "达摩狒狒", tier: "平民", types: ["fire"], base: [105, 140, 55, 30, 55, 95], moves: [["fire", "atk", 95, "闪焰冲锋"], ["fighting", "atk", 90, "蛮力"]], status: "burn" }
+    { id: 555, name: "达摩狒狒", tier: "平民", types: ["fire"], base: [105, 140, 55, 30, 55, 95], moves: [["fire", "atk", 95, "闪焰冲锋"], ["fighting", "atk", 90, "蛮力"]], status: "burn" },
+    // v0.5.191 高频终局/精英/世界首领核心补全 (16只)
+    { id: 647, name: "凯路迪欧", tier: "传说", types: ["water", "fighting"], base: [91, 72, 90, 129, 90, 108], moves: [["water", "spa", 95, "水炮"], ["fighting", "spa", 90, "神秘之剑"], ["ice", "spa", 85, "冰冻之风"]] },
+    { id: 409, name: "战槌龙", tier: "常规", types: ["rock"], base: [97, 165, 60, 65, 50, 58], moves: [["rock", "atk", 100, "双刃头锤"], ["ground", "atk", 90, "地震"], ["dark", "atk", 80, "咬碎"]] },
+    { id: 625, name: "劈斩司令", tier: "常规", types: ["dark", "steel"], base: [65, 125, 100, 60, 70, 70], moves: [["dark", "atk", 85, "暗袭要害"], ["steel", "atk", 85, "铁头"], ["fighting", "atk", 85, "劈瓦"]] },
+    { id: 471, name: "冰伊布", tier: "常规", types: ["ice"], base: [65, 60, 110, 130, 95, 65], moves: [["ice", "spa", 95, "暴风雪"], ["ice", "spa", 90, "冰冻光束"], ["ghost", "spa", 80, "暗影球"]] },
+    { id: 442, name: "花岩怪", tier: "常规", types: ["ghost", "dark"], base: [50, 92, 108, 92, 108, 35], moves: [["ghost", "spa", 85, "暗影球"], ["dark", "spa", 85, "恶之波动"]], status: "burn" },
+    { id: 475, name: "艾路雷朵", tier: "常规", types: ["psychic", "fighting"], base: [68, 125, 65, 65, 115, 80], moves: [["fighting", "atk", 100, "近身战"], ["psychic", "atk", 85, "精神利刃"], ["dark", "atk", 80, "暗袭要害"]] },
+    { id: 214, name: "赫拉克罗斯", tier: "常规", types: ["bug", "fighting"], base: [80, 125, 75, 40, 95, 85], moves: [["bug", "atk", 100, "超级角击"], ["fighting", "atk", 100, "近身战"], ["rock", "atk", 85, "尖石攻击"]] },
+    { id: 448, name: "路卡利欧", tier: "常规", types: ["fighting", "steel"], base: [70, 110, 70, 115, 70, 90], moves: [["fighting", "atk", 100, "近身战"], ["steel", "atk", 85, "彗星拳"], ["fighting", "spa", 90, "波导弹"]] },
+    { id: 68, name: "怪力", tier: "常规", types: ["fighting"], base: [90, 130, 80, 65, 85, 55], moves: [["fighting", "atk", 95, "爆裂拳"], ["rock", "atk", 85, "尖石攻击"], ["dark", "atk", 80, "以牙还牙"]] },
+    { id: 257, name: "火焰鸡", tier: "常规", types: ["fire", "fighting"], base: [80, 120, 70, 110, 70, 80], moves: [["fighting", "atk", 100, "飞膝踢"], ["fire", "atk", 95, "闪焰冲锋"], ["rock", "atk", 85, "尖石攻击"]], status: "burn" },
+    { id: 237, name: "战舞郎", tier: "常规", types: ["fighting"], base: [50, 95, 95, 35, 110, 70], moves: [["fighting", "atk", 100, "近身战"], ["ground", "atk", 85, "地震"]] },
+    { id: 477, name: "黑夜魔灵", tier: "常规", types: ["ghost"], base: [45, 100, 135, 65, 135, 45], moves: [["ghost", "atk", 85, "暗影拳"], ["ice", "atk", 75, "冰冻拳"]], status: "burn" },
+    { id: 563, name: "迭失棺", tier: "平民", types: ["ghost"], base: [58, 50, 145, 95, 105, 30], moves: [["ghost", "spa", 85, "暗影球"], ["psychic", "spa", 85, "精神强念"]], status: "burn" },
+    { id: 593, name: "胖嘟嘟", tier: "平民", types: ["water", "ghost"], base: [100, 60, 70, 85, 105, 60], moves: [["water", "spa", 90, "热水"], ["ghost", "spa", 85, "暗影球"], ["ice", "spa", 85, "冰冻光束"]], status: "burn" },
+    { id: 612, name: "双斧战龙", tier: "常规", types: ["dragon"], base: [76, 147, 90, 60, 70, 97], moves: [["dragon", "atk", 100, "逆鳞"], ["ground", "atk", 95, "地震"], ["fighting", "atk", 90, "蛮力"]] },
+    { id: 530, name: "龙头地鼠", tier: "常规", types: ["ground", "steel"], base: [110, 135, 60, 50, 65, 88], moves: [["ground", "atk", 95, "地震"], ["steel", "atk", 85, "铁头"], ["rock", "atk", 80, "岩崩"]] }
   ],
 
   // Complete Gen 1–5 Legendary & Mythical Boss Profiles (48 species + 4 combat forms = 52 targets)
@@ -818,6 +835,45 @@ window.POKECATCH_GUIDE_DATA = {
     { id: 647, gen: 5, name: "凯路迪欧 (#647 · 水/格斗)", types: ["water", "fighting"], base: [91, 72, 90, 129, 90, 108], moves: [["water", "spa", 95], ["fighting", "spa", 90]] },
     { id: 648, gen: 5, name: "美洛耶塔 (#648 · 一般/超能力)", types: ["normal", "psychic"], base: [100, 77, 77, 128, 128, 90], moves: [["psychic", "spa", 95], ["normal", "spa", 90]] },
     { id: 649, gen: 5, name: "盖诺赛克特 (#649 · 虫/钢)", types: ["bug", "steel"], base: [71, 120, 95, 120, 95, 99], moves: [["bug", "spa", 90], ["steel", "spa", 90]] }
-  ]
+  ],
+
+  // v0.5.191 二维养成优先级矩阵（50% 终局 + 50% 资源）与终局实测基准
+  priority2D: {
+    version: "v0.5.191",
+    shinyTop5: [
+      { name: "请假王", score: "98.9", note: "314非传说第1 · 护盾/糖果/地下通吃" },
+      { name: "骑士蜗牛", score: "83.3", note: "精英首通王(66次) · 罕见池断档" },
+      { name: "龙头地鼠", score: "80.0", note: "地/钢双系全能 · 开荒终局俱佳" },
+      { name: "艾路雷朵", score: "77.4", note: "阿尔宙斯速刷/低成本捕获双核心" },
+      { name: "超甲狂犀", score: "68.5", note: "岩石系高出场 · 精英/方块主力" }
+    ],
+    tasteTop5: [
+      { name: "盖欧卡", score: "100.0", note: "涩(特攻) · 水系绝对泛用王" },
+      { name: "帕路奇亚", score: "96.3", note: "涩(特攻) · 水/龙双系高覆盖" },
+      { name: "凤王", score: "92.5", note: "辣(物攻) · 耐久爆发兼备" },
+      { name: "固拉多", score: "87.0", note: "辣(物攻) · 地面系终局基石" },
+      { name: "凯路迪欧", score: "80.8", note: "涩(特攻) · 方块首领高频王牌" }
+    ],
+    rankTop5: [
+      { name: "盖欧卡", score: "96.9", days15: "48.9天", note: "终局+资源综合第1" },
+      { name: "帕路奇亚", score: "95.7", days15: "33.3天", note: "双宝石攒满更快" },
+      { name: "凤王", score: "92.4", days15: "33.3天", note: "火/飞泛用+方块王牌" },
+      { name: "骑士蜗牛", score: "90.0", days15: "8.2天", note: "仅需8.2天R5 · 性价比之王" },
+      { name: "请假王", score: "87.6", days15: "14.4天", note: "14.4天R5 · 护盾/糖果通吃" }
+    ]
+  },
+  endgameBenchmarks: {
+    snowball: [
+      { name: "方案 A（最小起步 · 4只裸R0）", mons: "骑士蜗牛 / 劈斩司令 / 班基拉斯 / 超甲狂犀", stat: "11波收服全53+7神兽 · 均胜 97.3%（最低86%）" },
+      { name: "方案 B（全季节常驻 · 无骑士蜗牛）", mons: "班基拉斯 / 劈斩司令 / 超甲狂犀 / 巨钳螳螂", stat: "排除所有季节/任务限定 · 均胜 98.0%（最低85%）" }
+    ],
+    worldBoss: {
+      shieldTop5: "战槌龙(487/741) · 攻代欧奇希斯(482/734) · 请假王(472/719) · 暗黑酋雷姆(456/693) · 双斧战龙(434/661)",
+      speedCapture: "艾路雷朵 / 赫拉克罗斯 / 路卡利欧 / 怪力 / 火焰鸡 / 战舞郎（闪R2 100%/6.1回 · 闪R5 100%/4.1回）",
+      budgetCapture: "艾路雷朵 / 黑夜魔灵 / 迭失棺 / 胖嘟嘟 / 花岩怪 / 水晶灯火灵（0宝石·4闪·6满味 成本5,496即100%）"
+    },
+    candyF50: "请假王 / 帝牙卢卡 / 盖欧卡 / 超梦 / 巨金怪 / 烈咬陆鲨（3传说+3常规裸R0即 18/18 属性稳过 F50 拿满25神奇糖）",
+    blocBoss: "10人队150秒 · 固定1.1s普攻/12s大招完全不吃速度 · 专属R2平日均9.59阶(2.96彩虹)/周末5彩虹全满 · 高频王牌：超梦/椰蛋树/修建老匠/赫拉克罗斯"
+  }
 };
 
