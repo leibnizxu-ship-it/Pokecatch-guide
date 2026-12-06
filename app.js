@@ -1155,7 +1155,7 @@
     if (jobs.blocs.length) jobCounts.push(`方块${jobs.blocs.length}`);
     const weakJobLine = `<div class="pk-weak-line">
       <span>${weakParts.join(" · ") || "无明显弱点"}</span>
-      ${jobCounts.length ? `<button type="button" class="pk-name-link" style="font-size:0.71rem;color:var(--cobalt);margin-left:auto;" data-qdex-id="${id}">就业：${jobCounts.join("/")} ↗</button>` : `<button type="button" class="pk-name-link" style="font-size:0.71rem;color:var(--cobalt);margin-left:auto;" data-qdex-id="${id}">深度解析 ↗</button>`}
+      ${jobCounts.length ? `<button type="button" class="pk-name-link" style="font-size:0.71rem;color:var(--cobalt);margin-left:auto;" data-qdex-id="${id}">排班：${jobCounts.join("/")} ↗</button>` : `<button type="button" class="pk-name-link" style="font-size:0.71rem;color:var(--cobalt);margin-left:auto;" data-qdex-id="${id}">深度解析 ↗</button>`}
     </div>`;
 
     return `
@@ -3649,12 +3649,14 @@
         ${list
           .map((item) => {
             const own = importedSave?.ownedById?.get(item.id);
+            const tierCls = item.tier === "S+" ? "tag-red" : item.tier === "S" ? "tag-gold" : item.tier === "A" ? "tag-cobalt" : "tag-muted";
+            const slotTone = item.tier === "S+" ? "is-red" : item.tier === "S" ? "is-gold" : "";
             return renderRichPokeCard({
               id: item.id,
               name: item.name,
               slotLabel: `#${item.rank}`,
-              slotTone: item.tier === "S" ? "is-gold" : "",
-              badgeHtml: `<span class="tag ${item.tier === "S" ? "tag-gold" : "tag-cobalt"}">${esc(item.tier)} 级 · ${item.score}分</span>${own ? `<span class="tag tag-teal">已有 Lv.${own.maxLevel}</span>` : ""}`,
+              slotTone,
+              badgeHtml: `<span class="tag ${tierCls}">${esc(item.tier)} · ${item.score}分</span>${own ? `<span class="tag tag-teal">已有 Lv.${own.maxLevel}</span>` : ""}`,
               flavorOverride: item.main,
               reason: (item.scenes || []).join(" · "),
               metaLeft: `<strong>${esc(item.target)}</strong>`,
