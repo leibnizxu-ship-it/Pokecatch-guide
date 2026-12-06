@@ -10,7 +10,7 @@
       name="description"
       content="Poke'Catch v0.5.21 模块化攻略工作台：支持一键书签/油猴同步存档、公式求解神兽与地下洞窟最优阵容、三榜整合 General 宝石升阶推荐、18 属性克制与伤害计算器，以及主线/洞窟/神兽全配图图鉴。"
     />
-    <link rel="stylesheet" href="styles.css?v=20261205c" />
+    <link rel="stylesheet" href="styles.css?v=20261205h" />
   </head>
   <body>
     <header class="site-header">
@@ -189,6 +189,7 @@
             </div>
 
             <div id="opt-summary"></div>
+            <div id="opt-tested-tiers"></div>
             <div id="opt-best-team" class="opt-squad-grid"></div>
 
             <details id="opt-details-drawer" class="collapsible" style="margin-top: 14px;">
@@ -226,6 +227,8 @@
             <div id="gem-rankup-tabs" class="tabs" role="tablist" aria-label="宝石升阶分类"></div>
             <div id="gem-rankup-content"></div>
           </div>
+
+          <div id="gems-taste-section" class="panel" style="margin-top: 14px;"></div>
         </section>
 
         <!-- =========================================================
@@ -629,13 +632,17 @@
       </div>
     </div>
 
+    <div id="quickdex-modal" class="qdex-backdrop" hidden role="dialog" aria-modal="true" aria-label="宝可梦速查卡">
+      <div class="qdex-dialog" id="quickdex-dialog"></div>
+    </div>
+
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script src="data.js?v=20261205g"></script>
     <script src="dex-data.js?v=20261204s"></script>
     <script src="secrets-data.js?v=20261204s"></script>
     <script src="edison-data.js?v=20261205d"></script>
-    <script src="edison-extra-data.js?v=20261205f"></script>
-    <script src="app.js?v=20261205g"></script>
+    <script src="edison-extra-data.js?v=20261205h"></script>
+    <script src="app.js?v=20261205h"></script>
   </body>
 </html>

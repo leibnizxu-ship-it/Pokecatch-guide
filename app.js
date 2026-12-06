@@ -933,10 +933,150 @@
   const optNightEl = document.getElementById("opt-night");
   const optStatusEl = document.getElementById("opt-status");
   const optSummaryEl = document.getElementById("opt-summary");
+  const optTestedTiersEl = document.getElementById("opt-tested-tiers");
   const optBestTeamEl = document.getElementById("opt-best-team");
   const optTableHeadEl = document.getElementById("opt-table-head");
   const optTableBodyEl = document.getElementById("opt-table-body");
   const optEliteRefEl = document.getElementById("opt-elite-ref");
+
+  const FORM_SPRITE_ID = {
+    38601: 10001, 38602: 10002, 38603: 10003, 49201: 10006, 48701: 10007,
+    47901: 10008, 47902: 10009, 47903: 10010, 47904: 10011, 47905: 10012,
+    64801: 10018, 64101: 10019, 64201: 10020, 64501: 10021, 64601: 10022, 64602: 10023
+  };
+  const RARITY_ZH = { legendary: "传说", rare: "稀有", uncommon: "罕见", regular: "普通" };
+
+  function getPokeSpriteUrl(id) {
+    const numId = Number(id) || 0;
+    const sid = FORM_SPRITE_ID[numId] || (numId > 1000 ? Math.floor(numId / 100) : numId);
+    return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${sid}.png`;
+  }
+
+  function getPokeRichMeta(id, fallbackName) {
+    const pm = window.POKECATCH_EDISON_EXTRA?.pokeMeta?.[id];
+    if (pm) return pm;
+    const md = window.POKECATCH_EDISON_DATA?.monDex?.[id];
+    const poolM = data.bossOptimizerPool?.find((m) => m.id === id);
+    const stats = md?.b || poolM?.base || null;
+    const types = md?.t || poolM?.types || [];
+    const tr = stats ? getTasteRec(stats) : null;
+    return {
+      n: md?.n || poolM?.name || fallbackName || `#${id}`,
+      g: "",
+      t: types,
+      s: stats,
+      b: stats ? stats.reduce((a, c) => a + c, 0) : 0,
+      c: md?.r || (poolM?.tier === "传说" ? "legendary" : "regular"),
+      m: poolM?.moves ? poolM.moves.slice(0, 2).map((mv) => [mv[3], mv[0], mv[2], 0]) : [],
+      tr: tr ? ["主力", tr.primary, tr.secondary, tr.shortPrimary === "辣" ? "涩（特攻 -20%）" : "辣（物攻 -20%）"] : null
+    };
+  }
+
+  function renderRichPokeCard({ id, name, slotLabel, slotTone = "", badgeHtml = "", shiny = false, flavorOverride = "", reason = "", metaLeft = "", metaRight = "" }) {
+    const pm = getPokeRichMeta(id, name);
+    const dispName = name || pm.n;
+    const dexNum = id > 1000 ? Math.floor(id / 100) : id;
+    const rarityLbl = RARITY_ZH[pm.c] || "";
+    const typesHtml = (pm.t || []).map((t) => typePillHtml(t)).join(" ");
+    const spriteUrl = getPokeSpriteUrl(id);
+    const tr = pm.tr;
+    const mainFlavor = flavorOverride || tr?.[1] || "";
+    const subFlavor = tr?.[2] || "";
+    const hateFlavor = tr?.[3] || "";
+    const tasteHtml = mainFlavor
+      ? `<div class="pk-taste-strip">
+          <span class="pk-taste-main">主味：${esc(mainFlavor)}</span>
+          ${subFlavor ? `<span class="pk-taste-sub">· 备选：${esc(subFlavor)}</span>` : ""}
+          ${hateFlavor ? `<span class="pk-taste-hate">· 避开：${esc(hateFlavor)}</span>` : ""}
+        </div>`
+      : "";
+    const movesHtml = pm.m && pm.m.length
+      ? `<div class="pk-moves-row">${pm.m.slice(0, 2).map((mv) => `<span class="pk-move-chip">${esc(mv[0])} <strong>${mv[2]}</strong></span>`).join("")}${pm.b ? `<span class="pk-move-chip">种族 <strong>${pm.b}</strong></span>` : ""}</div>`
+      : "";
+    const statLabels = ["HP", "攻", "防", "特攻", "特防", "速"];
+    const statsHtml = pm.s
+      ? `<div class="pk-stat-mini">${pm.s.map((v, idx) => `<div class="pk-stat-cell ${v >= 115 ? "is-hi" : ""}"><span>${statLabels[idx]}</span><strong>${v}</strong></div>`).join("")}</div>`
+      : "";
+    return `
+      <div class="opt-squad-card">
+        <div class="pk-card-top">
+          <button type="button" class="pk-sprite-btn" data-qdex-id="${id}" title="点击查看 ${esc(dispName)} 完整图鉴与口味">
+            <span class="pk-slot-num ${slotTone}">${esc(slotLabel)}</span>
+            <img class="pk-sprite-img" src="${spriteUrl}" alt="${esc(dispName)}" loading="lazy" onerror="this.style.opacity='0.2'" />
+            ${shiny ? `<span class="pk-shiny-dot" title="异色 +10%">★</span>` : ""}
+          </button>
+          <div class="pk-title-col">
+            <div class="pk-name-row">
+              <button type="button" class="pk-name-link" data-qdex-id="${id}">${esc(dispName)}</button>
+              <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">${badgeHtml}</div>
+            </div>
+            <div class="pk-id-genus">#${String(dexNum).padStart(3, "0")}${pm.g ? ` · ${esc(pm.g)}` : ""}${rarityLbl ? ` · ${rarityLbl}` : ""}</div>
+            <div class="pk-badges-row">${typesHtml}</div>
+          </div>
+        </div>
+        ${tasteHtml}
+        ${movesHtml}
+        ${statsHtml}
+        ${reason ? `<div class="opt-squad-reason">${esc(reason)}</div>` : ""}
+        ${(metaLeft || metaRight) ? `<div class="opt-squad-meta"><span>${metaLeft}</span><span>${metaRight}</span></div>` : ""}
+      </div>`;
+  }
+
+  function openQuickDex(id) {
+    const modal = document.getElementById("quickdex-modal");
+    const dlg = document.getElementById("quickdex-dialog");
+    if (!modal || !dlg) return;
+    const pm = getPokeRichMeta(id);
+    const dexNum = id > 1000 ? Math.floor(id / 100) : id;
+    const own = importedSave?.ownedById?.get(id);
+    const statLabels = ["HP", "物攻", "物防", "特攻", "特防", "速度"];
+    const statBars = pm.s
+      ? pm.s.map((v, idx) => {
+          const pct = Math.min(100, Math.round((v / 180) * 100));
+          const cls = v >= 130 ? "is-top" : v >= 100 ? "is-high" : "";
+          return `<div class="qdex-stat-line"><span>${statLabels[idx]}</span><strong>${v}</strong><div class="qdex-bar-track"><div class="qdex-bar-fill ${cls}" style="width:${pct}%"></div></div></div>`;
+        }).join("")
+      : "";
+    dlg.innerHTML = `
+      <div class="qdex-head">
+        <div class="qdex-sprite-lg"><img src="${getPokeSpriteUrl(id)}" alt="${esc(pm.n)}" onerror="this.style.opacity='0.2'" /></div>
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <strong style="font-size:1.12rem;">${esc(pm.n)} <span style="font-size:0.82rem;color:var(--ink-soft);font-weight:600;">#${String(dexNum).padStart(3, "0")}</span></strong>
+            <button type="button" class="btn btn-secondary" id="qdex-close-btn" style="padding:4px 10px;font-size:0.78rem;">关闭</button>
+          </div>
+          <div style="font-size:0.8rem;color:var(--ink-soft);margin:2px 0 6px;">${pm.g ? `${esc(pm.g)} · ` : ""}${RARITY_ZH[pm.c] || "宝可梦"}${pm.b ? ` · 总种族值 ${pm.b}` : ""}${own ? ` · <span style="color:var(--teal);font-weight:700;">存档已有 Lv.${own.maxLevel}</span>` : ""}</div>
+          <div class="pk-badges-row">${(pm.t || []).map((t) => typePillHtml(t)).join(" ")}</div>
+        </div>
+      </div>
+      ${pm.tr ? `<div class="pk-taste-strip" style="padding:8px 10px;font-size:0.8rem;">
+        <div><strong>口味培养（${esc(pm.tr[0] || "推荐")}）：</strong><span class="pk-taste-main">主味 ${esc(pm.tr[1])}</span>${pm.tr[2] ? ` ｜ <span class="pk-taste-sub">备选 ${esc(pm.tr[2])}</span>` : ""}${pm.tr[3] ? ` ｜ <span class="pk-taste-hate">避开 ${esc(pm.tr[3])}</span>` : ""}</div>
+      </div>` : ""}
+      ${statBars ? `<div><div style="font-size:0.8rem;font-weight:700;margin-bottom:6px;">六维基础种族值</div><div class="qdex-stat-bars">${statBars}</div></div>` : ""}
+      ${pm.m && pm.m.length ? `<div><div style="font-size:0.8rem;font-weight:700;margin-bottom:6px;">代表高威力招式</div><div class="pk-moves-row">${pm.m.map((mv) => `<span class="pk-move-chip">${esc(mv[0])} <strong>威力 ${mv[2]}</strong>${mv[3] ? ` (Lv.${mv[3]})` : ""}</span>`).join("")}</div></div>` : ""}
+    `;
+    modal.hidden = false;
+    const closeBtn = document.getElementById("qdex-close-btn");
+    if (closeBtn) closeBtn.onclick = () => { modal.hidden = true; };
+  }
+
+  document.addEventListener("click", (e) => {
+    const qBtn = e.target.closest("[data-qdex-id]");
+    if (qBtn) {
+      openQuickDex(Number(qBtn.dataset.qdexId));
+      return;
+    }
+    const modal = document.getElementById("quickdex-modal");
+    if (modal && !modal.hidden && e.target === modal) {
+      modal.hidden = true;
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      const modal = document.getElementById("quickdex-modal");
+      if (modal && !modal.hidden) modal.hidden = true;
+    }
+  });
 
   function getTasteRec(base, bestCat) {
     const useAtk = bestCat ? bestCat === "atk" : base[1] >= base[3];
@@ -1127,6 +1267,7 @@
     const tasteMult = Number(optTasteEl?.value || 1);
     const tasteTagLabel = tasteMult > 1 ? ` · 口味 ×${tasteMult.toFixed(1)}` : "";
     if (optDetailsDrawerEl) optDetailsDrawerEl.open = poolMode === "save";
+    if (optTestedTiersEl) optTestedTiersEl.innerHTML = "";
 
     if (poolMode === "save" && !importedSave) {
       optSummaryEl.innerHTML = `尚未同步存档——请先在「总览与存档」同步，或切换回「全图鉴理论最优 / 排除传说」。`;
@@ -1633,6 +1774,52 @@
       let tablePickedSet = top6Set;
       let tableRealRounds = realRounds;
 
+      if (optTestedTiersEl) {
+        const bvAll = window.POKECATCH_EDISON_EXTRA?.bossVariants?.[boss.id] || null;
+        if (bvAll) {
+          const ladderHtml = eliteLabels
+            .map((lbl, idx) => {
+              const info = bvAll[idx];
+              const steadyRef = edisonBoss?.steady?.[idx] || edisonBoss?.min?.[idx];
+              const isAct = idx === eliteTier;
+              if (!info) {
+                return `<button type="button" class="tier-step-btn is-disabled" disabled><span class="tier-step-name">${lbl}</span><span class="tier-step-rank">无独立精英</span><span class="tier-step-meta">—</span></button>`;
+              }
+              return `<button type="button" class="tier-step-btn ${isAct ? "is-active" : ""}" data-tier-step="${idx}">
+                <span class="tier-step-name">${lbl}</span>
+                <span class="tier-step-rank">${esc(info.minTier || "裸R0")}</span>
+                <span class="tier-step-meta">${steadyRef ? `稳刷 ${steadyRef.wr}% · ${steadyRef.turns}回` : `成本 ${info.minCost.toLocaleString("zh-CN")}`}</span>
+              </button>`;
+            })
+            .join("");
+          const curVars = bvAll[eliteTier]?.variants || [];
+          const varsHtml = curVars.length
+            ? `<div class="variant-compare-panel">
+                <div class="variant-compare-title">
+                  <span>测试阶数与口味配置方案（${eliteLabels[eliteTier]} · 先看阶数/闪光/口味门槛，再看下方推荐 6 人队）</span>
+                  <span class="tag tag-muted">点击任意宝可梦立绘可看完整图鉴</span>
+                </div>
+                <div class="variant-compare-grid">
+                  ${curVars
+                    .map((v, idx) => {
+                      const isRec = v.tag === "稳刷推荐" || (curVars.length === 1 && idx === 0);
+                      const wrTag = v.wr >= 85 ? "tag-teal" : v.wr >= 40 ? "tag-gold" : "tag-red";
+                      return `<div class="variant-card ${isRec ? "is-rec" : ""}">
+                        <div class="variant-card-head">
+                          <span class="tag ${isRec ? "tag-teal" : "tag-cobalt"}">${esc(v.tag || `方案 #${idx + 1}`)} · ${esc(v.tier)}</span>
+                          <span class="tag ${wrTag}">胜率 ${v.wr}% · ${v.turns}回</span>
+                        </div>
+                        <div class="variant-card-sum">${esc(v.summary || "全员裸面板 R0")}</div>
+                      </div>`;
+                    })
+                    .join("")}
+                </div>
+              </div>`
+            : "";
+          optTestedTiersEl.innerHTML = `<div class="tier-ladder-strip">${ladderHtml}</div>${varsHtml}`;
+        }
+      }
+
       if (edTeam) {
         // Precision-simulate Edison's exact 6-mon squad with each member's real Rank/Shiny/Taste build against real Boss HP
         const edScored = edTeam.ids.map((mId, i) => {
@@ -1680,26 +1867,19 @@
             const bLbl = item.buildLbl || "裸R0";
             const ownBadge = importedSave && importedSave.ownedById.get(mId)
               ? `<span class="tag tag-teal">已有 Lv.${importedSave.ownedById.get(mId).maxLevel}</span>`
-              : `<span class="tag tag-cobalt">${esc(bLbl)}</span>`;
-            const eReason = bossReason(item);
-            return `
-            <div class="opt-squad-card">
-              <div class="opt-squad-head">
-                <div class="opt-squad-name">
-                  <span class="tag tag-red">#${i + 1}</span>
-                  <span>${esc(item.mon.name)}</span>
-                </div>
-                <div style="display:flex;gap:4px;align-items:center;">
-                  ${ownBadge}
-                  <span class="tag tag-muted">${esc(item.tasteRec.primary)}</span>
-                </div>
-              </div>
-              <div class="opt-squad-reason">${esc(eReason)}</div>
-              <div class="opt-squad-meta">
-                <span>输出 <strong>${item.totalDmg.toLocaleString("zh-CN")}</strong> · 单发 ${item.hit}(×${item.eff})</span>
-                <span>站场 <strong>${item.simTurns}回</strong> · 存${item.simSurvPct}%(-${item.simTaken})</span>
-              </div>
-            </div>`;
+              : "";
+            const buildBadge = `<span class="tag tag-cobalt">${esc(bLbl)}</span>`;
+            return renderRichPokeCard({
+              id: mId,
+              name: item.mon.name,
+              slotLabel: `#${i + 1}`,
+              slotTone: "is-red",
+              badgeHtml: `${buildBadge}${ownBadge}`,
+              shiny: item.mon.shiny,
+              reason: bossReason(item),
+              metaLeft: `输出 <strong>${item.totalDmg.toLocaleString("zh-CN")}</strong> · 单发 ${item.hit}(×${item.eff})`,
+              metaRight: `站场 <strong>${item.simTurns}回</strong> · 存${item.simSurvPct}%(-${item.simTaken})`
+            });
           })
           .join("");
       } else {
@@ -1728,25 +1908,18 @@
           </div>`;
 
         optBestTeamEl.innerHTML = top6
-          .map(
-            (item, i) => `
-            <div class="opt-squad-card">
-              <div class="opt-squad-head">
-                <div class="opt-squad-name">
-                  <span class="tag tag-red">#${i + 1}</span>
-                  <span>${esc(item.mon.name)}${item.mon.shiny ? "★" : ""}</span>
-                </div>
-                <div style="display:flex;gap:4px;align-items:center;">
-                  <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>
-                  <span class="tag tag-muted">${item.tasteRec.primary}</span>
-                </div>
-              </div>
-              <div class="opt-squad-reason">${esc(bossReason(item))}</div>
-              <div class="opt-squad-meta">
-                <span>输出 <strong>${item.totalDmg.toLocaleString("zh-CN")}</strong> · 单发 ${item.hit}(×${item.eff})</span>
-                <span>站场 <strong>${item.simTurns}回</strong> · 存${item.simSurvPct}%(-${item.simTaken})</span>
-              </div>
-            </div>`
+          .map((item, i) =>
+            renderRichPokeCard({
+              id: item.mon.id,
+              name: item.mon.name,
+              slotLabel: `#${i + 1}`,
+              slotTone: "is-red",
+              badgeHtml: `<span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>`,
+              shiny: item.mon.shiny,
+              reason: bossReason(item),
+              metaLeft: `输出 <strong>${item.totalDmg.toLocaleString("zh-CN")}</strong> · 单发 ${item.hit}(×${item.eff})`,
+              metaRight: `站场 <strong>${item.simTurns}回</strong> · 存${item.simSurvPct}%(-${item.simTaken})`
+            })
           )
           .join("");
       }
@@ -1864,28 +2037,21 @@
           sq.names.forEach((nm, mIdx) => {
             const mId = sq.ids[mIdx];
             const matched = scored.find((x) => x.mon.id === mId);
-            const taste = matched ? matched.tasteRec.primary : (getTasteById(mId)?.primary || "主攻口味");
             const ownTag = importedSave && importedSave.ownedById.get(mId)
               ? `<span class="tag tag-teal">已有 Lv.${importedSave.ownedById.get(mId).maxLevel}</span>`
               : `<span class="tag tag-cobalt">${sqIdx === 0 ? "一队主力" : "二队排班"}</span>`;
-            flatCards.push(`
-              <div class="opt-squad-card">
-                <div class="opt-squad-head">
-                  <div class="opt-squad-name">
-                    <span class="tag ${sqIdx === 0 ? "tag-teal" : "tag-gold"}">${sqIdx === 0 ? `一队#${mIdx + 1}` : `二队#${mIdx + 1}`}</span>
-                    <span>${esc(nm)}</span>
-                  </div>
-                  <div style="display:flex;gap:4px;align-items:center;">
-                    ${ownTag}
-                    <span class="tag tag-muted">${esc(taste)}</span>
-                  </div>
-                </div>
-                <div class="opt-squad-reason">${sqIdx === 0 ? `全局36人不重复一队 · 均层 ${sq.floor}F` : `全局36人不重复二队 · 均层 ${sq.floor}F`}</div>
-                <div class="opt-squad-meta">
-                  <span>碎片等值 <strong>${sq.shards}</strong> · 耗时 ${sq.min}m</span>
-                  <span>起步层 ${sq.from}F</span>
-                </div>
-              </div>`);
+            flatCards.push(
+              renderRichPokeCard({
+                id: mId,
+                name: nm,
+                slotLabel: sqIdx === 0 ? `一#${mIdx + 1}` : `二#${mIdx + 1}`,
+                slotTone: sqIdx === 0 ? "" : "is-gold",
+                badgeHtml: ownTag,
+                reason: sqIdx === 0 ? `全局36人不重复一队 · 均层 ${sq.floor}F` : `全局36人不重复二队 · 均层 ${sq.floor}F`,
+                metaLeft: `碎片等值 <strong>${sq.shards}</strong> · 耗时 ${sq.min}m`,
+                metaRight: `起步层 ${sq.from}F`
+              })
+            );
           });
         });
         optSummaryEl.innerHTML = `<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（全局 36 人互不重复排班 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队均层 <strong>${t1.floor}F</strong>（碎片 ${t1.shards}）${t2 ? ` ｜ 二队均层 <strong>${t2.floor}F</strong>（碎片 ${t2.shards}）` : ""}。<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000</div></div>`;
@@ -1893,25 +2059,17 @@
       } else {
         optSummaryEl.innerHTML = `<div class="region-summary">地下主题 <strong>${theme.name}</strong>（我的存档${tasteTagLabel}）：最优 3 人队。<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000</div></div>`;
         optBestTeamEl.innerHTML = top3
-          .map(
-            (item, i) => `
-            <div class="opt-squad-card">
-              <div class="opt-squad-head">
-                <div class="opt-squad-name">
-                  <span class="tag tag-teal">#${i + 1}</span>
-                  <span>${esc(item.mon.name)}${item.mon.shiny ? "★" : ""}</span>
-                </div>
-                <div style="display:flex;gap:4px;align-items:center;">
-                  <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
-                  <span class="tag tag-muted">${item.tasteRec.primary}</span>
-                </div>
-              </div>
-              <div class="opt-squad-reason">${Number(item.lossPct) <= 6 ? `抗性极佳 · 单层仅掉血 ${item.lossPct}%` : `高血高伤续航 · 均伤 ${item.avgHit}`}</div>
-              <div class="opt-squad-meta">
-                <span>HP ${item.hp} · 均伤 <strong>${item.avgHit}</strong></span>
-                <span>续航指数 ${item.enduranceIndex}</span>
-              </div>
-            </div>`
+          .map((item, i) =>
+            renderRichPokeCard({
+              id: item.mon.id,
+              name: item.mon.name,
+              slotLabel: `#${i + 1}`,
+              badgeHtml: `<span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>`,
+              shiny: item.mon.shiny,
+              reason: Number(item.lossPct) <= 6 ? `抗性极佳 · 单层仅掉血 ${item.lossPct}%` : `高血高伤续航 · 均伤 ${item.avgHit}`,
+              metaLeft: `HP ${item.hp} · 均伤 <strong>${item.avgHit}</strong>`,
+              metaRight: `续航指数 ${item.enduranceIndex}`
+            })
           )
           .join("");
       }
@@ -2002,6 +2160,13 @@
 
       if (edCfEntry) {
         optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：裸R0 均 <strong>${edCfEntry.r0}层</strong> · R2 均 <strong>${edCfEntry.r2}层</strong> · R5 均 <strong>${edCfEntry.r5}层</strong>。${f50Note}</div>`;
+        if (optTestedTiersEl) {
+          optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>测试阶数冲层对照（裸 R0 / R2 / R5）</span><span class="tag tag-muted">点击宝可梦立绘查看图鉴</span></div><div class="variant-compare-grid">
+            <div class="variant-card"><div class="variant-card-head"><span class="tag tag-cobalt">裸面板 R0</span><strong>均 ${edCfEntry.r0} 层</strong></div><div class="variant-card-sum">零宝石投入起步基准，适合快速拿每日低保</div></div>
+            <div class="variant-card is-rec"><div class="variant-card-head"><span class="tag tag-teal">推荐起步 R2</span><strong>均 ${edCfEntry.r2} 层</strong></div><div class="variant-card-sum">每只 3 颗宝石（×1.32），性价比最高</div></div>
+            <div class="variant-card"><div class="variant-card-head"><span class="tag tag-gold">满配毕业 R5</span><strong>均 ${edCfEntry.r5} 层</strong></div><div class="variant-card-sum">每只 15 颗宝石（×2.01），极限冲层</div></div>
+          </div></div>`;
+        }
         optBestTeamEl.innerHTML = edCfEntry.names
           .map((nm, i) => {
             const mId = edCfEntry.ids[i];
@@ -2019,59 +2184,43 @@
                     ? `抗${ftName}系低战损 · 稳冲高层`
                     : `高种族抗补盲 · 稳冲 ${edCfEntry.r5} 层`
               : `推荐席位 · 稳冲 ${edCfEntry.r5} 层`;
-            return `
-            <div class="opt-squad-card">
-              <div class="opt-squad-head">
-                <div class="opt-squad-name">
-                  <span class="tag tag-gold">#${i + 1}</span>
-                  <span>${esc(nm)}</span>
-                </div>
-                <div style="display:flex;gap:4px;align-items:center;">
-                  ${ownTag}
-                  <span class="tag tag-muted">${esc(flv ? `${flv}(主攻)` : (getTasteById(mId)?.primary || "主攻口味"))}</span>
-                </div>
-              </div>
-              <div class="opt-squad-reason">${esc(cReason)}</div>
-              <div class="opt-squad-meta">
-                <span>R0 <strong>${edCfEntry.r0}F</strong> / R5 <strong>${edCfEntry.r5}F</strong></span>
-                <span>${matched ? `单发 ${matched.hit} (×${matched.eff})` : `均层 ${edCfEntry.r5}F`}</span>
-              </div>
-            </div>`;
+            return renderRichPokeCard({
+              id: mId,
+              name: nm,
+              slotLabel: `#${i + 1}`,
+              slotTone: "is-gold",
+              badgeHtml: ownTag,
+              flavorOverride: flv ? `${flv}（主攻 +20%）` : "",
+              reason: cReason,
+              metaLeft: `R0 <strong>${edCfEntry.r0}F</strong> / R2 <strong>${edCfEntry.r2}F</strong> / R5 <strong>${edCfEntry.r5}F</strong>`,
+              metaRight: matched ? `单发 ${matched.hit} (×${matched.eff})` : `均层 ${edCfEntry.r5}F`
+            });
           })
           .join("");
       } else {
         optSummaryEl.innerHTML = `<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（我的存档${tasteTagLabel}）：最优冲层队。${f50Note}</div>`;
         optBestTeamEl.innerHTML = top6
-          .map(
-            (item, i) => {
-              const cReason =
-                item.eff >= 2 && item.defMult < 1
-                  ? `×${item.eff}克制 + 抗${ftName}系 · 攻守兼备`
-                  : item.eff >= 2
-                    ? `×${item.eff}属性克制 · ${item.moveLabel}速清`
-                    : item.defMult < 1
-                      ? `抗${ftName}系低战损 · 稳冲高层`
-                      : `高爆发泛用输出 · ${item.moveLabel}`;
-              return `
-            <div class="opt-squad-card">
-              <div class="opt-squad-head">
-                <div class="opt-squad-name">
-                  <span class="tag tag-gold">#${i + 1}</span>
-                  <span>${esc(item.mon.name)}${item.mon.shiny ? "★" : ""}</span>
-                </div>
-                <div style="display:flex;gap:4px;align-items:center;">
-                  <span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>
-                  <span class="tag tag-muted">${item.tasteRec.primary}</span>
-                </div>
-              </div>
-              <div class="opt-squad-reason">${esc(cReason)}</div>
-              <div class="opt-squad-meta">
-                <span>单发 <strong>${item.hit}</strong> (×${item.eff})</span>
-                <span>5层掉血 ${item.loss5Pct}%</span>
-              </div>
-            </div>`;
-            }
-          )
+          .map((item, i) => {
+            const cReason =
+              item.eff >= 2 && item.defMult < 1
+                ? `×${item.eff}克制 + 抗${ftName}系 · 攻守兼备`
+                : item.eff >= 2
+                  ? `×${item.eff}属性克制 · ${item.moveLabel}速清`
+                  : item.defMult < 1
+                    ? `抗${ftName}系低战损 · 稳冲高层`
+                    : `高爆发泛用输出 · ${item.moveLabel}`;
+            return renderRichPokeCard({
+              id: item.mon.id,
+              name: item.mon.name,
+              slotLabel: `#${i + 1}`,
+              slotTone: "is-gold",
+              badgeHtml: `<span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>`,
+              shiny: item.mon.shiny,
+              reason: cReason,
+              metaLeft: `单发 <strong>${item.hit}</strong> (×${item.eff})`,
+              metaRight: `5层掉血 ${item.loss5Pct}%`
+            });
+          })
           .join("");
       }
 
@@ -2195,15 +2344,17 @@
           .map((nm, i) => {
             const id = sp.ids[i];
             const owned = importedSave?.ownedById?.get(id);
-            return `
-            <div class="opt-squad-card">
-              <div class="opt-squad-head">
-                <div class="opt-squad-name"><span class="tag tag-red">#${i + 1}</span><span>${esc(nm)}</span></div>
-                <div style="display:flex;gap:4px;">${owned ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}</span>` : `<span class="tag tag-cobalt">格斗速刷</span>`}<span class="tag tag-muted">${esc(sp.flavors[i] || "辣")}(主攻)</span></div>
-              </div>
-              <div class="opt-squad-reason">×2 格斗克制一般系 · 闪R5 均 ${r5.turns} 回合极速刷胜</div>
-              <div class="opt-squad-meta"><span>闪R2 100% (${r2.turns}回)</span><span>闪R5 100% (${r5.turns}回)</span></div>
-            </div>`;
+            return renderRichPokeCard({
+              id,
+              name: nm,
+              slotLabel: `#${i + 1}`,
+              slotTone: "is-red",
+              badgeHtml: owned ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}</span>` : `<span class="tag tag-cobalt">格斗速刷</span>`,
+              flavorOverride: sp.flavors?.[i] ? `${sp.flavors[i]}（主攻 +20%）` : "",
+              reason: `×2 格斗克制一般系 · 闪R5 均 ${r5.turns} 回合极速刷胜`,
+              metaLeft: `闪R2 100% (${r2.turns}回)`,
+              metaRight: `闪R5 100% (${r5.turns}回)`
+            });
           })
           .join("");
         optTableHeadEl.innerHTML = `<th>练度档位</th><th>100局胜率</th><th>平均回合数</th><th>平均倒下数</th>`;
@@ -2237,15 +2388,15 @@
           .map((nm, i) => {
             const id = best100.ids[i];
             const owned = importedSave?.ownedById?.get(id);
-            return `
-            <div class="opt-squad-card">
-              <div class="opt-squad-head">
-                <div class="opt-squad-name"><span class="tag tag-teal">#${i + 1}</span><span>${esc(nm)}</span></div>
-                ${owned ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}</span>` : `<span class="tag tag-cobalt">0宝石核心</span>`}
-              </div>
-              <div class="opt-squad-reason">${i === 0 ? "格斗主力输出 · 破盾快杀" : "幽灵免疫一般系大招 · 0宝石稳刷阿尔宙斯"}</div>
-              <div class="opt-squad-meta"><span>0 宝石门槛</span><span>100局胜率 ${best100.wr}%</span></div>
-            </div>`;
+            return renderRichPokeCard({
+              id,
+              name: nm,
+              slotLabel: `#${i + 1}`,
+              badgeHtml: owned ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}</span>` : `<span class="tag tag-cobalt">0宝石核心</span>`,
+              reason: i === 0 ? "格斗主力输出 · 破盾快杀" : "幽灵免疫一般系大招 · 0宝石稳刷阿尔宙斯",
+              metaLeft: `0 宝石门槛`,
+              metaRight: `100局胜率 ${best100.wr}%`
+            });
           })
           .join("");
         optTableHeadEl.innerHTML = `<th>帕累托档位</th><th>成本分</th><th>配置摘要</th><th>100局胜率</th><th>均回合</th>`;
@@ -2288,20 +2439,28 @@
             <div class="opt-kpi-val">平日 ${r5.wdStep} 阶 (${r5.wdRb}虹) / 周末 ${r5.weStep} 阶 (${r5.weRb}虹)</div>
           </div>
         </div>`;
+      if (optTestedTiersEl) {
+        optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>测试阶数收益对照（裸 R0 / R2 / R5）</span><span class="tag tag-muted">站位顺序影响吃大招与总伤</span></div><div class="variant-compare-grid">
+          <div class="variant-card"><div class="variant-card-head"><span class="tag tag-cobalt">裸面板 R0</span><strong>平日 ${r0.wdStep}阶 · 周末 ${r0.weStep}阶</strong></div><div class="variant-card-sum">平日 ${r0.wdRb} 彩虹 / 周末 ${r0.weRb} 彩虹</div></div>
+          <div class="variant-card is-rec"><div class="variant-card-head"><span class="tag tag-teal">推荐起步 R2</span><strong>平日 ${r2.wdStep}阶 · 周末 ${r2.weStep}阶</strong></div><div class="variant-card-sum">平日 ${r2.wdRb} 彩虹 / 周末 ${r2.weRb} 彩虹</div></div>
+          <div class="variant-card"><div class="variant-card-head"><span class="tag tag-gold">满配毕业 R5</span><strong>平日 ${r5.wdStep}阶 · 周末 ${r5.weStep}阶</strong></div><div class="variant-card-sum">平日 ${r5.wdRb} 彩虹 / 周末 ${r5.weRb} 彩虹</div></div>
+        </div></div>`;
+      }
       optBestTeamEl.innerHTML = teamObj.names
         .map((nm, i) => {
           const id = teamObj.ids[i];
           const flv = teamObj.flavors?.[i] || "";
           const owned = importedSave?.ownedById?.get(id);
-          return `
-          <div class="opt-squad-card">
-            <div class="opt-squad-head">
-              <div class="opt-squad-name"><span class="tag tag-cobalt">站位 #${i + 1}</span><span>${esc(nm)}</span></div>
-              <div style="display:flex;gap:4px;">${owned ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}</span>` : ""}<span class="tag tag-muted">${esc(flv ? `${flv}(主攻)` : "主攻口味")}</span></div>
-            </div>
-            <div class="opt-squad-reason">有序站位第 ${i + 1} 席 · 不吃速度纯拼主攻与耐久</div>
-            <div class="opt-squad-meta"><span>R2 平日 ${r2.wdStep}阶</span><span>周末 ${r2.weRb} 彩虹</span></div>
-          </div>`;
+          return renderRichPokeCard({
+            id,
+            name: nm,
+            slotLabel: `#${i + 1}`,
+            badgeHtml: owned ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}</span>` : `<span class="tag tag-cobalt">站位 ${i + 1}</span>`,
+            flavorOverride: flv ? `${flv}（主攻 +20%）` : "",
+            reason: `有序站位第 ${i + 1} 席 · 不吃速度纯拼主攻与耐久`,
+            metaLeft: `R2 平日 ${r2.wdStep}阶`,
+            metaRight: `周末 ${r2.weRb} 彩虹`
+          });
         })
         .join("");
       optTableHeadEl.innerHTML = `<th>练度档位</th><th>平日均阶数</th><th>平日彩虹数</th><th>周末均阶数</th><th>周末彩虹数</th>`;
@@ -2312,6 +2471,12 @@
   }
 
   document.addEventListener("click", (e) => {
+    const tierBtn = e.target.closest("[data-tier-step]");
+    if (tierBtn && optBossTierEl) {
+      optBossTierEl.value = tierBtn.dataset.tierStep;
+      renderOptimizer();
+      return;
+    }
     const btn = e.target.closest("[data-candy-jump]");
     if (!btn) return;
     activeOptMode = "candy";
@@ -3186,15 +3351,16 @@
     ttGridEl.innerHTML = list
       .map((m, i) => {
         const own = importedSave?.ownedById?.get(m.id);
-        return `
-        <div class="opt-squad-card">
-          <div class="opt-squad-head">
-            <div class="opt-squad-name"><span class="tag ${i === 0 ? "tag-gold" : "tag-cobalt"}">#${i + 1}</span><span>${esc(m.name)}</span></div>
-            <div style="display:flex;gap:4px;">${own ? `<span class="tag tag-teal">已有 Lv.${own.maxLevel}</span>` : ""}<span class="tag ${m.leg ? "tag-red" : "tag-muted"}">${m.leg ? "传说" : "常规/平民"}</span></div>
-          </div>
-          <div class="opt-squad-reason">场均输出 DPR ${m.dpr} · 均存活 ${m.surv} 回合</div>
-          <div class="opt-squad-meta"><span>裸 R0 综合战力 <strong>${m.power.toLocaleString("zh-CN")}</strong></span><span>${typeNameMap[activeTypeTier] || activeTypeTier}系 Top ${i + 1}</span></div>
-        </div>`;
+        return renderRichPokeCard({
+          id: m.id,
+          name: m.name,
+          slotLabel: `#${i + 1}`,
+          slotTone: i === 0 ? "is-gold" : "",
+          badgeHtml: `${own ? `<span class="tag tag-teal">已有 Lv.${own.maxLevel}</span>` : ""}<span class="tag ${m.leg ? "tag-red" : "tag-muted"}">${m.leg ? "传说" : "常规/平民"}</span>`,
+          reason: `场均输出 DPR ${m.dpr} · 均存活 ${m.surv} 回合`,
+          metaLeft: `裸 R0 综合战力 <strong>${m.power.toLocaleString("zh-CN")}</strong>`,
+          metaRight: `${typeNameMap[activeTypeTier] || activeTypeTier}系 Top ${i + 1}`
+        });
       })
       .join("");
   }
@@ -3207,6 +3373,56 @@
     });
   }
   renderTypeTiers();
+
+  let activeTastePool = "legend";
+  function renderTastePrioritySection() {
+    const sec = document.getElementById("gems-taste-section");
+    const TP = window.POKECATCH_EDISON_EXTRA?.tastePriority;
+    if (!sec || !TP) return;
+    const list = activeTastePool === "legend" ? TP.legendTop : TP.nonLegendTop;
+    const flavorGuide = [
+      ["🔴 辣（红方块）", "物攻 +20%", "物理输出手首选，红蓝方块互不抢库存"],
+      ["🔵 涩（蓝方块）", "特攻 +20%", "特殊输出手首选，与红方块独立消耗"],
+      ["🩷 甜（粉方块）", "速度 +20%", "先手抢回合备选，方块首领完全不吃速度"],
+      ["🟢 苦（绿方块）", "特防 +20%", "特耐前排/长线续航备选"],
+      ["🟡 酸（黄方块）", "物防 +20%", "物耐前排/反伤坦位备选"]
+    ];
+    sec.innerHTML = `
+      <div class="subhead" style="margin-top:0;">口味与能量方块养成优先榜（主口味 + 避坑口味 + 喂满建议）</div>
+      <p class="region-summary" style="margin-bottom:12px;">${esc(TP.stepsNote || "用彩虹方块洗出「喜欢主攻 +10% / 嫌弃废攻 -20%」即得起步收益，再喂单色方块补满 16 颗（+20%）；红（辣·物攻）与蓝（涩·特攻）互不抢库存。")}</p>
+      <div class="flavor-guide-grid">
+        ${flavorGuide.map(([t, b, d]) => `<div class="flavor-guide-card"><strong>${t}</strong><span style="color:var(--accent-ink);font-weight:700;">${b}</span><span>${d}</span></div>`).join("")}
+      </div>
+      <div class="tabs" id="taste-pool-tabs" role="tablist" aria-label="口味优先池">
+        <button type="button" class="tab-btn ${activeTastePool === "legend" ? "is-active" : ""}" data-taste-pool="legend">传说口味优先 Top 15</button>
+        <button type="button" class="tab-btn ${activeTastePool === "nonleg" ? "is-active" : ""}" data-taste-pool="nonleg">非传说口味优先 Top 20</button>
+      </div>
+      <div class="opt-squad-grid">
+        ${list
+          .map((item) => {
+            const own = importedSave?.ownedById?.get(item.id);
+            return renderRichPokeCard({
+              id: item.id,
+              name: item.name,
+              slotLabel: `#${item.rank}`,
+              slotTone: item.tier === "S" ? "is-gold" : "",
+              badgeHtml: `<span class="tag ${item.tier === "S" ? "tag-gold" : "tag-cobalt"}">${esc(item.tier)} 级 · ${item.score}分</span>${own ? `<span class="tag tag-teal">已有 Lv.${own.maxLevel}</span>` : ""}`,
+              flavorOverride: item.main,
+              reason: (item.scenes || []).join(" · "),
+              metaLeft: `<strong>${esc(item.target)}</strong>`,
+              metaRight: esc(item.role)
+            });
+          })
+          .join("")}
+      </div>`;
+  }
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-taste-pool]");
+    if (!btn) return;
+    activeTastePool = btn.dataset.tastePool;
+    renderTastePrioritySection();
+  });
+  renderTastePrioritySection();
 
   // Restore cached save & initial route
   try {
