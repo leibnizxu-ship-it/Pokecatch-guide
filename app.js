@@ -57,6 +57,10 @@
     elite: ["optimizer"],
     "elite-teams": ["optimizer"],
     secrets: ["guides", "secrets"],
+    snowball: ["guides", "snowball"],
+    growth: ["guides", "growth"],
+    "world-boss": ["optimizer"],
+    "bloc-boss": ["optimizer"],
     calc: ["calc"],
     "type-chart": ["calc"],
     "stats-mechanics": ["calc"],
@@ -995,10 +999,25 @@
 
   function populateOptTargets() {
     if (optBossTierEl) optBossTierEl.hidden = activeOptMode !== "boss";
+    const EXTRA = window.POKECATCH_EDISON_EXTRA || null;
     if (activeOptMode === "boss") {
       optTargetEl.innerHTML = renderBossOptGroups("id");
     } else if (activeOptMode === "cave") {
       optTargetEl.innerHTML = caveThemeTargets.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
+    } else if (activeOptMode === "world") {
+      optTargetEl.innerHTML = [
+        `<option value="shield_r0">护盾破盾 · 18人3队（裸 R0）</option>`,
+        `<option value="shield_r1">护盾破盾 · 18人3队（闪·R1 · 重平衡+3,334）</option>`,
+        `<option value="shield_r2" selected>护盾破盾 · 18人3队（闪·R2）</option>`,
+        `<option value="shield_r5">护盾破盾 · 18人3队（闪·R5 终局）</option>`,
+        `<option value="capture_speed">捕获战 · 全格斗速刷 6人队（闪R5 均4.1回）</option>`,
+        `<option value="capture_budget">捕获战 · 0宝石幽灵低保前沿（成本5,496即100%）</option>`
+      ].join("");
+    } else if (activeOptMode === "bloc") {
+      const bosses = EXTRA?.blocBoss?.bosses || [];
+      optTargetEl.innerHTML =
+        `<option value="universal">通用 10 人懒人队（全 16 首领通用）</option>` +
+        bosses.map((b) => `<option value="${b.id}">${esc(b.name)} (${b.types.join("/")}${b.aoe ? " · AOE" : ""})</option>`).join("");
     } else {
       optTargetEl.innerHTML = data.types
         .map((t) => `<option value="${t.id}">糖果塔 · ${t.name}系 (${t.id})</option>`)
@@ -1912,7 +1931,7 @@
           </tr>`
         )
         .join("");
-    } else {
+    } else if (activeOptMode === "candy") {
       if (optEliteRefEl) optEliteRefEl.innerHTML = "";
       // Candy Factory (糖果塔): v0.5.191 Doc 05 解析评分 + 30% 补盲招式修正（避免一般系误选6幽灵）
       const EDISON_CF = window.POKECATCH_EDISON_DATA?.candy || null;
@@ -2071,6 +2090,222 @@
           </tr>`
         )
         .join("");
+    }
+
+    // Extra Mode: World Boss (Arceus Shield 18-mon 3x6 & Capture Speed/Budget)
+    if (activeOptMode === "world") {
+      const WB = window.POKECATCH_EDISON_EXTRA?.worldBoss;
+      if (!WB) return;
+      const modeKey = optTargetEl.value || "shield_r2";
+      const poolKey = poolMode === "nonleg" ? "nonLegend" : "legend";
+      if (modeKey.startsWith("shield_")) {
+        const tierKey = modeKey.replace("shield_", "");
+        const sh = WB.shield?.[poolKey]?.[tierKey];
+        if (!sh) return;
+        const tierNameMap = { r0: "裸 R0", r1: "闪·R1", r2: "闪·R2", r5: "闪·R5" };
+        optSummaryEl.innerHTML = `
+          <div class="opt-kpi-row">
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">世界首领 · 阿尔宙斯护盾</div>
+              <div class="opt-kpi-val">18 人 3 队破盾 <span class="tag tag-cobalt">${tierNameMap[tierKey] || tierKey}</span></div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">每周五 18:00(巴黎) · 3 天护盾 + 24h 捕获</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">每日 3 队总破盾期望</div>
+              <div class="opt-kpi-val"><span class="tag tag-teal">${sh.dmg.toLocaleString("zh-CN")} 伤</span></div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${sh.gain > 0 ? `精确分支定界重平衡 +${sh.gain.toLocaleString("zh-CN")}` : "2^18 位压缩精确分支定界"}</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">单队拐点机制</div>
+              <div class="opt-kpi-val" style="font-size:0.86rem;">P_cap ≈ 2311.11 (上限 80s)</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">18 只个体互不重复 · 传说锁非闪</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">当前候选池</div>
+              <div class="opt-kpi-val" style="font-size:0.86rem;">${poolKey === "nonLegend" ? "纯非传说池" : "全图鉴含传说池"}</div>
+            </div>
+          </div>`;
+        optBestTeamEl.innerHTML = sh.teams
+          .map(
+            (t) => `
+            <div class="opt-squad-card">
+              <div class="opt-squad-head">
+                <div class="opt-squad-name">
+                  <span class="tag tag-red">第 ${t.no} 队</span>
+                  <span>战力 ${t.power.toLocaleString("zh-CN")} · ${t.sec}s</span>
+                </div>
+                <span class="tag tag-gold">${t.dmg.toLocaleString("zh-CN")} 伤</span>
+              </div>
+              <div class="opt-squad-reason" style="white-space:normal;line-height:1.5;">${t.names
+                .map((nm, idx) => {
+                  const id = t.ids[idx];
+                  const owned = importedSave?.ownedById?.get(id);
+                  return owned ? `<strong>${esc(nm)}</strong>(Lv.${owned.maxLevel})` : esc(nm);
+                })
+                .join(" / ")}</div>
+              <div class="opt-squad-meta">
+                <span>6 人满编不重复</span>
+                <span>期望 ${t.dmg.toLocaleString("zh-CN")}</span>
+              </div>
+            </div>`
+          )
+          .join("");
+        optTableHeadEl.innerHTML = `<th>队次</th><th>6 人成员（同步存档自动标出已有）</th><th>队伍战力</th><th>持续时长</th><th>单队破盾期望</th>`;
+        optTableBodyEl.innerHTML = sh.teams
+          .map(
+            (t) => `<tr>
+              <td class="boss-id">第 ${t.no} 队</td>
+              <td class="dex-wrap-cell">${t.names.map((nm, i) => `<span class="tag ${importedSave?.ownedById?.get(t.ids[i]) ? "tag-teal" : "tag-muted"}" style="margin:2px 4px 2px 0;">${esc(nm)}</span>`).join("")}</td>
+              <td><strong>${t.power.toLocaleString("zh-CN")}</strong></td>
+              <td>${t.sec} 秒</td>
+              <td><span class="tag tag-gold">${t.dmg.toLocaleString("zh-CN")}</span></td>
+            </tr>`
+          )
+          .join("");
+      } else if (modeKey === "capture_speed") {
+        const sp = WB.speed?.[poolKey] || WB.speed?.legend;
+        if (!sp) return;
+        const r0 = sp.tiers.r0 || {};
+        const t20 = sp.tiers.t20 || {};
+        const r2 = sp.tiers.r2 || {};
+        const r5 = sp.tiers.r5 || {};
+        optSummaryEl.innerHTML = `
+          <div class="opt-kpi-row">
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">阿尔宙斯捕获战 · 全格斗速刷</div>
+              <div class="opt-kpi-val">15,356 HP <span class="tag tag-muted">单胜捕获率 1%</span></div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">期望 100 胜（P50: 69胜 / P90: 230胜）</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">闪·R2 / 闪·R5 速刷效率</div>
+              <div class="opt-kpi-val"><span class="tag tag-teal">闪R2 ${r2.wr}% (${r2.turns}回) · 闪R5 ${r5.wr}% (${r5.turns}回)</span></div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">低练度过渡表现</div>
+              <div class="opt-kpi-val" style="font-size:0.86rem;">裸R0 ${r0.wr}% (${r0.turns}回) · 满味 ${t20.wr}% (${t20.turns}回)</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">全三池一致阵容</div>
+              <div class="opt-kpi-val" style="font-size:0.86rem;">纯非传说 · 神奥即可集齐</div>
+            </div>
+          </div>`;
+        optBestTeamEl.innerHTML = sp.names
+          .map((nm, i) => {
+            const id = sp.ids[i];
+            const owned = importedSave?.ownedById?.get(id);
+            return `
+            <div class="opt-squad-card">
+              <div class="opt-squad-head">
+                <div class="opt-squad-name"><span class="tag tag-red">#${i + 1}</span><span>${esc(nm)}</span></div>
+                <div style="display:flex;gap:4px;">${owned ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}</span>` : `<span class="tag tag-cobalt">格斗速刷</span>`}<span class="tag tag-muted">${esc(sp.flavors[i] || "辣")}(主攻)</span></div>
+              </div>
+              <div class="opt-squad-reason">×2 格斗克制一般系 · 闪R5 均 ${r5.turns} 回合极速刷胜</div>
+              <div class="opt-squad-meta"><span>闪R2 100% (${r2.turns}回)</span><span>闪R5 100% (${r5.turns}回)</span></div>
+            </div>`;
+          })
+          .join("");
+        optTableHeadEl.innerHTML = `<th>练度档位</th><th>100局胜率</th><th>平均回合数</th><th>平均倒下数</th>`;
+        optTableBodyEl.innerHTML = [
+          ["裸面板 R0", r0], ["单味 +20%", t20], ["闪·R2 + 满味", r2], ["闪·R5 + 满味", r5]
+        ].map(([lbl, st]) => `<tr><td class="boss-name">${lbl}</td><td><span class="tag ${(st.wr || 0) >= 85 ? "tag-teal" : "tag-gold"}">${st.wr ?? 0}%</span></td><td>${st.turns ?? "-"} 回合</td><td>${st.ko ?? "-"} 只</td></tr>`).join("");
+      } else {
+        const fr = WB.frontier?.legend || [];
+        const best100 = fr.find((x) => x.wr >= 100) || fr[fr.length - 1];
+        const raw0 = fr[0];
+        optSummaryEl.innerHTML = `
+          <div class="opt-kpi-row">
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">阿尔宙斯捕获战 · 0 宝石低保前沿</div>
+              <div class="opt-kpi-val">幽灵免疫一般系 <span class="tag tag-teal">0 宝石 100%</span></div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">裸 R0 起步 / 100% 稳刷门槛</div>
+              <div class="opt-kpi-val"><span class="tag tag-teal">裸R0 ${raw0?.wr || 51}% → 成本 ${(best100?.cost || 5496).toLocaleString("zh-CN")} 达 ${best100?.wr || 100}%</span></div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">100% 稳刷配置摘要</div>
+              <div class="opt-kpi-val" style="font-size:0.84rem;">${esc(best100?.summary || "0宝石·4闪·6满味")}</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">平均耗时</div>
+              <div class="opt-kpi-val">均 ${best100?.turns || "-"} 回合 · 均倒 ${best100?.ko || 0} 只</div>
+            </div>
+          </div>`;
+        optBestTeamEl.innerHTML = (best100?.names || [])
+          .map((nm, i) => {
+            const id = best100.ids[i];
+            const owned = importedSave?.ownedById?.get(id);
+            return `
+            <div class="opt-squad-card">
+              <div class="opt-squad-head">
+                <div class="opt-squad-name"><span class="tag tag-teal">#${i + 1}</span><span>${esc(nm)}</span></div>
+                ${owned ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}</span>` : `<span class="tag tag-cobalt">0宝石核心</span>`}
+              </div>
+              <div class="opt-squad-reason">${i === 0 ? "格斗主力输出 · 破盾快杀" : "幽灵免疫一般系大招 · 0宝石稳刷阿尔宙斯"}</div>
+              <div class="opt-squad-meta"><span>0 宝石门槛</span><span>100局胜率 ${best100.wr}%</span></div>
+            </div>`;
+          })
+          .join("");
+        optTableHeadEl.innerHTML = `<th>帕累托档位</th><th>成本分</th><th>配置摘要</th><th>100局胜率</th><th>均回合</th>`;
+        optTableBodyEl.innerHTML = fr
+          .map((x, i) => `<tr><td class="boss-id">#${i + 1}</td><td><strong>${x.cost.toLocaleString("zh-CN")}</strong></td><td class="dex-wrap-cell">${esc(x.summary)}</td><td><span class="tag ${x.wr >= 95 ? "tag-teal" : "tag-gold"}">${x.wr}%</span></td><td>${x.turns} 回</td></tr>`)
+          .join("");
+      }
+    } else if (activeOptMode === "bloc") {
+      const BB = window.POKECATCH_EDISON_EXTRA?.blocBoss;
+      if (!BB) return;
+      const targetVal = optTargetEl.value || "universal";
+      const isNonLeg = poolMode === "nonleg";
+      const bossObj = targetVal === "universal" ? null : BB.bosses.find((b) => String(b.id) === String(targetVal));
+      const teamObj = bossObj
+        ? (isNonLeg ? bossObj.nonLegend : bossObj.legend)
+        : (isNonLeg ? BB.universal.nonLegend : BB.universal.legend);
+      if (!teamObj) return;
+      const r0 = teamObj.r0 || {};
+      const r2 = teamObj.r2 || {};
+      const r5 = teamObj.r5 || {};
+      optSummaryEl.innerHTML = `
+        <div class="opt-kpi-row">
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">宝可方块首领 · 10 人编队</div>
+            <div class="opt-kpi-val">${esc(bossObj ? bossObj.name : "全 16 首领通用懒人队")} ${bossObj?.aoe ? `<span class="tag tag-red">带AOE</span>` : `<span class="tag tag-muted">单体</span>`}</div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">150秒 · 固定 1.1s 普攻 / 12s 大招 · <strong>完全不吃速度</strong></div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">R2 平日实测（上限 13 阶 / 3 彩虹）</div>
+            <div class="opt-kpi-val"><span class="tag tag-teal">${r2.wdStep} 阶 · ${r2.wdRb} 彩虹</span></div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">裸 R0 平日：${r0.wdStep} 阶 (${r0.wdRb} 彩虹)</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">R2 周末实测（上限 17 阶 / 5 彩虹）</div>
+            <div class="opt-kpi-val"><span class="tag tag-gold">${r2.weStep} 阶 · ${r2.weRb} 彩虹</span></div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">裸 R0 周末：${r0.weStep} 阶 (${r0.weRb} 彩虹)</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">R5 满配实测</div>
+            <div class="opt-kpi-val">平日 ${r5.wdStep} 阶 (${r5.wdRb}虹) / 周末 ${r5.weStep} 阶 (${r5.weRb}虹)</div>
+          </div>
+        </div>`;
+      optBestTeamEl.innerHTML = teamObj.names
+        .map((nm, i) => {
+          const id = teamObj.ids[i];
+          const flv = teamObj.flavors?.[i] || "";
+          const owned = importedSave?.ownedById?.get(id);
+          return `
+          <div class="opt-squad-card">
+            <div class="opt-squad-head">
+              <div class="opt-squad-name"><span class="tag tag-cobalt">站位 #${i + 1}</span><span>${esc(nm)}</span></div>
+              <div style="display:flex;gap:4px;">${owned ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}</span>` : ""}<span class="tag tag-muted">${esc(flv ? `${flv}(主攻)` : "主攻口味")}</span></div>
+            </div>
+            <div class="opt-squad-reason">有序站位第 ${i + 1} 席 · 不吃速度纯拼主攻与耐久</div>
+            <div class="opt-squad-meta"><span>R2 平日 ${r2.wdStep}阶</span><span>周末 ${r2.weRb} 彩虹</span></div>
+          </div>`;
+        })
+        .join("");
+      optTableHeadEl.innerHTML = `<th>练度档位</th><th>平日均阶数</th><th>平日彩虹数</th><th>周末均阶数</th><th>周末彩虹数</th>`;
+      optTableBodyEl.innerHTML = [
+        ["裸面板 R0", r0], ["专属 R2（推荐起步）", r2], ["满配 R5", r5]
+      ].map(([lbl, st]) => `<tr><td class="boss-name">${lbl}</td><td><strong>${st.wdStep ?? "-"} 阶</strong></td><td>${st.wdRb ?? "-"} / 3</td><td><strong>${st.weStep ?? "-"} 阶</strong></td><td><span class="tag tag-gold">${st.weRb ?? "-"} / 5</span></td></tr>`).join("");
     }
   }
 
@@ -2737,120 +2972,128 @@
   renderSecrets();
 
   // =========================================================
-  // 14. 53-Boss Elite I–V Unified Roster (derived from Edison)
+  // 14. Snowball Route (11 Waves -> 53+7 Legendaries) & 12-Week Growth Gates
   // =========================================================
-  const eliteSearchEl = document.getElementById("elite-search");
-  const eliteRegionEl = document.getElementById("elite-region-filter");
-  const eliteTierSelEl = document.getElementById("elite-tier-select");
-  const eliteCountEl = document.getElementById("elite-count");
-  const eliteListEl = document.getElementById("elite-teams-list");
+  const sbPlanTabsEl = document.getElementById("snowball-plan-tabs");
+  const sbWaveFilterEl = document.getElementById("snowball-wave-filter");
+  const sbSummaryEl = document.getElementById("snowball-summary");
+  const sbTableBodyEl = document.getElementById("snowball-table-body");
+  let activeSbPlan = "planA";
 
-  function renderEliteTeams() {
-    if (!eliteListEl || !eliteTeamsData.length) return;
-    const q = (eliteSearchEl?.value || "").trim().toLowerCase();
-    const regFilter = eliteRegionEl?.value || "all";
-    const tIdx = Math.min(4, Math.max(0, Number(eliteTierSelEl?.value ?? 1)));
-    const tierRoman = ["I", "II", "III", "IV", "V"];
-    let totalMatched = 0;
-
-    const sectionsHtml = eliteTeamsData
-      .filter((reg) => regFilter === "all" || reg.region === regFilter)
-      .map((reg) => {
-        const matched = reg.bosses.filter((b) => {
-          if (!q) return true;
-          if (b.name.toLowerCase().includes(q) || b.en.toLowerCase().includes(q)) return true;
-          return b.slots.some((row) => row.some((mon) => mon.toLowerCase().includes(q)));
-        });
-        if (!matched.length) return "";
-        totalMatched += matched.length;
-        const cards = matched
-          .map((b) => {
-            const baseId = b.id > 1000 ? Math.floor(b.id / 100) : b.id;
-            const caughtBadge = importedSave
-              ? importedSave.dexOwnedSet.has(baseId)
-                ? `<span class="tag tag-teal">已捕获</span>`
-                : `<span class="tag tag-muted">未捕获</span>`
-              : "";
-            const hasOptProfile = data.bossProfiles.some((p) => p.id === b.id || p.id === baseId);
-            const jumpId = data.bossProfiles.some((p) => p.id === b.id) ? b.id : baseId;
-            const jumpBtn = hasOptProfile
-              ? `<button type="button" class="btn-secondary" data-opt-boss-jump="${jumpId}" style="padding:3px 9px;font-size:0.75rem;">公式细算</button>`
-              : "";
-
-            const refBadges = b.refWin
-              .map((v, i) => `<span class="tag ${i === tIdx ? "tag-cobalt" : v >= 85 ? "tag-teal" : v >= 20 ? "tag-gold" : "tag-muted"}">${tierRoman[i]} ${v}%</span>`)
-              .join(" ");
-            const simBadges = b.simWin
-              .map((v, i) => `<span class="tag ${i === tIdx ? "tag-cobalt" : v >= 85 ? "tag-teal" : v >= 20 ? "tag-gold" : "tag-muted"}">${tierRoman[i]} ${v}% (${b.simTurns[i]}回)</span>`)
-              .join(" ");
-
-            const slotStats = b.tierStats?.[tIdx] || [];
-            const rowsHtml = b.slots
-              .map((row, idx) => {
-                const st = slotStats[idx] || [0, 0, 0, 0, 0];
-                const mId = b.slotIds?.[idx];
-                const ownInfo = importedSave && mId ? importedSave.ownedById.get(mId) : null;
-                const ownBadge = ownInfo ? `<span class="tag tag-teal">Lv.${ownInfo.maxLevel}${ownInfo.hasShiny ? "★" : ""}</span>` : "";
-                const sCls = st[3] >= 75 ? "tag-teal" : st[3] >= 35 ? "tag-gold" : "tag-red";
-                return `
-                <tr>
-                  <td style="width:38px;color:var(--ink-soft);font-weight:600;">#${idx + 1}</td>
-                  <td class="boss-name"><strong>${esc(row[0])}</strong> ${ownBadge}${idx === 0 ? ` <span class="tag tag-cobalt" style="font-size:0.7rem;">限1传说位</span>` : ""}</td>
-                  <td class="dex-wrap-cell">${row
-                    .slice(1)
-                    .map((alt) => `<span class="tag tag-muted" style="margin:2px 4px 2px 0;">${esc(alt)}</span>`)
-                    .join("")}</td>
-                  <td><span class="tag tag-cobalt">${esc(b.slotTastes?.[idx] || "—")}</span></td>
-                  <td><strong>${st[0]}</strong></td>
-                  <td><span class="tag ${sCls}">存活${st[3]}% (-${st[2]})</span><div style="font-size:0.72rem;color:var(--ink-soft);margin-top:2px;">均站场 ${st[4]} 回合</div></td>
-                  <td><span class="tag tag-gold">${st[1].toLocaleString("zh-CN")}</span></td>
-                </tr>`;
-              })
-              .join("");
-
-            return `
-              <article class="panel" style="margin:0;padding:14px 16px;">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <strong style="font-size:1rem;">${esc(b.name)}</strong>
-                    <span style="font-size:0.8rem;color:var(--ink-soft);">${esc(b.en)}</span>
-                    ${caughtBadge}
-                    <span class="tag tag-muted">当前：精英 ${tierRoman[tIdx]} · 均 ${b.simTurns[tIdx]} 回合</span>
-                  </div>
-                  ${jumpBtn}
-                </div>
-                <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:10px;font-size:0.78rem;">
-                  <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;"><span style="color:var(--ink-soft);min-width:66px;">原表胜率：</span>${refBadges}</div>
-                  <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;"><span style="color:var(--ink-soft);min-width:66px;">逐回合复测：</span>${simBadges}</div>
-                </div>
-                <div class="table-wrap">
-                  <table class="data-table">
-                    <thead><tr><th>位次</th><th>核心宝可梦</th><th>替补（OR）</th><th>推荐口味</th><th>单发期望</th><th>精英 ${tierRoman[tIdx]} 承伤 / 存活</th><th>场均实战输出</th></tr></thead>
-                    <tbody>${rowsHtml}</tbody>
-                  </table>
-                </div>
-              </article>
-            `;
-          })
-          .join("");
-        return `
-          <div>
-            <div class="subhead" style="margin:8px 0 10px;">${esc(reg.region)} · ${esc(reg.en)}（${matched.length} 个 Boss）</div>
-            <div style="display:grid;gap:12px;">${cards}</div>
-          </div>
-        `;
+  function renderSnowball() {
+    const SB = window.POKECATCH_EDISON_EXTRA?.snowball?.[activeSbPlan];
+    if (!SB || !sbTableBodyEl) return;
+    if (sbWaveFilterEl && sbWaveFilterEl.options.length <= 1) {
+      const waves = [...new Set(SB.main.map((s) => s.wave))].sort((a, b) => a - b);
+      sbWaveFilterEl.innerHTML =
+        `<option value="all">全部 11 波 (53 只) + 7 特殊形态</option>` +
+        waves.map((w) => `<option value="w${w}">第 ${w} 波</option>`).join("") +
+        `<option value="special">7 只特殊形态终验</option>`;
+    }
+    const wf = sbWaveFilterEl?.value || "all";
+    const startersHtml = SB.starters
+      .map((s) => {
+        const own = importedSave?.ownedById?.get(s.id);
+        return `<span class="tag ${own ? "tag-teal" : "tag-gold"}" style="margin-right:4px;">${esc(s.name)}${own ? ` Lv.${own.maxLevel}` : ""}</span>`;
       })
-      .filter(Boolean)
       .join("");
-
-    if (eliteCountEl) eliteCountEl.textContent = `${totalMatched} 个 Boss`;
-    eliteListEl.innerHTML = sectionsHtml || `<div class="empty-state">未匹配到相关神兽或阵容宝可梦</div>`;
+    if (sbSummaryEl) {
+      sbSummaryEl.innerHTML = `<div class="region-summary"><strong>${esc(SB.label)}</strong> · 仅需 4 只裸 R0 起步：${startersHtml} · 主线最低单步胜率 <strong>${SB.minWr}%</strong>，7 特殊形态全 <strong>100%</strong>。</div>`;
+    }
+    const rows = [];
+    if (wf === "all" || wf.startsWith("w")) {
+      const targetWave = wf.startsWith("w") ? Number(wf.slice(1)) : null;
+      for (const s of SB.main) {
+        if (targetWave && s.wave !== targetWave) continue;
+        rows.push({ badge: `第 ${s.wave} 波`, ...s });
+      }
+    }
+    if (wf === "all" || wf === "special") {
+      for (const s of SB.special) {
+        rows.push({ badge: "特殊形态", ...s });
+      }
+    }
+    sbTableBodyEl.innerHTML = rows
+      .map((r) => {
+        const caught = importedSave?.dexOwnedSet?.has(baseSpeciesId(r.id));
+        const statusBadge = importedSave
+          ? `<span class="tag ${caught ? "tag-teal" : "tag-red"}">${caught ? "已捕获" : "待收服"}</span>`
+          : `<span class="tag tag-muted">裸R0</span>`;
+        const teamHtml = r.names
+          .map((nm, i) => `<span class="tag ${importedSave?.ownedById?.get(r.ids[i]) ? "tag-teal" : "tag-muted"}" style="margin:1px 3px 1px 0;">${esc(nm)}</span>`)
+          .join("");
+        return `<tr>
+          <td><span class="tag ${r.badge === "特殊形态" ? "tag-gold" : "tag-cobalt"}">${r.badge}</span></td>
+          <td class="boss-name"><strong>${esc(r.name)}</strong></td>
+          <td>${statusBadge}</td>
+          <td class="dex-wrap-cell">${teamHtml}</td>
+          <td><span class="tag ${r.wr >= 90 ? "tag-teal" : "tag-gold"}">${r.wr}%</span> <span style="font-size:0.76rem;color:var(--ink-soft);">均 ${r.turns} 回</span></td>
+        </tr>`;
+      })
+      .join("");
   }
 
-  if (eliteSearchEl) eliteSearchEl.addEventListener("input", renderEliteTeams);
-  if (eliteRegionEl) eliteRegionEl.addEventListener("change", renderEliteTeams);
-  if (eliteTierSelEl) eliteTierSelEl.addEventListener("change", renderEliteTeams);
-  renderEliteTeams();
+  if (sbPlanTabsEl) {
+    sbPlanTabsEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-sb-plan]");
+      if (!btn) return;
+      activeSbPlan = btn.dataset.sbPlan;
+      for (const b of sbPlanTabsEl.querySelectorAll("[data-sb-plan]")) {
+        b.classList.toggle("is-active", b.dataset.sbPlan === activeSbPlan);
+      }
+      renderSnowball();
+    });
+  }
+  if (sbWaveFilterEl) sbWaveFilterEl.addEventListener("change", renderSnowball);
+  renderSnowball();
+
+  function renderGrowthRoute() {
+    const kpiWrap = document.getElementById("growth-kpi-wrap");
+    const gatesBody = document.getElementById("growth-gates-body");
+    const gates = window.POKECATCH_EDISON_EXTRA?.growthGates || [];
+    if (kpiWrap) {
+      kpiWrap.innerHTML = `
+        <div class="opt-kpi-row">
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">12 周地下真实日碎片</div>
+            <div class="opt-kpi-val"><span class="tag tag-teal">205 → 879.5 (4.29×)</span></div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">最高 452 层 · 总耗 596 宝石 · 沉没仅 33 颗</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">宝可方块首领稳 R5</div>
+            <div class="opt-kpi-val"><span class="tag tag-gold">5/16 → 16/16 全稳</span></div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">第 8 周（第 53.1 天）达成全满彩虹</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">糖果工厂日均经验</div>
+            <div class="opt-kpi-val"><strong>8,926 万</strong> / 日</div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">F50 拿满 25 神奇糖 · 整十层双倍特大糖</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">对战塔 12 周跃迁</div>
+            <div class="opt-kpi-val">86.7 层 → <strong>170.3 层</strong></div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">BP 收益 1,133 → 3,797 · 5 轨道库存零泄漏</div>
+          </div>
+        </div>`;
+    }
+    if (gatesBody && gates.length) {
+      gatesBody.innerHTML = gates
+        .map((g, idx) => {
+          const teamHtml = g.names
+            .map((nm, i) => `<span class="tag ${importedSave?.ownedById?.get(g.ids[i]) ? "tag-teal" : "tag-muted"}" style="margin:1px 3px 1px 0;">${esc(nm)}</span>`)
+            .join("");
+          return `<tr>
+            <td class="boss-name"><span class="tag tag-cobalt">#${idx + 1}</span> <strong>${esc(g.name)}</strong></td>
+            <td>${esc(g.foe)}</td>
+            <td><span class="tag ${g.wr >= 80 ? "tag-teal" : g.wr >= 20 ? "tag-gold" : "tag-red"}">${g.wr}% (${g.wins}/${g.trials})</span></td>
+            <td class="dex-wrap-cell" style="font-size:0.8rem;">${esc(g.summary || "裸面板 R0")}</td>
+            <td class="dex-wrap-cell">${teamHtml}</td>
+          </tr>`;
+        })
+        .join("");
+    }
+  }
+  renderGrowthRoute();
 
   // Restore cached save & initial route
   try {

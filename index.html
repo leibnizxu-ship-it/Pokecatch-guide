@@ -156,6 +156,8 @@
                 <button type="button" class="tab-btn is-active" data-opt-mode="boss">神兽挑战 · 6 人队</button>
                 <button type="button" class="tab-btn" data-opt-mode="cave">地下洞窟 · 3 人队</button>
                 <button type="button" class="tab-btn" data-opt-mode="candy">糖果塔 · 6 人队</button>
+                <button type="button" class="tab-btn" data-opt-mode="world">世界首领 · 阿尔宙斯</button>
+                <button type="button" class="tab-btn" data-opt-mode="bloc">方块首领 · 10 人队</button>
               </div>
               <div class="opt-filter-strip">
                 <select id="opt-target" class="select-input" aria-label="选择目标神兽或洞窟主题"></select>
@@ -231,13 +233,15 @@
              ========================================================= -->
         <section id="view-guides" class="workspace-view" data-view="guides" hidden>
           <div class="view-header">
-            <p class="view-kicker">Guides, Secrets &amp; Systems</p>
-            <h2>攻略与解密（主线速推 · 神兽解密 · 全系统百科）</h2>
-            <p class="view-note">精英 I–V 神兽配队已整合至「公式配队 → 难度选择」；本页保留主线开荒、石碑解密答案与全系统玩法百科。</p>
+            <p class="view-kicker">Guides, Snowball, Growth &amp; Systems</p>
+            <h2>攻略与解密（主线 · 滚雪球 · 12周养成 · 解密 · 百科）</h2>
+            <p class="view-note">精英 I–V、世界首领与方块首领配队在「公式配队」切换；本页整合主线速推、从零 11 波神兽滚雪球、12 周养成门槛与全解密。</p>
           </div>
 
           <div id="guide-sub-tabs" class="tabs" role="tablist" aria-label="攻略与解密子模块">
             <button type="button" class="tab-btn is-active" data-guide-sub="main">主线 5 地区速推</button>
+            <button type="button" class="tab-btn" data-guide-sub="snowball">从零神兽滚雪球</button>
+            <button type="button" class="tab-btn" data-guide-sub="growth">12 周养成与门槛</button>
             <button type="button" class="tab-btn" data-guide-sub="secrets">神兽解密与解锁大全</button>
             <button type="button" class="tab-btn" data-guide-sub="systems">全系统玩法百科</button>
           </div>
@@ -310,6 +314,58 @@
             <div class="panel">
               <div id="sys-tabs" class="tabs" role="tablist" aria-label="系统玩法分类"></div>
               <div id="sys-detail"></div>
+            </div>
+          </div>
+
+          <!-- Sub-panel: Snowball Route (11 Waves -> 53+7 Legendaries) -->
+          <div id="sub-snowball" class="guide-subview" hidden>
+            <div class="panel">
+              <div class="toolbar">
+                <div id="snowball-plan-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="滚雪球起步方案">
+                  <button type="button" class="tab-btn is-active" data-sb-plan="planA">方案 A · 最小起步 (骑士蜗牛 · 97.3%)</button>
+                  <button type="button" class="tab-btn" data-sb-plan="planB">方案 B · 全季节常驻 (巨钳螳螂 · 98.0%)</button>
+                </div>
+                <select id="snowball-wave-filter" class="select-input" aria-label="按波次筛选">
+                  <option value="all">全部 11 波 + 7 特殊形态</option>
+                </select>
+              </div>
+              <div id="snowball-summary" style="margin-bottom: 12px;"></div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>波次</th>
+                      <th>目标神兽</th>
+                      <th>状态</th>
+                      <th>裸 R0 过关阵容</th>
+                      <th>100局胜率 / 均回合</th>
+                    </tr>
+                  </thead>
+                  <tbody id="snowball-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-panel: 12-Week Growth Route v6 & 7 Elite Form Gates -->
+          <div id="sub-growth" class="guide-subview" hidden>
+            <div id="growth-kpi-wrap" style="margin-bottom: 14px;"></div>
+            <div class="panel">
+              <div class="subhead" style="margin-top: 0;">7 大精英形态 200 局解锁门槛决策表（≥20 胜正常解锁）</div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>解锁顺序 / 形态</th>
+                      <th>对应精英关卡</th>
+                      <th>200局胜率</th>
+                      <th>最低成本配置</th>
+                      <th>实测 6 人解锁阵</th>
+                    </tr>
+                  </thead>
+                  <tbody id="growth-gates-body"></tbody>
+                </table>
+              </div>
             </div>
           </div>
         </section>
@@ -567,6 +623,7 @@
     <script src="dex-data.js?v=20261204s"></script>
     <script src="secrets-data.js?v=20261204s"></script>
     <script src="edison-data.js?v=20261205d"></script>
-    <script src="app.js?v=20261205d"></script>
+    <script src="edison-extra-data.js?v=20261205e"></script>
+    <script src="app.js?v=20261205e"></script>
   </body>
 </html>
