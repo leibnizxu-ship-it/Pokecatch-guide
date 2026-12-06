@@ -409,10 +409,35 @@
   const regCnMap = { kanto: "关都", johto: "城都", hoenn: "丰缘", sinnoh: "神奥", unova: "合众" };
   const tasteCnMap = { atk: "Spicy(攻击)", def: "Sour(防御)", spa: "Dry(特攻)", spd: "Bitter(特防)", spe: "Sweet(速度)" };
 
-  function getParisSchedule() {
-    const now = new Date();
-    const parisDay = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Paris", weekday: "short" }).format(now);
-    const parisDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(now);
+  const DAILY_CHOICE_KEY = "pokecatch_today_daily_v1";
+  const WEEKDAY_ZH = { Mon: "周一", Tue: "周二", Wed: "周三", Thu: "周四", Fri: "周五", Sat: "周六", Sun: "周日" };
+  const TASTE_SHORT = { atk: "辣·物攻", def: "酸·物防", spa: "涩·特攻", spd: "苦·特防", spe: "甜·速度", multi: "彩虹全味" };
+
+  function getParisSchedule(now = new Date()) {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Paris",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        weekday: "short",
+        hourCycle: "h23"
+      })
+        .formatToParts(now)
+        .map((p) => [p.type, p.value])
+    );
+    const parisDate = `${parts.year}-${parts.month}-${parts.day}`;
+    const parisDay = parts.weekday;
+    const h = Number(parts.hour) % 24;
+    const m = Number(parts.minute);
+    const sec = Number(parts.second);
+    const remSec = Math.max(0, 86400 - (h * 3600 + m * 60 + sec));
+    const rh = String(Math.floor(remSec / 3600)).padStart(2, "0");
+    const rm = String(Math.floor((remSec % 3600) / 60)).padStart(2, "0");
+    const rs = String(remSec % 60).padStart(2, "0");
     const schedule = {
       Mon: "普通 (Common)",
       Tue: "普通 (Common)",
@@ -422,55 +447,181 @@
       Sat: "稀有 (Rare)",
       Sun: "高人气稀有 (Top Rare)"
     };
-    return { date: parisDate, rarity: schedule[parisDay] || "常规" };
+    return {
+      date: parisDate,
+      weekday: parisDay,
+      weekdayZh: WEEKDAY_ZH[parisDay] || "",
+      isWeekend: parisDay === "Sat" || parisDay === "Sun",
+      timeHm: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`,
+      resetText: `${rh}:${rm}:${rs}`,
+      rarity: schedule[parisDay] || "常规"
+    };
   }
 
+  function getTodayDailyChoice(parisDate) {
+    try {
+      const raw = localStorage.getItem(DAILY_CHOICE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.date === parisDate) return parsed;
+    } catch (_) {}
+    return {};
+  }
+
+  function setTodayDailyChoice(parisDate, patch) {
+    const cur = getTodayDailyChoice(parisDate);
+    const next = { ...cur, ...patch, date: parisDate };
+    try {
+      localStorage.setItem(DAILY_CHOICE_KEY, JSON.stringify(next));
+    } catch (_) {}
+    return next;
+  }
+
+  function resolveTodayCandy(parisDate) {
+    const c = importedSave?.candyInfo;
+    if (c && c.type && (c.inRun || c.played === parisDate)) {
+      return { type: c.type, source: c.inRun ? "run" : "save-today", best: c.best || 0, lastType: c.type, lastDay: c.played };
+    }
+    const picked = getTodayDailyChoice(parisDate).candyType;
+    if (picked && typeNameMap[picked]) {
+      return { type: picked, source: "manual", best: c?.best || 0, lastType: c?.type || null, lastDay: c?.played || null };
+    }
+    return { type: null, source: "unset", best: c?.best || 0, lastType: c?.type || null, lastDay: c?.played || null };
+  }
+
+  let _lastBroadcastParisDate = null;
   function renderDailyBroadcast() {
     if (!dailyBroadcastEl) return;
     const paris = getParisSchedule();
-    let raidText = `巴黎 ${paris.date} · 今日排期：<strong>${paris.rarity}</strong>`;
-    let candyHtml = `<span class="broadcast-badge is-candy">糖果塔</span> <span>同步存档后自动识别属性</span> <button type="button" class="broadcast-link" data-candy-jump="electric">查 18 属性阵容</button>`;
+    _lastBroadcastParisDate = paris.date;
 
+    // 1. 异色团本实时播报（巴黎日历 + 刷新倒计时）
+    const raidParts = [
+      `<span class="broadcast-clock" id="broadcast-clock">巴黎 ${paris.date.slice(5)} ${paris.weekdayZh} ${paris.timeHm}</span>`,
+      `<span>今日 <strong>${paris.rarity}</strong></span>`,
+      `<span class="broadcast-countdown" title="巴黎时间 00:00 每日刷新">距刷新 <strong id="broadcast-countdown">${paris.resetText}</strong></span>`
+    ];
     if (importedSave) {
       const r = importedSave.raidsInfo;
-      const parts = [`今日排期 <strong>${paris.rarity}</strong>`];
-      if (r.reroll?.to) {
-        parts.push(`重随区：${regCnMap[r.reroll.to] || r.reroll.to} (${r.reroll.day || paris.date})`);
+      if (r.reroll?.to && r.reroll.day === paris.date) {
+        raidParts.push(`<span>今日重随：<strong>${regCnMap[r.reroll.to] || r.reroll.to}</strong></span>`);
       }
       const doneEntries = Object.entries(r.doneBoss || {}).sort((a, b) => b[0].localeCompare(a[0]));
       if (doneEntries.length) {
         const [k, bossId] = doneEntries[0];
         const [reg, dt] = k.split("|");
-        parts.push(`最近异色团本：<strong>${regCnMap[reg] || reg} · ${getMonName(bossId)} (#${bossId})</strong> (${dt})`);
+        if (dt === paris.date) {
+          raidParts.push(`<span>今日已打：<strong>${regCnMap[reg] || reg}·${getMonName(bossId)}</strong></span>`);
+        } else {
+          raidParts.push(`<span class="broadcast-muted">上次 ${dt.slice(5)} ${regCnMap[reg] || reg}·${getMonName(bossId)}</span>`);
+        }
       }
       const pityList = Object.entries(r.pity || {})
         .filter(([, v]) => v && v.n > 0)
         .map(([reg, v]) => `${regCnMap[reg] || reg} ${v.n}/200`);
       if (pityList.length) {
-        parts.push(`保底：${pityList.join(" / ")}`);
+        raidParts.push(`<span class="broadcast-muted">保底 ${pityList.join("/")}</span>`);
       }
-      raidText = parts.join(" ｜ ");
+    }
 
-      const c = importedSave.candyInfo;
-      const cType = c.type || "electric";
-      const cName = typeNameMap[cType] || cType;
-      const blocText = importedSave.blocInfo?.taste ? ` ｜ 能量方块：${tasteCnMap[importedSave.blocInfo.taste] || importedSave.blocInfo.taste}` : "";
+    // 2. 糖果塔实时播报（今日属性识别 / 1 秒速选）
+    const todayCandy = resolveTodayCandy(paris.date);
+    const candyOptions = data.types
+      .map((t) => `<option value="${t.id}" ${todayCandy.type === t.id ? "selected" : ""}>${t.name}系</option>`)
+      .join("");
+    let candyHtml = "";
+    if (todayCandy.type) {
+      const cName = typeNameMap[todayCandy.type] || todayCandy.type;
+      const statusTag = todayCandy.source === "run" ? "进行中" : todayCandy.source === "save-today" ? "今日" : "今日";
+      const bestNote = todayCandy.best ? `<span class="broadcast-muted">最高${todayCandy.best}层</span>` : "";
       candyHtml = `
         <span class="broadcast-badge is-candy">糖果塔</span>
-        <span>${c.inRun ? "进行中" : "最近记录"}：${typePillHtml(cType)} <strong>${cName}系</strong>（最高 ${c.best} 层${blocText}）</span>
-        <button type="button" class="broadcast-link" data-candy-jump="${cType}">一键看${cName}系 6 人队</button>
+        <span>${statusTag} ${typePillHtml(todayCandy.type)}</span>
+        <select class="broadcast-select" data-today-candy-select="1" aria-label="切换今日糖果塔属性" title="切换今日糖果塔属性">
+          ${candyOptions}
+        </select>
+        ${bestNote}
+        <button type="button" class="broadcast-link" data-candy-jump="${todayCandy.type}">${cName}系 6 人队</button>
+      `;
+    } else {
+      const prevHint =
+        todayCandy.lastType && todayCandy.lastDay
+          ? `<span class="broadcast-muted">上次(${todayCandy.lastDay.slice(5)}) ${typeNameMap[todayCandy.lastType] || todayCandy.lastType}系${todayCandy.best ? `·最高${todayCandy.best}层` : ""}</span>`
+          : todayCandy.best
+          ? `<span class="broadcast-muted">最高 ${todayCandy.best} 层</span>`
+          : "";
+      candyHtml = `
+        <span class="broadcast-badge is-candy">糖果塔</span>
+        <select class="broadcast-select is-prompt" data-today-candy-select="1" aria-label="选择今日糖果塔属性">
+          <option value="">选择今日属性…</option>
+          ${candyOptions}
+        </select>
+        ${prevHint}
+        <button type="button" class="broadcast-link" data-candy-jump="${todayCandy.lastType || "electric"}">查 18 属性队</button>
       `;
     }
+
+    // 3. 宝可方块首领实时播报（巴黎平日单味 / 周末彩虹）
+    const b = importedSave?.blocInfo;
+    const isBlocToday = Boolean(b && b.day === paris.date);
+    const manualBlocTaste = getTodayDailyChoice(paris.date).blocTaste || "";
+    let blocText = "";
+    let blocJumpTarget = "universal";
+    if (paris.isWeekend) {
+      blocText = `<strong>周末彩虹方块</strong> <span class="broadcast-muted">最高 5 彩虹 / 17 阶</span>`;
+      if (isBlocToday && b.boss) {
+        blocText += ` · <strong>${esc(getMonName(b.boss))}</strong>`;
+        blocJumpTarget = String(b.boss);
+      }
+    } else if (isBlocToday && (b.taste || b.boss)) {
+      const tLbl = b.taste ? TASTE_SHORT[b.taste] || tasteCnMap[b.taste] || b.taste : "平日单味";
+      const bossLbl = b.boss ? ` · ${esc(getMonName(b.boss))}` : "";
+      blocText = `今日 <strong>${esc(tLbl)}${bossLbl}</strong> <span class="broadcast-muted">最高 3 彩虹</span>`;
+      if (b.boss) blocJumpTarget = String(b.boss);
+    } else {
+      const tasteSel = `
+        <select class="broadcast-select" data-today-bloc-taste="1" aria-label="选择今日方块口味">
+          <option value="">平日单味…</option>
+          ${["atk", "spa", "def", "spd", "spe"]
+            .map((k) => `<option value="${k}" ${manualBlocTaste === k ? "selected" : ""}>${TASTE_SHORT[k]}</option>`)
+            .join("")}
+        </select>`;
+      blocText = `${tasteSel} <span class="broadcast-muted">3 彩虹 / 13 阶</span>`;
+    }
+    const blocHtml = `
+      <span class="broadcast-badge is-bloc">方块首领</span>
+      <span>${blocText}</span>
+      <button type="button" class="broadcast-link" data-bloc-jump="${blocJumpTarget}">方块 10 人队</button>
+    `;
 
     dailyBroadcastEl.innerHTML = `
       <div class="container broadcast-inner">
         <div class="broadcast-group">
-          <span class="broadcast-badge">异色团本播报</span>
-          <span>${raidText}</span>
+          <span class="broadcast-badge">异色团本</span>
+          ${raidParts.join('<span class="broadcast-sep">·</span>')}
         </div>
         <div class="broadcast-group">${candyHtml}</div>
+        <div class="broadcast-group">${blocHtml}</div>
       </div>
     `;
+  }
+
+  // 每秒刷新巴黎时钟与 00:00 刷新倒计时；跨巴黎午夜自动重渲染整条播报栏
+  let _broadcastTickStarted = false;
+  function startBroadcastTicker() {
+    if (_broadcastTickStarted) return;
+    _broadcastTickStarted = true;
+    setInterval(() => {
+      const p = getParisSchedule();
+      if (_lastBroadcastParisDate && p.date !== _lastBroadcastParisDate) {
+        renderDailyBroadcast();
+        return;
+      }
+      const cdEl = document.getElementById("broadcast-countdown");
+      if (cdEl) cdEl.textContent = p.resetText;
+      const ckEl = document.getElementById("broadcast-clock");
+      if (ckEl) ckEl.textContent = `巴黎 ${p.date.slice(5)} ${p.weekdayZh} ${p.timeHm}`;
+    }, 1000);
   }
 
   function formatSyncSource(src) {
@@ -1431,8 +1582,10 @@
       optTargetEl.innerHTML = data.types
         .map((t) => `<option value="${t.id}">糖果塔 · ${t.name}系 (${t.id})</option>`)
         .join("");
-      if (importedSave?.candyInfo?.type) {
-        optTargetEl.value = importedSave.candyInfo.type;
+      const todayCandy = resolveTodayCandy(getParisSchedule().date);
+      const prefType = todayCandy.type || importedSave?.candyInfo?.type;
+      if (prefType && typeNameMap[prefType]) {
+        optTargetEl.value = prefType;
       }
     }
   }
@@ -2745,15 +2898,51 @@
       return;
     }
     const btn = e.target.closest("[data-candy-jump]");
-    if (!btn) return;
-    activeOptMode = "candy";
-    syncOptModeButtons();
-    populateOptTargets();
-    optTargetEl.value = btn.dataset.candyJump || "electric";
-    renderOptimizer();
-    switchWorkspace("optimizer");
+    if (btn) {
+      activeOptMode = "candy";
+      syncOptModeButtons();
+      populateOptTargets();
+      optTargetEl.value = btn.dataset.candyJump || "electric";
+      renderOptimizer();
+      switchWorkspace("optimizer");
+      return;
+    }
+    const blocBtn = e.target.closest("[data-bloc-jump]");
+    if (blocBtn) {
+      activeOptMode = "bloc";
+      syncOptModeButtons();
+      populateOptTargets();
+      const target = blocBtn.dataset.blocJump || "universal";
+      if ([...optTargetEl.options].some((o) => o.value === target)) {
+        optTargetEl.value = target;
+      }
+      renderOptimizer();
+      switchWorkspace("optimizer");
+    }
   });
+  if (dailyBroadcastEl) {
+    dailyBroadcastEl.addEventListener("change", (e) => {
+      const paris = getParisSchedule();
+      const candySel = e.target.closest("[data-today-candy-select]");
+      if (candySel) {
+        const val = candySel.value;
+        setTodayDailyChoice(paris.date, { candyType: val || null });
+        renderDailyBroadcast();
+        if (activeOptMode === "candy" && val && typeNameMap[val]) {
+          optTargetEl.value = val;
+          renderOptimizer();
+        }
+        return;
+      }
+      const blocSel = e.target.closest("[data-today-bloc-taste]");
+      if (blocSel) {
+        setTodayDailyChoice(paris.date, { blocTaste: blocSel.value || null });
+        renderDailyBroadcast();
+      }
+    });
+  }
   renderDailyBroadcast();
+  startBroadcastTicker();
 
   optModeTabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-opt-mode]");
