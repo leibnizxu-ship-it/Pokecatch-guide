@@ -59,6 +59,8 @@
     secrets: ["guides", "secrets"],
     snowball: ["guides", "snowball"],
     growth: ["guides", "growth"],
+    farming: ["guides", "farming"],
+    casino: ["guides", "farming"],
     "world-boss": ["optimizer"],
     "bloc-boss": ["optimizer"],
     calc: ["calc"],
@@ -2352,6 +2354,19 @@
   }
   function renderRegionDetail() {
     const region = data.regions.find((r) => r.id === activeRegionId) || data.regions[0];
+    const lg = window.POKECATCH_EDISON_EXTRA?.leagues?.[region.id] || null;
+    const lgHtml = lg
+      ? `
+      <div class="subhead">联盟压级通关最优 6 人队（Edison v0.5.191 · 本土 0 传说 / 0 闪 / 裸 R0 · 压级 Lv.${lg.stressLv}）</div>
+      <div class="team-chips">
+        ${lg.names
+          .map((nm, i) => {
+            const own = importedSave?.ownedById?.get(lg.ids[i]);
+            return `<div class="poke-chip"><span>#${i + 1} ${esc(nm)}</span><span class="tag ${own ? "tag-teal" : "tag-gold"}">${own ? `已有 Lv.${own.maxLevel}` : `胜率 ${lg.wr}%`}</span></div>`;
+          })
+          .join("")}
+      </div>`
+      : "";
     regionDetailEl.innerHTML = `
       <p class="region-summary">${region.note}</p>
       <div class="subhead">道馆推进顺序</div>
@@ -2361,7 +2376,8 @@
       <div class="subhead">推荐培养主力</div>
       <div class="team-chips">
         ${region.team.map((p) => `<div class="poke-chip"><span>${p.name}</span><span class="tag tag-cobalt">${p.role}</span></div>`).join("")}
-      </div>`;
+      </div>
+      ${lgHtml}`;
   }
   regionTabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-region-id]");
@@ -3094,6 +3110,103 @@
     }
   }
   renderGrowthRoute();
+
+  function renderFarmingAndCasino() {
+    const el = document.getElementById("farming-content");
+    const EX = window.POKECATCH_EDISON_EXTRA;
+    if (!el || !EX?.farming || !EX?.casino) return;
+    const fm = EX.farming;
+    const cs = EX.casino;
+    el.innerHTML = `
+      <div class="panel">
+        <div class="subhead" style="margin-top:0;">1. 挂机刷钱 / 靛莓果 / 花岩怪灵魂实测基准（Edison v${esc(fm.version || "0.5.21")}）</div>
+        <p class="region-summary" style="margin-bottom:12px;">训练师金钱公式：<code>${esc(fm.formula)}</code>；跨区落后衰减 0.75 / 0.60 / 0.50×，优先在最新已通地区高收益章节挂机。</p>
+        <div class="table-wrap" style="margin-bottom:14px;">
+          <table class="data-table">
+            <thead><tr><th>纯刷钱最高地图</th><th>练度</th><th>在线含卖货 / 小时</th><th>离线含卖货 / 小时</th></tr></thead>
+            <tbody>${fm.money.map((r) => `<tr><td class="boss-name">${esc(r.map)}</td><td><span class="tag tag-muted">${esc(r.tier)}</span></td><td><strong>${esc(r.online)}</strong></td><td>${esc(r.offline)}</td></tr>`).join("")}</tbody>
+          </table>
+        </div>
+        <div class="table-wrap" style="margin-bottom:14px;">
+          <table class="data-table">
+            <thead><tr><th>靛莓果（Belue Berry）速刷地图</th><th>练度</th><th>城镇触发率</th><th>在线 / 小时</th><th>离线 8h</th></tr></thead>
+            <tbody>${fm.belue.map((r) => `<tr><td class="boss-name">${esc(r.map)}</td><td><span class="tag tag-muted">${esc(r.tier)}</span></td><td>${esc(r.rate)}</td><td><strong>${esc(r.online)}</strong></td><td><span class="tag tag-teal">${esc(r.off8h)}</span></td></tr>`).join("")}</tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>花岩怪 108 灵魂速刷（夜间幽灵）</th><th>幽灵分布</th><th>在线 / 小时</th><th>凑齐 108 颗</th><th>离线 8h</th></tr></thead>
+            <tbody>${fm.souls.map((r) => `<tr><td class="boss-name">${esc(r.map)}</td><td class="dex-wrap-cell" style="font-size:0.78rem;">${esc(r.note)}</td><td><strong>${esc(r.online)}</strong></td><td><span class="tag tag-gold">${esc(r.h108)}</span></td><td>${esc(r.off8h)}</td></tr>`).join("")}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="subhead" style="margin-top:0;">2. 游戏城老虎机数学期望与各地区奖品总成本</div>
+        <div class="opt-kpi-row" style="margin-bottom:12px;">
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">单次旋转期望（1× 5线）</div>
+            <div class="opt-kpi-val"><span class="tag tag-teal">${cs.ev} 币 / 次</span></div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">中奖率 ${cs.hitRate}% · 柏青哥：${esc(cs.pachinkoUnlock)}</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">单币折合期望成本</div>
+            <div class="opt-kpi-val"><strong>${cs.goldPerCoin.toLocaleString("zh-CN")} 金币 / 币</strong></div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">每 100 万金币期望产币</div>
+            <div class="opt-kpi-val"><span class="tag tag-gold">${cs.coinsPer1M.toLocaleString("zh-CN")} 币</span></div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">搬空全 4 地区游戏城</div>
+            <div class="opt-kpi-val">${cs.casinos.reduce((s, c) => s + (c.totalCoins || 0), 0).toLocaleString("zh-CN")} 币</div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>地区 / 游戏城</th><th>解锁徽章</th><th>总代币</th><th>预估金币</th><th>核心奖品</th></tr></thead>
+            <tbody>${cs.casinos.map((c) => `<tr><td class="boss-name"><strong>${esc(c.region)}</strong> · ${esc(c.name)}</td><td>${esc(c.badge)}</td><td><strong>${c.totalCoins.toLocaleString("zh-CN")}</strong></td><td>${Math.round(c.totalGold / 10000).toLocaleString("zh-CN")} 万</td><td class="dex-wrap-cell">${c.topPrizes.map((p) => `<span class="tag tag-muted" style="margin:1px 3px 1px 0;">${esc(p)}</span>`).join("")}</td></tr>`).join("")}</tbody>
+          </table>
+        </div>
+      </div>`;
+  }
+  renderFarmingAndCasino();
+
+  const ttTabsEl = document.getElementById("type-tiers-tabs");
+  const ttGridEl = document.getElementById("type-tiers-grid");
+  let activeTypeTier = "fire";
+
+  function renderTypeTiers() {
+    const TT = window.POKECATCH_EDISON_EXTRA?.typeTiers;
+    if (!TT || !ttTabsEl || !ttGridEl) return;
+    ttTabsEl.innerHTML = data.types
+      .map((t) => `<button type="button" class="tab-btn ${t.id === activeTypeTier ? "is-active" : ""}" data-tt-type="${t.id}">${t.name}</button>`)
+      .join("");
+    const list = TT[activeTypeTier] || [];
+    ttGridEl.innerHTML = list
+      .map((m, i) => {
+        const own = importedSave?.ownedById?.get(m.id);
+        return `
+        <div class="opt-squad-card">
+          <div class="opt-squad-head">
+            <div class="opt-squad-name"><span class="tag ${i === 0 ? "tag-gold" : "tag-cobalt"}">#${i + 1}</span><span>${esc(m.name)}</span></div>
+            <div style="display:flex;gap:4px;">${own ? `<span class="tag tag-teal">已有 Lv.${own.maxLevel}</span>` : ""}<span class="tag ${m.leg ? "tag-red" : "tag-muted"}">${m.leg ? "传说" : "常规/平民"}</span></div>
+          </div>
+          <div class="opt-squad-reason">377 宠实测配对：场均 DPR ${m.dpr} · 均存活 ${m.surv} 回合</div>
+          <div class="opt-squad-meta"><span>裸 R0 综合战力 <strong>${m.power.toLocaleString("zh-CN")}</strong></span><span>${typeNameMap[activeTypeTier] || activeTypeTier}系 Top ${i + 1}</span></div>
+        </div>`;
+      })
+      .join("");
+  }
+  if (ttTabsEl) {
+    ttTabsEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-tt-type]");
+      if (!btn) return;
+      activeTypeTier = btn.dataset.ttType;
+      renderTypeTiers();
+    });
+  }
+  renderTypeTiers();
 
   // Restore cached save & initial route
   try {

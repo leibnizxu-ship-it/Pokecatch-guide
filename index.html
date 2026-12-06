@@ -239,11 +239,12 @@
           </div>
 
           <div id="guide-sub-tabs" class="tabs" role="tablist" aria-label="攻略与解密子模块">
-            <button type="button" class="tab-btn is-active" data-guide-sub="main">主线 5 地区速推</button>
+            <button type="button" class="tab-btn is-active" data-guide-sub="main">主线与联盟</button>
             <button type="button" class="tab-btn" data-guide-sub="snowball">从零神兽滚雪球</button>
             <button type="button" class="tab-btn" data-guide-sub="growth">12 周养成与门槛</button>
-            <button type="button" class="tab-btn" data-guide-sub="secrets">神兽解密与解锁大全</button>
-            <button type="button" class="tab-btn" data-guide-sub="systems">全系统玩法百科</button>
+            <button type="button" class="tab-btn" data-guide-sub="farming">挂机与游戏城</button>
+            <button type="button" class="tab-btn" data-guide-sub="secrets">神兽解密与解锁</button>
+            <button type="button" class="tab-btn" data-guide-sub="systems">全系统百科</button>
           </div>
 
           <!-- Sub-panel: Main Story -->
@@ -367,6 +368,11 @@
                 </table>
               </div>
             </div>
+          </div>
+
+          <!-- Sub-panel: Farming (Money / Belue / Spiritomb Souls) & Casino EV -->
+          <div id="sub-farming" class="guide-subview" hidden>
+            <div id="farming-content"></div>
           </div>
         </section>
 
@@ -550,6 +556,37 @@
               </table>
             </div>
           </div>
+
+          <div class="panel">
+            <div class="subhead" style="margin-top: 0;">4. 18 属性实测强度梯队（Edison v0.5.191 · 377 只完全体 × 100 局配对）</div>
+            <div id="type-tiers-tabs" class="tabs" role="tablist" aria-label="18属性强度筛选"></div>
+            <div id="type-tiers-grid" class="opt-squad-grid"></div>
+          </div>
+
+          <div class="panel">
+            <div class="subhead" style="margin-top: 0;">5. 计算模型来源与误差对照（Edison 原版引擎 vs 浏览器实时模拟器）</div>
+            <div class="opt-kpi-row" style="margin-bottom: 10px;">
+              <div class="opt-kpi-box">
+                <div class="opt-kpi-label">Edison 离线模型（0% 引擎误差）</div>
+                <div class="opt-kpi-val" style="font-size:0.86rem;">直接运行原版 <code>app.js</code> 引擎</div>
+                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">完整 4 招式池 · 区域天气/满月 · 精确 Boss HP · 固定种子蒙特卡洛</div>
+              </div>
+              <div class="opt-kpi-box">
+                <div class="opt-kpi-label">本站非存档模式</div>
+                <div class="opt-kpi-val"><span class="tag tag-teal">100% 对齐 Edison 原版实测</span></div>
+                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">神兽 60 只 / 地下 36 人 / 糖果 18 系 / 世界首领 / 方块首领零偏差</div>
+              </div>
+              <div class="opt-kpi-box">
+                <div class="opt-kpi-label">本站存档实时模拟器（166 档实测误差）</div>
+                <div class="opt-kpi-val"><span class="tag tag-cobalt">精英 I 均误差 2.5 回 (14.8%)</span></div>
+                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">普通 MAE 2.4 回 (20.8%) · 精英 V MAE 5.1 回 (15.8%)</div>
+              </div>
+              <div class="opt-kpi-box">
+                <div class="opt-kpi-label">残差主要来源（3 项）</div>
+                <div class="opt-kpi-val" style="font-size:0.82rem;">① 简化 2–3 招式威力偏保守 ② 高血坦剧毒/降防加速 ③ 极端天候加成</div>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- =========================================================
@@ -623,7 +660,7 @@
     <script src="dex-data.js?v=20261204s"></script>
     <script src="secrets-data.js?v=20261204s"></script>
     <script src="edison-data.js?v=20261205d"></script>
-    <script src="edison-extra-data.js?v=20261205e"></script>
-    <script src="app.js?v=20261205e"></script>
+    <script src="edison-extra-data.js?v=20261205f"></script>
+    <script src="app.js?v=20261205f"></script>
   </body>
 </html>
