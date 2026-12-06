@@ -89,8 +89,8 @@ window.POKECATCH_GUIDE_DATA = {
   // Base Stats Reference (HP, Atk, Def, SpA, SpD, Spe, BST)
   baseStatsList: [
     { id: 493, name: "阿尔宙斯", tier: "传说", types: ["一般", "石板可变"], hp: 120, atk: 120, def: 120, spa: 120, spd: 120, spe: 120, bst: 720, taste: "按主攻端选", role: "全能石板王者：地下洞窟与全属性升阶 S 档统治级" },
-    { id: 646, name: "焰白酋雷姆", tier: "传说", types: ["龙", "冰"], hp: 125, atk: 120, def: 90, spa: 170, spd: 100, spe: 95, bst: 700, taste: "Dry(特攻) / Sweet(速)", role: "170 超高特攻炮台，水淹/幽暗/隧道地下洞窟第一名" },
-    { id: 646, name: "暗黑酋雷姆", tier: "传说", types: ["龙", "冰"], hp: 125, atk: 170, def: 100, spa: 120, spd: 90, spe: 95, bst: 700, taste: "Spicy(物攻) / Sweet(速)", role: "170 超高物攻输出，冰/龙系顶级爆发" },
+    { id: 64602, name: "焰白酋雷姆", tier: "传说", types: ["龙", "冰"], hp: 125, atk: 120, def: 90, spa: 170, spd: 100, spe: 95, bst: 700, taste: "Dry(特攻) / Sweet(速)", role: "170 超高特攻炮台，水淹/幽暗/隧道地下洞窟第一名" },
+    { id: 64601, name: "暗黑酋雷姆", tier: "传说", types: ["龙", "冰"], hp: 125, atk: 170, def: 100, spa: 120, spd: 90, spe: 95, bst: 700, taste: "Spicy(物攻) / Sweet(速)", role: "170 超高物攻输出，冰/龙系顶级爆发" },
     { id: 150, name: "超梦", tier: "传说", types: ["超能力"], hp: 106, atk: 110, def: 90, spa: 154, spd: 90, spe: 130, bst: 680, taste: "Dry(特攻) / Sweet(速)", role: "高速高特攻经典炮台，前期获得后主线/战斗塔极强" },
     { id: 382, name: "盖欧卡", tier: "传说", types: ["水"], hp: 100, atk: 100, def: 90, spa: 150, spd: 140, spe: 90, bst: 670, taste: "Dry(特攻) / Bitter(特防)", role: "火山主题 111 层冠军，水系最稳特攻神兽" },
     { id: 383, name: "固拉多", tier: "传说", types: ["地面"], hp: 100, atk: 150, def: 140, spa: 100, spd: 90, spe: 90, bst: 670, taste: "Spicy(物攻) / Sour(防)", role: "多组神兽对策核心与全洞窟前 8 常客，高物防物攻" },
@@ -483,7 +483,7 @@ window.POKECATCH_GUIDE_DATA = {
     { id: 150, name: "超梦", tier: "传说", types: ["psychic"], base: [106, 110, 90, 154, 90, 130], moves: [["psychic", "spa", 100, "精神击破"], ["fighting", "spa", 85, "波导弹"], ["ice", "spa", 85, "冰冻光束"]] },
     { id: 493, name: "阿尔宙斯", tier: "传说", types: ["normal"], base: [120, 120, 120, 120, 120, 120], moves: [["normal", "spa", 100, "制裁光砾"], ["ground", "spa", 85, "大地之力"], ["ice", "spa", 85, "冰冻光束"]] },
     { id: 485, name: "席多兰恩", tier: "传说", types: ["fire", "steel"], base: [91, 90, 106, 130, 106, 77], moves: [["fire", "spa", 100, "熔岩风暴"], ["steel", "spa", 85, "加农光炮"], ["ground", "spa", 85, "大地之力"]] },
-    { id: 645, name: "土地云", tier: "传说", types: ["ground", "flying"], base: [89, 145, 90, 105, 80, 91], moves: [["ground", "atk", 95, "地震"], ["flying", "atk", 85, "飞翔"], ["rock", "atk", 85, "尖石攻击"]] },
+    { id: 645, name: "土地云", tier: "传说", types: ["ground", "flying"], base: [89, 125, 90, 115, 80, 101], moves: [["ground", "atk", 95, "地震"], ["flying", "atk", 85, "飞翔"], ["rock", "atk", 85, "尖石攻击"]] },
     { id: 243, name: "雷公", tier: "传说", types: ["electric"], base: [90, 85, 75, 115, 100, 115], moves: [["electric", "spa", 90, "十万伏特"], ["dark", "spa", 80, "暗影球"]] },
     { id: 244, name: "炎帝", tier: "传说", types: ["fire"], base: [115, 115, 85, 90, 75, 100], moves: [["fire", "atk", 95, "神圣之火"], ["rock", "atk", 80, "尖石攻击"]] },
     { id: 245, name: "水君", tier: "传说", types: ["water"], base: [100, 75, 115, 90, 115, 85], moves: [["water", "spa", 90, "冲浪"], ["ice", "spa", 85, "冰冻光束"]] },
@@ -613,7 +613,7 @@ window.POKECATCH_GUIDE_DATA = {
     { id: 486, gen: 4, name: "雷吉奇卡斯 (#486 · 一般)", types: ["normal"], base: [110, 160, 110, 80, 110, 100], moves: [["normal", "atk", 100], ["rock", "atk", 85]] },
     { id: 487, gen: 4, name: "骑拉帝纳·别种 (#487 · 幽灵/龙)", types: ["ghost", "dragon"], base: [150, 100, 120, 100, 120, 90], moves: [["ghost", "atk", 95], ["dragon", "atk", 95]] },
     { id: 48701, gen: 4, name: "骑拉帝纳·起源 (#487 · 幽灵/龙)", types: ["ghost", "dragon"], base: [150, 120, 100, 120, 100, 90], moves: [["ghost", "atk", 100], ["dragon", "spa", 95]] },
-    { id: 488, gen: 4, name: "克雷色利亚 (#488 · 超能力)", types: ["psychic"], base: [120, 70, 120, 75, 130, 85], moves: [["psychic", "spa", 90], ["ice", "spa", 85]] },
+    { id: 488, gen: 4, name: "克雷色利亚 (#488 · 超能力)", types: ["psychic"], base: [120, 70, 110, 75, 120, 85], moves: [["psychic", "spa", 90], ["ice", "spa", 85]] },
     { id: 491, gen: 4, name: "达克莱伊 (#491 · 恶)", types: ["dark"], base: [70, 90, 90, 135, 90, 125], moves: [["dark", "spa", 95], ["ghost", "spa", 85]] },
     { id: 492, gen: 4, name: "谢米·陆上 (#492 · 草)", types: ["grass"], base: [100, 100, 100, 100, 100, 100], moves: [["grass", "spa", 100], ["ground", "spa", 85]] },
     { id: 49201, gen: 4, name: "谢米·天空 (#492 · 草/飞行)", types: ["grass", "flying"], base: [100, 103, 75, 120, 75, 127], moves: [["grass", "spa", 100], ["flying", "spa", 85]] },
