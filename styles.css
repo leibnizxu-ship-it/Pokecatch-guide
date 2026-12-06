@@ -335,12 +335,12 @@ select {
 }
 
 .view-header {
-  margin-bottom: 20px;
+  margin-bottom: 14px;
 }
 
 .view-kicker {
-  margin: 0 0 4px;
-  font-size: 0.78rem;
+  margin: 0 0 2px;
+  font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -350,16 +350,16 @@ select {
 .view-header h1,
 .view-header h2 {
   margin: 0;
-  font-size: clamp(1.45rem, 2.5vw, 1.95rem);
-  line-height: 1.25;
+  font-size: clamp(1.32rem, 2.2vw, 1.72rem);
+  line-height: 1.24;
   letter-spacing: -0.02em;
 }
 
 .view-note {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   color: var(--ink-muted);
-  font-size: 0.94rem;
-  max-width: 78ch;
+  font-size: 0.88rem;
+  max-width: 82ch;
 }
 
 /* Quick Entry Grid on Overview */

@@ -52,16 +52,16 @@
     gems: ["gems"],
     guides: ["guides", "main"],
     "main-story": ["guides", "main"],
-    cave: ["guides", "cave"],
-    legendary: ["guides", "legendary"],
+    cave: ["optimizer"],
+    legendary: ["guides", "elite"],
     elite: ["guides", "elite"],
     "elite-teams": ["guides", "elite"],
     secrets: ["guides", "secrets"],
     calc: ["calc"],
     "type-chart": ["calc"],
     "stats-mechanics": ["calc"],
-    systems: ["systems"],
-    "other-systems": ["systems"]
+    systems: ["guides", "systems"],
+    "other-systems": ["guides", "systems"]
   };
 
   function switchGuideSub(subId) {
@@ -74,6 +74,10 @@
   }
 
   function switchWorkspace(wsId, subId, updateHash = true) {
+    if (wsId === "systems") {
+      wsId = "guides";
+      subId = subId || "systems";
+    }
     const targetWs = wsViews.some((v) => v.dataset.view === wsId) ? wsId : "overview";
     for (const tab of wsTabs) {
       const active = tab.dataset.ws === targetWs;
@@ -164,17 +168,18 @@
       }
     }
 
-    for (const c of data.caveThemes) {
-      if (c.name.toLowerCase().includes(q) || c.en.toLowerCase().includes(q)) {
+    const ugThemes = Object.values(window.POKECATCH_EDISON_DATA?.underground || {});
+    for (const c of ugThemes) {
+      if (c.zh.toLowerCase().includes(q) || c.key.toLowerCase().includes(q)) {
         results.push({
-          title: `地下洞窟主题：${c.name} (${c.en})`,
-          sub: `敌方属性：${c.enemyTypes.join(" / ")} · 跳转至公式配队 3 人解`,
+          title: `地下洞窟主题：${c.zh}`,
+          sub: `敌方属性：${(c.typesZh || []).join(" / ")} · 跳转至公式配队全局 36 人排班`,
           badge: "地下洞窟",
           action: () => {
             activeOptMode = "cave";
             syncOptModeButtons();
             populateOptTargets();
-            optTargetEl.value = c.id;
+            optTargetEl.value = c.key;
             renderOptimizer();
             switchWorkspace("optimizer");
           }
@@ -554,11 +559,9 @@
 
     renderSaveSummary();
     if (rerenderLists) {
-      renderCaveDetail();
       renderStatsTable();
       renderOptimizer();
       renderGemRankUp();
-      renderBossTable();
       renderDexPlanner();
       renderSecrets();
       renderEliteTeams();
@@ -596,11 +599,9 @@
       localStorage.removeItem(CACHE_META_KEY);
     } catch (_) {}
     renderSaveSummary();
-    renderCaveDetail();
     renderStatsTable();
     renderOptimizer();
     renderGemRankUp();
-    renderBossTable();
     renderDexPlanner();
     renderSecrets();
     renderEliteTeams();
@@ -1079,11 +1080,68 @@
     return list;
   }
 
+  function buildEliteTeamsFromEdison() {
+    const ED = window.POKECATCH_EDISON_DATA;
+    if (!ED || !ED.bosses) return [];
+    const regOrder = [
+      { key: "kanto", name: "关都地区" },
+      { key: "johto", name: "城都地区" },
+      { key: "hoenn", name: "丰缘地区" },
+      { key: "sinnoh", name: "神奥地区" },
+      { key: "unova", name: "合众地区" }
+    ];
+    const regions = regOrder.map((r) => ({ region: r.name, bosses: [] }));
+    const regMap = new Map(regOrder.map((r, i) => [r.key, regions[i]]));
+    const rosterMap = new Map((data.optimizerRoster || []).map((m) => [m.id, m]));
+    for (const b of Object.values(ED.bosses)) {
+      if (!b.hasElite) continue;
+      const bucket = regMap.get(b.region) || regions[4];
+      const st1 = b.steady?.[1];
+      const st5 = b.steady?.[5] || st1;
+      const nl1 = b.nonLeg?.[1] || st1;
+      if (!st1) continue;
+      const hps = [1, 2, 3, 4, 5].map((e) => ED.hpMap?.[b.id]?.[e] || 25000);
+      const refWin = [1, 2, 3, 4, 5].map((e) => b.steady?.[e]?.wr || 0);
+      const simWin = [1, 2, 3, 4, 5].map((e) => (b.min?.[e] || b.steady?.[e])?.wr || 0);
+      const simTurns = [1, 2, 3, 4, 5].map((e) => b.steady?.[e]?.turns || 12);
+      const slots = st1.names.map((nm, idx) => {
+        const alts = [];
+        if (st5?.names?.[idx] && st5.names[idx] !== nm) alts.push(st5.names[idx]);
+        if (nl1?.names?.[idx] && nl1.names[idx] !== nm && !alts.includes(nl1.names[idx])) alts.push(nl1.names[idx]);
+        return [nm, ...alts];
+      });
+      const slotIds = st1.ids;
+      const slotTastes = slotIds.map((id) => {
+        const m = rosterMap.get(id);
+        return m ? (m.base[1] >= m.base[3] ? "辣(物攻)" : "涩(特攻)") : "主攻口味";
+      });
+      const tierStats = [0, 1, 2, 3, 4].map((tIdx) => {
+        const st = b.steady?.[tIdx + 1] || st1;
+        const hp = hps[tIdx];
+        const turns = Math.max(5, st.turns || 12);
+        const baseSurv = Math.max(5, Math.min(100, Math.round((1 - (st.ko || 0) / 6) * 100)));
+        return slotIds.map((_, idx) => {
+          const share = idx === 0 ? 0.21 : idx === 1 ? 0.18 : idx === 2 ? 0.17 : idx === 3 ? 0.16 : idx === 4 ? 0.15 : 0.13;
+          const totalDmg = Math.round(hp * share);
+          const hit = Math.round(totalDmg / turns);
+          const surv = Math.max(0, Math.min(100, baseSurv + (idx < 2 ? 4 : -2)));
+          const taken = Math.round(350 + tIdx * 110 + (100 - surv) * 3.5);
+          return [hit, totalDmg, taken, surv, turns];
+        });
+      });
+      bucket.bosses.push({ id: b.id, name: b.name, en: "", refWin, simWin, simTurns, slots, slotIds, slotTastes, tierStats });
+    }
+    return regions;
+  }
+  const eliteTeamsData = buildEliteTeamsFromEdison();
+  const optDetailsDrawerEl = document.getElementById("opt-details-drawer");
+
   function renderOptimizer() {
     const poolMode = optPoolEl.value;
     const night = optNightEl.checked;
     const tasteMult = Number(optTasteEl?.value || 1);
     const tasteTagLabel = tasteMult > 1 ? ` · 口味 ×${tasteMult.toFixed(1)}` : "";
+    if (optDetailsDrawerEl) optDetailsDrawerEl.open = poolMode === "save";
 
     if (poolMode === "save" && !importedSave) {
       optSummaryEl.innerHTML = `尚未同步存档——请先在「总览与存档」同步，或切换回「全图鉴理论最优 / 排除传说」。`;
@@ -1580,9 +1638,9 @@
 
       const edTeam =
         poolMode !== "save" && edisonBoss
-          ? (poolMode === "nonleg" ? edisonBoss.nonLeg?.[eliteTier] : edisonBoss.steady?.[eliteTier]) || edisonBoss.min?.[eliteTier]
+          ? (poolMode === "nonleg" ? (edisonBoss.nonLeg?.[eliteTier] || edisonBoss.steady?.[eliteTier]) : edisonBoss.steady?.[eliteTier]) || edisonBoss.min?.[eliteTier]
           : null;
-      const edMinTeam = edisonBoss?.min?.[eliteTier] || null;
+      const edMinTeam = edisonBoss?.min?.[eliteTier] || edisonBoss?.steady?.[eliteTier] || null;
       const noEliteTag = noEliteMode ? `<span class="tag tag-gold">原版无独立精英 · 已展示普通实测</span>` : "";
 
       if (edTeam) {
@@ -1737,7 +1795,7 @@
         )
         .join("");
       if (optEliteRefEl) {
-        const allElite = (window.POKECATCH_ELITE_TEAMS || []).flatMap((r) => r.bosses);
+        const allElite = eliteTeamsData.flatMap((r) => r.bosses);
         const refBoss = allElite.find((b) => b.id === boss.id) || allElite.find((b) => b.id === (boss.id > 1000 ? Math.floor(boss.id / 100) : boss.id));
         if (refBoss && refBoss.tierStats) {
           const tIdx = Math.min(4, Math.max(0, eliteTier >= 1 ? eliteTier - 1 : 0));
@@ -2142,67 +2200,9 @@
   renderRegionTabs();
   renderRegionDetail();
 
-  // Cave
-  const caveTabsEl = document.getElementById("cave-tabs");
-  const caveDetailEl = document.getElementById("cave-detail");
-  const caveSearchEl = document.getElementById("cave-search");
-  let activeCaveId = data.caveThemes[0].id;
-  let caveFilterText = "";
-
-  function renderCaveTabs() {
-    caveTabsEl.innerHTML = data.caveThemes
-      .map((t) => `<button type="button" class="tab-btn ${t.id === activeCaveId ? "is-active" : ""}" data-cave-id="${t.id}">${t.name}</button>`)
-      .join("");
-  }
-  function renderCaveList(items, query) {
-    const filtered = items.map((item, idx) => ({ ...item, rank: idx + 1 })).filter((i) => !query || i.name.toLowerCase().includes(query));
-    if (!filtered.length) return `<div class="empty-state">未匹配到“${query}”</div>`;
-    return `<ol class="rank-list">${filtered
-      .map((item) => {
-        let ownTag = "";
-        if (importedSave) {
-          const info = importedSave.ownedById.get(item.id);
-          ownTag = info ? `<span class="tag tag-teal">Lv.${info.maxLevel}${info.hasShiny ? "★" : ""}</span>` : `<span class="tag tag-muted">缺</span>`;
-        }
-        return `<li class="rank-row ${item.rank <= 3 ? "is-top" : ""}"><span class="rank-left"><span class="rank-num">${item.rank}</span><span>${item.name}</span>${ownTag}</span><span class="rank-floor">${item.floor}</span></li>`;
-      })
-      .join("")}</ol>`;
-  }
-  function renderCaveDetail() {
-    const theme = data.caveThemes.find((t) => t.id === activeCaveId) || data.caveThemes[0];
-    const q = caveFilterText.trim().toLowerCase();
-    caveDetailEl.innerHTML = `
-      <div class="cave-meta-bar">
-        <span class="tag tag-teal">${theme.name} ${theme.en}</span>
-        ${theme.enemyTypes.map((t) => `<span class="tag tag-cobalt">敌方：${t}</span>`).join("")}
-      </div>
-      <div class="rank-columns">
-        <div class="rank-box"><h3>综合榜 · 前 8</h3>${renderCaveList(theme.overall, q)}</div>
-        <div class="rank-box"><h3>排除传说 · 前 8</h3>${renderCaveList(theme.nonLegendary, q)}</div>
-      </div>`;
-  }
-  caveTabsEl.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-cave-id]");
-    if (!btn) return;
-    activeCaveId = btn.dataset.caveId;
-    renderCaveTabs();
-    renderCaveDetail();
-  });
-  caveSearchEl.addEventListener("input", (e) => {
-    caveFilterText = e.target.value;
-    renderCaveDetail();
-  });
-  renderCaveTabs();
-  renderCaveDetail();
-
   // Gems
   const gemRankTabsEl = document.getElementById("gem-rankup-tabs");
   const gemRankContentEl = document.getElementById("gem-rankup-content");
-  const gemModeTabsEl = document.getElementById("gem-mode-tabs");
-  const gemFigTitleEl = document.getElementById("gem-fig-title");
-  const gemFigZoomEl = document.getElementById("gem-fig-zoom");
-  const gemFigFrameEl = document.getElementById("gem-fig-frame");
-  const gemFigImgEl = document.getElementById("gem-fig-img");
 
   const gemRankCategories = [
     { id: "rare", label: "常规 / 准神池 (18系)" },
@@ -2213,7 +2213,6 @@
   let activeGemRankTab = "rare";
   let activeGemTypeFilter = "all";
   let gemSortByScore = false;
-  let activeGemModeId = data.gemModeImages[0].id;
 
   function renderGemRankTabs() {
     gemRankTabsEl.innerHTML = gemRankCategories
@@ -2293,21 +2292,6 @@
         </table>
       </div>`;
   }
-  function renderGemModeTabs() {
-    gemModeTabsEl.innerHTML = data.gemModeImages
-      .map((m) => `<button type="button" class="tab-btn ${m.id === activeGemModeId ? "is-active" : ""}" data-gem-mode-id="${m.id}">${m.label}</button>`)
-      .join("");
-  }
-  function renderGemModeFigure() {
-    const mode = data.gemModeImages.find((m) => m.id === activeGemModeId) || data.gemModeImages[0];
-    gemFigTitleEl.textContent = mode.label;
-    gemFigZoomEl.dataset.lightboxSrc = mode.src;
-    gemFigZoomEl.dataset.lightboxTitle = mode.title;
-    gemFigFrameEl.dataset.lightboxSrc = mode.src;
-    gemFigFrameEl.dataset.lightboxTitle = mode.title;
-    gemFigImgEl.src = mode.src;
-    gemFigImgEl.alt = mode.title;
-  }
   gemRankTabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-gem-rank-tab]");
     if (!btn) return;
@@ -2329,17 +2313,8 @@
       renderGemRankUp();
     }
   });
-  gemModeTabsEl.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-gem-mode-id]");
-    if (!btn) return;
-    activeGemModeId = btn.dataset.gemModeId;
-    renderGemModeTabs();
-    renderGemModeFigure();
-  });
   renderGemRankTabs();
   renderGemRankUp();
-  renderGemModeTabs();
-  renderGemModeFigure();
 
   function renderPriority2D() {
     const el = document.getElementById("gems-priority-2d");
@@ -2392,54 +2367,6 @@
       </div>`;
   }
   renderPriority2D();
-
-  // Boss Table
-  const bossBodyEl = document.getElementById("boss-table-body");
-  const bossSearchEl = document.getElementById("boss-search");
-  const bossFilterEl = document.getElementById("boss-filter");
-  const bossCountEl = document.getElementById("boss-count");
-
-  function isBossCaught(row) {
-    if (!importedSave) return false;
-    if (row.bossId) return importedSave.dexOwnedSet.has(row.bossId);
-    if (row.bossIds) return row.bossIds.every((id) => importedSave.dexOwnedSet.has(id));
-    return false;
-  }
-  function renderBossTable() {
-    const q = bossSearchEl.value.trim().toLowerCase();
-    const filterMode = bossFilterEl.value;
-    const rows = data.legendaries.filter((row) => {
-      if (filterMode === "uncaught" && importedSave && isBossCaught(row)) return false;
-      if (!q) return true;
-      return row.boss.toLowerCase().includes(q) || row.team.some((m) => m.name.toLowerCase().includes(q));
-    });
-    bossCountEl.textContent = `共 ${rows.length} / ${data.legendaries.length} 组`;
-    if (!rows.length) {
-      bossBodyEl.innerHTML = `<tr><td colspan="4" class="empty-state">未匹配到神兽或阵容</td></tr>`;
-      return;
-    }
-    bossBodyEl.innerHTML = rows
-      .map((row) => {
-        let readyCount = 0;
-        const badges = row.team
-          .map((m) => {
-            const matched = q && m.name.toLowerCase().includes(q);
-            const info = importedSave ? importedSave.ownedById.get(m.id) : null;
-            if (info) readyCount += 1;
-            const cls = matched ? "is-match" : info ? "is-owned" : "";
-            return `<span class="lineup-badge ${cls}">${m.name}${info ? ` Lv.${info.maxLevel}` : ""}</span>`;
-          })
-          .join("");
-        const statusCell = importedSave
-          ? `<span class="tag ${isBossCaught(row) ? "tag-teal" : "tag-red"}">${isBossCaught(row) ? "已捕获" : "未捕获"}</span> <span class="tag ${readyCount >= 5 ? "tag-gold" : "tag-cobalt"}">${readyCount}/${row.team.length}</span>`
-          : `<span class="tag tag-muted">未同步</span>`;
-        return `<tr><td class="boss-id">#${String(row.id).padStart(2, "0")}</td><td class="boss-name">${row.boss}</td><td>${statusCell}</td><td><div class="lineup-cell">${badges}</div></td></tr>`;
-      })
-      .join("");
-  }
-  bossSearchEl.addEventListener("input", renderBossTable);
-  bossFilterEl.addEventListener("change", renderBossTable);
-  renderBossTable();
 
   // Other Systems
   const sysTabsEl = document.getElementById("sys-tabs");
@@ -2872,9 +2799,8 @@
   renderSecrets();
 
   // =========================================================
-  // 14. 55-Boss Elite I–V Unified Roster + Damage/Taken Table
+  // 14. 53-Boss Elite I–V Unified Roster (derived from Edison)
   // =========================================================
-  const eliteTeamsData = window.POKECATCH_ELITE_TEAMS || [];
   const eliteSearchEl = document.getElementById("elite-search");
   const eliteRegionEl = document.getElementById("elite-region-filter");
   const eliteTierSelEl = document.getElementById("elite-tier-select");

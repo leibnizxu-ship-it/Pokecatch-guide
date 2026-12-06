@@ -10,7 +10,7 @@
       name="description"
       content="Poke'Catch v0.5.21 模块化攻略工作台：支持一键书签/油猴同步存档、公式求解神兽与地下洞窟最优阵容、三榜整合 General 宝石升阶推荐、18 属性克制与伤害计算器，以及主线/洞窟/神兽全配图图鉴。"
     />
-    <link rel="stylesheet" href="styles.css?v=20261204s" />
+    <link rel="stylesheet" href="styles.css?v=20261205c" />
   </head>
   <body>
     <header class="site-header">
@@ -41,12 +41,11 @@
 
         <nav class="workspace-nav" role="tablist" aria-label="模块化功能导航">
           <button type="button" class="ws-tab is-active" role="tab" data-ws="overview" aria-selected="true">总览与存档</button>
-          <button type="button" class="ws-tab" role="tab" data-ws="dex" aria-selected="false">图鉴补全</button>
           <button type="button" class="ws-tab" role="tab" data-ws="optimizer" aria-selected="false">公式配队</button>
-          <button type="button" class="ws-tab" role="tab" data-ws="gems" aria-selected="false">宝石升阶</button>
-          <button type="button" class="ws-tab" role="tab" data-ws="guides" aria-selected="false">图文攻略</button>
-          <button type="button" class="ws-tab" role="tab" data-ws="calc" aria-selected="false">属性与伤害计算</button>
-          <button type="button" class="ws-tab" role="tab" data-ws="systems" aria-selected="false">全系统百科</button>
+          <button type="button" class="ws-tab" role="tab" data-ws="gems" aria-selected="false">养成与宝石</button>
+          <button type="button" class="ws-tab" role="tab" data-ws="guides" aria-selected="false">攻略与解密</button>
+          <button type="button" class="ws-tab" role="tab" data-ws="dex" aria-selected="false">图鉴补全</button>
+          <button type="button" class="ws-tab" role="tab" data-ws="calc" aria-selected="false">伤害计算</button>
         </nav>
       </div>
       <div id="daily-broadcast" class="broadcast-bar" aria-live="polite"></div>
@@ -59,10 +58,10 @@
              ========================================================= -->
         <section id="view-overview" class="workspace-view" data-view="overview">
           <div class="view-header">
-            <p class="view-kicker">Poke'Catch v0.5.21 · 模块化实战工具</p>
-            <h1>按场景切换模块，同步存档后全站自动联动</h1>
+            <p class="view-kicker">Poke'Catch v0.5.191 / v0.5.21 · 模块化实战工作台</p>
+            <h1>同步本地存档，按场景直达最优配队与养成</h1>
             <p class="view-note">
-              将零散攻略图与实机伤害公式拆分为 6 个独立工作区。先用书签或油猴同步你的本地进度（绝不读取任何登录凭证），再直接进入公式配队或宝石升阶查看专属推荐。
+              全站核心数据已对齐原版引擎实测；纯本地解析 <code>gachamon-save-v1</code>，绝不上传任何进度或凭证。
             </p>
           </div>
 
@@ -144,10 +143,10 @@
              ========================================================= -->
         <section id="view-optimizer" class="workspace-view" data-view="optimizer" hidden>
           <div class="view-header">
-            <p class="view-kicker">Formula Team Optimizer</p>
+            <p class="view-kicker">Formula Team Optimizer · v0.5.191</p>
             <h2>公式求解最优阵容（神兽 · 地下洞窟 · 糖果塔）</h2>
             <p class="view-note">
-              基于实机反推公式（五维、HP 膨胀、STAB ×1.5、18 属性攻防与先手判定）对 60 只核心宝可梦实时演算。同步存档后自动带入你的真实等级、闪光与糖果塔属性。
+              理论最优 / 排除传说模式直接对齐原版引擎实测解；同步存档后切「仅从我的存档仓库求解」，基于 101 只核心池与真实 Boss 血量实时演算。
             </p>
           </div>
 
@@ -190,15 +189,20 @@
             <div id="opt-summary"></div>
             <div id="opt-best-team" class="opt-squad-grid"></div>
 
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr id="opt-table-head"></tr>
-                </thead>
-                <tbody id="opt-table-body"></tbody>
-              </table>
-            </div>
-            <div id="opt-elite-ref" style="margin-top: 16px;"></div>
+            <details id="opt-details-drawer" class="collapsible" style="margin-top: 14px;">
+              <summary>展开候选模拟明细与 53 精英参照表（存档模式默认展开）</summary>
+              <div style="margin-top: 10px;">
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr id="opt-table-head"></tr>
+                    </thead>
+                    <tbody id="opt-table-body"></tbody>
+                  </table>
+                </div>
+                <div id="opt-elite-ref" style="margin-top: 16px;"></div>
+              </div>
+            </details>
           </div>
         </section>
 
@@ -207,45 +211,19 @@
              ========================================================= -->
         <section id="view-gems" class="workspace-view" data-view="gems" hidden>
           <div class="view-header">
-            <p class="view-kicker">Gem Upgrades &amp; General Priority</p>
-            <h2>宝石升阶推荐与 General 全模式综合榜</h2>
+            <p class="view-kicker">Growth Priority &amp; Gem Upgrades</p>
+            <h2>养成优先级与 18 系宝石升阶总表</h2>
             <p class="view-note">
-              整合地下洞窟、周常神兽战与对战塔三榜均分；升阶每阶全属性 ×1.15（Rank V 达 ×2.0），双属性可混搭两系宝石，<strong>升阶后无法再进化</strong>。
+              整合 <code>v0.5.191</code> 二维优先养成矩阵与 18 属性分池升阶表；升阶每阶全属性 ×1.15（Rank V 达 ×2.01，累计 15 颗宝石），<strong>升阶后无法再进化</strong>。
             </p>
           </div>
 
           <div id="gems-priority-2d" style="margin-bottom: 14px;"></div>
 
-          <div class="split-grid">
-            <div class="panel">
-              <div id="save-gem-inventory" class="save-note" hidden style="margin-bottom: 14px;"></div>
-              <div id="gem-rankup-tabs" class="tabs" role="tablist" aria-label="General 升阶推荐分类"></div>
-              <div id="gem-rankup-content"></div>
-            </div>
-
-            <aside class="figure-card">
-              <div class="figure-header">
-                <span id="gem-fig-title" class="figure-title">地下洞窟榜</span>
-                <button
-                  id="gem-fig-zoom"
-                  type="button"
-                  class="zoom-btn"
-                  data-lightbox-src="images/地下洞窟宝石升阶推荐.png"
-                  data-lightbox-title="地下洞窟宝石升阶推荐"
-                >
-                  放大原图
-                </button>
-              </div>
-              <div id="gem-mode-tabs" class="tabs" style="margin-bottom: 10px;" role="tablist" aria-label="升阶配图模式切换"></div>
-              <div
-                id="gem-fig-frame"
-                class="figure-frame"
-                data-lightbox-src="images/地下洞窟宝石升阶推荐.png"
-                data-lightbox-title="地下洞窟宝石升阶推荐"
-              >
-                <img id="gem-fig-img" src="images/地下洞窟宝石升阶推荐.png" alt="地下洞窟宝石升阶推荐" loading="lazy" />
-              </div>
-            </aside>
+          <div class="panel">
+            <div id="save-gem-inventory" class="save-note" hidden style="margin-bottom: 14px;"></div>
+            <div id="gem-rankup-tabs" class="tabs" role="tablist" aria-label="宝石升阶分类"></div>
+            <div id="gem-rankup-content"></div>
           </div>
         </section>
 
@@ -254,17 +232,16 @@
              ========================================================= -->
         <section id="view-guides" class="workspace-view" data-view="guides" hidden>
           <div class="view-header">
-            <p class="view-kicker">Illustrated Reference Guides</p>
-            <h2>图文攻略图鉴（主线 · 地下洞窟 · 神兽阵容 · 关卡解密）</h2>
-            <p class="view-note">点击下方子模块切换对应攻略表、原图与全部神兽石碑门解密答案。</p>
+            <p class="view-kicker">Guides, Secrets &amp; Systems</p>
+            <h2>攻略与解密（主线速推 · 53 精英表 · 神兽解密 · 全系统百科）</h2>
+            <p class="view-note">已精简过时旧图，保留主线开荒、53 精英神兽实测总表、全石碑解密答案与全系统机制速查。</p>
           </div>
 
-          <div id="guide-sub-tabs" class="tabs" role="tablist" aria-label="图文攻略子模块">
+          <div id="guide-sub-tabs" class="tabs" role="tablist" aria-label="攻略与解密子模块">
             <button type="button" class="tab-btn is-active" data-guide-sub="main">主线 5 地区速推</button>
-            <button type="button" class="tab-btn" data-guide-sub="cave">地下洞窟 6 主题前 8</button>
-            <button type="button" class="tab-btn" data-guide-sub="legendary">26 组神兽挑战表</button>
-            <button type="button" class="tab-btn" data-guide-sub="elite">55 神兽精英 I–V 复测表</button>
+            <button type="button" class="tab-btn" data-guide-sub="elite">53 精英神兽实测总表</button>
             <button type="button" class="tab-btn" data-guide-sub="secrets">神兽解密与解锁大全</button>
+            <button type="button" class="tab-btn" data-guide-sub="systems">全系统玩法百科</button>
           </div>
 
           <!-- Sub-panel: Main Story -->
@@ -277,72 +254,10 @@
               <aside class="figure-card">
                 <div class="figure-header">
                   <span class="figure-title">主线速推阵容原图</span>
-                  <button type="button" class="zoom-btn" data-lightbox-src="images/主线速推阵容.png" data-lightbox-title="PokeCatch 分地区新手推图养成攻略">放大原图</button>
+                  <button type="button" class="zoom-btn" data-lightbox-src="images/main-story-guide.png" data-lightbox-title="PokeCatch 分地区新手推图养成攻略">放大原图</button>
                 </div>
-                <div class="figure-frame" data-lightbox-src="images/主线速推阵容.png" data-lightbox-title="PokeCatch 分地区新手推图养成攻略">
-                  <img src="images/主线速推阵容.png" alt="PokeCatch 分地区新手推图养成攻略" loading="lazy" />
-                </div>
-              </aside>
-            </div>
-          </div>
-
-          <!-- Sub-panel: Underground Cave -->
-          <div id="sub-cave" class="guide-subview" hidden>
-            <div class="split-grid">
-              <div class="panel">
-                <div class="toolbar">
-                  <div id="cave-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="洞窟主题"></div>
-                  <input id="cave-search" class="search-input" type="search" placeholder="搜索当前主题宝可梦（如：请假王）" aria-label="搜索洞窟宝可梦" />
-                </div>
-                <div id="cave-detail"></div>
-              </div>
-              <aside class="figure-card">
-                <div class="figure-header">
-                  <span class="figure-title">地下探险推荐原图</span>
-                  <button type="button" class="zoom-btn" data-lightbox-src="images/地下洞窟阵容推荐.jpeg" data-lightbox-title="地下探险推荐（6 种主题 · 平均到达层数）">放大原图</button>
-                </div>
-                <div class="figure-frame" data-lightbox-src="images/地下洞窟阵容推荐.jpeg" data-lightbox-title="地下探险推荐（6 种主题 · 平均到达层数）">
-                  <img src="images/地下洞窟阵容推荐.jpeg" alt="地下洞窟阵容推荐" loading="lazy" />
-                </div>
-              </aside>
-            </div>
-          </div>
-
-          <!-- Sub-panel: Legendary Bosses -->
-          <div id="sub-legendary" class="guide-subview" hidden>
-            <div class="split-grid">
-              <div class="panel">
-                <div class="toolbar">
-                  <div class="filter-row">
-                    <input id="boss-search" class="search-input" type="search" placeholder="搜索神兽或上阵宝可梦（如：超梦、班基拉斯）" aria-label="搜索神兽" />
-                    <select id="boss-filter" class="select-input" aria-label="神兽捕获筛选">
-                      <option value="all">显示全部 26 组</option>
-                      <option value="uncaught">仅看未捕获神兽</option>
-                    </select>
-                  </div>
-                  <span id="boss-count" class="tag tag-cobalt">共 26 组</span>
-                </div>
-                <div class="table-wrap">
-                  <table class="data-table">
-                    <thead>
-                      <tr>
-                        <th>编号</th>
-                        <th>神兽目标</th>
-                        <th>存档进度</th>
-                        <th>推荐阵容</th>
-                      </tr>
-                    </thead>
-                    <tbody id="boss-table-body"></tbody>
-                  </table>
-                </div>
-              </div>
-              <aside class="figure-card">
-                <div class="figure-header">
-                  <span class="figure-title">神兽阵容推荐原表</span>
-                  <button type="button" class="zoom-btn" data-lightbox-src="images/神兽阵容推荐.jpeg" data-lightbox-title="神兽阵容推荐一览表（26 组）">放大原图</button>
-                </div>
-                <div class="figure-frame" data-lightbox-src="images/神兽阵容推荐.jpeg" data-lightbox-title="神兽阵容推荐一览表（26 组）">
-                  <img src="images/神兽阵容推荐.jpeg" alt="神兽阵容推荐" loading="lazy" />
+                <div class="figure-frame" data-lightbox-src="images/main-story-guide.png" data-lightbox-title="PokeCatch 分地区新手推图养成攻略">
+                  <img src="images/main-story-guide.png" alt="PokeCatch 分地区新手推图养成攻略" loading="lazy" />
                 </div>
               </aside>
             </div>
@@ -392,32 +307,40 @@
             </div>
           </div>
 
-          <!-- Sub-panel: 55-Boss Elite I-V Tested & Re-Simulated Roster Table -->
+          <!-- Sub-panel: 53-Boss Elite I-V Edison Benchmark Table -->
           <div id="sub-elite" class="guide-subview" hidden>
             <div class="panel">
-              <div class="subhead" style="margin-top: 0;">55 神兽精英 I–V 实测阵容与 27,500 场逐回合复测总表（每槽 = 核心 + 2 替补 OR）</div>
+              <div class="subhead" style="margin-top: 0;">53 精英神兽 I–V 原版引擎实测总表（Edison v0.5.191 · 含基拉祈 #385）</div>
               <div class="toolbar">
                 <div class="filter-row">
-                  <input id="elite-search" class="search-input" type="search" placeholder="搜索神兽或核心/替补宝可梦（如：闪电鸟、臭臭泥、战槌龙）" aria-label="搜索 55 神兽精英阵容" />
-                  <select id="elite-region-filter" class="select-input" aria-label="按地区筛选 55 神兽">
-                    <option value="all">全部 5 大地区 (55 Boss)</option>
+                  <input id="elite-search" class="search-input" type="search" placeholder="搜索神兽或核心/替补宝可梦（如：闪电鸟、战槌龙、凤王）" aria-label="搜索 53 精英神兽阵容" />
+                  <select id="elite-region-filter" class="select-input" aria-label="按地区筛选 53 精英神兽">
+                    <option value="all">全部 5 大地区 (53 Boss)</option>
                     <option value="关都地区">关都地区 (5)</option>
                     <option value="城都地区">城都地区 (6)</option>
-                    <option value="丰缘地区">丰缘地区 (12)</option>
+                    <option value="丰缘地区">丰缘地区 (10)</option>
                     <option value="神奥地区">神奥地区 (13)</option>
                     <option value="合众地区">合众地区 (19)</option>
                   </select>
-                  <select id="elite-tier-select" class="select-input" aria-label="选择查看精英阶级承伤输出">
-                    <option value="0">查看：精英 I 承伤/输出</option>
-                    <option value="1" selected>查看：精英 II 承伤/输出</option>
-                    <option value="2">查看：精英 III 承伤/输出</option>
-                    <option value="3">查看：精英 IV 承伤/输出</option>
-                    <option value="4">查看：精英 V 承伤/输出</option>
+                  <select id="elite-tier-select" class="select-input" aria-label="选择查看精英阶级">
+                    <option value="0" selected>查看：精英 I 实测</option>
+                    <option value="1">查看：精英 II 实测</option>
+                    <option value="2">查看：精英 III 实测</option>
+                    <option value="3">查看：精英 IV 实测</option>
+                    <option value="4">查看：精英 V 实测</option>
                   </select>
                 </div>
-                <span id="elite-count" class="count-pill">55 个 Boss</span>
+                <span id="elite-count" class="count-pill">53 个 Boss</span>
               </div>
               <div id="elite-teams-list" style="display: grid; gap: 14px;"></div>
+            </div>
+          </div>
+
+          <!-- Sub-panel: All Systems Encyclopedia -->
+          <div id="sub-systems" class="guide-subview" hidden>
+            <div class="panel">
+              <div id="sys-tabs" class="tabs" role="tablist" aria-label="系统玩法分类"></div>
+              <div id="sys-detail"></div>
             </div>
           </div>
         </section>
@@ -605,23 +528,7 @@
         </section>
 
         <!-- =========================================================
-             VIEW 6: ALL OTHER SYSTEMS ENCYCLOPEDIA
-             ========================================================= -->
-        <section id="view-systems" class="workspace-view" data-view="systems" hidden>
-          <div class="view-header">
-            <p class="view-kicker">All Systems Encyclopedia</p>
-            <h2>全系统玩法百科（战斗塔 · 团本 · 口味 · 糖果工厂 · 孵蛋 · 游戏厅）</h2>
-            <p class="view-note">对照 Poke'Catch v0.5.21 内置图鉴与更新日志整理的完整规则与收益优先级。</p>
-          </div>
-
-          <div class="panel">
-            <div id="sys-tabs" class="tabs" role="tablist" aria-label="系统玩法分类"></div>
-            <div id="sys-detail"></div>
-          </div>
-        </section>
-
-        <!-- =========================================================
-             VIEW 7: POKEDEX COMPLETION PLANNER
+             VIEW 6: POKEDEX COMPLETION PLANNER
              ========================================================= -->
         <section id="view-dex" class="workspace-view" data-view="dex" hidden>
           <div class="view-header">
@@ -687,11 +594,10 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261205b"></script>
+    <script src="data.js?v=20261205c"></script>
     <script src="dex-data.js?v=20261204s"></script>
     <script src="secrets-data.js?v=20261204s"></script>
-    <script src="elite-teams-data.js?v=20261205b"></script>
-    <script src="edison-data.js?v=20261205b"></script>
-    <script src="app.js?v=20261205b"></script>
+    <script src="edison-data.js?v=20261205c"></script>
+    <script src="app.js?v=20261205c"></script>
   </body>
 </html>
