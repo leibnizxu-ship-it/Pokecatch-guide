@@ -972,6 +972,150 @@
     };
   }
 
+  const _pokeJobCache = new Map();
+
+  function analyzePokeMatchups(types) {
+    const defTypes = types && types.length ? types : ["normal"];
+    const x4 = [], x2 = [], x05 = [], x025 = [], x0 = [];
+    for (const t of data.types) {
+      const m = typeMultVs(t.id, defTypes);
+      if (m === 0) x0.push(t.id);
+      else if (m >= 3.9) x4.push(t.id);
+      else if (m >= 1.9) x2.push(t.id);
+      else if (m <= 0.26) x025.push(t.id);
+      else if (m <= 0.51) x05.push(t.id);
+    }
+    const offenseSet = new Set();
+    for (const st of defTypes) {
+      for (const dt of data.types) {
+        if (typeMultVs(st, [dt.id]) >= 1.9) offenseSet.add(dt.id);
+      }
+    }
+    return { x4, x2, x05, x025, x0, offense: [...offenseSet] };
+  }
+
+  function analyzePokeStatsProfile(stats) {
+    if (!stats || stats.length < 6) return [];
+    const [hp, atk, def, spa, spd, spe] = stats;
+    const tags = [];
+    if (atk >= 115 && spa >= 115) tags.push({ txt: "物特双刀", cls: "tag-gold" });
+    else if (atk >= 115 || atk - spa >= 25) tags.push({ txt: atk >= 130 ? "顶级物攻手" : "物理输出", cls: "tag-red" });
+    else if (spa >= 115 || spa - atk >= 25) tags.push({ txt: spa >= 130 ? "顶级特攻炮台" : "特殊输出", cls: "tag-cobalt" });
+    if (hp >= 110) tags.push({ txt: "超高血量", cls: "tag-teal" });
+    if (def >= 110 && spd >= 110) tags.push({ txt: "双防铁壁", cls: "tag-teal" });
+    else if (def >= 110) tags.push({ txt: "物耐重坦", cls: "tag-teal" });
+    else if (spd >= 110) tags.push({ txt: "特耐高墙", cls: "tag-teal" });
+    if (spe >= 110) tags.push({ txt: "高速先手", cls: "tag-gold" });
+    else if (spe <= 60) tags.push({ txt: "低速重炮（适合方块首领）", cls: "tag-muted" });
+    return tags;
+  }
+
+  function analyzePokeJobs(id) {
+    if (_pokeJobCache.has(id)) return _pokeJobCache.get(id);
+    const numId = Number(id);
+    const ED = window.POKECATCH_EDISON_DATA || {};
+    const EX = window.POKECATCH_EDISON_EXTRA || {};
+    const bosses = [];
+    const bossMap = new Map();
+    const diffNames = ["普通", "精英I", "精英II", "精英III", "精英IV", "精英V"];
+
+    // 1. 神兽与精英挑战
+    for (const [bKey, bObj] of Object.entries(ED.bosses || {})) {
+      const bId = Number(bKey);
+      const bProfile = data.bossProfiles.find((bp) => bp.id === bId);
+      const bName = bProfile ? bProfile.name.split(" (")[0] : (bObj.name || `#${bId}`);
+      let maxTier = -1;
+      let tiersHit = 0;
+      for (let t = 0; t <= 5; t++) {
+        const hit =
+          bObj.steady?.[t]?.ids?.includes(numId) ||
+          bObj.min?.[t]?.ids?.includes(numId) ||
+          bObj.nonLeg?.[t]?.ids?.includes(numId);
+        if (hit) {
+          tiersHit++;
+          if (t > maxTier) maxTier = t;
+        }
+      }
+      if (maxTier >= 0) {
+        bossMap.set(bId, { id: bId, name: bName, maxTier, maxTierLabel: diffNames[maxTier], tiersHit });
+      }
+    }
+    bosses.push(...[...bossMap.values()].sort((a, b) => b.maxTier - a.maxTier || b.tiersHit - a.tiersHit));
+
+    // 2. 地下洞窟
+    const caves = [];
+    for (const [ck, cv] of Object.entries(ED.underground || {})) {
+      const legList = Array.isArray(cv.withLegend) ? cv.withLegend : [];
+      const nonList = Array.isArray(cv.nonLegend) ? cv.nonLegend : [];
+      const hitLeg = legList.findIndex((sq) => sq.ids?.includes(numId));
+      const hitNon = nonList.findIndex((sq) => sq.ids?.includes(numId));
+      if (hitLeg >= 0 || hitNon >= 0) {
+        const sq = hitLeg >= 0 ? legList[hitLeg] : nonList[hitNon];
+        const sqLabel = (hitLeg >= 0 ? hitLeg : hitNon) === 0 ? "一队" : "二队";
+        caves.push({ key: ck, name: cv.zh || ck, sqLabel, floor: sq.floor });
+      }
+    }
+
+    // 3. 糖果工厂
+    const candies = [];
+    for (const [ft, cf] of Object.entries(ED.candy || {})) {
+      const inLeg = cf.legend?.ids?.includes(numId);
+      const inNon = cf.nonLegend?.ids?.includes(numId);
+      if (inLeg || inNon) {
+        const entry = inLeg ? cf.legend : cf.nonLegend;
+        candies.push({ type: ft, name: `${typeNameMap[ft] || ft}系`, r5: entry.r5 });
+      }
+    }
+
+    // 4. 宝可方块首领
+    const blocs = [];
+    if (EX.blocBoss) {
+      if (EX.blocBoss.universal?.legend?.ids?.includes(numId) || EX.blocBoss.universal?.nonLegend?.ids?.includes(numId)) {
+        blocs.push({ id: "universal", name: "全16首领通用队" });
+      }
+      for (const bb of EX.blocBoss.bosses || []) {
+        if (bb.legend?.ids?.includes(numId) || bb.nonLegend?.ids?.includes(numId)) {
+          blocs.push({ id: String(bb.id), name: bb.name });
+        }
+      }
+    }
+
+    // 5. 世界首领阿尔宙斯
+    const worldBoss = [];
+    if (EX.worldBoss) {
+      const shTeams = EX.worldBoss.shield?.legend?.r2?.teams || EX.worldBoss.shield?.legend?.r0?.teams || [];
+      const shTeam = shTeams.find((tm) => tm.ids?.includes(numId));
+      if (shTeam) worldBoss.push(`护盾破盾 第${shTeam.no}队`);
+      if (EX.worldBoss.speed?.legend?.ids?.includes(numId) || EX.worldBoss.speed?.nonLegend?.ids?.includes(numId)) worldBoss.push("捕获速刷主力");
+      if ((EX.worldBoss.frontier?.legend || []).some((f) => f.ids?.includes(numId))) worldBoss.push("0宝石捕获低保队");
+    }
+
+    // 6. 五地区联盟压级
+    const leagues = [];
+    const regionNameMap = Object.fromEntries((data.regions || []).map((r) => [r.id, r.name]));
+    for (const [rk, lg] of Object.entries(EX.leagues || {})) {
+      if (lg.ids?.includes(numId)) {
+        leagues.push(`${regionNameMap[rk] || rk} (Lv.${lg.stressLv})`);
+      }
+    }
+
+    // 7. 18属性梯队 & 口味优先榜
+    const typeRanks = [];
+    for (const [tk, list] of Object.entries(EX.typeTiers || {})) {
+      const idx = (list || []).findIndex((m) => m.id === numId);
+      if (idx >= 0) typeRanks.push(`${typeNameMap[tk] || tk}系 #${idx + 1}`);
+    }
+    let tasteRank = null;
+    const tpL = (EX.tastePriority?.legendTop || []).find((x) => x.id === numId);
+    const tpN = (EX.tastePriority?.nonLegendTop || []).find((x) => x.id === numId);
+    if (tpL) tasteRank = `传说口味 #${tpL.rank} (${tpL.tier}级)`;
+    else if (tpN) tasteRank = `非传说口味 #${tpN.rank} (${tpN.tier}级)`;
+
+    const res = { bosses, caves, candies, blocs, worldBoss, leagues, typeRanks, tasteRank };
+    _pokeJobCache.set(id, res);
+    return res;
+  }
+
   function renderRichPokeCard({ id, name, slotLabel, slotTone = "", badgeHtml = "", shiny = false, flavorOverride = "", reason = "", metaLeft = "", metaRight = "" }) {
     const pm = getPokeRichMeta(id, name);
     const dispName = name || pm.n;
@@ -997,10 +1141,27 @@
     const statsHtml = pm.s
       ? `<div class="pk-stat-mini">${pm.s.map((v, idx) => `<div class="pk-stat-cell ${v >= 115 ? "is-hi" : ""}"><span>${statLabels[idx]}</span><strong>${v}</strong></div>`).join("")}</div>`
       : "";
+
+    const mu = analyzePokeMatchups(pm.t);
+    const jobs = analyzePokeJobs(id);
+    const weakParts = [];
+    if (mu.x4.length) weakParts.push(`<span style="color:var(--accent-ink);font-weight:700;">4×弱 ${mu.x4.map((t) => typeNameMap[t] || t).join("/")}</span>`);
+    if (mu.x2.length) weakParts.push(`2×弱 ${mu.x2.slice(0, 3).map((t) => typeNameMap[t] || t).join("/")}${mu.x2.length > 3 ? "…" : ""}`);
+    if (mu.x0.length) weakParts.push(`<span style="color:var(--purple);font-weight:700;">免疫 ${mu.x0.map((t) => typeNameMap[t] || t).join("/")}</span>`);
+    const jobCounts = [];
+    if (jobs.bosses.length) jobCounts.push(`神兽${jobs.bosses.length}`);
+    if (jobs.caves.length) jobCounts.push(`洞窟${jobs.caves.length}`);
+    if (jobs.candies.length) jobCounts.push(`糖果${jobs.candies.length}`);
+    if (jobs.blocs.length) jobCounts.push(`方块${jobs.blocs.length}`);
+    const weakJobLine = `<div class="pk-weak-line">
+      <span>${weakParts.join(" · ") || "无明显弱点"}</span>
+      ${jobCounts.length ? `<button type="button" class="pk-name-link" style="font-size:0.71rem;color:var(--cobalt);margin-left:auto;" data-qdex-id="${id}">就业：${jobCounts.join("/")} ↗</button>` : `<button type="button" class="pk-name-link" style="font-size:0.71rem;color:var(--cobalt);margin-left:auto;" data-qdex-id="${id}">深度解析 ↗</button>`}
+    </div>`;
+
     return `
       <div class="opt-squad-card">
         <div class="pk-card-top">
-          <button type="button" class="pk-sprite-btn" data-qdex-id="${id}" title="点击查看 ${esc(dispName)} 完整图鉴与口味">
+          <button type="button" class="pk-sprite-btn" data-qdex-id="${id}" title="点击查看 ${esc(dispName)} 种族值 / 技能 / 克制 / 就业深度解析">
             <span class="pk-slot-num ${slotTone}">${esc(slotLabel)}</span>
             <img class="pk-sprite-img" src="${spriteUrl}" alt="${esc(dispName)}" loading="lazy" onerror="this.style.opacity='0.2'" />
             ${shiny ? `<span class="pk-shiny-dot" title="异色 +10%">★</span>` : ""}
@@ -1017,6 +1178,7 @@
         ${tasteHtml}
         ${movesHtml}
         ${statsHtml}
+        ${weakJobLine}
         ${reason ? `<div class="opt-squad-reason">${esc(reason)}</div>` : ""}
         ${(metaLeft || metaRight) ? `<div class="opt-squad-meta"><span>${metaLeft}</span><span>${metaRight}</span></div>` : ""}
       </div>`;
@@ -1037,23 +1199,84 @@
           return `<div class="qdex-stat-line"><span>${statLabels[idx]}</span><strong>${v}</strong><div class="qdex-bar-track"><div class="qdex-bar-fill ${cls}" style="width:${pct}%"></div></div></div>`;
         }).join("")
       : "";
+    const roleTags = analyzePokeStatsProfile(pm.s);
+    const mu = analyzePokeMatchups(pm.t);
+    const jobs = analyzePokeJobs(id);
+
+    const pills = (arr) => arr.map((t) => typePillHtml(t)).join(" ");
+    const matchupRows = [
+      mu.x4.length ? `<div class="qdex-matchup-row"><span class="qdex-matchup-lbl" style="color:var(--accent-ink);">4× 极弱</span><div class="qdex-matchup-pills">${pills(mu.x4)}</div></div>` : "",
+      mu.x2.length ? `<div class="qdex-matchup-row"><span class="qdex-matchup-lbl" style="color:var(--gold);">2× 弱点</span><div class="qdex-matchup-pills">${pills(mu.x2)}</div></div>` : "",
+      mu.x0.length ? `<div class="qdex-matchup-row"><span class="qdex-matchup-lbl" style="color:var(--purple);">0× 免疫</span><div class="qdex-matchup-pills">${pills(mu.x0)}</div></div>` : "",
+      mu.x025.length ? `<div class="qdex-matchup-row"><span class="qdex-matchup-lbl" style="color:var(--teal);">0.25× 极抗</span><div class="qdex-matchup-pills">${pills(mu.x025)}</div></div>` : "",
+      mu.x05.length ? `<div class="qdex-matchup-row"><span class="qdex-matchup-lbl" style="color:var(--teal);">0.5× 抵抗</span><div class="qdex-matchup-pills">${pills(mu.x05)}</div></div>` : "",
+      mu.offense.length ? `<div class="qdex-matchup-row"><span class="qdex-matchup-lbl" style="color:var(--cobalt);">本系×2打击</span><div class="qdex-matchup-pills">${pills(mu.offense)}</div></div>` : ""
+    ].filter(Boolean).join("");
+
+    const movesDetailHtml = pm.m && pm.m.length
+      ? pm.m.map((mv) => {
+          const isStab = (pm.t || []).includes(mv[1]);
+          return `<span class="pk-move-chip" style="padding:4px 8px;">${typePillHtml(mv[1])} <strong>${esc(mv[0])}</strong> 威力 ${mv[2]}${mv[3] ? ` (Lv.${mv[3]})` : ""} ${isStab ? `<span class="tag tag-teal" style="font-size:0.65rem;padding:1px 4px;">本系×1.5</span>` : `<span class="tag tag-muted" style="font-size:0.65rem;padding:1px 4px;">补盲</span>`}</span>`;
+        }).join("")
+      : `<span style="font-size:0.78rem;color:var(--ink-soft);">暂无代表招式记录</span>`;
+
+    const jobBlocks = [];
+    if (jobs.bosses.length) {
+      jobBlocks.push(`<div class="qdex-job-group"><div class="qdex-job-label">神兽 / 精英挑战（共 ${jobs.bosses.length} 只 · 点击直达配队）</div><div class="qdex-job-chips">${jobs.bosses.slice(0, 12).map((b) => `<button type="button" class="qdex-job-btn" data-job-jump="boss" data-job-target="${b.id}" data-job-tier="${b.maxTier}">${esc(b.name)} <span class="tag tag-red" style="font-size:0.65rem;padding:1px 4px;">${b.maxTierLabel}</span></button>`).join("")}${jobs.bosses.length > 12 ? `<span class="tag tag-muted">+${jobs.bosses.length - 12} 只</span>` : ""}</div></div>`);
+    }
+    if (jobs.caves.length) {
+      jobBlocks.push(`<div class="qdex-job-group"><div class="qdex-job-label">地下洞窟排班（${jobs.caves.length} 主题 · 点击直达）</div><div class="qdex-job-chips">${jobs.caves.map((c) => `<button type="button" class="qdex-job-btn" data-job-jump="cave" data-job-target="${esc(c.key)}">${esc(c.name)} <span class="tag tag-teal" style="font-size:0.65rem;padding:1px 4px;">${c.sqLabel} ${c.floor}F</span></button>`).join("")}</div></div>`);
+    }
+    if (jobs.candies.length) {
+      jobBlocks.push(`<div class="qdex-job-group"><div class="qdex-job-label">糖果工厂冲层（${jobs.candies.length} 系 · 点击直达）</div><div class="qdex-job-chips">${jobs.candies.map((c) => `<button type="button" class="qdex-job-btn" data-job-jump="candy" data-job-target="${esc(c.type)}">${esc(c.name)} <span class="tag tag-gold" style="font-size:0.65rem;padding:1px 4px;">R5 ${c.r5}F</span></button>`).join("")}</div></div>`);
+    }
+    if (jobs.blocs.length) {
+      jobBlocks.push(`<div class="qdex-job-group"><div class="qdex-job-label">宝可方块首领（${jobs.blocs.length} 项）</div><div class="qdex-job-chips">${jobs.blocs.slice(0, 8).map((b) => `<button type="button" class="qdex-job-btn" data-job-jump="bloc" data-job-target="${esc(b.id)}">${esc(b.name)}</button>`).join("")}</div></div>`);
+    }
+    if (jobs.worldBoss.length || jobs.leagues.length || jobs.typeRanks.length || jobs.tasteRank) {
+      const misc = [
+        ...jobs.worldBoss.map((x) => `<span class="tag tag-red">阿尔宙斯：${esc(x)}</span>`),
+        ...jobs.leagues.map((x) => `<span class="tag tag-gold">联盟压级：${esc(x)}</span>`),
+        ...jobs.typeRanks.map((x) => `<span class="tag tag-cobalt">强度梯队：${esc(x)}</span>`),
+        jobs.tasteRank ? `<span class="tag tag-teal">${esc(jobs.tasteRank)}</span>` : ""
+      ].filter(Boolean).join(" ");
+      jobBlocks.push(`<div class="qdex-job-group"><div class="qdex-job-label">其他高光就业与榜单</div><div class="qdex-job-chips">${misc}</div></div>`);
+    }
+
     dlg.innerHTML = `
       <div class="qdex-head">
         <div class="qdex-sprite-lg"><img src="${getPokeSpriteUrl(id)}" alt="${esc(pm.n)}" onerror="this.style.opacity='0.2'" /></div>
         <div style="flex:1;min-width:0;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <strong style="font-size:1.12rem;">${esc(pm.n)} <span style="font-size:0.82rem;color:var(--ink-soft);font-weight:600;">#${String(dexNum).padStart(3, "0")}</span></strong>
-            <button type="button" class="btn btn-secondary" id="qdex-close-btn" style="padding:4px 10px;font-size:0.78rem;">关闭</button>
+            <strong style="font-size:1.15rem;">${esc(pm.n)} <span style="font-size:0.84rem;color:var(--ink-soft);font-weight:600;">#${String(dexNum).padStart(3, "0")}</span></strong>
+            <button type="button" class="btn btn-secondary" id="qdex-close-btn" style="padding:4px 12px;font-size:0.78rem;">关闭</button>
           </div>
-          <div style="font-size:0.8rem;color:var(--ink-soft);margin:2px 0 6px;">${pm.g ? `${esc(pm.g)} · ` : ""}${RARITY_ZH[pm.c] || "宝可梦"}${pm.b ? ` · 总种族值 ${pm.b}` : ""}${own ? ` · <span style="color:var(--teal);font-weight:700;">存档已有 Lv.${own.maxLevel}</span>` : ""}</div>
+          <div style="font-size:0.8rem;color:var(--ink-soft);margin:3px 0 6px;">${pm.g ? `${esc(pm.g)} · ` : ""}${RARITY_ZH[pm.c] || "宝可梦"}${pm.b ? ` · 总种族值 <strong>${pm.b}</strong>` : ""}${own ? ` · <span style="color:var(--teal);font-weight:700;">存档已有 Lv.${own.maxLevel}</span>` : ""}</div>
           <div class="pk-badges-row">${(pm.t || []).map((t) => typePillHtml(t)).join(" ")}</div>
         </div>
       </div>
-      ${pm.tr ? `<div class="pk-taste-strip" style="padding:8px 10px;font-size:0.8rem;">
-        <div><strong>口味培养（${esc(pm.tr[0] || "推荐")}）：</strong><span class="pk-taste-main">主味 ${esc(pm.tr[1])}</span>${pm.tr[2] ? ` ｜ <span class="pk-taste-sub">备选 ${esc(pm.tr[2])}</span>` : ""}${pm.tr[3] ? ` ｜ <span class="pk-taste-hate">避开 ${esc(pm.tr[3])}</span>` : ""}</div>
-      </div>` : ""}
-      ${statBars ? `<div><div style="font-size:0.8rem;font-weight:700;margin-bottom:6px;">六维基础种族值</div><div class="qdex-stat-bars">${statBars}</div></div>` : ""}
-      ${pm.m && pm.m.length ? `<div><div style="font-size:0.8rem;font-weight:700;margin-bottom:6px;">代表高威力招式</div><div class="pk-moves-row">${pm.m.map((mv) => `<span class="pk-move-chip">${esc(mv[0])} <strong>威力 ${mv[2]}</strong>${mv[3] ? ` (Lv.${mv[3]})` : ""}</span>`).join("")}</div></div>` : ""}
+
+      <div class="qdex-section">
+        <div class="qdex-section-title"><span>1. 种族值与定位解析</span><span class="tag tag-muted">总和 ${pm.b || "-"}</span></div>
+        ${roleTags.length ? `<div class="qdex-role-tags">${roleTags.map((rt) => `<span class="tag ${rt.cls}">${rt.txt}</span>`).join("")}</div>` : ""}
+        ${statBars ? `<div class="qdex-stat-bars">${statBars}</div>` : ""}
+      </div>
+
+      <div class="qdex-section">
+        <div class="qdex-section-title"><span>2. 代表技能与口味培养</span><span class="tag tag-muted">${pm.tr ? esc(pm.tr[0] || "培养建议") : "培养建议"}</span></div>
+        <div class="pk-moves-row">${movesDetailHtml}</div>
+        ${pm.tr ? `<div style="font-size:0.79rem;line-height:1.5;padding-top:4px;border-top:1px dashed var(--border);"><span class="pk-taste-main">主味：${esc(pm.tr[1])}</span>${pm.tr[2] ? ` ｜ <span class="pk-taste-sub">备选：${esc(pm.tr[2])}</span>` : ""}${pm.tr[3] ? ` ｜ <span class="pk-taste-hate">避开：${esc(pm.tr[3])}</span>` : ""}</div>` : ""}
+      </div>
+
+      <div class="qdex-section">
+        <div class="qdex-section-title"><span>3. 属性克制关系（防御抗性 + 本系打击面）</span></div>
+        <div class="qdex-matchup-grid">${matchupRows}</div>
+      </div>
+
+      <div class="qdex-section">
+        <div class="qdex-section-title"><span>4. 全场景就业方向</span><span class="tag tag-cobalt">${jobs.bosses.length + jobs.caves.length + jobs.candies.length + jobs.blocs.length} 项主力出场</span></div>
+        ${jobBlocks.length ? jobBlocks.join("") : `<div style="font-size:0.79rem;color:var(--ink-soft);">偏过渡或图鉴收集向，暂未进入终局主力固定排班。</div>`}
+      </div>
     `;
     modal.hidden = false;
     const closeBtn = document.getElementById("qdex-close-btn");
@@ -1061,6 +1284,31 @@
   }
 
   document.addEventListener("click", (e) => {
+    const jobBtn = e.target.closest("[data-job-jump]");
+    if (jobBtn) {
+      const mode = jobBtn.dataset.jobJump;
+      const target = jobBtn.dataset.jobTarget;
+      const tier = jobBtn.dataset.jobTier;
+      const modal = document.getElementById("quickdex-modal");
+      if (modal) modal.hidden = true;
+      activeOptMode = mode;
+      syncOptModeButtons();
+      populateOptTargets();
+      if (target && optTargetEl) {
+        if (mode === "cave") {
+          const caveKeyToId = { molten: "molten", flooded: "flooded", stormy: "stormy", frozen: "frozen", shadowed: "shadowed", ancient: "ancient" };
+          optTargetEl.value = caveKeyToId[target] || target;
+        } else {
+          optTargetEl.value = target;
+        }
+      }
+      if (mode === "boss" && tier !== undefined && optBossTierEl) {
+        optBossTierEl.value = tier;
+      }
+      renderOptimizer();
+      switchWorkspace("optimizer");
+      return;
+    }
     const qBtn = e.target.closest("[data-qdex-id]");
     if (qBtn) {
       openQuickDex(Number(qBtn.dataset.qdexId));

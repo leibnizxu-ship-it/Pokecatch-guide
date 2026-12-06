@@ -1806,17 +1806,17 @@ details.collapsible[open] summary {
 }
 
 .qdex-dialog {
-  width: min(540px, 100%);
+  width: min(660px, 100%);
   max-height: 88vh;
   overflow-y: auto;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 16px;
   box-shadow: 0 24px 64px rgba(15, 23, 42, 0.24);
-  padding: 18px 20px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .qdex-head {
@@ -1844,6 +1844,32 @@ details.collapsible[open] summary {
   object-fit: contain;
 }
 
+.qdex-section {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qdex-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.qdex-role-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
 .qdex-stat-bars {
   display: grid;
   gap: 5px;
@@ -1861,7 +1887,8 @@ details.collapsible[open] summary {
 .qdex-bar-track {
   height: 8px;
   border-radius: 999px;
-  background: var(--bg-subtle);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
   overflow: hidden;
 }
 
@@ -1877,6 +1904,82 @@ details.collapsible[open] summary {
 
 .qdex-bar-fill.is-top {
   background: var(--accent);
+}
+
+.qdex-matchup-grid {
+  display: grid;
+  gap: 6px;
+  font-size: 0.77rem;
+}
+
+.qdex-matchup-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qdex-matchup-lbl {
+  min-width: 68px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  padding-top: 2px;
+}
+
+.qdex-matchup-pills {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.qdex-job-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qdex-job-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.qdex-job-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.qdex-job-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.qdex-job-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.pk-weak-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  line-height: 1.35;
 }
 
 @media (max-width: 900px) {
