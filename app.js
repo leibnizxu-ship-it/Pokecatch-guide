@@ -2246,7 +2246,7 @@
           const varsHtml = curVars.length
             ? `<div class="variant-compare-panel">
                 <div class="variant-compare-title">
-                  <span>测试阶数与口味配置方案（${eliteLabels[eliteTier]} · 点击方案卡片切换下方 6 人队）</span>
+                  <span>测试阶数与口味配置方案（${eliteLabels[eliteTier]} · ${poolMode === "all" ? "点击方案卡片切换下方 6 人队" : "当前为非全图鉴池 · 点击方案卡片将切回全图鉴 6 人队"}）</span>
                   <span class="tag tag-muted">点击任意宝可梦立绘可看完整图鉴</span>
                 </div>
                 <div class="variant-compare-grid">
