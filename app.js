@@ -2140,25 +2140,26 @@
         return { avgTurns, winRate, avgKOs, avgFreeTurns, avgPlayerDebuffs, runs };
       }
 
-      const toExactSpec = (it) => {
-        const m = it.mon;
-        if (m.fromSave) {
+      const toExactSpec = (mon) => {
+        if (mon.fromSave) {
           return {
-            id: m.id,
-            level: m.level || 100,
-            rank: m.rank || 0,
-            shiny: Boolean(m.shiny),
-            taste: m.saveTaste || null
+            id: mon.id,
+            level: mon.level || 100,
+            rank: mon.rank || 0,
+            shiny: Boolean(mon.shiny),
+            taste: mon.saveTaste || null,
+            _mon: mon
           };
         }
-        const mainStat = (m.stats?.[1] || 0) >= (m.stats?.[3] || 0) ? "atk" : "spa";
+        const mainStat = (mon.base?.[1] || 0) >= (mon.base?.[3] || 0) ? "atk" : "spa";
         return {
-          id: m.id,
-          level: m.level || 100,
-          rank: m.rank || 0,
-          shiny: Boolean(m.shiny),
+          id: mon.id,
+          level: mon.level || 100,
+          rank: mon.rank || 0,
+          shiny: Boolean(mon.shiny),
           tastePct: Math.max(0, (tasteMult || 1) - 1),
-          tasteStat: mainStat
+          tasteStat: mainStat,
+          _mon: mon
         };
       };
       const runExactBossSim = (squadItems, runs = 100) => {
@@ -2166,18 +2167,58 @@
           const res = window.POKECATCH_SIM_ENGINE.simulateBossSquad(
             boss.id,
             eliteTier,
-            squadItems.map(toExactSpec),
+            squadItems.map((it) => toExactSpec(it.mon)),
             runs
           );
           if (res && res.valid) return res;
         }
         return null;
       };
+      const solveExactBossTeam = (candMons, cacheTag) => {
+        if (!window.POKECATCH_SIM_ENGINE?.optimizeBossSquad || !window.POKECATCH_SIM_ENGINE.hasBoss(boss.id) || !candMons.length) {
+          return null;
+        }
+        const cache = (window._bossOptCache ||= new Map());
+        const saveSig = importedSave ? `${importedSave.totalMons || 0}:${importedSave.maxLevelCount || 0}:${importedSave.shinyCount || 0}:${importedSave.dexCount || 0}` : "nosave";
+        const key = `${boss.id}:${eliteTier}:${cacheTag}:${candMons.length}:${maxLeg}:${tasteMult}:${saveSig}`;
+        if (cache.has(key)) return cache.get(key);
+        const specs = candMons.map(toExactSpec);
+        const res = window.POKECATCH_SIM_ENGINE.optimizeBossSquad(boss.id, eliteTier, specs, {
+          maxLeg,
+          isLegal: (chosen, cand) => isLegalTeamMember(chosen.map((s) => s._mon), cand._mon, bossBaseId)
+        });
+        if (res && res.squad?.length) {
+          if (cache.size > 80) cache.clear();
+          cache.set(key, res);
+          return res;
+        }
+        return null;
+      };
+
+      // In save mode (or when no preset Edison squad is used), optimize top6 directly with the exact game combat engine!
+      let exactOptRes = null;
+      if (poolMode === "save" || !edisonBoss) {
+        exactOptRes = solveExactBossTeam(legalCandidates, poolMode);
+        if (exactOptRes && exactOptRes.squad?.length) {
+          const byId = new Map(scored.map((it) => [it.mon.id, it]));
+          const optItems = exactOptRes.squad.map((sp) => byId.get(sp.id)).filter(Boolean);
+          if (optItems.length) {
+            top6.length = 0;
+            top6Set.clear();
+            for (const it of optItems) {
+              top6.push(it);
+              top6Set.add(it);
+            }
+            // Only keep statusPicked if the chosen squad actually includes it
+            if (statusPicked && !top6Set.has(statusPicked)) statusPicked = null;
+          }
+        }
+      }
 
       let sim = top6.length ? simulateSquad(top6, 100) : { avgTurns: FIGHT_ROUNDS, winRate: 0, avgKOs: 6, avgFreeTurns: 0, avgPlayerDebuffs: 0, runs: 100 };
 
-      // v0.5.191 Doc 01/02 逐槽局部搜索：若 100 局胜率 < 95%，从前 18 候选中合法逐位试换以提升胜率
-      if (top6.length === 6 && sim.winRate < 95 && scored.length > 6) {
+      // Only run legacy local search if exact optimizer did not run
+      if (!exactOptRes && top6.length === 6 && sim.winRate < 95 && scored.length > 6) {
         const bench = scored.filter((x) => !top6Set.has(x)).slice(0, 12);
         let bestWin = sim.winRate;
         let bestKOs = sim.avgKOs;
@@ -2221,7 +2262,7 @@
       }
 
       // Apply exact game combat engine 100-battle results to sim
-      const exactMain = top6.length ? runExactBossSim(top6, 100) : null;
+      const exactMain = exactOptRes?.sim || (top6.length ? runExactBossSim(top6, 100) : null);
       if (exactMain) {
         sim = {
           ...sim,
@@ -2342,38 +2383,25 @@
             if (poolMode !== "save") {
               const svCands = getCandidateRoster("save").filter((m) => baseSpeciesId(m.id) !== bossBaseId);
               if (svCands.length) {
-                const svScored = svCands.map((m) => scoreBossMon(m, tasteMult));
-                const svTop6 = [];
-                let svLeg = 0;
-                let svStatus = null;
-                if (useStatusModel) {
-                  const sC = svScored.filter((x) => x.statusDot > 0).sort((a, b) => b.statusScore - a.statusScore);
-                  const pS = [...svScored].sort((a, b) => b.staticScore - a.staticScore);
-                  const sixth = pS[Math.min(5, pS.length - 1)]?.directDmg || 0;
-                  for (const cand of sC) {
-                    const isL = cand.mon.tier === "传说";
+                const svExact = solveExactBossTeam(svCands, "save");
+                if (svExact && svExact.squad?.length) {
+                  svTeam = svExact.squad.map((sp) => ({ mon: sp._mon }));
+                  svSim = svExact.sim;
+                } else {
+                  const svScored = svCands.map((m) => scoreBossMon(m, tasteMult));
+                  const svTop6 = [];
+                  let svLeg = 0;
+                  for (const item of [...svScored].sort((a, b) => b.staticScore - a.staticScore)) {
+                    if (svTop6.length >= 6) break;
+                    const isL = item.mon.tier === "传说";
                     if (isL && svLeg >= maxLeg) continue;
-                    if (!isLegalTeamMember(svTop6.map((x) => x.mon), cand.mon, bossBaseId)) continue;
-                    if (cand.directDmg + cand.statusDot > sixth) {
-                      svStatus = cand;
-                      svTop6.push(cand);
-                      if (isL) svLeg++;
-                      break;
-                    }
+                    if (!isLegalTeamMember(svTop6.map((x) => x.mon), item.mon, bossBaseId)) continue;
+                    svTop6.push(item);
+                    if (isL) svLeg++;
                   }
+                  svTeam = svTop6;
+                  svSim = svTop6.length ? (runExactBossSim(svTop6, 100) || simulateSquad(svTop6, 100, null)) : null;
                 }
-                const svPure = [...svScored].sort((a, b) => b.staticScore - a.staticScore);
-                for (const item of svPure) {
-                  if (svTop6.length >= 6) break;
-                  if (svTop6.includes(item)) continue;
-                  const isL = item.mon.tier === "传说";
-                  if (isL && svLeg >= maxLeg) continue;
-                  if (!isLegalTeamMember(svTop6.map((x) => x.mon), item.mon, bossBaseId)) continue;
-                  svTop6.push(item);
-                  if (isL) svLeg++;
-                }
-                svTeam = svTop6;
-                svSim = svTop6.length ? (runExactBossSim(svTop6, 100) || simulateSquad(svTop6, 100, svStatus)) : null;
               } else {
                 svTeam = [];
                 svSim = null;

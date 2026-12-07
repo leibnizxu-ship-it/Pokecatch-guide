@@ -511,8 +511,214 @@
     };
   }
 
+  function scoreMonForBoss(bossId, eliteTier, spec) {
+    const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
+    if (!TABLES.dex[bossId] || !spec || !TABLES.dex[spec.id]) return null;
+    const z = TABLES.zones[bossId] || { counter: null, burst: null, weather: null, when: null, knobs: {} };
+    const kn = z.knobs[tier] || { hp: 3, power: tier ? 0.825 : 0.5 };
+    const bossPower = kn.power;
+    const bossHpMult = (1 + 0.7 * 5) * kn.hp;
+    const weather = z.weather;
+    const isNight = z.when === "night";
+    const hurtDiv = ELITE_HURT[tier] || 60;
+
+    const bossTypes = TABLES.dex[bossId].t;
+    const bossPool = buildMovePool(bossId, 100, weather, isNight);
+    const bossStats = computeStats({ id: bossId, level: 100, rank: tier, shiny: false, hpMult: bossHpMult });
+    const bossObj = { id: bossId, level: 100, types: bossTypes, st: bossStats, pool: bossPool, status: null, lockCd: 0, confused: 0 };
+
+    const lv = Math.min(100, Math.max(1, spec.level || 100));
+    const monTypes = TABLES.dex[spec.id].t;
+    const monStats = computeStats({ id: spec.id, level: lv, rank: spec.rank || 0, shiny: Boolean(spec.shiny), taste: spec.taste || null, tastePct: spec.tastePct || 0, tasteStat: spec.tasteStat || null });
+    const monPool = buildMovePool(spec.id, lv, weather, isNight);
+    const monObj = { id: spec.id, level: lv, types: monTypes, st: monStats, pool: monPool, status: null };
+
+    const bestMv = bestMoveSingle(monObj, bossObj);
+    const eff = bestMv.typeless ? 1 : typeEff(bestMv.t, bossTypes);
+    const effAcc = 1 / (2 - Math.min(1, bestMv.a / 100));
+    const myDps = eff > 0 ? calcHit(monObj, bossObj, bestMv, bestMv.p, eff, false, 0.925) * effAcc : 1;
+
+    const fixedBurst = wrapFixedMove(z.burst, bossTypes, weather, isNight);
+    const fixedCounter = wrapFixedMove(z.counter, bossTypes, weather, isNight);
+    const bossBest = bestMoveSingle(bossObj, monObj);
+    const bossCnt = fixedCounter || medianStabMove(bossObj, monObj);
+    const bossBurst = fixedBurst || bossBest;
+
+    const hitFromBoss = (mv, scale) => {
+      const e = mv.typeless ? 1 : typeEff(mv.t, monTypes);
+      if (e <= 0) return 0;
+      return calcHit(bossObj, monObj, mv, mv.p, e, false, 0.925) * (mv.a / 100) * scale;
+    };
+    const bossDps = Math.max(1,
+      hitFromBoss(bossBest, bossPower / 6) +
+      hitFromBoss(bossCnt, bossPower * 0.30) +
+      hitFromBoss(bossBurst, bossPower * (6 / 8))
+    );
+    const survTurns = monStats.hp / bossDps;
+    const speBonus = monStats.spe >= bossStats.spe ? 1.05 : 1.0;
+
+    // Check REAL status moves (not fake type-based assumptions)
+    let hasRealDot = false;
+    let hasRealCC = false;
+    for (let i = 0; i < monPool.sts.length; i++) {
+      const st = monPool.sts[i].status;
+      if ((st === "poison" || st === "burn") && canGetStatus(bossObj, st)) hasRealDot = true;
+      if ((st === "sleep" || st === "confusion" || st === "paralysis") && canGetStatus(bossObj, st)) hasRealCC = true;
+    }
+    if (bestMv.st && bestMv.st[1] >= 20) {
+      const st = bestMv.st[0];
+      if ((st === "poison" || st === "burn") && canGetStatus(bossObj, st)) hasRealDot = true;
+      if ((st === "sleep" || st === "confusion") && canGetStatus(bossObj, st)) hasRealCC = true;
+    }
+
+    const value = myDps * Math.pow(Math.max(0.5, survTurns), 0.55) * speBonus;
+    const burstValue = myDps * Math.pow(Math.max(0.5, survTurns), 0.25) * speBonus;
+    const dotBonus = hasRealDot ? (bossStats.hp / hurtDiv) * 0.65 * Math.min(1, survTurns / 12) : 0;
+    const ccBonus = hasRealCC ? myDps * 0.35 * Math.min(1, survTurns / 10) : 0;
+    const statusValue = (hasRealDot || hasRealCC) ? (value + dotBonus + ccBonus) : 0;
+
+    return {
+      id: spec.id,
+      dps: Math.round(myDps),
+      eff,
+      moveKey: bestMv.key,
+      survTurns: Number(survTurns.toFixed(1)),
+      value,
+      burstValue,
+      statusValue,
+      hasRealDot,
+      hasRealCC
+    };
+  }
+
+  function optimizeBossSquad(bossId, eliteTier, candidateSpecs, opts) {
+    const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
+    const maxLeg = opts && opts.maxLeg !== undefined ? opts.maxLeg : (tier >= 1 ? 1 : 6);
+    const isLegal = opts && typeof opts.isLegal === "function" ? opts.isLegal : () => true;
+
+    const scored = [];
+    for (let i = 0; i < (candidateSpecs || []).length; i++) {
+      const sp = candidateSpecs[i];
+      const sc = scoreMonForBoss(bossId, tier, sp);
+      if (sc) scored.push({ spec: sp, sc, isLeg: Boolean(TABLES.dex[sp.id]?.l) });
+    }
+    if (!scored.length) return { squad: [], sim: null };
+
+    const fillLegal = (ordered, initial) => {
+      const chosen = initial ? initial.slice() : [];
+      const chosenSet = new Set(chosen.map(x => x.spec));
+      let legCnt = chosen.filter(x => x.isLeg).length;
+      for (let i = 0; i < ordered.length && chosen.length < 6; i++) {
+        const item = ordered[i];
+        if (chosenSet.has(item.spec)) continue;
+        if (item.isLeg && legCnt >= maxLeg) continue;
+        if (!isLegal(chosen.map(x => x.spec), item.spec)) continue;
+        chosen.push(item);
+        chosenSet.add(item.spec);
+        if (item.isLeg) legCnt++;
+      }
+      return chosen;
+    };
+
+    const byVal = scored.slice().sort((a, b) => b.sc.value - a.sc.value);
+    const byBurst = scored.slice().sort((a, b) => b.sc.burstValue - a.sc.burstValue);
+    const byEffBurst = scored.slice().sort((a, b) => (b.sc.eff * b.sc.burstValue) - (a.sc.eff * a.sc.burstValue));
+    const byStatus = scored.filter(x => x.sc.statusValue > 0).sort((a, b) => b.sc.statusValue - a.sc.statusValue);
+
+    const seeds = [];
+    const seenKeys = new Set();
+    const addSeed = (arr) => {
+      if (!arr.length) return;
+      const k = arr.map(x => x.spec.id).sort((a, b) => a - b).join(",");
+      if (!seenKeys.has(k)) { seenKeys.add(k); seeds.push(arr); }
+    };
+    addSeed(fillLegal(byVal, []));
+    addSeed(fillLegal(byBurst, []));
+    addSeed(fillLegal(byEffBurst, []));
+    if (byStatus.length) {
+      for (let i = 0; i < Math.min(2, byStatus.length); i++) {
+        if (byStatus[i].isLeg && maxLeg <= 0) continue;
+        if (isLegal([], byStatus[i].spec)) addSeed(fillLegal(byVal, [byStatus[i]]));
+      }
+    }
+
+    const isBetter = (a, b) => {
+      if (!b) return true;
+      if (a.winRate !== b.winRate) return a.winRate > b.winRate;
+      if (Math.abs(a.avgTurns - b.avgTurns) > 0.3) return a.avgTurns < b.avgTurns;
+      return a.avgKOs < b.avgKOs;
+    };
+
+    let bestTeam = seeds[0];
+    let bestSim = simulateBossSquad(bossId, tier, bestTeam.map(x => x.spec), 50);
+    for (let i = 1; i < seeds.length; i++) {
+      const s = simulateBossSquad(bossId, tier, seeds[i].map(x => x.spec), 50);
+      if (isBetter(s, bestSim)) { bestTeam = seeds[i]; bestSim = s; }
+    }
+
+    // 1 fast pass of real-engine local search across diverse bench (value + burst + status)
+    if (bestTeam.length === 6 && scored.length > 6 && (bestSim.winRate < 98 || bestSim.avgTurns > 16)) {
+      const inTeam = new Set(bestTeam.map(x => x.spec));
+      const benchMap = new Map();
+      const addBench = (list, limit) => {
+        let added = 0;
+        for (let i = 0; i < list.length && added < limit; i++) {
+          if (!inTeam.has(list[i].spec) && !benchMap.has(list[i].spec)) {
+            benchMap.set(list[i].spec, list[i]);
+            added++;
+          }
+        }
+      };
+      addBench(byVal, 4);
+      addBench(byBurst, 4);
+      addBench(byEffBurst, 4);
+      addBench(byStatus, 2);
+      const bench = Array.from(benchMap.values());
+
+      for (let slot = 0; slot < 6; slot++) {
+        const cur = bestTeam[slot];
+        const others = bestTeam.filter((_, j) => j !== slot);
+        const otherLegs = others.filter(x => x.isLeg).length;
+        let swapItem = null;
+        for (let bi = 0; bi < bench.length; bi++) {
+          const cand = bench[bi];
+          if (inTeam.has(cand.spec)) continue;
+          if (cand.isLeg && otherLegs >= maxLeg) continue;
+          if (!isLegal(others.map(x => x.spec), cand.spec)) continue;
+          const trial = others.concat([cand]);
+          const probe = simulateBossSquad(bossId, tier, trial.map(x => x.spec), 25);
+          const looksBetter =
+            probe.winRate > bestSim.winRate + 4 ||
+            (probe.winRate >= bestSim.winRate - 2 && probe.winRate >= 90 && probe.avgTurns < bestSim.avgTurns - 0.8) ||
+            (Math.abs(probe.winRate - bestSim.winRate) <= 4 && probe.winRate > 0 && probe.avgTurns < bestSim.avgTurns - 1.2);
+          if (looksBetter) {
+            const confirm = simulateBossSquad(bossId, tier, trial.map(x => x.spec), 60);
+            const reallyBetter =
+              confirm.winRate > bestSim.winRate + 3 ||
+              (confirm.winRate >= bestSim.winRate - 1 && confirm.winRate >= 90 && confirm.avgTurns < bestSim.avgTurns - 0.6) ||
+              (Math.abs(confirm.winRate - bestSim.winRate) <= 2 && confirm.winRate > 0 && confirm.avgTurns < bestSim.avgTurns - 1.0 && confirm.avgKOs <= bestSim.avgKOs);
+            if (reallyBetter) {
+              bestSim = confirm;
+              swapItem = cand;
+            }
+          }
+        }
+        if (swapItem) {
+          inTeam.delete(cur.spec);
+          bestTeam[slot] = swapItem;
+          inTeam.add(swapItem.spec);
+        }
+      }
+    }
+
+    const finalSim = simulateBossSquad(bossId, tier, bestTeam.map(x => x.spec), 100);
+    return { squad: bestTeam.map(x => x.spec), sim: finalSim };
+  }
+
   const api = {
     simulateBossSquad,
+    scoreMonForBoss,
+    optimizeBossSquad,
     hasBoss: (id) => Boolean(TABLES.dex[id] && TABLES.zones[id]),
     hasMon: (id) => Boolean(TABLES.dex[id])
   };
