@@ -418,6 +418,7 @@
       teamMons,
       ownedById,
       dexOwnedSet,
+      items: saveObj.items || {},
       zoneDoors: saveObj.zoneDoors || {},
       syncMeta: meta || { source: "file", at: new Date().toISOString() }
     };
@@ -4592,19 +4593,44 @@
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th>编号</th><th>宝可梦</th><th>途径</th><th>地点 / 天气 / 时间说明</th></tr>
+              <tr><th>编号</th><th>宝可梦</th><th>途径</th><th>完整获取流程 / 地点与条件</th></tr>
             </thead>
             <tbody>
               ${list
-                .map(
-                  (m) => `
+                .map((m) => {
+                  let progHtml = "";
+                  if (importedSave && Array.isArray(m.reqGhostIds) && m.reqGhostIds.length) {
+                    const missingGhosts = m.reqGhostIds.filter((gid) => !importedSave.dexOwnedSet.has(gid));
+                    const ownedCnt = m.reqGhostIds.length - missingGhosts.length;
+                    const soulCnt = Number(importedSave.items?.soul || 0);
+                    const gTag = missingGhosts.length === 0 ? "tag-teal" : "tag-gold";
+                    const sTag = soulCnt >= 108 ? "tag-teal" : "tag-cobalt";
+                    const missNames = missingGhosts.length
+                      ? ` · 还差：${missingGhosts.map((gid) => getMonName(gid)).join("、")}`
+                      : " · 已集齐";
+                    progHtml = `<div style="margin:6px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:0.78rem;">
+                      <span class="tag ${gTag}">幽灵系图鉴 ${ownedCnt}/${m.reqGhostIds.length}</span>
+                      <span class="tag ${sTag}">灵魂道具 ${soulCnt}/108</span>
+                      <span style="color:var(--ink-soft);">${esc(missNames.replace(/^ · /, ""))}</span>
+                    </div>`;
+                  }
+                  const stepsHtml = Array.isArray(m.steps) && m.steps.length
+                    ? `<ol style="margin:6px 0 0;padding-left:18px;font-size:0.81rem;line-height:1.58;color:var(--ink-soft);">${m.steps
+                        .map((st) => `<li style="margin-bottom:3px;">${esc(st.replace(/^[①②③④⑤]\s*/, ""))}</li>`)
+                        .join("")}</ol>`
+                    : "";
+                  return `
                 <tr>
                   <td class="boss-id">#${m.id}</td>
-                  <td class="boss-name">${m.name}</td>
+                  <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${m.id}">${esc(m.name)}</button></td>
                   <td><span class="tag tag-gold">${m.type === "quest" ? "地区任务" : "化石复活"}</span></td>
-                  <td class="dex-wrap-cell" style="max-width: none;"><strong>${m.map}</strong> ｜ 天气：${m.weather} ｜ ${m.time}</td>
-                </tr>`
-                )
+                  <td class="dex-wrap-cell" style="max-width: none;">
+                    <div><strong>${esc(m.map)}</strong> ｜ 天气：${esc(m.weather)} ｜ ${esc(m.time)}</div>
+                    ${progHtml}
+                    ${stepsHtml}
+                  </td>
+                </tr>`;
+                })
                 .join("")}
             </tbody>
           </table>
