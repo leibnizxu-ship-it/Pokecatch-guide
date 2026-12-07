@@ -2570,8 +2570,13 @@
       const caveTierBarHtml = `
         <div class="tier-ladder-bar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:8px 12px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:var(--radius-sm);">
           <span style="font-size:0.78rem;font-weight:700;color:var(--ink-muted);">实测排班档位</span>
-          <button type="button" class="tab-btn ${isPush ? "is-active" : ""}" data-cave-tier="r5" style="padding:4px 12px;font-size:0.78rem;">R5 终局冲层（含 R0/R5 对比）</button>
-          <button type="button" class="tab-btn ${!isPush ? "is-active" : ""}" data-cave-tier="r0" style="padding:4px 12px;font-size:0.78rem;">裸 R0 起步排班</button>
+          <button type="button" class="tab-btn ${poolMode !== "save" && isPush ? "is-active" : ""}" data-cave-tier="r5" style="padding:4px 12px;font-size:0.78rem;">R5 终局冲层（含 R0/R5 对比）</button>
+          <button type="button" class="tab-btn ${poolMode !== "save" && !isPush ? "is-active" : ""}" data-cave-tier="r0" style="padding:4px 12px;font-size:0.78rem;">裸 R0 起步排班</button>
+          ${
+            importedSave
+              ? `<button type="button" class="tab-btn ${poolMode === "save" ? "is-active" : ""}" data-cave-tier="save" style="padding:4px 12px;font-size:0.78rem;">我的存档最优 · 3 人队</button>`
+              : `<button type="button" class="tab-btn" data-ws-jump="overview" style="padding:4px 12px;font-size:0.78rem;">我的存档最优（未同步）</button>`
+          }
           ${sumHint}
         </div>`;
 
@@ -2866,6 +2871,17 @@
         ? `<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;"><strong>F50 低保通用队：</strong>${esc(data.endgameBenchmarks.candyF50)}</div>`
         : "";
 
+      const activeCandyTier = window._candyTier || "r2";
+      const candySaveCardHtml = importedSave
+        ? `<button type="button" class="variant-card is-clickable is-save-card ${poolMode === "save" ? "is-rec" : ""}" data-candy-tier="save" title="点击切换至我的存档最优 6 人队">
+            <div class="variant-card-head"><span class="tag ${poolMode === "save" ? "tag-teal" : "tag-purple"}">我的存档最优</span><strong>仓库最优 6 宠</strong></div>
+            <div class="variant-card-sum">按你的实际等级、升阶与异色求解当前属性最优冲层队</div>
+          </button>`
+        : `<button type="button" class="variant-card is-clickable is-save-card" data-ws-jump="overview" title="前往同步存档">
+            <div class="variant-card-head"><span class="tag tag-purple">我的存档最优</span><span class="tag tag-muted">未同步</span></div>
+            <div class="variant-card-sum">点击前往同步存档，自动求解你的糖果塔最优 6 人队</div>
+          </button>`;
+
       if (candyView === "baseline" && baselines.length) {
         const pickedBase =
           poolMode === "nonleg"
@@ -2880,18 +2896,20 @@
         optSummaryEl.innerHTML = `${candyBarHtml}<div class="region-summary"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${baseTabsHtml}</div><strong>${esc(pickedBase.title)}</strong>（${esc(pickedBase.tierTag)}）：${esc(pickedBase.note)}</div>`;
         if (optTestedTiersEl) {
           const tiers = [
-            ["裸 R0", pickedBase.r0, "tag-cobalt"],
-            ["单味 +20%", pickedBase.t20, "tag-teal"],
-            ["推荐 R2", pickedBase.r2, "tag-gold"],
-            ["满配 R5", pickedBase.r5, "tag-red"]
-          ].filter(([, st]) => st);
-          optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>18 属性通刷实测均层（全属性免换队）</span><span class="tag tag-muted">点击宝可梦立绘查看图鉴</span></div><div class="variant-compare-grid">${tiers
+            ["r0", "裸 R0", pickedBase.r0, "tag-cobalt"],
+            ["t20", "单味 +20%", pickedBase.t20, "tag-teal"],
+            ["r2", "推荐 R2", pickedBase.r2, "tag-gold"],
+            ["r5", "满配 R5", pickedBase.r5, "tag-red"]
+          ].filter(([, , st]) => st);
+          optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>18 属性通刷实测均层（点击切换高亮档位）</span><span class="tag tag-muted">点击宝可梦立绘查看图鉴</span></div><div class="variant-compare-grid">${tiers
             .map(
-              ([lbl, st, cls]) =>
-                `<div class="variant-card"><div class="variant-card-head"><span class="tag ${cls}">${lbl}</span><strong>均 ${st.avgFloor} 层</strong></div><div class="variant-card-sum">最弱属性 ${st.minFloor} 层 · ${st.clear50Types ?? "—"}/18 属性稳过 F50</div></div>`
+              ([tk, lbl, st, cls]) =>
+                `<button type="button" class="variant-card is-clickable ${poolMode !== "save" && activeCandyTier === tk ? "is-rec" : ""}" data-candy-tier="${tk}"><div class="variant-card-head"><span class="tag ${cls}">${lbl}</span><strong>均 ${st.avgFloor} 层</strong></div><div class="variant-card-sum">最弱属性 ${st.minFloor} 层 · ${st.clear50Types ?? "—"}/18 属性稳过 F50</div></button>`
             )
-            .join("")}</div></div>`;
+            .join("")}${candySaveCardHtml}</div></div>`;
         }
+        const curBaseStat = pickedBase[activeCandyTier] || pickedBase.r2 || pickedBase.r0;
+        const curTierLbl = { r0: "裸 R0", t20: "单味 +20%", r2: "推荐 R2", r5: "满配 R5" }[activeCandyTier] || "推荐 R2";
         optBestTeamEl.innerHTML = pickedBase.names
           .map((nm, i) => {
             const mId = pickedBase.ids[i];
@@ -2908,8 +2926,8 @@
               badgeHtml: ownTag,
               flavorOverride: flv ? `${flv}（主攻 +20%）` : "",
               reason: `18/18 全属性免换队成员 · 稳拿每日 25 颗神奇糖`,
-              metaLeft: pickedBase.r0 ? `裸 R0 均 <strong>${pickedBase.r0.avgFloor}F</strong>` : "",
-              metaRight: pickedBase.r5 ? `R5 均 <strong>${pickedBase.r5.avgFloor}F</strong>` : ""
+              metaLeft: curBaseStat ? `${curTierLbl} 均 <strong>${curBaseStat.avgFloor}F</strong>` : "",
+              metaRight: curBaseStat ? `最弱 ${curBaseStat.minFloor}F` : ""
             });
           })
           .join("");
@@ -2928,12 +2946,16 @@
           )
           .join("");
       } else if (edCfEntry) {
+        const cfTierKey = activeCandyTier === "t20" ? "r2" : activeCandyTier;
+        const cfFloor = edCfEntry[cfTierKey] ?? edCfEntry.r2;
+        const cfTierLbl = { r0: "裸 R0", r2: "推荐 R2", r5: "满配 R5" }[cfTierKey] || "推荐 R2";
         optSummaryEl.innerHTML = `${candyBarHtml}<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：裸R0 均 <strong>${edCfEntry.r0}层</strong> · R2 均 <strong>${edCfEntry.r2}层</strong> · R5 均 <strong>${edCfEntry.r5}层</strong>。${f50Note}</div>`;
         if (optTestedTiersEl) {
-          optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>测试阶数冲层对照（裸 R0 / R2 / R5）</span><span class="tag tag-muted">点击宝可梦立绘查看图鉴</span></div><div class="variant-compare-grid">
-            <div class="variant-card"><div class="variant-card-head"><span class="tag tag-cobalt">裸面板 R0</span><strong>均 ${edCfEntry.r0} 层</strong></div><div class="variant-card-sum">零宝石投入起步基准，适合快速拿每日低保</div></div>
-            <div class="variant-card is-rec"><div class="variant-card-head"><span class="tag tag-teal">推荐起步 R2</span><strong>均 ${edCfEntry.r2} 层</strong></div><div class="variant-card-sum">每只 3 颗宝石（×1.32），性价比最高</div></div>
-            <div class="variant-card"><div class="variant-card-head"><span class="tag tag-gold">满配毕业 R5</span><strong>均 ${edCfEntry.r5} 层</strong></div><div class="variant-card-sum">每只 15 颗宝石（×2.01），极限冲层</div></div>
+          optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>测试阶数冲层对照（点击卡片切换当前档位或切至我的存档）</span><span class="tag tag-muted">点击宝可梦立绘查看图鉴</span></div><div class="variant-compare-grid">
+            <button type="button" class="variant-card is-clickable ${cfTierKey === "r0" ? "is-rec" : ""}" data-candy-tier="r0"><div class="variant-card-head"><span class="tag tag-cobalt">裸面板 R0</span><strong>均 ${edCfEntry.r0} 层</strong></div><div class="variant-card-sum">零宝石投入起步基准，适合快速拿每日低保</div></button>
+            <button type="button" class="variant-card is-clickable ${cfTierKey === "r2" ? "is-rec" : ""}" data-candy-tier="r2"><div class="variant-card-head"><span class="tag tag-teal">推荐起步 R2</span><strong>均 ${edCfEntry.r2} 层</strong></div><div class="variant-card-sum">每只 3 颗宝石（×1.32），性价比最高</div></button>
+            <button type="button" class="variant-card is-clickable ${cfTierKey === "r5" ? "is-rec" : ""}" data-candy-tier="r5"><div class="variant-card-head"><span class="tag tag-gold">满配毕业 R5</span><strong>均 ${edCfEntry.r5} 层</strong></div><div class="variant-card-sum">每只 15 颗宝石（×2.01），极限冲层</div></button>
+            ${candySaveCardHtml}
           </div></div>`;
         }
         optBestTeamEl.innerHTML = edCfEntry.names
@@ -2951,8 +2973,8 @@
                   ? `×${matched.eff}属性克制 · ${matched.moveLabel}速清`
                   : matched.defMult < 1
                     ? `抗${ftName}系低战损 · 稳冲高层`
-                    : `高种族抗补盲 · 稳冲 ${edCfEntry.r5} 层`
-              : `推荐席位 · 稳冲 ${edCfEntry.r5} 层`;
+                    : `高种族抗补盲 · ${cfTierLbl} 均 ${cfFloor} 层`
+              : `推荐席位 · ${cfTierLbl} 均 ${cfFloor} 层`;
             return renderRichPokeCard({
               id: mId,
               name: nm,
@@ -2961,8 +2983,8 @@
               badgeHtml: ownTag,
               flavorOverride: flv ? `${flv}（主攻 +20%）` : "",
               reason: cReason,
-              metaLeft: `R0 <strong>${edCfEntry.r0}F</strong> / R2 <strong>${edCfEntry.r2}F</strong> / R5 <strong>${edCfEntry.r5}F</strong>`,
-              metaRight: matched ? `单发 ${matched.hit} (×${matched.eff})` : `均层 ${edCfEntry.r5}F`
+              metaLeft: `${cfTierLbl} 均 <strong>${cfFloor}F</strong>（R0 ${edCfEntry.r0} / R5 ${edCfEntry.r5}）`,
+              metaRight: matched ? `单发 ${matched.hit} (×${matched.eff})` : `均层 ${cfFloor}F`
             });
           })
           .join("");
@@ -3004,6 +3026,17 @@
         }
       } else {
         optSummaryEl.innerHTML = `${candyBarHtml}<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（我的存档${tasteTagLabel}）：最优冲层队。${f50Note}</div>`;
+        if (optTestedTiersEl && edCfObj) {
+          const refTeam = edCfObj.legend || edCfObj.nonLegend;
+          if (refTeam) {
+            optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>测试阶数冲层对照（当前已切至我的存档最优 6 人队）</span><span class="tag tag-muted">点击档位卡片可切回全图鉴参考</span></div><div class="variant-compare-grid">
+              <button type="button" class="variant-card is-clickable" data-candy-tier="r0"><div class="variant-card-head"><span class="tag tag-cobalt">裸面板 R0</span><strong>均 ${refTeam.r0} 层</strong></div><div class="variant-card-sum">全图鉴零宝石起步基准</div></button>
+              <button type="button" class="variant-card is-clickable" data-candy-tier="r2"><div class="variant-card-head"><span class="tag tag-teal">推荐起步 R2</span><strong>均 ${refTeam.r2} 层</strong></div><div class="variant-card-sum">全图鉴 R2 性价比基准</div></button>
+              <button type="button" class="variant-card is-clickable" data-candy-tier="r5"><div class="variant-card-head"><span class="tag tag-gold">满配毕业 R5</span><strong>均 ${refTeam.r5} 层</strong></div><div class="variant-card-sum">全图鉴 R5 极限冲层基准</div></button>
+              ${candySaveCardHtml}
+            </div></div>`;
+          }
+        }
         optBestTeamEl.innerHTML = top6
           .map((item, i) => {
             const cReason =
@@ -3221,21 +3254,67 @@
       const r0 = teamObj.r0 || {};
       const r2 = teamObj.r2 || {};
       const r5 = teamObj.r5 || {};
+      const activeBlocTier = window._blocTier || "r2";
+      const curTierObj = activeBlocTier === "r0" ? r0 : activeBlocTier === "r5" ? r5 : r2;
+      const curTierLbl = { r0: "裸 R0", r2: "推荐 R2", r5: "满配 R5" }[activeBlocTier] || "推荐 R2";
+
+      // 存档最优 10 人方块队求解（150 秒固定 1.1s 普攻 / 12s 大招，完全不吃速度，纯拼主攻克制 + 耐久）
+      let saveBlocTop10 = [];
+      if (importedSave) {
+        const svCands = getCandidateRoster("save");
+        const bossTypes = bossObj?.types || [];
+        const svScored = svCands.map((mon) => {
+          const st = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true);
+          if (mon.saveTaste && typeof mon.saveTaste === "object") {
+            const ks = ["hp", "atk", "def", "spa", "spd", "spe"];
+            for (let si = 1; si <= 5; si++) st[si] = Math.floor(st[si] * getSaveTasteStatMult(mon.saveTaste, ks[si]));
+          }
+          let bestDps = 0;
+          let bestEff = 1;
+          let bestCat = "atk";
+          for (const [mt, cat, pow] of mon.moves || []) {
+            const stab = (mon.types || []).includes(mt) ? 1.5 : 1;
+            const eff = bossTypes.length ? typeMultVs(mt, bossTypes) : 1;
+            const atk = cat === "atk" ? st[1] : st[3];
+            const score = atk * pow * stab * eff;
+            if (score > bestDps) { bestDps = score; bestEff = eff; bestCat = cat; }
+          }
+          const bulk = Math.pow(Math.max(1, st[0] * ((st[2] + st[4]) / 2)), 0.25);
+          return { mon, st, score: Math.round((bestDps * bulk) / 1000), bestEff, bestCat };
+        });
+        svScored.sort((a, b) => b.score - a.score);
+        for (const it of svScored) {
+          if (saveBlocTop10.length >= 10) break;
+          if (!isLegalTeamMember(saveBlocTop10.map((x) => x.mon), it.mon, null)) continue;
+          saveBlocTop10.push(it);
+        }
+      }
+
+      const blocSaveCardHtml = importedSave
+        ? `<button type="button" class="variant-card is-clickable is-save-card ${poolMode === "save" ? "is-rec" : ""}" data-bloc-tier="save" title="点击切换至我的存档最优 10 人方块队">
+            <div class="variant-card-head"><span class="tag ${poolMode === "save" ? "tag-teal" : "tag-purple"}">我的存档最优</span><strong>仓库最优 ${saveBlocTop10.length} 宠</strong></div>
+            <div class="variant-card-sum">按实际等级/升阶/闪光/口味求解（不吃速度，纯拼主攻克制与耐久）</div>
+          </button>`
+        : `<button type="button" class="variant-card is-clickable is-save-card" data-ws-jump="overview" title="前往同步存档">
+            <div class="variant-card-head"><span class="tag tag-purple">我的存档最优</span><span class="tag tag-muted">未同步</span></div>
+            <div class="variant-card-sum">点击前往同步存档，自动从仓库求解最优 10 人方块队</div>
+          </button>`;
+
       optSummaryEl.innerHTML = `
         <div class="opt-kpi-row">
           <div class="opt-kpi-box">
-            <div class="opt-kpi-label">宝可方块首领 · 10 人编队</div>
+            <div class="opt-kpi-label">宝可方块首领 · 10 人编队${poolMode === "save" ? "（我的存档）" : ""}</div>
             <div class="opt-kpi-val">${esc(bossObj ? bossObj.name : "全 16 首领通用懒人队")} ${bossObj?.aoe ? `<span class="tag tag-red">带AOE</span>` : `<span class="tag tag-muted">单体</span>`}</div>
             <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">150秒 · 固定 1.1s 普攻 / 12s 大招 · <strong>完全不吃速度</strong></div>
           </div>
           <div class="opt-kpi-box">
-            <div class="opt-kpi-label">R2 平日（上限 13 阶 / 3 彩虹）</div>
-            <div class="opt-kpi-val"><span class="tag tag-teal">${r2.wdStep} 阶 · ${r2.wdRb} 彩虹</span></div>
+            <div class="opt-kpi-label">${curTierLbl} 平日（上限 13 阶 / 3 彩虹）</div>
+            <div class="opt-kpi-val"><span class="tag tag-teal">${curTierObj.wdStep} 阶 · ${curTierObj.wdRb} 彩虹</span></div>
             <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">裸 R0 平日：${r0.wdStep} 阶 (${r0.wdRb} 彩虹)</div>
           </div>
           <div class="opt-kpi-box">
-            <div class="opt-kpi-label">R2 周末（上限 17 阶 / 5 彩虹）</div>
-            <div class="opt-kpi-val"><span class="tag tag-gold">${r2.weStep} 阶 · ${r2.weRb} 彩虹</span></div>
+            <div class="opt-kpi-label">${curTierLbl} 周末（上限 17 阶 / 5 彩虹）</div>
+            <div class="opt-kpi-val"><span class="tag tag-gold">${curTierObj.weStep} 阶 · ${curTierObj.weRb} 彩虹</span></div>
             <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">裸 R0 周末：${r0.weStep} 阶 (${r0.weRb} 彩虹)</div>
           </div>
           <div class="opt-kpi-box">
@@ -3244,33 +3323,66 @@
           </div>
         </div>`;
       if (optTestedTiersEl) {
-        optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>测试阶数收益对照（裸 R0 / R2 / R5）</span><span class="tag tag-muted">站位顺序影响吃大招与总伤</span></div><div class="variant-compare-grid">
-          <div class="variant-card"><div class="variant-card-head"><span class="tag tag-cobalt">裸面板 R0</span><strong>平日 ${r0.wdStep}阶 · 周末 ${r0.weStep}阶</strong></div><div class="variant-card-sum">平日 ${r0.wdRb} 彩虹 / 周末 ${r0.weRb} 彩虹</div></div>
-          <div class="variant-card is-rec"><div class="variant-card-head"><span class="tag tag-teal">推荐起步 R2</span><strong>平日 ${r2.wdStep}阶 · 周末 ${r2.weStep}阶</strong></div><div class="variant-card-sum">平日 ${r2.wdRb} 彩虹 / 周末 ${r2.weRb} 彩虹</div></div>
-          <div class="variant-card"><div class="variant-card-head"><span class="tag tag-gold">满配毕业 R5</span><strong>平日 ${r5.wdStep}阶 · 周末 ${r5.weStep}阶</strong></div><div class="variant-card-sum">平日 ${r5.wdRb} 彩虹 / 周末 ${r5.weRb} 彩虹</div></div>
+        optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>测试阶数收益对照（点击卡片切换档位或切至我的存档最优 10 人队）</span><span class="tag tag-muted">站位顺序影响吃大招与总伤</span></div><div class="variant-compare-grid">
+          <button type="button" class="variant-card is-clickable ${poolMode !== "save" && activeBlocTier === "r0" ? "is-rec" : ""}" data-bloc-tier="r0"><div class="variant-card-head"><span class="tag tag-cobalt">裸面板 R0</span><strong>平日 ${r0.wdStep}阶 · 周末 ${r0.weStep}阶</strong></div><div class="variant-card-sum">平日 ${r0.wdRb} 彩虹 / 周末 ${r0.weRb} 彩虹</div></button>
+          <button type="button" class="variant-card is-clickable ${poolMode !== "save" && activeBlocTier === "r2" ? "is-rec" : ""}" data-bloc-tier="r2"><div class="variant-card-head"><span class="tag tag-teal">推荐起步 R2</span><strong>平日 ${r2.wdStep}阶 · 周末 ${r2.weStep}阶</strong></div><div class="variant-card-sum">平日 ${r2.wdRb} 彩虹 / 周末 ${r2.weRb} 彩虹</div></button>
+          <button type="button" class="variant-card is-clickable ${poolMode !== "save" && activeBlocTier === "r5" ? "is-rec" : ""}" data-bloc-tier="r5"><div class="variant-card-head"><span class="tag tag-gold">满配毕业 R5</span><strong>平日 ${r5.wdStep}阶 · 周末 ${r5.weStep}阶</strong></div><div class="variant-card-sum">平日 ${r5.wdRb} 彩虹 / 周末 ${r5.weRb} 彩虹</div></button>
+          ${blocSaveCardHtml}
         </div></div>`;
       }
-      optBestTeamEl.innerHTML = teamObj.names
-        .map((nm, i) => {
-          const id = teamObj.ids[i];
-          const flv = teamObj.flavors?.[i] || "";
-          const owned = importedSave?.ownedById?.get(id);
-          return renderRichPokeCard({
-            id,
-            name: nm,
-            slotLabel: `#${i + 1}`,
-            badgeHtml: owned ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}</span>` : `<span class="tag tag-cobalt">站位 ${i + 1}</span>`,
-            flavorOverride: flv ? `${flv}（主攻 +20%）` : "",
-            reason: `有序站位第 ${i + 1} 席 · 不吃速度纯拼主攻与耐久`,
-            metaLeft: `R2 平日 ${r2.wdStep}阶`,
-            metaRight: `周末 ${r2.weRb} 彩虹`
-          });
-        })
-        .join("");
-      optTableHeadEl.innerHTML = `<th>练度档位</th><th>平日均阶数</th><th>平日彩虹数</th><th>周末均阶数</th><th>周末彩虹数</th>`;
-      optTableBodyEl.innerHTML = [
-        ["裸面板 R0", r0], ["专属 R2（推荐起步）", r2], ["满配 R5", r5]
-      ].map(([lbl, st]) => `<tr><td class="boss-name">${lbl}</td><td><strong>${st.wdStep ?? "-"} 阶</strong></td><td>${st.wdRb ?? "-"} / 3</td><td><strong>${st.weStep ?? "-"} 阶</strong></td><td><span class="tag tag-gold">${st.weRb ?? "-"} / 5</span></td></tr>`).join("");
+      if (poolMode === "save" && saveBlocTop10.length) {
+        optBestTeamEl.innerHTML = saveBlocTop10
+          .map((it, i) =>
+            renderRichPokeCard({
+              id: it.mon.id,
+              name: it.mon.name,
+              slotLabel: `#${i + 1}`,
+              badgeHtml: `<span class="tag tag-teal">Lv.${it.mon.level}${it.mon.rank ? ` R${it.mon.rank}` : ""}${it.mon.shiny ? "★" : ""}</span>`,
+              shiny: it.mon.shiny,
+              reason: `我的存档第 ${i + 1} 席 · ${it.bestEff >= 2 ? `×${it.bestEff}属性克制` : "高主攻耐久"} · 不吃速度`,
+              metaLeft: `${it.bestCat === "atk" ? "物攻" : "特攻"} <strong>${it.bestCat === "atk" ? it.st[1] : it.st[3]}</strong> · HP ${it.st[0]}`,
+              metaRight: `方块战力 ${it.score}`
+            })
+          )
+          .join("");
+        optTableHeadEl.innerHTML = `<th>站位</th><th>宝可梦</th><th>实际练度</th><th>属性</th><th>HP</th><th>主攻面板</th><th>克制倍率</th><th>方块评分</th>`;
+        optTableBodyEl.innerHTML = saveBlocTop10
+          .map(
+            (it, i) => `<tr>
+              <td class="boss-id">#${i + 1}</td>
+              <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${it.mon.id}">${esc(it.mon.name)}</button></td>
+              <td><span class="tag tag-teal">Lv.${it.mon.level}${it.mon.rank ? ` R${it.mon.rank}` : ""}${it.mon.shiny ? "★" : ""}</span></td>
+              <td>${it.mon.types.map((t) => typePillHtml(t)).join(" ")}</td>
+              <td>${it.st[0]}</td>
+              <td><strong>${it.bestCat === "atk" ? it.st[1] : it.st[3]}</strong></td>
+              <td><span class="tag ${it.bestEff >= 2 ? "tag-teal" : "tag-muted"}">×${it.bestEff}</span></td>
+              <td><span class="tag tag-gold">${it.score}</span></td>
+            </tr>`
+          )
+          .join("");
+      } else {
+        optBestTeamEl.innerHTML = teamObj.names
+          .map((nm, i) => {
+            const id = teamObj.ids[i];
+            const flv = teamObj.flavors?.[i] || "";
+            const owned = importedSave?.ownedById?.get(id);
+            return renderRichPokeCard({
+              id,
+              name: nm,
+              slotLabel: `#${i + 1}`,
+              badgeHtml: owned ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}</span>` : `<span class="tag tag-cobalt">站位 ${i + 1}</span>`,
+              flavorOverride: flv ? `${flv}（主攻 +20%）` : "",
+              reason: `有序站位第 ${i + 1} 席 · 不吃速度纯拼主攻与耐久`,
+              metaLeft: `${curTierLbl} 平日 ${curTierObj.wdStep}阶`,
+              metaRight: `周末 ${curTierObj.weRb} 彩虹`
+            });
+          })
+          .join("");
+        optTableHeadEl.innerHTML = `<th>练度档位</th><th>平日均阶数</th><th>平日彩虹数</th><th>周末均阶数</th><th>周末彩虹数</th>`;
+        optTableBodyEl.innerHTML = [
+          ["裸面板 R0", r0], ["专属 R2（推荐起步）", r2], ["满配 R5", r5]
+        ].map(([lbl, st]) => `<tr><td class="boss-name">${lbl}</td><td><strong>${st.wdStep ?? "-"} 阶</strong></td><td>${st.wdRb ?? "-"} / 3</td><td><strong>${st.weStep ?? "-"} 阶</strong></td><td><span class="tag tag-gold">${st.weRb ?? "-"} / 5</span></td></tr>`).join("");
+      }
     }
   }
 
@@ -3297,7 +3409,38 @@
     }
     const caveTierBtn = e.target.closest("[data-cave-tier]");
     if (caveTierBtn) {
-      window._caveTierMode = caveTierBtn.dataset.caveTier;
+      const val = caveTierBtn.dataset.caveTier;
+      if (val === "save") {
+        if (optPoolEl) optPoolEl.value = "save";
+      } else {
+        if (optPoolEl && optPoolEl.value === "save") optPoolEl.value = "all";
+        window._caveTierMode = val;
+      }
+      renderOptimizer();
+      return;
+    }
+    const candyTierBtn = e.target.closest("[data-candy-tier]");
+    if (candyTierBtn) {
+      const val = candyTierBtn.dataset.candyTier;
+      if (val === "save") {
+        if (optPoolEl) optPoolEl.value = "save";
+        window._candyViewMode = "type";
+      } else {
+        if (optPoolEl && optPoolEl.value === "save") optPoolEl.value = "all";
+        window._candyTier = val;
+      }
+      renderOptimizer();
+      return;
+    }
+    const blocTierBtn = e.target.closest("[data-bloc-tier]");
+    if (blocTierBtn) {
+      const val = blocTierBtn.dataset.blocTier;
+      if (val === "save") {
+        if (optPoolEl) optPoolEl.value = "save";
+      } else {
+        if (optPoolEl && optPoolEl.value === "save") optPoolEl.value = "all";
+        window._blocTier = val;
+      }
       renderOptimizer();
       return;
     }
