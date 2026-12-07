@@ -973,18 +973,14 @@
         const refill = () => {
           const aliveF = foes.filter(f => f.hp > 0);
           activeFoes = activeFoes.filter(f => f.hp > 0);
-          for (const f of aliveF) { if (activeFoes.length >= 2) break; if (!activeFoes.includes(f)) activeFoes.push(f); }
+          if (activeFoes.length < 1 && aliveF.length) activeFoes.push(aliveF[0]);
 
           const aliveA = allies.filter(a => a.hp > 0);
           activeAllies = activeAllies.filter(a => a.hp > 0);
-          if (activeAllies.length < 2 && activeFoes.length) {
-            const bench = aliveA.filter(a => !activeAllies.includes(a));
-            bench.sort((a, b) => {
-              const sa = activeFoes.reduce((s, f) => s + matchupScore2v2(a, f), 0);
-              const sb = activeFoes.reduce((s, f) => s + matchupScore2v2(b, f), 0);
-              return sb - sa;
-            });
-            for (const a of bench) { if (activeAllies.length >= 2) break; activeAllies.push(a); }
+          if (activeAllies.length < 1 && activeFoes.length) {
+            const bench = aliveA.slice();
+            bench.sort((a, b) => matchupScore2v2(b, activeFoes[0]) - matchupScore2v2(a, activeFoes[0]));
+            if (bench.length) activeAllies.push(bench[0]);
           }
         };
 

@@ -3586,7 +3586,7 @@
                 <span class="tag ${isSel ? "tag-teal" : "tag-cobalt"}">全图鉴 · ${cfg.label}</span>
                 ${badge}
               </div>
-              <div class="variant-card-sum">${cfg.desc} · 2v2 车轮战（战间满血恢复）</div>
+              <div class="variant-card-sum">${cfg.desc} · 1v1 车轮战（战间满血恢复）</div>
             </button>`;
           })
           .join("");
@@ -3622,7 +3622,7 @@
           <div class="variant-compare-panel">
             <div class="variant-compare-title">
               <span>联盟精英配置方案对照（${esc(league.name)} · ${eliteLabels[eliteTier]} · 点击方案卡片切换 6 人队）</span>
-              <span class="tag tag-muted">2v2 双打连战 · 每场战前自动回满血</span>
+              <span class="tag tag-muted">1v1 车轮连战 · 每场战前自动回满血</span>
             </div>
             <div class="variant-compare-grid">${presetCardsHtml}${saveCardHtml}</div>
           </div>`;
@@ -3633,7 +3633,7 @@
           <div class="opt-kpi-box">
             <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}${poolMode === "save" ? "（我的存档）" : ""}</div>
             <div class="opt-kpi-val">${esc(league.name)} <span class="tag tag-muted">敌全员 R${eliteTier} (×${Math.pow(1.15, eliteTier).toFixed(2)})</span></div>
-            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">共 ${league.trainers.length} 场 2v2 连战 · 战间自动满血</div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">共 ${league.trainers.length} 场 1v1 连战 · 战间自动满血</div>
           </div>
           <div class="opt-kpi-box">
             <div class="opt-kpi-label">50局连战通关胜率</div>
@@ -3666,7 +3666,7 @@
             slotTone: "is-gold",
             badgeHtml: badge,
             shiny: Boolean(sp.shiny),
-            reason: `2v2 联防轮换主力 · 覆盖 ${esc(league.name)} 高压关`,
+            reason: `1v1 车轮换人主力 · 覆盖 ${esc(league.name)} 高压关`,
             metaLeft: `连战胜率 <strong>${activeSim.winRate}%</strong>`,
             metaRight: `总均 <strong>${activeSim.avgTurns}回</strong>`
           });
