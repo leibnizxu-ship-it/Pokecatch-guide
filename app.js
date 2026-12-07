@@ -343,16 +343,30 @@
     throw new Error("未找到有效的 Poke'Catch 存档字段（gachamon-save-v1）。");
   }
 
+  function getSaveTasteStatMult(taste, stat) {
+    if (!taste || typeof taste !== "object") return 1;
+    const lv = Math.min(Math.max(Number(taste.up?.[stat] || 0), 0), 25);
+    const m = lv / 25;
+    const upBonus = 0.2 * (0.6 * (1 - (1 - m) * (1 - m)) + 0.4 * m);
+    const hatePen = taste.h === stat ? 0.2 : 0;
+    return 1 + upBonus - hatePen;
+  }
+
   function buildSaveState(saveObj, meta) {
     const ownedById = new Map();
     for (const m of saveObj.mons || []) {
-      const prev = ownedById.get(m.id) || { maxLevel: 0, hasShiny: false, maxRank: 0, count: 0 };
+      const prev = ownedById.get(m.id) || { maxLevel: 0, hasShiny: false, maxRank: 0, count: 0, bestTaste: null, _bestScore: -1 };
       const gemRank = Math.min(5, Math.max(0, Number(m.rank || 0) || 0));
+      const lv = m.level || 0;
+      const copyScore = gemRank * 10000 + lv * 50 + (m.shiny ? 200 : 0) + (m.taste?.up ? Object.values(m.taste.up).reduce((a, b) => a + (+b || 0), 0) : 0);
+      const isBetter = copyScore >= prev._bestScore;
       ownedById.set(m.id, {
-        maxLevel: Math.max(prev.maxLevel, m.level || 0),
+        maxLevel: Math.max(prev.maxLevel, lv),
         hasShiny: prev.hasShiny || Boolean(m.shiny),
         maxRank: Math.max(prev.maxRank, gemRank),
-        count: prev.count + 1
+        count: prev.count + 1,
+        bestTaste: isBetter ? (m.taste || prev.bestTaste) : prev.bestTaste,
+        _bestScore: Math.max(prev._bestScore, copyScore)
       });
     }
 
@@ -1644,7 +1658,7 @@
   }
 
   function getCandidateRoster(poolMode) {
-    const seenNames = new Set();
+    const seenIds = new Set();
     const list = [];
     for (const mon of data.optimizerRoster) {
       if (poolMode === "nonleg" && mon.tier === "传说") continue;
@@ -1652,14 +1666,37 @@
         if (!importedSave) continue;
         const info = importedSave.ownedById.get(mon.id);
         if (!info) continue;
-        const key = `${mon.id}:${mon.name}`;
-        if (seenNames.has(key)) continue;
-        seenNames.add(key);
+        if (seenIds.has(mon.id)) continue;
+        seenIds.add(mon.id);
         // 零传说闪光铁律：传说/幻兽强制 shiny = false
         const effShiny = mon.tier === "传说" ? false : Boolean(info.hasShiny);
-        list.push({ ...mon, level: info.maxLevel, shiny: effShiny, rank: info.maxRank || 0, fromSave: true });
+        list.push({ ...mon, level: info.maxLevel, shiny: effShiny, rank: info.maxRank || 0, saveTaste: info.bestTaste || null, fromSave: true });
       } else {
         list.push({ ...mon, level: 100, shiny: false, rank: 0, fromSave: false });
+      }
+    }
+    if (poolMode === "save" && importedSave && window.POKECATCH_EDISON_DATA?.monDex) {
+      const monDex = window.POKECATCH_EDISON_DATA.monDex;
+      for (const [id, info] of importedSave.ownedById.entries()) {
+        if (seenIds.has(id)) continue;
+        const dm = monDex[id];
+        if (!dm || !dm.b || !dm.m || !dm.m.length) continue;
+        seenIds.add(id);
+        const isLeg = dm.r === "传说";
+        const effShiny = isLeg ? false : Boolean(info.hasShiny);
+        list.push({
+          id,
+          name: dm.n,
+          tier: dm.r || "常规",
+          types: dm.t || ["normal"],
+          base: dm.b,
+          moves: dm.m,
+          level: info.maxLevel,
+          shiny: effShiny,
+          rank: info.maxRank || 0,
+          saveTaste: info.bestTaste || null,
+          fromSave: true
+        });
       }
     }
     return list;
@@ -1742,9 +1779,17 @@
       const legalCandidates = candidates.filter((m) => baseSpeciesId(m.id) !== bossBaseId);
       function scoreBossMon(mon, monTasteMult = tasteMult) {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true);
+        const hasRealTaste = Boolean(mon.saveTaste && typeof mon.saveTaste === "object");
+        if (hasRealTaste) {
+          const statKeys = ["hp", "atk", "def", "spa", "spd", "spe"];
+          for (let si = 1; si <= 5; si++) {
+            stA[si] = Math.floor(stA[si] * getSaveTasteStatMult(mon.saveTaste, statKeys[si]));
+          }
+        }
+        const effTasteMult = hasRealTaste ? (monTasteMult > 1 ? Math.max(1, monTasteMult) : 1) : monTasteMult;
         let bestMove = { dmg: 0, effDmg: 0, eff: 1, label: "-", cat: mon.moves[0]?.[1] || "atk", acc: 0.95 };
         for (const [mt, cat, p, label] of mon.moves) {
-          const atkVal = (cat === "atk" ? stA[1] : stA[3]) * monTasteMult;
+          const atkVal = (cat === "atk" ? stA[1] : stA[3]) * (hasRealTaste ? 1 : effTasteMult);
           const r = calcExpectedHit(mon.level, atkVal, p, mon.types, mt, 100, cat === "atk" ? bossStats[2] : bossStats[4], boss.types, night);
           const acc = moveAcc(p, mt);
           const effAcc = 1 / (2 - acc); // Exact Markov steady-state hit rate with consecutive-miss pity
@@ -1883,7 +1928,7 @@
 
       // v2 Full-Mechanics Turn-by-Turn 6v1 Simulator (100 runs):
       // Includes real move accuracy + pity, Hard CC free turns, Boss-to-player debuffs & immunity, and Elite status resistance!
-      function simulateSquad(squadItems, runs) {
+      function simulateSquad(squadItems, runs, statusUnit = statusPicked) {
         let seed = (boss.id * 9301 + eliteTier * 49297 + runs * 233 + Math.round(tasteMult * 100)) >>> 0;
         const rand = () => {
           seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -1917,7 +1962,7 @@
             bestAcc: it.bestAcc,
             bossMoves,
             cc: useStatusModel ? it.monCC : null,
-            isStatusUnit: it === statusPicked && Boolean(it.activeStatus)
+            isStatusUnit: it === statusUnit && Boolean(it.activeStatus)
           };
         });
 
@@ -2243,10 +2288,82 @@
               </button>`;
             })
             .join("");
-          const varsHtml = curVars.length
+          // 实时计算「我的存档最优 6 人队」的 100 局模拟胜率卡片
+          let saveCardHtml = "";
+          if (importedSave) {
+            let svTeam = top6;
+            let svSim = sim;
+            if (poolMode !== "save") {
+              const svCands = getCandidateRoster("save").filter((m) => baseSpeciesId(m.id) !== bossBaseId);
+              if (svCands.length) {
+                const svScored = svCands.map((m) => scoreBossMon(m, tasteMult));
+                const svTop6 = [];
+                let svLeg = 0;
+                let svStatus = null;
+                if (useStatusModel) {
+                  const sC = svScored.filter((x) => x.statusDot > 0).sort((a, b) => b.statusScore - a.statusScore);
+                  const pS = [...svScored].sort((a, b) => b.staticScore - a.staticScore);
+                  const sixth = pS[Math.min(5, pS.length - 1)]?.directDmg || 0;
+                  for (const cand of sC) {
+                    const isL = cand.mon.tier === "传说";
+                    if (isL && svLeg >= maxLeg) continue;
+                    if (!isLegalTeamMember(svTop6.map((x) => x.mon), cand.mon, bossBaseId)) continue;
+                    if (cand.directDmg + cand.statusDot > sixth) {
+                      svStatus = cand;
+                      svTop6.push(cand);
+                      if (isL) svLeg++;
+                      break;
+                    }
+                  }
+                }
+                const svPure = [...svScored].sort((a, b) => b.staticScore - a.staticScore);
+                for (const item of svPure) {
+                  if (svTop6.length >= 6) break;
+                  if (svTop6.includes(item)) continue;
+                  const isL = item.mon.tier === "传说";
+                  if (isL && svLeg >= maxLeg) continue;
+                  if (!isLegalTeamMember(svTop6.map((x) => x.mon), item.mon, bossBaseId)) continue;
+                  svTop6.push(item);
+                  if (isL) svLeg++;
+                }
+                svTeam = svTop6;
+                svSim = svTop6.length ? simulateSquad(svTop6, 100, svStatus) : null;
+              } else {
+                svTeam = [];
+                svSim = null;
+              }
+            }
+            if (svTeam.length && svSim) {
+              const svWr = svSim.winRate;
+              const svWrTag = svWr >= 85 ? "tag-teal" : svWr >= 40 ? "tag-gold" : "tag-red";
+              const svLegCnt = svTeam.filter((x) => x.mon.tier === "传说").length;
+              const svShinyCnt = svTeam.filter((x) => x.mon.shiny).length;
+              const svRankSum = svTeam.reduce((s, x) => s + (x.mon.rank || 0), 0);
+              const svMaxRank = Math.max(...svTeam.map((x) => x.mon.rank || 0));
+              const isSaveActive = poolMode === "save";
+              const svTurns1 = Number(svSim.avgTurns || 0).toFixed(1);
+              saveCardHtml = `<button type="button" class="variant-card is-clickable is-save-card ${isSaveActive ? "is-rec" : ""}" data-boss-variant="save" title="点击切换至我的存档最优 6 人队">
+                <div class="variant-card-head">
+                  <span class="tag ${isSaveActive ? "tag-teal" : "tag-purple"}">我的存档最优 · R${svMaxRank}</span>
+                  <span class="tag ${svWrTag}">胜率 ${svWr}% · ${svTurns1}回</span>
+                </div>
+                <div class="variant-card-sum">100局实测 · 均倒 ${svSim.avgKOs}只 · 共${svRankSum}阶 · ${svShinyCnt}闪 · ${svLegCnt}传说</div>
+              </button>`;
+            }
+          } else {
+            saveCardHtml = `<button type="button" class="variant-card is-clickable is-save-card" data-ws-jump="overview" title="前往同步存档">
+              <div class="variant-card-head">
+                <span class="tag tag-purple">我的存档最优</span>
+                <span class="tag tag-muted">未同步存档</span>
+              </div>
+              <div class="variant-card-sum">点击前往同步存档，自动从仓库求解最优 6 人队并实测 100 局胜率</div>
+            </button>`;
+          }
+
+          const varsHtml = curVars.length || saveCardHtml
             ? `<div class="variant-compare-panel">
                 <div class="variant-compare-title">
-                  <span>测试阶数与口味配置方案（${eliteLabels[eliteTier]} · ${poolMode === "all" ? "点击方案卡片切换下方 6 人队" : "当前为非全图鉴池 · 点击方案卡片将切回全图鉴 6 人队"}）</span>
+                  <span>测试阶数与口味配置方案（${eliteLabels[eliteTier]} · ${poolMode === "all" ? "点击方案卡片切换下方 6 人队" : poolMode === "save" ? "当前已切至我的存档最优 6 人队" : "当前为非全图鉴池 · 点击方案卡片将切回全图鉴 6 人队"}）</span>
                   <span class="tag tag-muted">点击任意宝可梦立绘可看完整图鉴</span>
                 </div>
                 <div class="variant-compare-grid">
@@ -2263,6 +2380,7 @@
                       </button>`;
                     })
                     .join("")}
+                  ${saveCardHtml}
                 </div>
               </div>`
             : "";
@@ -3147,6 +3265,11 @@
     }
     const bossVarBtn = e.target.closest("[data-boss-variant]");
     if (bossVarBtn) {
+      if (bossVarBtn.dataset.bossVariant === "save") {
+        if (optPoolEl) optPoolEl.value = "save";
+        renderOptimizer();
+        return;
+      }
       if (optPoolEl && optPoolEl.value !== "all") optPoolEl.value = "all";
       const bossVal = optTargetEl?.value || "";
       const tierVal = optBossTierEl?.value || "0";

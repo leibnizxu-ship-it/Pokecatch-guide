@@ -2235,3 +2235,6 @@ span.p2d-chip { padding-left:8px; cursor:default; }
 button.variant-card.is-clickable { width:100%; text-align:left; font:inherit; color:inherit; cursor:pointer; transition:border-color .15s, box-shadow .15s, transform .15s; }
 button.variant-card.is-clickable:hover { border-color:var(--cobalt); box-shadow:var(--shadow-sm); transform:translateY(-1px); }
 button.variant-card.is-clickable.is-rec { box-shadow:0 0 0 2px rgba(21,128,61,0.16); }
+.tag-purple { background:var(--purple-soft); color:var(--purple); }
+.variant-card.is-save-card { border-style:dashed; border-color:rgba(109,40,217,0.35); background:linear-gradient(180deg, rgba(109,40,217,0.03), #ffffff); }
+.variant-card.is-save-card.is-rec { border-style:solid; border-color:var(--teal); background:var(--bg-elevated); }
