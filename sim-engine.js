@@ -715,10 +715,397 @@
     return { squad: bestTeam.map(x => x.spec), sim: finalSim };
   }
 
+  // Exact League Elite (联盟精英) 5 Regions × All Elite Four & Champions
+  const LEAGUES = {
+    kanto: {
+      key: "kanto", name: "关都联盟", gemTypes: ["ice", "fighting", "ghost", "dragon", "normal"],
+      trainers: [
+        { name: "科拿", type: "ice", champion: false, power: 0.36, team: [87, 91, 73, 80, 124, 131] },
+        { name: "希巴", type: "fighting", champion: false, power: 0.48, team: [95, 107, 57, 106, 95, 68] },
+        { name: "菊子", type: "ghost", champion: false, power: 0.73, team: [94, 42, 110, 93, 24, 94] },
+        { name: "渡", type: "dragon", champion: false, power: 0.57, team: [130, 148, 117, 148, 142, 149] },
+        { name: "冠军·青绿", type: "normal", champion: true, power: 1.72, team: [18, 65, 112, 103, 59, 9] }
+      ]
+    },
+    johto: {
+      key: "johto", name: "城都联盟", gemTypes: ["psychic", "poison", "fighting", "dark", "dragon"],
+      trainers: [
+        { name: "一树", type: "psychic", champion: false, power: 0.40, team: [178, 203, 124, 103, 80, 178] },
+        { name: "阿桔", type: "poison", champion: false, power: 0.57, team: [168, 49, 73, 205, 89, 169] },
+        { name: "希巴", type: "fighting", champion: false, power: 0.75, team: [237, 106, 107, 95, 214, 68] },
+        { name: "梨花", type: "dark", champion: false, power: 0.82, team: [197, 45, 215, 198, 94, 229] },
+        { name: "冠军·渡", type: "dragon", champion: true, power: 1.20, team: [130, 149, 149, 142, 6, 149] }
+      ]
+    },
+    hoenn: {
+      key: "hoenn", name: "丰缘联盟", gemTypes: ["dark", "ghost", "ice", "dragon", "steel"],
+      trainers: [
+        { name: "花月", type: "dark", champion: false, power: 0.42, team: [262, 275, 332, 342, 302, 359] },
+        { name: "芙蓉", type: "ghost", champion: false, power: 0.47, team: [356, 354, 302, 355, 354, 356] },
+        { name: "波妮", type: "ice", champion: false, power: 0.63, team: [364, 362, 364, 362, 365, 365] },
+        { name: "源治", type: "dragon", champion: false, power: 0.52, team: [372, 334, 330, 230, 330, 373] },
+        { name: "冠军·大吾", type: "steel", champion: true, power: 1.11, team: [227, 344, 306, 346, 348, 376] }
+      ]
+    },
+    sinnoh: {
+      key: "sinnoh", name: "神奥联盟", gemTypes: ["bug", "ground", "fire", "psychic", "dragon"],
+      trainers: [
+        { name: "阿柳", type: "bug", champion: false, power: 0.48, team: [269, 267, 416, 214, 452] },
+        { name: "菊野", type: "ground", champion: false, power: 0.72, team: [340, 472, 76, 464, 450] },
+        { name: "大叶", type: "fire", champion: false, power: 0.80, team: [229, 136, 78, 392, 467] },
+        { name: "悟松", type: "psychic", champion: false, power: 0.85, team: [122, 203, 308, 65, 437] },
+        { name: "冠军·竹兰", type: "dragon", champion: true, power: 1.15, team: [442, 407, 468, 448, 350, 445] }
+      ]
+    },
+    unova: {
+      key: "unova", name: "合众联盟", gemTypes: ["ghost", "dark", "psychic", "fighting", "dragon"],
+      trainers: [
+        { name: "婉龙", type: "ghost", champion: false, power: 0.89, team: [563, 593, 623, 609] },
+        { name: "越橘", type: "dark", champion: false, power: 1.00, team: [560, 510, 553, 625] },
+        { name: "嘉德丽雅", type: "psychic", champion: false, power: 0.86, team: [579, 518, 561, 576] },
+        { name: "连武", type: "fighting", champion: false, power: 0.86, team: [538, 539, 534, 620] },
+        { name: "N", type: "dragon", champion: false, power: 0.78, team: [565, 584, 567, 571, 601, 643] },
+        { name: "冠军·魁奇思", type: "dark", champion: true, power: 0.83, team: [563, 626, 537, 625, 604, 635] }
+      ]
+    }
+  };
+
+  function matchupScore2v2(a, b) {
+    const mvA = bestMoveSingle(a, b);
+    const effA = mvA.typeless ? 1 : typeEff(mvA.t, b.types);
+    const dA = effA > 0 ? calcHit(a, b, mvA, mvA.p, effA, false, 0.925) * (mvA.a / 100) : 0;
+    const tKill = dA > 0 ? Math.max(1, b.st.hp / dA) : 1000;
+    const mvB = bestMoveSingle(b, a);
+    const effB = mvB.typeless ? 1 : typeEff(mvB.t, a.types);
+    const dB = effB > 0 ? calcHit(b, a, mvB, mvB.p, effB, false, 0.925) * (mvB.a / 100) : 0;
+    const tDie = dB > 0 ? Math.max(1, a.st.hp / dB) : 1000;
+    return Math.log2(tDie / tKill);
+  }
+
+  function simulateLeagueSquad(regionKey, eliteTier, squadSpecs, runs) {
+    const league = LEAGUES[regionKey];
+    const nRuns = Math.max(1, runs || 50);
+    const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
+    const validSquad = (squadSpecs || []).filter(sp => sp && TABLES.dex[sp.id]);
+    if (!league || !validSquad.length) {
+      return { winRate: 0, avgTurns: 0, avgKOs: 0, trainerWinRates: [], runs: nRuns, valid: false };
+    }
+
+    const resistBase = ELITE_RESIST[tier] || 1;
+    const allyTemplates = validSquad.map((sp, i) => {
+      const lv = Math.min(100, Math.max(1, sp.level || 100));
+      return {
+        uid: i, id: sp.id, level: lv, types: TABLES.dex[sp.id].t,
+        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, shiny: Boolean(sp.shiny), hpMult: 1.1, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
+        pool: buildMovePool(sp.id, lv, null, false)
+      };
+    });
+
+    const trainerTemplates = league.trainers.map((tr, ti) => {
+      const gymHpMult = 1.1 * 1.3 * (tr.power || 1) * Math.pow(Math.max(1, 6 / tr.team.length), 0.7);
+      const dmgScale = 1.3 * (tr.power || 1);
+      const foes = tr.team.map((id, fi) => ({
+        uid: 100 + ti * 10 + fi, id, level: 100, types: TABLES.dex[id].t,
+        st: computeStats({ id, level: 100, rank: tier, shiny: false, hpMult: gymHpMult }),
+        pool: buildMovePool(id, 100, null, false)
+      }));
+      return { tr, dmgScale, foes };
+    });
+
+    let seed = (regionKey.charCodeAt(0) * 9301 + tier * 49297 + nRuns * 233 + validSquad.reduce((a, s) => a + s.id * 17 + (s.rank || 0) * 31, 0)) >>> 0;
+    const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+    let fullWins = 0, sumTurns = 0, sumKOs = 0;
+    const trainerWins = new Array(trainerTemplates.length).fill(0);
+
+    for (let r = 0; r < nRuns; r++) {
+      let clearedAll = true;
+      let runTurns = 0;
+      let runKOs = 0;
+
+      for (let ti = 0; ti < trainerTemplates.length; ti++) {
+        const { dmgScale, foes: foeTpls } = trainerTemplates[ti];
+        // Heal team before each trainer
+        const allies = allyTemplates.map(t => ({
+          uid: t.uid, id: t.id, level: t.level, types: t.types, st: t.st, pool: t.pool, hp: t.st.hp,
+          isFoe: false, status: null, confused: 0, sleep: 0, bit: 0, sr: 0, missedPrev: false
+        }));
+        const foes = foeTpls.map(t => ({
+          uid: t.uid, id: t.id, level: t.level, types: t.types, st: t.st, pool: t.pool, hp: t.st.hp,
+          isFoe: true, status: null, confused: 0, sleep: 0, bit: 0, sr: 0, missedPrev: false
+        }));
+
+        const resistMult = (tgt, status) => {
+          const base = tgt.isFoe ? resistBase : 1;
+          if (!RESIST_ON[status]) return base;
+          return base * Math.max(0.25, Math.pow(0.6, tgt.sr || 0));
+        };
+        const inflict = (tgt, status) => {
+          const st = status === "tri" ? ["burn", "paralysis", "freeze"][Math.floor(rand() * 3)] : status;
+          if (!canGetStatus(tgt, st)) return false;
+          if (st === "confusion") { tgt.confused = 2 + Math.floor(rand() * 4); return true; }
+          tgt.status = st; tgt.bit = 0;
+          if (st === "sleep") tgt.sleep = 1 + Math.floor(rand() * 3);
+          if (RESIST_ON[st]) tgt.sr = (tgt.sr || 0) + 1;
+          return true;
+        };
+        const doHit = (att, tgt, forcedMv, scale) => {
+          const mv = forcedMv || bestMoveSingle(att, tgt);
+          if (mv.p <= 0) return 0;
+          if (att.missedPrev) att.missedPrev = false;
+          else if (rand() * 100 > mv.a) { att.missedPrev = true; return 0; }
+          const eff = mv.typeless ? 1 : typeEff(mv.t, tgt.types);
+          if (eff === 0) return 0;
+          const hpArr = mv.typeless ? null : moveHitPowers(mv, rand);
+          let dmg = 0;
+          if (hpArr) {
+            let rem = tgt.hp;
+            for (let i = 0; i < hpArr.length && rem > 0; i++) {
+              let hd = calcHit(att, tgt, mv, hpArr[i], eff, rand() < 1 / 24, 0.85 + rand() * 0.15);
+              if (scale !== 1) hd = Math.max(1, Math.round(hd * scale));
+              dmg += hd; rem -= hd;
+            }
+          } else {
+            dmg = calcHit(att, tgt, mv, mv.p, eff, rand() < 1 / 24, 0.85 + rand() * 0.15);
+            if (scale !== 1) dmg = Math.max(1, Math.round(dmg * scale));
+          }
+          const dealt = Math.min(tgt.hp, dmg);
+          tgt.hp -= dealt;
+          if (dealt > 0 && tgt.hp > 0) {
+            if (tgt.status === "freeze" && mv.t === "fire") tgt.status = null;
+            if (mv.st) {
+              const stKey = mv.st[0] === "tri" ? ["burn", "paralysis", "freeze"][Math.floor(rand() * 3)] : mv.st[0];
+              if (rand() * 100 < mv.st[1] * resistMult(tgt, stKey)) inflict(tgt, stKey);
+            }
+          }
+          return dealt;
+        };
+        const preStatus = (u) => {
+          if (u.status === "sleep") { if (u.sleep > 0) { u.sleep--; return true; } u.status = null; }
+          else if (u.status === "freeze") { if (rand() >= 0.2) return true; u.status = null; }
+          else if (u.status === "paralysis") { u.bit++; if (rand() < 0.25) return true; }
+          if (u.confused) {
+            if (--u.confused <= 0) u.confused = 0;
+            else if (rand() < 0.33) {
+              const sd = Math.max(1, Math.floor((2 * u.level / 5 + 2) * 40 * u.st.atk / Math.max(1, u.st.def) / 50 + 2));
+              u.hp = Math.max(0, u.hp - sd);
+              return true;
+            }
+          }
+          return false;
+        };
+        const postStatus = (u) => {
+          if (u.hp <= 0) return;
+          if (u.status === "paralysis") { if (u.bit >= 3) { u.status = null; u.bit = 0; } }
+          else if (u.status === "burn" || u.status === "poison") {
+            u.hp = Math.max(0, u.hp - Math.max(1, Math.floor(u.st.hp / 8)));
+            if (++u.bit >= 5 && u.hp > 0) { u.status = null; u.bit = 0; }
+          }
+        };
+
+        let activeAllies = [];
+        let activeFoes = [];
+        const refill = () => {
+          const aliveF = foes.filter(f => f.hp > 0);
+          activeFoes = activeFoes.filter(f => f.hp > 0);
+          for (const f of aliveF) { if (activeFoes.length >= 2) break; if (!activeFoes.includes(f)) activeFoes.push(f); }
+
+          const aliveA = allies.filter(a => a.hp > 0);
+          activeAllies = activeAllies.filter(a => a.hp > 0);
+          if (activeAllies.length < 2 && activeFoes.length) {
+            const bench = aliveA.filter(a => !activeAllies.includes(a));
+            bench.sort((a, b) => {
+              const sa = activeFoes.reduce((s, f) => s + matchupScore2v2(a, f), 0);
+              const sb = activeFoes.reduce((s, f) => s + matchupScore2v2(b, f), 0);
+              return sb - sa;
+            });
+            for (const a of bench) { if (activeAllies.length >= 2) break; activeAllies.push(a); }
+          }
+        };
+
+        let turn = 0;
+        while (turn < 100) {
+          refill();
+          if (!activeAllies.length || !activeFoes.length) break;
+          turn++;
+          const queue = [
+            ...activeAllies.map(a => ({ u: a, side: 1, spe: a.st.spe * (a.status === "paralysis" ? 0.25 : 1) })),
+            ...activeFoes.map(f => ({ u: f, side: 0, spe: f.st.spe * (f.status === "paralysis" ? 0.25 : 1) }))
+          ];
+          queue.sort((a, b) => (b.spe - a.spe) || (rand() - 0.5));
+          for (let qi = 0; qi < queue.length; qi++) {
+            const item = queue[qi];
+            const u = item.u;
+            if (u.hp <= 0) continue;
+            const targets = item.side === 1 ? activeFoes.filter(f => f.hp > 0) : activeAllies.filter(a => a.hp > 0);
+            if (!targets.length) break;
+            const skip = preStatus(u);
+            if (!skip) {
+              let tgt = targets[0];
+              if (item.side === 1 && targets.length > 1) {
+                let bestP = -1;
+                for (const f of targets) {
+                  const mv = bestMoveSingle(u, f);
+                  const e = mv.typeless ? 1 : typeEff(mv.t, f.types);
+                  const p = Math.max(0, mv.p) * e / Math.max(1, f.hp) * (0.95 + rand() * 0.1);
+                  if (p > bestP) { bestP = p; tgt = f; }
+                }
+              } else if (item.side === 0 && targets.length > 1) {
+                tgt = targets[Math.floor(rand() * targets.length)];
+              }
+              const scale = item.side === 1 ? 1 : dmgScale;
+              const leth = lethalMove(u, tgt, scale);
+              const stMv = !leth ? pickStatusMove(u, tgt) : null;
+              if (stMv && rand() < 0.30) {
+                if (rand() * 100 < stMv.chance * resistMult(tgt, stMv.status)) inflict(tgt, stMv.status);
+              } else {
+                doHit(u, tgt, leth, scale);
+              }
+            }
+            postStatus(u);
+          }
+        }
+        runTurns += turn;
+        runKOs += allies.filter(a => a.hp <= 0).length;
+        const wonTrainer = foes.every(f => f.hp <= 0);
+        if (wonTrainer) trainerWins[ti]++;
+        else { clearedAll = false; break; }
+      }
+
+      if (clearedAll) fullWins++;
+      sumTurns += runTurns;
+      sumKOs += runKOs;
+    }
+
+    return {
+      winRate: Math.round((fullWins / nRuns) * 100),
+      avgTurns: Number((sumTurns / nRuns).toFixed(1)),
+      avgKOs: Number((sumKOs / nRuns).toFixed(1)),
+      trainerWinRates: trainerWins.map((w, i) => ({
+        name: league.trainers[i].name,
+        type: league.trainers[i].type,
+        champion: league.trainers[i].champion,
+        power: league.trainers[i].power,
+        winRate: Math.round((w / nRuns) * 100)
+      })),
+      runs: nRuns,
+      valid: true
+    };
+  }
+
+  function optimizeLeagueSquad(regionKey, eliteTier, candidateSpecs, opts) {
+    const league = LEAGUES[regionKey];
+    const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
+    const isLegal = opts && typeof opts.isLegal === "function" ? opts.isLegal : () => true;
+    const maxLeg = opts && opts.maxLeg !== undefined ? opts.maxLeg : 6;
+    if (!league || !candidateSpecs?.length) return { squad: [], sim: null };
+
+    // Build all enemy templates weighted by trainer.power^1.5
+    const enemyUnits = [];
+    for (const tr of league.trainers) {
+      const w = Math.pow(tr.power || 1, 1.5) * (tr.champion ? 1.5 : 1);
+      const gymHpMult = 1.1 * 1.3 * (tr.power || 1) * Math.pow(Math.max(1, 6 / tr.team.length), 0.7);
+      for (const id of tr.team) {
+        if (!TABLES.dex[id]) continue;
+        enemyUnits.push({
+          w, champ: tr.champion,
+          u: { id, level: 100, types: TABLES.dex[id].t, st: computeStats({ id, level: 100, rank: tier, shiny: false, hpMult: gymHpMult }), pool: buildMovePool(id, 100, null, false), status: null }
+        });
+      }
+    }
+
+    const scored = [];
+    for (const sp of candidateSpecs) {
+      if (!TABLES.dex[sp.id]) continue;
+      const lv = Math.min(100, Math.max(1, sp.level || 100));
+      const a = {
+        id: sp.id, level: lv, types: TABLES.dex[sp.id].t,
+        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, shiny: Boolean(sp.shiny), hpMult: 1.1, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
+        pool: buildMovePool(sp.id, lv, null, false), status: null
+      };
+      let total = 0, champTotal = 0;
+      for (const eu of enemyUnits) {
+        const sc = matchupScore2v2(a, eu.u);
+        total += sc * eu.w;
+        if (eu.champ) champTotal += sc * eu.w;
+      }
+      scored.push({ spec: sp, total, champTotal, isLeg: Boolean(TABLES.dex[sp.id]?.l) });
+    }
+    if (!scored.length) return { squad: [], sim: null };
+
+    const fillLegal = (ordered) => {
+      const chosen = [];
+      let legCnt = 0;
+      for (const item of ordered) {
+        if (chosen.length >= 6) break;
+        if (item.isLeg && legCnt >= maxLeg) continue;
+        if (!isLegal(chosen.map(x => x.spec), item.spec)) continue;
+        chosen.push(item);
+        if (item.isLeg) legCnt++;
+      }
+      return chosen;
+    };
+
+    const byTotal = scored.slice().sort((a, b) => b.total - a.total);
+    const byChamp = scored.slice().sort((a, b) => (b.total * 0.5 + b.champTotal * 1.5) - (a.total * 0.5 + a.champTotal * 1.5));
+
+    const s1 = fillLegal(byTotal);
+    const s2 = fillLegal(byChamp);
+    let bestTeam = s1;
+    let bestSim = simulateLeagueSquad(regionKey, tier, s1.map(x => x.spec), 20);
+    if (s2.map(x => x.spec.id).sort().join(",") !== s1.map(x => x.spec.id).sort().join(",")) {
+      const sim2 = simulateLeagueSquad(regionKey, tier, s2.map(x => x.spec), 20);
+      if (sim2.winRate > bestSim.winRate || (sim2.winRate === bestSim.winRate && sim2.avgTurns < bestSim.avgTurns)) {
+        bestTeam = s2; bestSim = sim2;
+      }
+    }
+
+    // 1 fast swap pass if not yet 100% win rate
+    if (bestTeam.length === 6 && scored.length > 6 && bestSim.winRate < 98) {
+      const inTeam = new Set(bestTeam.map(x => x.spec));
+      const bench = [];
+      for (const list of [byTotal, byChamp]) {
+        let added = 0;
+        for (const it of list) {
+          if (added >= 3) break;
+          if (!inTeam.has(it.spec) && !bench.includes(it)) { bench.push(it); added++; }
+        }
+      }
+      for (let slot = 0; slot < 6; slot++) {
+        const cur = bestTeam[slot];
+        const others = bestTeam.filter((_, j) => j !== slot);
+        const otherLegs = others.filter(x => x.isLeg).length;
+        let swapItem = null;
+        for (const cand of bench) {
+          if (inTeam.has(cand.spec)) continue;
+          if (cand.isLeg && otherLegs >= maxLeg) continue;
+          if (!isLegal(others.map(x => x.spec), cand.spec)) continue;
+          const trial = others.concat([cand]);
+          const res = simulateLeagueSquad(regionKey, tier, trial.map(x => x.spec), 15);
+          if (res.winRate > bestSim.winRate + 5) {
+            const conf = simulateLeagueSquad(regionKey, tier, trial.map(x => x.spec), 30);
+            if (conf.winRate > bestSim.winRate + 3) { bestSim = conf; swapItem = cand; }
+          }
+        }
+        if (swapItem) {
+          inTeam.delete(cur.spec);
+          bestTeam[slot] = swapItem;
+          inTeam.add(swapItem.spec);
+        }
+      }
+    }
+
+    const finalSim = simulateLeagueSquad(regionKey, tier, bestTeam.map(x => x.spec), 50);
+    return { squad: bestTeam.map(x => x.spec), sim: finalSim };
+  }
+
   const api = {
+    LEAGUES,
     simulateBossSquad,
     scoreMonForBoss,
     optimizeBossSquad,
+    simulateLeagueSquad,
+    optimizeLeagueSquad,
     hasBoss: (id) => Boolean(TABLES.dex[id] && TABLES.zones[id]),
     hasMon: (id) => Boolean(TABLES.dex[id])
   };

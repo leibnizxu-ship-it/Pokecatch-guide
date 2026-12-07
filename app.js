@@ -1578,7 +1578,7 @@
   }
 
   function populateOptTargets() {
-    if (optBossTierEl) optBossTierEl.hidden = activeOptMode !== "boss";
+    if (optBossTierEl) optBossTierEl.hidden = activeOptMode !== "boss" && activeOptMode !== "league";
     const EXTRA = window.POKECATCH_EDISON_EXTRA || null;
     if (activeOptMode === "boss") {
       optTargetEl.innerHTML = renderBossOptGroups("id");
@@ -1598,6 +1598,17 @@
       optTargetEl.innerHTML =
         `<option value="universal">通用 10 人懒人队（全 16 首领通用）</option>` +
         bosses.map((b) => `<option value="${b.id}">${esc(b.name)} (${b.types.join("/")}${b.aoe ? " · AOE" : ""})</option>`).join("");
+    } else if (activeOptMode === "league") {
+      const leagues = window.POKECATCH_SIM_ENGINE?.LEAGUES || {};
+      const order = ["kanto", "johto", "hoenn", "sinnoh", "unova"];
+      optTargetEl.innerHTML = order
+        .filter((k) => leagues[k])
+        .map((k) => {
+          const lg = leagues[k];
+          return `<option value="${k}">${esc(lg.name)} · ${lg.trainers.length}战（终关 ${esc(lg.trainers[lg.trainers.length - 1].name)}）</option>`;
+        })
+        .join("");
+      if (optBossTierEl && Number(optBossTierEl.value || 0) < 1) optBossTierEl.value = "1";
     } else {
       optTargetEl.innerHTML = data.types
         .map((t) => `<option value="${t.id}">糖果塔 · ${t.name}系 (${t.id})</option>`)
@@ -3441,10 +3452,235 @@
           ["裸面板 R0", r0], ["专属 R2（推荐起步）", r2], ["满配 R5", r5]
         ].map(([lbl, st]) => `<tr><td class="boss-name">${lbl}</td><td><strong>${st.wdStep ?? "-"} 阶</strong></td><td>${st.wdRb ?? "-"} / 3</td><td><strong>${st.weStep ?? "-"} 阶</strong></td><td><span class="tag tag-gold">${st.weRb ?? "-"} / 5</span></td></tr>`).join("");
       }
+    } else if (activeOptMode === "league") {
+      const ENG = window.POKECATCH_SIM_ENGINE;
+      const leagues = ENG?.LEAGUES || {};
+      const regKey = leagues[optTargetEl?.value] ? optTargetEl.value : "kanto";
+      const league = leagues[regKey];
+      if (!league) return;
+
+      const eliteTier = Math.min(5, Math.max(1, Number(optBossTierEl?.value || 1) || 1));
+      if (optBossTierEl && Number(optBossTierEl.value) !== eliteTier) optBossTierEl.value = String(eliteTier);
+      const eliteLabels = ["", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V"];
+      const activeBuild = window._leagueBuild || (eliteTier >= 4 ? "r5" : eliteTier >= 2 ? "r3" : "r0");
+      const maxLeg = poolMode === "nonleg" ? 0 : 6;
+      const cache = (window._leagueOptCache ||= new Map());
+      const saveSig = importedSave ? `${importedSave.totalMons || 0}:${importedSave.maxLevelCount || 0}:${importedSave.shinyCount || 0}` : "nosave";
+
+      // Build curated high-BST full-dex candidate pool (~55 top mons) for fast all-dex solving
+      const buildAllSpecs = (rank, shiny) => {
+        const pool = getCandidateRoster(poolMode === "nonleg" ? "nonleg" : "all");
+        const sorted = [...pool].sort((a, b) => {
+          const ba = (a.base || []).reduce((s, v) => s + v, 0);
+          const bb = (b.base || []).reduce((s, v) => s + v, 0);
+          return bb - ba;
+        }).slice(0, 48);
+        return sorted.map((m) => ({
+          id: m.id, level: 100, rank, shiny,
+          tastePct: rank >= 5 ? 0.20 : Math.max(0, (tasteMult || 1) - 1),
+          tasteStat: (m.base?.[1] || 0) >= (m.base?.[3] || 0) ? "atk" : "spa",
+          _mon: m
+        }));
+      };
+
+      const solveLeagueCached = (tag, specs, mLeg) => {
+        const key = `${regKey}:${eliteTier}:${tag}:${mLeg}:${tasteMult}:${tag === "save" ? saveSig : "all"}`;
+        if (cache.has(key)) return cache.get(key);
+        const res = ENG.optimizeLeagueSquad(regKey, eliteTier, specs, {
+          maxLeg: mLeg,
+          isLegal: (chosen, cand) => isLegalTeamMember(chosen.map((s) => s._mon), cand._mon, 0)
+        });
+        if (res && res.squad?.length) {
+          if (cache.size > 60) cache.clear();
+          cache.set(key, res);
+        }
+        return res;
+      };
+
+      // Solve active preset build (r0 / r3 / r5) and save build (if synced)
+      const presetCfg = {
+        r0: { label: "裸面板 R0", rank: 0, shiny: false, desc: "全员 Lv.100 裸面板 R0" },
+        r3: { label: "进阶 R3", rank: 3, shiny: true, desc: "全员 Lv.100 闪·R3" },
+        r5: { label: "满配 闪R5", rank: 5, shiny: true, desc: "全员 Lv.100 闪·R5 + 口味+20%" }
+      };
+      const curPreset = presetCfg[activeBuild] || presetCfg.r3;
+      const presetRes = solveLeagueCached(activeBuild, buildAllSpecs(curPreset.rank, curPreset.shiny), maxLeg);
+
+      let saveRes = null;
+      if (importedSave) {
+        const svMons = getCandidateRoster("save");
+        if (svMons.length) {
+          const svSpecs = svMons.map((m) => ({
+            id: m.id, level: m.level || 100, rank: m.rank || 0, shiny: Boolean(m.shiny),
+            taste: m.saveTaste || null, _mon: m
+          }));
+          saveRes = solveLeagueCached("save", svSpecs, 6);
+        }
+      }
+
+      const activeRes = poolMode === "save" && saveRes ? saveRes : presetRes;
+      const activeSim = activeRes?.sim || { winRate: 0, avgTurns: 0, avgKOs: 0, trainerWinRates: [] };
+      const activeSquad = activeRes?.squad || [];
+
+      const bottleneck = activeSim.trainerWinRates?.length
+        ? activeSim.trainerWinRates.slice().sort((a, b) => a.winRate - b.winRate || b.power - a.power)[0]
+        : null;
+      const gemTypeNames = (league.gemTypes || []).map((t) => typeNameMap[t] || t).join(" / ");
+      const hasFrame = eliteTier === 3 || eliteTier === 5;
+      const wrCls = activeSim.winRate >= 85 ? "tag-teal" : activeSim.winRate >= 40 ? "tag-gold" : "tag-red";
+
+      if (optTestedTiersEl) {
+        const ladderHtml = [1, 2, 3, 4, 5]
+          .map((t) => {
+            const isAct = t === eliteTier;
+            const rewardStr = t === 3 || t === 5 ? "传说宝石 + 边框" : "1 传说宝石";
+            return `<button type="button" class="tier-step-btn ${isAct ? "is-active" : ""}" data-league-tier="${t}">
+              <span class="tier-step-name">${eliteLabels[t]}</span>
+              <span class="tier-step-rank">敌全员 Lv.100 R${t}</span>
+              <span class="tier-step-meta">${rewardStr}</span>
+            </button>`;
+          })
+          .join("");
+
+        const presetCardsHtml = ["r0", "r3", "r5"]
+          .map((bk) => {
+            const cfg = presetCfg[bk];
+            const isSel = poolMode !== "save" && activeBuild === bk;
+            const cached = cache.get(`${regKey}:${eliteTier}:${bk}:${maxLeg}:${tasteMult}:all`);
+            const badge = cached?.sim
+              ? `<span class="tag ${cached.sim.winRate >= 85 ? "tag-teal" : cached.sim.winRate >= 40 ? "tag-gold" : "tag-red"}">胜率 ${cached.sim.winRate}% · ${cached.sim.avgTurns}回</span>`
+              : `<span class="tag tag-muted">点击测算</span>`;
+            return `<button type="button" class="variant-card is-clickable ${isSel ? "is-rec" : ""}" data-league-build="${bk}" title="点击切换至 ${cfg.label} 最优 6 人队">
+              <div class="variant-card-head">
+                <span class="tag ${isSel ? "tag-teal" : "tag-cobalt"}">全图鉴 · ${cfg.label}</span>
+                ${badge}
+              </div>
+              <div class="variant-card-sum">${cfg.desc} · 2v2 车轮战（战间满血恢复）</div>
+            </button>`;
+          })
+          .join("");
+
+        let saveCardHtml = "";
+        if (importedSave && saveRes?.squad?.length && saveRes?.sim) {
+          const svSq = saveRes.squad;
+          const svMaxR = Math.max(...svSq.map((x) => x.rank || 0));
+          const svSumR = svSq.reduce((s, x) => s + (x.rank || 0), 0);
+          const svSh = svSq.filter((x) => x.shiny).length;
+          const svLeg = svSq.filter((x) => x._mon?.tier === "传说").length;
+          const svWr = saveRes.sim.winRate;
+          const svWrCls = svWr >= 85 ? "tag-teal" : svWr >= 40 ? "tag-gold" : "tag-red";
+          const isSv = poolMode === "save";
+          saveCardHtml = `<button type="button" class="variant-card is-clickable is-save-card ${isSv ? "is-rec" : ""}" data-league-build="save" title="点击切换至我的存档最优 6 人队">
+            <div class="variant-card-head">
+              <span class="tag ${isSv ? "tag-teal" : "tag-purple"}">我的存档最优 · 最高 R${svMaxR}</span>
+              <span class="tag ${svWrCls}">胜率 ${svWr}% · ${saveRes.sim.avgTurns}回</span>
+            </div>
+            <div class="variant-card-sum">均倒 ${saveRes.sim.avgKOs} 只 · 共 ${svSumR} 阶 · ${svSh} 闪 · ${svLeg} 传说</div>
+          </button>`;
+        } else {
+          saveCardHtml = `<button type="button" class="variant-card is-clickable is-save-card" data-ws-jump="overview" title="前往同步存档">
+            <div class="variant-card-head">
+              <span class="tag tag-purple">我的存档最优</span>
+              <span class="tag tag-muted">未同步存档</span>
+            </div>
+            <div class="variant-card-sum">点击前往同步存档，自动从仓库求解联盟精英最优 6 人队并实测胜率</div>
+          </button>`;
+        }
+
+        optTestedTiersEl.innerHTML = `<div class="tier-ladder-strip">${ladderHtml}</div>
+          <div class="variant-compare-panel">
+            <div class="variant-compare-title">
+              <span>联盟精英配置方案对照（${esc(league.name)} · ${eliteLabels[eliteTier]} · 点击方案卡片切换 6 人队）</span>
+              <span class="tag tag-muted">2v2 双打连战 · 每场战前自动回满血</span>
+            </div>
+            <div class="variant-compare-grid">${presetCardsHtml}${saveCardHtml}</div>
+          </div>`;
+      }
+
+      optSummaryEl.innerHTML = `
+        <div class="opt-kpi-row">
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}${poolMode === "save" ? "（我的存档）" : ""}</div>
+            <div class="opt-kpi-val">${esc(league.name)} <span class="tag tag-muted">敌全员 R${eliteTier} (×${Math.pow(1.15, eliteTier).toFixed(2)})</span></div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">共 ${league.trainers.length} 场 2v2 连战 · 战间自动满血</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">50局连战通关胜率</div>
+            <div class="opt-kpi-val"><span class="tag ${wrCls}">胜率 ${activeSim.winRate}% · 均倒 ${activeSim.avgKOs} 只</span></div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">总均耗时 ${activeSim.avgTurns} 回合（全部 ${league.trainers.length} 场合计）</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">核心瓶颈关卡</div>
+            <div class="opt-kpi-val">${bottleneck ? `${esc(bottleneck.name)} <span class="tag ${bottleneck.winRate >= 85 ? "tag-teal" : bottleneck.winRate >= 40 ? "tag-gold" : "tag-red"}">${bottleneck.winRate}%</span>` : "-"}</div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${bottleneck ? `强度倍率 ×${bottleneck.power.toFixed(2)} · 优先针对此关克制` : ""}</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">首通奖励</div>
+            <div class="opt-kpi-val" style="font-size:0.84rem;">自选传说宝石 ×1${hasFrame ? ` <span class="tag tag-gold">+ 专属边框</span>` : ""}</div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">可选系：${esc(gemTypeNames)}</div>
+          </div>
+        </div>`;
+
+      optBestTeamEl.innerHTML = activeSquad
+        .map((sp, i) => {
+          const m = sp._mon || { id: sp.id, name: getMonName(sp.id), tier: "普通" };
+          const owned = importedSave?.ownedById?.get(sp.id);
+          const badge = sp._mon?.fromSave
+            ? `<span class="tag tag-teal">Lv.${sp.level}${sp.rank ? ` R${sp.rank}` : ""}</span>`
+            : `<span class="tag tag-cobalt">R${sp.rank || 0}</span>${owned ? `<span class="tag tag-teal">已有 Lv.${owned.maxLevel}</span>` : ""}`;
+          return renderRichPokeCard({
+            id: sp.id,
+            name: m.name || getMonName(sp.id),
+            slotLabel: `#${i + 1}`,
+            slotTone: "is-gold",
+            badgeHtml: badge,
+            shiny: Boolean(sp.shiny),
+            reason: `2v2 联防轮换主力 · 覆盖 ${esc(league.name)} 高压关`,
+            metaLeft: `连战胜率 <strong>${activeSim.winRate}%</strong>`,
+            metaRight: `总均 <strong>${activeSim.avgTurns}回</strong>`
+          });
+        })
+        .join("");
+
+      optTableHeadEl.innerHTML = `<th>关次</th><th>天王 / 冠军</th><th>专精属性</th><th>强度倍率</th><th>敌方满级 R${eliteTier} 阵容</th><th>当前 6 人队单关通关率</th>`;
+      optTableBodyEl.innerHTML = league.trainers
+        .map((tr, idx) => {
+          const trRes = activeSim.trainerWinRates?.[idx];
+          const wr = trRes ? trRes.winRate : 0;
+          const wrTag = wr >= 85 ? "tag-teal" : wr >= 40 ? "tag-gold" : "tag-red";
+          const enemyNames = tr.team.map((id) => getMonName(id)).join("、");
+          return `<tr>
+            <td><strong>#${idx + 1}</strong></td>
+            <td class="boss-name">${esc(tr.name)} ${tr.champion ? `<span class="tag tag-gold">冠军</span>` : ""}</td>
+            <td><span class="tag tag-cobalt">${esc(typeNameMap[tr.type] || tr.type)}</span></td>
+            <td><strong>×${tr.power.toFixed(2)}</strong></td>
+            <td style="font-size:0.82rem;color:var(--ink-soft);">${esc(enemyNames)}</td>
+            <td><span class="tag ${wrTag}">${wr}%</span></td>
+          </tr>`;
+        })
+        .join("");
     }
   }
 
   document.addEventListener("click", (e) => {
+    const leagueTierBtn = e.target.closest("[data-league-tier]");
+    if (leagueTierBtn && optBossTierEl) {
+      optBossTierEl.value = leagueTierBtn.dataset.leagueTier;
+      renderOptimizer();
+      return;
+    }
+    const leagueBuildBtn = e.target.closest("[data-league-build]");
+    if (leagueBuildBtn) {
+      const val = leagueBuildBtn.dataset.leagueBuild;
+      if (val === "save") {
+        if (optPoolEl) optPoolEl.value = "save";
+      } else {
+        if (optPoolEl && optPoolEl.value === "save") optPoolEl.value = "all";
+        window._leagueBuild = val;
+      }
+      renderOptimizer();
+      return;
+    }
     const tierBtn = e.target.closest("[data-tier-step]");
     if (tierBtn && optBossTierEl) {
       optBossTierEl.value = tierBtn.dataset.tierStep;
