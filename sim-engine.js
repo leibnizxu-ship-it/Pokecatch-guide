@@ -557,25 +557,48 @@
     const survTurns = monStats.hp / bossDps;
     const speBonus = monStats.spe >= bossStats.spe ? 1.05 : 1.0;
 
-    // Check REAL status moves (not fake type-based assumptions)
-    let hasRealDot = false;
+    // Check REAL status moves & exact per-turn DOT / Paralysis probabilities (matching game-app.js ba() & ot())
+    let dotType = null;
+    let dotProb = 0;
+    let paraProb = 0;
     let hasRealCC = false;
+    let hasStatusMove = false;
     for (let i = 0; i < monPool.sts.length; i++) {
       const st = monPool.sts[i].status;
-      if ((st === "poison" || st === "burn") && canGetStatus(bossObj, st)) hasRealDot = true;
-      if ((st === "sleep" || st === "confusion" || st === "paralysis") && canGetStatus(bossObj, st)) hasRealCC = true;
+      if (!canGetStatus(bossObj, st)) continue;
+      hasStatusMove = true;
+      const ch = (monPool.sts[i].chance / 100) * 0.30;
+      if (st === "poison" || st === "burn") {
+        if (ch > dotProb) { dotProb = ch; dotType = st; }
+      } else if (st === "paralysis") {
+        paraProb = Math.max(paraProb, ch);
+      } else if (st === "sleep" || st === "confusion") {
+        hasRealCC = true;
+      }
     }
-    if (bestMv.st && bestMv.st[1] >= 20) {
+    if (bestMv.st && bestMv.st[1] > 0) {
       const st = bestMv.st[0];
-      if ((st === "poison" || st === "burn") && canGetStatus(bossObj, st)) hasRealDot = true;
-      if ((st === "sleep" || st === "confusion") && canGetStatus(bossObj, st)) hasRealCC = true;
+      if (canGetStatus(bossObj, st)) {
+        const atkRate = hasStatusMove ? 0.70 : 1.0;
+        const ch = atkRate * (bestMv.a / 100) * (bestMv.st[1] / 100);
+        if (st === "poison" || st === "burn") {
+          if (ch > dotProb) { dotProb = ch; dotType = st; }
+        } else if (st === "paralysis") {
+          paraProb = Math.max(paraProb, ch);
+        } else if (st === "sleep" || st === "confusion") {
+          hasRealCC = true;
+        }
+      }
     }
+    const hasRealDot = dotProb > 0.05;
 
     const value = myDps * Math.pow(Math.max(0.5, survTurns), 0.55) * speBonus;
     const burstValue = myDps * Math.pow(Math.max(0.5, survTurns), 0.25) * speBonus;
-    const dotBonus = hasRealDot ? (bossStats.hp / hurtDiv) * 0.65 * Math.min(1, survTurns / 12) : 0;
+    const dotDps = hasRealDot ? (bossStats.hp / hurtDiv) * Math.min(1, (4 * dotProb) / (4 * dotProb + 1)) : 0;
+    const dotVal = dotDps * Math.pow(Math.max(0.5, survTurns), 0.50);
+    const paraVal = paraProb > 0.05 ? (bossStats.hp / hurtDiv) * Math.min(1, (2 * paraProb) / (2 * paraProb + 1)) * Math.pow(Math.max(0.5, survTurns), 0.50) : 0;
     const ccBonus = hasRealCC ? myDps * 0.35 * Math.min(1, survTurns / 10) : 0;
-    const statusValue = (hasRealDot || hasRealCC) ? (value + dotBonus + ccBonus) : 0;
+    const statusValue = (hasRealDot || hasRealCC) ? (value + dotVal + ccBonus) : 0;
 
     return {
       id: spec.id,
@@ -586,6 +609,10 @@
       value,
       burstValue,
       statusValue,
+      dotType,
+      dotProb: Number(dotProb.toFixed(3)),
+      dotVal,
+      paraVal,
       hasRealDot,
       hasRealCC
     };
@@ -620,6 +647,39 @@
       return chosen;
     };
 
+    // Exact team-level DOT & Paralysis de-confliction (mirrors game-app.js ot() STATUS_TEAM + STATUS_PARA_COST)
+    const teamSynergyScore = (team) => {
+      const baseSum = team.reduce((s, x) => s + x.sc.value, 0);
+      const dots = team.filter(x => x.sc.dotVal > 0).sort((a, b) => b.sc.dotVal - a.sc.dotVal);
+      let dotSum = 0;
+      if (dots.length >= 1) dotSum += dots[0].sc.dotVal;
+      // 2nd DOT only adds minor backup value if 1st DOT has low trigger probability (<20%), otherwise 0 (conflicts!)
+      if (dots.length >= 2 && dots[0].sc.dotProb < 0.20) dotSum += dots[1].sc.dotVal * 0.35;
+      // Paralysis conflicts with Burn/Poison DOT (STATUS_PARA_COST = 1)
+      const paraPen = dotSum > 0 ? team.reduce((s, x) => s + x.sc.paraVal, 0) : 0;
+      return baseSum + dotSum - paraPen;
+    };
+    const buildSynergySeed = () => {
+      const chosen = [];
+      const pool = scored.slice();
+      let legCnt = 0;
+      while (chosen.length < 6 && pool.length) {
+        let bestIdx = -1, bestSc = -1e18;
+        for (let i = 0; i < pool.length; i++) {
+          const item = pool[i];
+          if (item.isLeg && legCnt >= maxLeg) continue;
+          if (!isLegal(chosen.map(x => x.spec), item.spec)) continue;
+          const sc = teamSynergyScore(chosen.concat([item]));
+          if (sc > bestSc) { bestSc = sc; bestIdx = i; }
+        }
+        if (bestIdx < 0) break;
+        const picked = pool.splice(bestIdx, 1)[0];
+        chosen.push(picked);
+        if (picked.isLeg) legCnt++;
+      }
+      return chosen;
+    };
+
     const byVal = scored.slice().sort((a, b) => b.sc.value - a.sc.value);
     const byBurst = scored.slice().sort((a, b) => b.sc.burstValue - a.sc.burstValue);
     const byEffBurst = scored.slice().sort((a, b) => (b.sc.eff * b.sc.burstValue) - (a.sc.eff * a.sc.burstValue));
@@ -632,14 +692,16 @@
       const k = arr.map(x => x.spec.id).sort((a, b) => a - b).join(",");
       if (!seenKeys.has(k)) { seenKeys.add(k); seeds.push(arr); }
     };
-    addSeed(fillLegal(byVal, []));
+    const valSeed = fillLegal(byVal, []);
+    addSeed(buildSynergySeed());
+    addSeed(valSeed);
     addSeed(fillLegal(byBurst, []));
     addSeed(fillLegal(byEffBurst, []));
-    if (byStatus.length) {
-      for (let i = 0; i < Math.min(2, byStatus.length); i++) {
-        if (byStatus[i].isLeg && maxLeg <= 0) continue;
-        if (isLegal([], byStatus[i].spec)) addSeed(fillLegal(byVal, [byStatus[i]]));
-      }
+    // Only test a dedicated status seed if valSeed does NOT already include a strong DOT unit
+    const valHasStrongDot = valSeed.some(x => x.sc.dotProb >= 0.20);
+    if (!valHasStrongDot && byStatus.length) {
+      const topSt = byStatus.find(x => (!x.isLeg || maxLeg > 0) && isLegal([], x.spec));
+      if (topSt) addSeed(fillLegal(byVal, [topSt]));
     }
 
     const isBetter = (a, b) => {
@@ -656,8 +718,8 @@
       if (isBetter(s, bestSim)) { bestTeam = seeds[i]; bestSim = s; }
     }
 
-    // 1 fast pass of real-engine local search across diverse bench (value + burst + status)
-    if (bestTeam.length === 6 && scored.length > 6 && (bestSim.winRate < 98 || bestSim.avgTurns > 16)) {
+    // 1 fast pass of real-engine local search across diverse bench (also optimizes speed when WR=100% to drop redundant DOTs)
+    if (bestTeam.length === 6 && scored.length > 6 && (bestSim.winRate < 98 || bestSim.avgTurns > 6)) {
       const inTeam = new Set(bestTeam.map(x => x.spec));
       const benchMap = new Map();
       const addBench = (list, limit) => {
@@ -672,7 +734,7 @@
       addBench(byVal, 4);
       addBench(byBurst, 4);
       addBench(byEffBurst, 4);
-      addBench(byStatus, 2);
+      if (!bestTeam.some(x => x.sc.dotProb >= 0.20)) addBench(byStatus, 2);
       const bench = Array.from(benchMap.values());
 
       for (let slot = 0; slot < 6; slot++) {
@@ -689,14 +751,14 @@
           const probe = simulateBossSquad(bossId, tier, trial.map(x => x.spec), 25);
           const looksBetter =
             probe.winRate > bestSim.winRate + 4 ||
-            (probe.winRate >= bestSim.winRate - 2 && probe.winRate >= 90 && probe.avgTurns < bestSim.avgTurns - 0.8) ||
-            (Math.abs(probe.winRate - bestSim.winRate) <= 4 && probe.winRate > 0 && probe.avgTurns < bestSim.avgTurns - 1.2);
+            (probe.winRate >= bestSim.winRate - 1 && probe.winRate >= 90 && probe.avgTurns < bestSim.avgTurns - 0.5) ||
+            (Math.abs(probe.winRate - bestSim.winRate) <= 4 && probe.winRate > 0 && probe.avgTurns < bestSim.avgTurns - 1.0);
           if (looksBetter) {
             const confirm = simulateBossSquad(bossId, tier, trial.map(x => x.spec), 60);
             const reallyBetter =
               confirm.winRate > bestSim.winRate + 3 ||
-              (confirm.winRate >= bestSim.winRate - 1 && confirm.winRate >= 90 && confirm.avgTurns < bestSim.avgTurns - 0.6) ||
-              (Math.abs(confirm.winRate - bestSim.winRate) <= 2 && confirm.winRate > 0 && confirm.avgTurns < bestSim.avgTurns - 1.0 && confirm.avgKOs <= bestSim.avgKOs);
+              (confirm.winRate >= bestSim.winRate - 1 && confirm.winRate >= 90 && confirm.avgTurns < bestSim.avgTurns - 0.4) ||
+              (Math.abs(confirm.winRate - bestSim.winRate) <= 2 && confirm.winRate > 0 && confirm.avgTurns < bestSim.avgTurns - 0.8 && confirm.avgKOs <= bestSim.avgKOs);
             if (reallyBetter) {
               bestSim = confirm;
               swapItem = cand;

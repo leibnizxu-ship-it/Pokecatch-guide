@@ -1827,8 +1827,12 @@
         // v0.5.191 Doc 01 静态预筛评分：myDps * max(0.1, HP / foeDps)^0.72 * (spe >= foeSpe ? 1.08 : 1.0)
         const staticScore = bestMove.effDmg * Math.pow(Math.max(0.1, survTurns), 0.72) * (stA[5] >= bossStats[5] ? 1.08 : 1.0);
 
-        // Status move DoT + CC free-turn value + Elite resistance scaling
-        const monStatus = mon.status || (mon.types.includes("poison") ? "poison" : mon.types.includes("fire") ? "burn" : null);
+        // Status move DoT + CC free-turn value + Elite resistance scaling (use real game movepool when available)
+        const exactSc = window.POKECATCH_SIM_ENGINE?.scoreMonForBoss?.(boss.id, eliteTier, {
+          id: mon.id, level: mon.level || 100, rank: mon.rank || 0, shiny: Boolean(mon.shiny), taste: mon.saveTaste || null
+        });
+        const monStatus = exactSc ? (exactSc.hasRealDot ? exactSc.dotType : null) : (mon.status || (mon.types.includes("poison") ? "poison" : mon.types.includes("fire") ? "burn" : null));
+        const realDotProb = exactSc ? (exactSc.dotProb || 0) : (monStatus ? 0.20 : 0);
         const monCC = CC_ROLES[mon.name] || null;
         let activeStatus = null;
         let statusDot = 0;
@@ -1857,6 +1861,7 @@
           directDmg,
           statusDot,
           activeStatus,
+          realDotProb,
           monCC,
           statusLabel,
           statusScore: directDmg + statusDot + debuffBonus,
@@ -2220,8 +2225,9 @@
               top6.push(it);
               top6Set.add(it);
             }
-            // Only keep statusPicked if the chosen squad actually includes it
-            if (statusPicked && !top6Set.has(statusPicked)) statusPicked = null;
+            // Sync statusPicked to the single highest-probability real DOT unit inside top6
+            const dotUnits = top6.filter((it) => it.activeStatus && it.realDotProb > 0.05).sort((a, b) => b.realDotProb - a.realDotProb || b.directDmg - a.directDmg);
+            statusPicked = dotUnits[0] || null;
           }
         }
       }
