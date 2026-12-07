@@ -2333,21 +2333,39 @@
                 svSim = null;
               }
             }
-            if (svTeam.length && svSim) {
-              const svWr = svSim.winRate;
-              const svWrTag = svWr >= 85 ? "tag-teal" : svWr >= 40 ? "tag-gold" : "tag-red";
+            if (svTeam.length) {
               const svLegCnt = svTeam.filter((x) => x.mon.tier === "传说").length;
               const svShinyCnt = svTeam.filter((x) => x.mon.shiny).length;
               const svRankSum = svTeam.reduce((s, x) => s + (x.mon.rank || 0), 0);
               const svMaxRank = Math.max(...svTeam.map((x) => x.mon.rank || 0));
+              const svTasteCnt = svTeam.filter((x) => x.mon.saveTaste?.up && Object.values(x.mon.saveTaste.up).some((v) => v > 0)).length;
+              const svCost = svTeam.reduce((s, x) => {
+                const r = x.mon.rank || 0;
+                const isL = x.mon.tier === "传说";
+                const gemCost = r > 0 ? ((r * (r + 1)) / 2) * (isL ? 1000 : 340) : 0;
+                return s + gemCost + (x.mon.shiny ? 2000 : 0);
+              }, 0);
+              const steadyRef = curVars.find((v) => v.tag === "稳刷推荐") || curVars[0] || null;
+              const minRef = curVars.find((v) => v.tag === "最低门槛") || steadyRef;
+              let statusLabel = "仓库最优 6 宠";
+              let statusCls = "tag-cobalt";
+              if (steadyRef && svCost >= (steadyRef.cost || 0) && svTeam.every((x) => (x.mon.level || 0) >= 100)) {
+                statusLabel = "练度达稳刷线";
+                statusCls = "tag-teal";
+              } else if (minRef && svCost >= (minRef.cost || 0)) {
+                statusLabel = "练度过门槛线";
+                statusCls = "tag-gold";
+              } else if (minRef) {
+                statusLabel = "练度低于门槛";
+                statusCls = "tag-red";
+              }
               const isSaveActive = poolMode === "save";
-              const svTurns1 = Number(svSim.avgTurns || 0).toFixed(1);
               saveCardHtml = `<button type="button" class="variant-card is-clickable is-save-card ${isSaveActive ? "is-rec" : ""}" data-boss-variant="save" title="点击切换至我的存档最优 6 人队">
                 <div class="variant-card-head">
-                  <span class="tag ${isSaveActive ? "tag-teal" : "tag-purple"}">我的存档最优 · R${svMaxRank}</span>
-                  <span class="tag ${svWrTag}">胜率 ${svWr}% · ${svTurns1}回</span>
+                  <span class="tag ${isSaveActive ? "tag-teal" : "tag-purple"}">我的存档最优 · 最高 R${svMaxRank}</span>
+                  <span class="tag ${statusCls}">${statusLabel}</span>
                 </div>
-                <div class="variant-card-sum">100局实测 · 均倒 ${svSim.avgKOs}只 · 共${svRankSum}阶 · ${svShinyCnt}闪 · ${svLegCnt}传说</div>
+                <div class="variant-card-sum">共 ${svRankSum} 阶 · ${svShinyCnt} 闪 · ${svTasteCnt} 口味 · ${svLegCnt} 传说（按练度门槛对照，暂不虚报胜率）</div>
               </button>`;
             }
           } else {
