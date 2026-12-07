@@ -272,7 +272,7 @@
     };
   }
 
-  function simulateBossSquad(bossId, eliteTier, squadSpecs, runs) {
+  function simulateBossSquad(bossId, eliteTier, squadSpecs, runs, opts) {
     const nRuns = Math.max(1, runs || 100);
     const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
     const validSquad = (squadSpecs || []).filter(sp => sp && TABLES.dex[sp.id]);
@@ -285,7 +285,7 @@
     const bossPower = kn.power;
     const bossHpMult = (1 + 0.7 * (validSquad.length - 1)) * kn.hp;
     const weather = z.weather;
-    const isNight = z.when === "night";
+    const isNight = opts && opts.night !== undefined ? Boolean(opts.night) : (z.when === "night");
     const hurtDiv = ELITE_HURT[tier] || 60;
     const resistBase = ELITE_RESIST[tier] || 1;
 
@@ -511,7 +511,7 @@
     };
   }
 
-  function scoreMonForBoss(bossId, eliteTier, spec) {
+  function scoreMonForBoss(bossId, eliteTier, spec, opts) {
     const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
     if (!TABLES.dex[bossId] || !spec || !TABLES.dex[spec.id]) return null;
     const z = TABLES.zones[bossId] || { counter: null, burst: null, weather: null, when: null, knobs: {} };
@@ -519,7 +519,7 @@
     const bossPower = kn.power;
     const bossHpMult = (1 + 0.7 * 5) * kn.hp;
     const weather = z.weather;
-    const isNight = z.when === "night";
+    const isNight = opts && opts.night !== undefined ? Boolean(opts.night) : (z.when === "night");
     const hurtDiv = ELITE_HURT[tier] || 60;
 
     const bossTypes = TABLES.dex[bossId].t;
@@ -622,11 +622,13 @@
     const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
     const maxLeg = opts && opts.maxLeg !== undefined ? opts.maxLeg : (tier >= 1 ? 1 : 6);
     const isLegal = opts && typeof opts.isLegal === "function" ? opts.isLegal : () => true;
+    const simOpts = opts && opts.night !== undefined ? { night: Boolean(opts.night) } : undefined;
+    const useStatus = !(opts && opts.useStatus === false);
 
     const scored = [];
     for (let i = 0; i < (candidateSpecs || []).length; i++) {
       const sp = candidateSpecs[i];
-      const sc = scoreMonForBoss(bossId, tier, sp);
+      const sc = scoreMonForBoss(bossId, tier, sp, simOpts);
       if (sc) scored.push({ spec: sp, sc, isLeg: Boolean(TABLES.dex[sp.id]?.l) });
     }
     if (!scored.length) return { squad: [], sim: null };
@@ -650,6 +652,7 @@
     // Exact team-level DOT & Paralysis de-confliction (mirrors game-app.js ot() STATUS_TEAM + STATUS_PARA_COST)
     const teamSynergyScore = (team) => {
       const baseSum = team.reduce((s, x) => s + x.sc.value, 0);
+      if (!useStatus) return baseSum;
       const dots = team.filter(x => x.sc.dotVal > 0).sort((a, b) => b.sc.dotVal - a.sc.dotVal);
       let dotSum = 0;
       if (dots.length >= 1) dotSum += dots[0].sc.dotVal;
@@ -697,9 +700,9 @@
     addSeed(valSeed);
     addSeed(fillLegal(byBurst, []));
     addSeed(fillLegal(byEffBurst, []));
-    // Only test a dedicated status seed if valSeed does NOT already include a strong DOT unit
+    // Only test a dedicated status seed if useStatus is enabled and valSeed does NOT already include a strong DOT unit
     const valHasStrongDot = valSeed.some(x => x.sc.dotProb >= 0.20);
-    if (!valHasStrongDot && byStatus.length) {
+    if (useStatus && !valHasStrongDot && byStatus.length) {
       const topSt = byStatus.find(x => (!x.isLeg || maxLeg > 0) && isLegal([], x.spec));
       if (topSt) addSeed(fillLegal(byVal, [topSt]));
     }
@@ -712,9 +715,9 @@
     };
 
     let bestTeam = seeds[0];
-    let bestSim = simulateBossSquad(bossId, tier, bestTeam.map(x => x.spec), 50);
+    let bestSim = simulateBossSquad(bossId, tier, bestTeam.map(x => x.spec), 50, simOpts);
     for (let i = 1; i < seeds.length; i++) {
-      const s = simulateBossSquad(bossId, tier, seeds[i].map(x => x.spec), 50);
+      const s = simulateBossSquad(bossId, tier, seeds[i].map(x => x.spec), 50, simOpts);
       if (isBetter(s, bestSim)) { bestTeam = seeds[i]; bestSim = s; }
     }
 
@@ -734,7 +737,7 @@
       addBench(byVal, 4);
       addBench(byBurst, 4);
       addBench(byEffBurst, 4);
-      if (!bestTeam.some(x => x.sc.dotProb >= 0.20)) addBench(byStatus, 2);
+      if (useStatus && !bestTeam.some(x => x.sc.dotProb >= 0.20)) addBench(byStatus, 2);
       const bench = Array.from(benchMap.values());
 
       for (let slot = 0; slot < 6; slot++) {
@@ -748,13 +751,13 @@
           if (cand.isLeg && otherLegs >= maxLeg) continue;
           if (!isLegal(others.map(x => x.spec), cand.spec)) continue;
           const trial = others.concat([cand]);
-          const probe = simulateBossSquad(bossId, tier, trial.map(x => x.spec), 25);
+          const probe = simulateBossSquad(bossId, tier, trial.map(x => x.spec), 25, simOpts);
           const looksBetter =
             probe.winRate > bestSim.winRate + 4 ||
             (probe.winRate >= bestSim.winRate - 1 && probe.winRate >= 90 && probe.avgTurns < bestSim.avgTurns - 0.5) ||
             (Math.abs(probe.winRate - bestSim.winRate) <= 4 && probe.winRate > 0 && probe.avgTurns < bestSim.avgTurns - 1.0);
           if (looksBetter) {
-            const confirm = simulateBossSquad(bossId, tier, trial.map(x => x.spec), 60);
+            const confirm = simulateBossSquad(bossId, tier, trial.map(x => x.spec), 60, simOpts);
             const reallyBetter =
               confirm.winRate > bestSim.winRate + 3 ||
               (confirm.winRate >= bestSim.winRate - 1 && confirm.winRate >= 90 && confirm.avgTurns < bestSim.avgTurns - 0.4) ||
@@ -773,7 +776,7 @@
       }
     }
 
-    const finalSim = simulateBossSquad(bossId, tier, bestTeam.map(x => x.spec), 100);
+    const finalSim = simulateBossSquad(bossId, tier, bestTeam.map(x => x.spec), 100, simOpts);
     return { squad: bestTeam.map(x => x.spec), sim: finalSim };
   }
 

@@ -739,6 +739,8 @@
 
     const finalMeta = { source: meta?.source || "file", at: meta?.at || new Date().toISOString() };
     importedSave = buildSaveState(saveObj, finalMeta);
+    window._bossOptCache?.clear();
+    window._leagueOptCache?.clear();
 
     try {
       localStorage.setItem(CACHE_SAVE_KEY, sanitizedJson);
@@ -786,6 +788,8 @@
   clearBtnEl.addEventListener("click", () => {
     importedSave = null;
     lastAppliedSig = "";
+    window._bossOptCache?.clear();
+    window._leagueOptCache?.clear();
     errorEl.hidden = true;
     optPoolEl.value = "all";
     try {
@@ -1578,7 +1582,25 @@
   }
 
   function populateOptTargets() {
-    if (optBossTierEl) optBossTierEl.hidden = activeOptMode !== "boss" && activeOptMode !== "league";
+    if (optBossTierEl) {
+      optBossTierEl.hidden = activeOptMode !== "boss" && activeOptMode !== "league";
+      if (!window._bossTierHtmlBackup) window._bossTierHtmlBackup = optBossTierEl.innerHTML;
+      if (activeOptMode === "league") {
+        const curV = Math.min(5, Math.max(1, Number(optBossTierEl.value || 1) || 1));
+        optBossTierEl.innerHTML = [
+          `<option value="1">精英 I（敌全员 R1 · 传说宝石）</option>`,
+          `<option value="2">精英 II（敌全员 R2 · 传说宝石）</option>`,
+          `<option value="3">精英 III（敌全员 R3 · 传说宝石 + 边框）</option>`,
+          `<option value="4">精英 IV（敌全员 R4 · 传说宝石）</option>`,
+          `<option value="5">精英 V（敌全员 R5 · 传说宝石 + 边框）</option>`
+        ].join("");
+        optBossTierEl.value = String(curV);
+      } else if (activeOptMode === "boss" && window._bossTierHtmlBackup) {
+        const curV = optBossTierEl.value;
+        optBossTierEl.innerHTML = window._bossTierHtmlBackup;
+        if (curV !== "") optBossTierEl.value = curV;
+      }
+    }
     const EXTRA = window.POKECATCH_EDISON_EXTRA || null;
     if (activeOptMode === "boss") {
       optTargetEl.innerHTML = renderBossOptGroups("id");
@@ -1608,7 +1630,6 @@
           return `<option value="${k}">${esc(lg.name)} · ${lg.trainers.length}战（终关 ${esc(lg.trainers[lg.trainers.length - 1].name)}）</option>`;
         })
         .join("");
-      if (optBossTierEl && Number(optBossTierEl.value || 0) < 1) optBossTierEl.value = "1";
     } else {
       optTargetEl.innerHTML = data.types
         .map((t) => `<option value="${t.id}">糖果塔 · ${t.name}系 (${t.id})</option>`)
@@ -2178,13 +2199,15 @@
           _mon: mon
         };
       };
+      const exactSimOpts = night ? { night: true } : undefined;
       const runExactBossSim = (squadItems, runs = 100) => {
         if (window.POKECATCH_SIM_ENGINE?.hasBoss(boss.id) && squadItems.length) {
           const res = window.POKECATCH_SIM_ENGINE.simulateBossSquad(
             boss.id,
             eliteTier,
             squadItems.map((it) => toExactSpec(it.mon)),
-            runs
+            runs,
+            exactSimOpts
           );
           if (res && res.valid) return res;
         }
@@ -2196,11 +2219,13 @@
         }
         const cache = (window._bossOptCache ||= new Map());
         const saveSig = importedSave ? `${importedSave.totalMons || 0}:${importedSave.maxLevelCount || 0}:${importedSave.shinyCount || 0}:${importedSave.dexCount || 0}` : "nosave";
-        const key = `${boss.id}:${eliteTier}:${cacheTag}:${candMons.length}:${maxLeg}:${tasteMult}:${saveSig}`;
+        const key = `${boss.id}:${eliteTier}:${cacheTag}:${candMons.length}:${maxLeg}:${tasteMult}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${saveSig}`;
         if (cache.has(key)) return cache.get(key);
         const specs = candMons.map(toExactSpec);
         const res = window.POKECATCH_SIM_ENGINE.optimizeBossSquad(boss.id, eliteTier, specs, {
           maxLeg,
+          night: night ? true : undefined,
+          useStatus: useStatusModel,
           isLegal: (chosen, cand) => isLegalTeamMember(chosen.map((s) => s._mon), cand._mon, bossBaseId)
         });
         if (res && res.squad?.length) {
