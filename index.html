@@ -256,8 +256,7 @@
           </div>
 
           <div id="guide-sub-tabs" class="tabs" role="tablist" aria-label="攻略与解密子模块">
-            <button type="button" class="tab-btn is-active" data-guide-sub="kalos">卡洛斯 &amp; Mega 专题</button>
-            <button type="button" class="tab-btn" data-guide-sub="main">主线与联盟</button>
+            <button type="button" class="tab-btn is-active" data-guide-sub="main">主线与联盟</button>
             <button type="button" class="tab-btn" data-guide-sub="snowball">从零神兽滚雪球</button>
             <button type="button" class="tab-btn" data-guide-sub="growth">12 周养成与门槛</button>
             <button type="button" class="tab-btn" data-guide-sub="farming">挂机与游戏城</button>
@@ -265,13 +264,8 @@
             <button type="button" class="tab-btn" data-guide-sub="systems">全系统百科</button>
           </div>
 
-          <!-- Sub-panel: Kalos & Mega -->
-          <div id="sub-kalos" class="guide-subview">
-            <div id="kalos-mega-root"></div>
-          </div>
-
           <!-- Sub-panel: Main Story -->
-          <div id="sub-main" class="guide-subview" hidden>
+          <div id="sub-main" class="guide-subview">
             <div class="split-grid">
               <div class="panel">
                 <div id="region-tabs" class="tabs" role="tablist" aria-label="地区选择"></div>
@@ -300,14 +294,16 @@
               <div class="subhead" style="margin-top: 0;">2. 全地区神兽与特殊形态解锁条件总表（同步存档自动标出已捕获）</div>
               <div class="toolbar">
                 <div class="filter-row">
-                  <input id="secrets-search" class="search-input" type="search" placeholder="搜索神兽、形态或道具（如：酋雷姆、卡带、满月）" aria-label="搜索神兽解锁条件" />
+                  <input id="secrets-search" class="search-input" type="search" placeholder="搜索神兽、形态或道具（如：酋雷姆、胡帕、蒂安希、Mega）" aria-label="搜索神兽解锁条件" />
                   <select id="secrets-region-filter" class="select-input" aria-label="按地区筛选神兽解锁">
-                    <option value="all">全部 5 大地区</option>
+                    <option value="all">全部 6 大地区 + Mega 团本</option>
                     <option value="关都">关都</option>
                     <option value="城都">城都</option>
                     <option value="丰缘">丰缘</option>
                     <option value="神奥">神奥</option>
                     <option value="合众">合众</option>
+                    <option value="卡洛斯">卡洛斯</option>
+                    <option value="传说Mega团本">传说Mega团本</option>
                   </select>
                 </div>
               </div>
@@ -658,13 +654,13 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261207h"></script>
+    <script src="data.js?v=20261207i"></script>
     <script src="dex-data.js?v=20261207g"></script>
-    <script src="secrets-data.js?v=20261206k"></script>
+    <script src="secrets-data.js?v=20261207i"></script>
     <script src="edison-data.js?v=20261206l"></script>
     <script src="edison-extra-data.js?v=20261206s"></script>
     <script src="kalos-data.js?v=20261207h"></script>
     <script src="sim-engine.js?v=20261207h"></script>
-    <script src="app.js?v=20261207h"></script>
+    <script src="app.js?v=20261207i"></script>
   </body>
 </html>
