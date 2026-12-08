@@ -256,7 +256,8 @@
           </div>
 
           <div id="guide-sub-tabs" class="tabs" role="tablist" aria-label="攻略与解密子模块">
-            <button type="button" class="tab-btn is-active" data-guide-sub="main">主线与联盟</button>
+            <button type="button" class="tab-btn is-active" data-guide-sub="kalos">卡洛斯 &amp; Mega 专题</button>
+            <button type="button" class="tab-btn" data-guide-sub="main">主线与联盟</button>
             <button type="button" class="tab-btn" data-guide-sub="snowball">从零神兽滚雪球</button>
             <button type="button" class="tab-btn" data-guide-sub="growth">12 周养成与门槛</button>
             <button type="button" class="tab-btn" data-guide-sub="farming">挂机与游戏城</button>
@@ -264,8 +265,13 @@
             <button type="button" class="tab-btn" data-guide-sub="systems">全系统百科</button>
           </div>
 
+          <!-- Sub-panel: Kalos & Mega -->
+          <div id="sub-kalos" class="guide-subview">
+            <div id="kalos-mega-root"></div>
+          </div>
+
           <!-- Sub-panel: Main Story -->
-          <div id="sub-main" class="guide-subview">
+          <div id="sub-main" class="guide-subview" hidden>
             <div class="split-grid">
               <div class="panel">
                 <div id="region-tabs" class="tabs" role="tablist" aria-label="地区选择"></div>
@@ -652,12 +658,13 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261206k"></script>
+    <script src="data.js?v=20261207h"></script>
     <script src="dex-data.js?v=20261207g"></script>
     <script src="secrets-data.js?v=20261206k"></script>
     <script src="edison-data.js?v=20261206l"></script>
     <script src="edison-extra-data.js?v=20261206s"></script>
-    <script src="sim-engine.js?v=20261207f"></script>
-    <script src="app.js?v=20261207g"></script>
+    <script src="kalos-data.js?v=20261207h"></script>
+    <script src="sim-engine.js?v=20261207h"></script>
+    <script src="app.js?v=20261207h"></script>
   </body>
 </html>

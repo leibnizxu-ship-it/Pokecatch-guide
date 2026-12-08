@@ -58,7 +58,9 @@
     gems: ["gems", "rankup"],
     priority: ["gems", "priority"],
     taste: ["gems", "taste"],
-    guides: ["guides", "main"],
+    guides: ["guides", "kalos"],
+    kalos: ["guides", "kalos"],
+    mega: ["guides", "kalos"],
     "main-story": ["guides", "main"],
     cave: ["optimizer"],
     legendary: ["optimizer"],
@@ -425,7 +427,7 @@
   }
 
   const dailyBroadcastEl = document.getElementById("daily-broadcast");
-  const regCnMap = { kanto: "关都", johto: "城都", hoenn: "丰缘", sinnoh: "神奥", unova: "合众" };
+  const regCnMap = { kanto: "关都", johto: "城都", hoenn: "丰缘", sinnoh: "神奥", unova: "合众", kalos: "卡洛斯" };
   const tasteCnMap = { atk: "Spicy(攻击)", def: "Sour(防御)", spa: "Dry(特攻)", spd: "Bitter(特防)", spe: "Sweet(速度)" };
 
   const DAILY_CHOICE_KEY = "pokecatch_today_daily_v1";
@@ -1623,7 +1625,7 @@
         bosses.map((b) => `<option value="${b.id}">${esc(b.name)} (${b.types.join("/")}${b.aoe ? " · AOE" : ""})</option>`).join("");
     } else if (activeOptMode === "league") {
       const leagues = window.POKECATCH_SIM_ENGINE?.LEAGUES || {};
-      const order = ["kanto", "johto", "hoenn", "sinnoh", "unova"];
+      const order = ["kanto", "johto", "hoenn", "sinnoh", "unova", "kalos"];
       optTargetEl.innerHTML = order
         .filter((k) => leagues[k])
         .map((k) => {
@@ -5063,6 +5065,350 @@
     renderTastePrioritySection();
   });
   renderTastePrioritySection();
+
+  /* =========================================================
+     KALOS (GEN 6) & MEGA EVOLUTION GUIDE MODULE
+     ========================================================= */
+  const kalosRootEl = document.getElementById("kalos-mega-root");
+  let activeKalosTab = "legendaries";
+  let activeMegaCat = "all";
+  let megaSearchQuery = "";
+
+  function jumpToOptimizerTarget(mode, targetId) {
+    if (typeof switchWorkspace === "function") switchWorkspace("optimizer");
+    const modeBtn = document.querySelector(`[data-opt-mode="${mode}"]`);
+    if (modeBtn) modeBtn.click();
+    setTimeout(() => {
+      if (optTargetEl) {
+        optTargetEl.value = String(targetId);
+        optTargetEl.dispatchEvent(new Event("change"));
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }, 30);
+  }
+
+  function renderKalosMegaPanel() {
+    if (!kalosRootEl) return;
+    const K = window.POKECATCH_KALOS_DATA;
+    if (!K) {
+      kalosRootEl.innerHTML = `<div class="panel"><p class="muted">卡洛斯与 Mega 数据未加载。</p></div>`;
+      return;
+    }
+
+    const ownedSet = importedSave?.dexOwnedSet || new Set();
+    const tabsHtml = `
+      <div class="panel" style="margin-bottom:14px;">
+        <div class="subhead" style="margin-top:0; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+          <span>卡洛斯地区 &amp; 全 50 只 Mega 进化完整攻略</span>
+          <span class="tag tag-cobalt">7 大神兽 · 42 颗 Mega 石 · 8 只传说 Mega 团本 · 卡洛斯联盟</span>
+        </div>
+        <div class="tabs" role="tablist" aria-label="卡洛斯与Mega专题切换" style="margin-top:10px; margin-bottom:0;">
+          <button type="button" class="tab-btn ${activeKalosTab === "legendaries" ? "is-active" : ""}" data-kalos-tab="legendaries">7 大卡洛斯神兽 (${K.legendaries.length})</button>
+          <button type="button" class="tab-btn ${activeKalosTab === "megas" ? "is-active" : ""}" data-kalos-tab="megas">50 只 Mega 与进化石 (${K.megas.length})</button>
+          <button type="button" class="tab-btn ${activeKalosTab === "rules" ? "is-active" : ""}" data-kalos-tab="rules">Mega 机制 &amp; 传说团本 (8)</button>
+          <button type="button" class="tab-btn ${activeKalosTab === "league" ? "is-active" : ""}" data-kalos-tab="league">卡洛斯推图 &amp; 联盟攻略</button>
+        </div>
+      </div>
+    `;
+
+    let bodyHtml = "";
+
+    if (activeKalosTab === "legendaries") {
+      bodyHtml = `
+        <div class="mechanics-grid">
+          ${K.legendaries.map((leg) => {
+            const isOwned = ownedSet.has(leg.id);
+            const s = leg.stats;
+            const e1Squad = (leg.countersE1?.squad || []).map((x) => esc(x.name)).join(" / ");
+            const e5Squad = (leg.countersE5?.squad || []).map((x) => esc(x.name)).join(" / ");
+            const condBadges = [
+              leg.when && leg.when !== "全天" ? `<span class="tag tag-gold">限${esc(leg.when)}</span>` : "",
+              leg.weather ? `<span class="tag tag-cobalt">限${esc(leg.weather)}天气</span>` : "",
+              isOwned ? `<span class="tag tag-teal">已拥有</span>` : ""
+            ].filter(Boolean).join(" ");
+            return `
+              <div class="panel" style="margin-bottom:0; display:flex; flex-direction:column; gap:10px;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+                  <div>
+                    <div style="font-size:16px; font-weight:700;">#${leg.id === 72001 ? "720 (解放)" : leg.id} ${esc(leg.name)}</div>
+                    <div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px; align-items:center;">
+                      ${leg.types.map((t) => typePillHtml(t)).join("")}
+                      <span class="tag tag-muted">种族 ${leg.bst}</span>
+                      ${leg.burstName ? `<span class="tag tag-red">爆发技: ${esc(leg.burstName)}</span>` : ""}
+                      ${condBadges}
+                    </div>
+                  </div>
+                  <button type="button" class="btn-ghost" data-kalos-opt-boss="${leg.id}" style="padding:5px 10px; font-size:12px;">去公式配队 →</button>
+                </div>
+                <div style="font-size:12px; color:var(--text-muted); font-family:var(--mono, monospace);">
+                  HP ${s.hp} · 攻 ${s.atk} · 防 ${s.def} · 特攻 ${s.spa} · 特防 ${s.spd} · 速 ${s.spe}
+                  <span style="margin-left:8px;">| 普通倍率 HP×${leg.k0.hp} / 威力×${leg.k0.power} · 精英 HP×${leg.k1.hp} / 威力×${leg.k1.power}</span>
+                </div>
+                <div style="background:var(--surface-2, rgba(255,255,255,0.03)); border:1px solid var(--border); border-radius:8px; padding:10px;">
+                  <div style="font-size:12px; font-weight:700; margin-bottom:4px;">解锁条件与步骤</div>
+                  <ol style="margin:0; padding-left:18px; font-size:12.5px; line-height:1.6;">
+                    ${leg.unlock.steps.map((st) => `<li>${esc(st)}</li>`).join("")}
+                  </ol>
+                </div>
+                <div style="font-size:12.5px; line-height:1.6;">
+                  <div><strong>精英 I 实测推荐（R2非Mega）：</strong>${e1Squad} <span class="tag ${leg.countersE1.winRate >= 70 ? "tag-teal" : "tag-gold"}">胜率 ${leg.countersE1.winRate}% · 均 ${leg.countersE1.avgTurns} 回</span></div>
+                  <div style="margin-top:4px;"><strong>精英 V 终局推荐（R5全池）：</strong>${e5Squad} <span class="tag ${leg.countersE5.winRate >= 70 ? "tag-teal" : "tag-gold"}">胜率 ${leg.countersE5.winRate}% · 均 ${leg.countersE5.avgTurns} 回</span></div>
+                  ${leg.countersE1.winRate < 50 ? `<div style="margin-top:4px; color:var(--accent-gold, #d97706); font-size:12px;">提示：该首领面板/爆发极高，裸 R2 无宝石/浆果强打容易翻车，建议带满对应属性宝石 + 异常状态（中毒/灼伤/麻痹）或提升阶数后挑战。</div>` : ""}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    } else if (activeKalosTab === "megas") {
+      const catCounts = { all: K.megas.length };
+      for (const m of K.megas) catCounts[m.cat] = (catCounts[m.cat] || 0) + 1;
+      const cats = [
+        { key: "all", label: `全部 (${catCounts.all || 0})` },
+        { key: "mega_raid", label: `传说团本 (${catCounts.mega_raid || 0})` },
+        { key: "wild_drop", label: `野外掉落 (${catCounts.wild_drop || 0})` },
+        { key: "weather_boss", label: `天气Mega遭遇 (${catCounts.weather_boss || 0})` },
+        { key: "spot", label: `隐藏据点 (${catCounts.spot || 0})` },
+        { key: "rank5", label: `满阶奖励 (${catCounts.rank5 || 0})` },
+        { key: "underground", label: `地下通道 (${catCounts.underground || 0})` },
+        { key: "daycare", label: `培育屋 (${catCounts.daycare || 0})` },
+        { key: "tower", label: `对战塔 (${catCounts.tower || 0})` },
+        { key: "casino", label: `游乐厅 (${catCounts.casino || 0})` },
+        { key: "story", label: `剧情必得 (${catCounts.story || 0})` }
+      ];
+      const q = megaSearchQuery.trim().toLowerCase();
+      const filtered = K.megas.filter((m) => {
+        if (activeMegaCat !== "all" && m.cat !== activeMegaCat) return false;
+        if (!q) return true;
+        return (
+          m.name.toLowerCase().includes(q) ||
+          m.baseName.toLowerCase().includes(q) ||
+          m.stoneName.toLowerCase().includes(q) ||
+          m.obtain.toLowerCase().includes(q) ||
+          m.types.some((t) => (typeNameMap[t] || t).toLowerCase().includes(q))
+        );
+      });
+
+      bodyHtml = `
+        <div class="panel">
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin-bottom:10px;">
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              ${cats.map((c) => `<button type="button" class="tab-btn ${activeMegaCat === c.key ? "is-active" : ""}" data-mega-cat="${c.key}" style="padding:4px 10px; font-size:12px;">${esc(c.label)}</button>`).join("")}
+            </div>
+            <input id="kalos-mega-search" type="search" value="${esc(megaSearchQuery)}" placeholder="搜索 Mega 名称 / 属性 / 地点 / 天气..." style="min-width:220px; padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:var(--surface-1); color:var(--text);" />
+          </div>
+          <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">
+            共匹配 <strong>${filtered.length}</strong> / ${K.megas.length} 只 Mega（按种族值降序；提醒：已升阶 Rank &gt; 0 的宝可梦不可 Mega 进化）。
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>评级</th>
+                  <th>Mega 宝可梦（基础形态）</th>
+                  <th>属性</th>
+                  <th>种族值（增幅）</th>
+                  <th>六维 (HP/攻/防/特攻/特防/速)</th>
+                  <th>主力高威技能</th>
+                  <th>来源分类</th>
+                  <th>Mega 石 / 精确获取方式</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filtered.map((m) => {
+                  const s = m.stats;
+                  const tierCls = m.tier === "EX" ? "tag-red" : m.tier === "S+" ? "tag-gold" : m.tier === "S" ? "tag-cobalt" : "tag-muted";
+                  const ownedBadge = ownedSet.has(m.id) ? `<span class="tag tag-teal" style="margin-left:4px;">已有</span>` : "";
+                  return `
+                    <tr>
+                      <td style="white-space:nowrap;"><span class="tag ${tierCls}">${esc(m.tier)}</span></td>
+                      <td style="white-space:nowrap;">
+                        <strong>${esc(m.name)}</strong>${ownedBadge}
+                        <div style="font-size:11.5px; color:var(--text-muted);">原形: #${m.baseId} ${esc(m.baseName)}</div>
+                      </td>
+                      <td style="white-space:nowrap;">${m.types.map((t) => typePillHtml(t)).join(" ")}</td>
+                      <td style="white-space:nowrap;"><strong>${m.bst}</strong> <span style="color:var(--accent-teal, #0d9488); font-size:12px;">(+${m.bstDelta})</span></td>
+                      <td style="font-size:12px; white-space:nowrap;">${s.hp}/${s.atk}/${s.def}/${s.spa}/${s.spd}/${s.spe}</td>
+                      <td style="font-size:12px;">${m.topMoves.map((mv) => esc(mv)).join(" · ")}</td>
+                      <td style="white-space:nowrap;"><span class="tag ${m.isLegendRaid ? "tag-red" : "tag-cobalt"}">${esc(m.catLabel)}</span></td>
+                      <td style="font-size:12px; min-width:260px; line-height:1.5;">
+                        <strong>${esc(m.stoneName)}</strong>：${esc(m.obtain)}
+                        ${m.isLegendRaid ? ` <button type="button" class="btn-ghost" data-kalos-opt-boss="${m.id}" style="padding:2px 6px; font-size:11px; margin-left:4px;">去配队</button>` : ""}
+                      </td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    } else if (activeKalosTab === "rules") {
+      const raidMegas = K.megas.filter((m) => m.isLegendRaid);
+      bodyHtml = `
+        <div class="panel">
+          <div class="subhead" style="margin-top:0;">一、Mega 进化核心规则与必看避坑</div>
+          <div class="mechanics-grid" style="margin-bottom:0;">
+            ${K.megaRules.map((r, i) => `
+              <div style="border:1px solid var(--border); border-radius:10px; padding:12px; background:var(--surface-2, rgba(255,255,255,0.02));">
+                <div style="font-weight:700; font-size:14px; margin-bottom:6px;">${i + 1}. ${esc(r.title)}</div>
+                <div style="font-size:13px; color:var(--text-muted); line-height:1.6;">${esc(r.desc)}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+        <div class="panel">
+          <div class="subhead" style="margin-top:0;">二、8 只传说 Mega 周常团本（精英 I 直接捕获 · 无需进化石）</div>
+          <p class="view-note" style="margin-bottom:10px;">
+            团本奖励：<strong>精英 I = 直接捕获</strong> · 精英 II / IV / V = 宝石 · 精英 III = 专属边框。以下均为实机战斗模型 100 场实测配队：
+          </p>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>传说 Mega</th>
+                  <th>属性 / 种族</th>
+                  <th>爆发技</th>
+                  <th>精英 I 推荐阵容（R2非Mega · 直捕）</th>
+                  <th>精英 V 胜率 (R5)</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${raidMegas.map((m) => {
+                  const rs = m.raidSim || {};
+                  const e1List = (rs.e1?.squad || []).map((x) => esc(x.name)).join(" / ");
+                  return `
+                    <tr>
+                      <td><strong>${esc(m.name)}</strong></td>
+                      <td>${m.types.map((t) => typePillHtml(t)).join(" ")} <span class="tag tag-red">${m.bst}</span></td>
+                      <td>${esc(rs.burstName || "—")}</td>
+                      <td style="font-size:12.5px;">${e1List} <span class="tag tag-teal">${rs.e1?.winRate ?? 0}% · ${rs.e1?.avgTurns ?? 0}回</span></td>
+                      <td><span class="tag ${(rs.e5?.winRate || 0) >= 80 ? "tag-teal" : "tag-gold"}">${rs.e5?.winRate ?? 0}%</span></td>
+                      <td><button type="button" class="btn-ghost" data-kalos-opt-boss="${m.id}" style="padding:4px 8px; font-size:12px;">去配队 →</button></td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    } else {
+      const lg = K.kalosLeague;
+      bodyHtml = `
+        <div class="panel">
+          <div class="subhead" style="margin-top:0;">一、卡洛斯开荒与神兽/Mega 推进路线（5 步走）</div>
+          <div class="mechanics-grid" style="margin-bottom:0;">
+            ${K.progressionGuide.map((p) => `
+              <div style="border:1px solid var(--border); border-radius:10px; padding:12px; background:var(--surface-2, rgba(255,255,255,0.02));">
+                <div style="font-weight:700; font-size:14px; margin-bottom:6px;">${esc(p.step)}</div>
+                <div style="font-size:13px; color:var(--text-muted); line-height:1.6;">${esc(p.tips)}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="subhead" style="margin-top:0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <span>二、${esc(lg.name)}（全员 Mega 王牌）</span>
+            <button type="button" class="btn-ghost" data-kalos-opt-league="kalos" style="padding:5px 10px; font-size:12px;">去联盟精英配队 →</button>
+          </div>
+          <p class="view-note" style="margin-bottom:10px;">${esc(lg.note)}</p>
+          <div class="table-wrap" style="margin-bottom:12px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>关卡</th>
+                  <th>主属性</th>
+                  <th>倍率</th>
+                  <th>Mega 王牌</th>
+                  <th>完整阵容</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${lg.trainers.map((tr) => `
+                  <tr>
+                    <td><strong>${esc(tr.name)}</strong></td>
+                    <td>${typePillHtml(tr.type)}</td>
+                    <td>×${tr.power}</td>
+                    <td><span class="tag tag-red">${esc(tr.ace)}</span></td>
+                    <td style="font-size:12.5px;">${tr.team.map((x) => esc(x.name)).join(" → ")}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+          <div style="font-size:13px; line-height:1.7;">
+            <div><strong>联盟精英 I 实测 6 人队（R2）：</strong>${lg.simE1.squad.map((x) => esc(x.name)).join(" / ")} <span class="tag tag-teal">胜率 ${lg.simE1.winRate}%</span></div>
+            <div><strong>联盟精英 V 实测 6 人队（R5）：</strong>${lg.simE5.squad.map((x) => esc(x.name)).join(" / ")} <span class="tag tag-teal">胜率 ${lg.simE5.winRate}%</span></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="subhead" style="margin-top:0;">三、卡洛斯高种族常规宝可梦 TOP 12（#650–#715）</div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>图鉴号</th><th>名称</th><th>属性</th><th>种族值</th><th>六维 (HP/攻/防/特攻/特防/速)</th></tr>
+              </thead>
+              <tbody>
+                ${K.topKalosMons.map((m) => `
+                  <tr>
+                    <td>#${m.id}</td>
+                    <td><strong>${esc(m.name)}</strong></td>
+                    <td>${m.types.map((t) => typePillHtml(t)).join(" ")}</td>
+                    <td><strong>${m.bst}</strong></td>
+                    <td style="font-size:12px;">${m.stats.hp}/${m.stats.atk}/${m.stats.def}/${m.stats.spa}/${m.stats.spd}/${m.stats.spe}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    kalosRootEl.innerHTML = tabsHtml + bodyHtml;
+  }
+
+  document.addEventListener("click", (e) => {
+    const kTab = e.target.closest("[data-kalos-tab]");
+    if (kTab) {
+      activeKalosTab = kTab.dataset.kalosTab;
+      renderKalosMegaPanel();
+      return;
+    }
+    const mCat = e.target.closest("[data-mega-cat]");
+    if (mCat) {
+      activeMegaCat = mCat.dataset.megaCat;
+      renderKalosMegaPanel();
+      return;
+    }
+    const bossJump = e.target.closest("[data-kalos-opt-boss]");
+    if (bossJump) {
+      jumpToOptimizerTarget("boss", bossJump.dataset.kalosOptBoss);
+      return;
+    }
+    const lgJump = e.target.closest("[data-kalos-opt-league]");
+    if (lgJump) {
+      jumpToOptimizerTarget("league", lgJump.dataset.kalosOptLeague);
+      return;
+    }
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target && e.target.id === "kalos-mega-search") {
+      megaSearchQuery = e.target.value;
+      const selStart = e.target.selectionStart;
+      renderKalosMegaPanel();
+      const el = document.getElementById("kalos-mega-search");
+      if (el) {
+        el.focus();
+        try { el.setSelectionRange(selStart, selStart); } catch (_) {}
+      }
+    }
+  });
+  renderKalosMegaPanel();
 
   // Restore cached save & initial route
   try {

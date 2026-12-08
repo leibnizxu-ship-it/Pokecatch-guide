@@ -1395,7 +1395,24 @@ window.POKECATCH_GUIDE_DATA = {
     { id: 64901, gen: 5, hasElite: false, name: "盖诺赛克特·水流卡带 (#649 · 仅普通)", types: ["bug", "steel"], base: [71, 120, 95, 120, 95, 99], moves: [["water", "spa", 95], ["bug", "spa", 90]] },
     { id: 64902, gen: 5, hasElite: false, name: "盖诺赛克特·闪电卡带 (#649 · 仅普通)", types: ["bug", "steel"], base: [71, 120, 95, 120, 95, 99], moves: [["electric", "spa", 95], ["bug", "spa", 90]] },
     { id: 64903, gen: 5, hasElite: false, name: "盖诺赛克特·火焰卡带 (#649 · 仅普通)", types: ["bug", "steel"], base: [71, 120, 95, 120, 95, 99], moves: [["fire", "spa", 95], ["bug", "spa", 90]] },
-    { id: 64904, gen: 5, hasElite: false, name: "盖诺赛克特·冰冻卡带 (#649 · 仅普通)", types: ["bug", "steel"], base: [71, 120, 95, 120, 95, 99], moves: [["ice", "spa", 95], ["bug", "spa", 90]] }
+    { id: 64904, gen: 5, hasElite: false, name: "盖诺赛克特·冰冻卡带 (#649 · 仅普通)", types: ["bug", "steel"], base: [71, 120, 95, 120, 95, 99], moves: [["ice", "spa", 95], ["bug", "spa", 90]] },
+    // Gen 6 卡洛斯神兽 (7只)
+    { id: 716, gen: 6, name: "哲尔尼亚斯 (#716 · 妖精 · 白天)", types: ["fairy"], base: [126, 131, 95, 131, 98, 99], moves: [["fairy", "spa", 95], ["normal", "atk", 90]] },
+    { id: 717, gen: 6, name: "伊裴尔塔尔 (#717 · 恶/飞行 · 夜晚)", types: ["dark", "flying"], base: [126, 131, 95, 131, 98, 99], moves: [["flying", "spa", 80], ["dark", "spa", 90]] },
+    { id: 718, gen: 6, name: "基格尔德 (#718 · 龙/地面)", types: ["dragon", "ground"], base: [108, 100, 121, 81, 95, 95], moves: [["ground", "atk", 90], ["dragon", "atk", 90]] },
+    { id: 719, gen: 6, name: "蒂安希 (#719 · 岩石/妖精)", types: ["rock", "fairy"], base: [50, 100, 150, 100, 150, 50], moves: [["rock", "atk", 100], ["fairy", "spa", 95]] },
+    { id: 720, gen: 6, name: "惩戒胡帕 (#720 · 超能力/幽灵)", types: ["psychic", "ghost"], base: [80, 110, 60, 150, 130, 70], moves: [["psychic", "spa", 80], ["ghost", "spa", 80]] },
+    { id: 72001, gen: 6, name: "解放胡帕 (#720 · 超能力/恶)", types: ["psychic", "dark"], base: [80, 160, 60, 170, 130, 80], moves: [["dark", "atk", 100], ["psychic", "spa", 90]] },
+    { id: 721, gen: 6, name: "波尔凯尼恩 (#721 · 火/水 · 雪天)", types: ["fire", "water"], base: [80, 110, 120, 130, 90, 70], moves: [["water", "spa", 110], ["fire", "spa", 110]] },
+    // 传说 Mega 团本 (8只)
+    { id: 71501, gen: 6, name: "超级超梦X (Mega团本 · 超能力/格斗)", types: ["psychic", "fighting"], base: [106, 190, 100, 154, 100, 130], moves: [["psychic", "spa", 130], ["fighting", "atk", 120]] },
+    { id: 71502, gen: 6, name: "超级超梦Y (Mega团本 · 超能力)", types: ["psychic"], base: [106, 150, 70, 194, 120, 140], moves: [["psychic", "spa", 130], ["fighting", "spa", 80]] },
+    { id: 73801, gen: 6, name: "超级拉帝亚斯 (Mega团本 · 龙/超能力)", types: ["dragon", "psychic"], base: [80, 100, 120, 140, 150, 110], moves: [["psychic", "spa", 95], ["dragon", "spa", 90]] },
+    { id: 73811, gen: 6, name: "超级拉帝欧斯 (Mega团本 · 龙/超能力)", types: ["dragon", "psychic"], base: [80, 130, 100, 160, 120, 110], moves: [["psychic", "spa", 95], ["dragon", "spa", 90]] },
+    { id: 73821, gen: 6, name: "原始盖欧卡 (Mega团本 · 水)", types: ["water"], base: [100, 150, 90, 180, 160, 90], moves: [["water", "spa", 110], ["ice", "spa", 90]] },
+    { id: 73831, gen: 6, name: "原始固拉多 (Mega团本 · 地面/火)", types: ["ground", "fire"], base: [100, 180, 160, 150, 90, 90], moves: [["ground", "atk", 120], ["fire", "atk", 100]] },
+    { id: 73841, gen: 6, name: "超级烈空坐 (Mega团本 · 龙/飞行)", types: ["dragon", "flying"], base: [105, 180, 100, 180, 100, 115], moves: [["flying", "atk", 120], ["dragon", "atk", 120]] },
+    { id: 77191, gen: 6, name: "超级蒂安希 (Mega团本 · 岩石/妖精)", types: ["rock", "fairy"], base: [50, 160, 110, 160, 110, 110], moves: [["rock", "atk", 100], ["fairy", "spa", 95]] }
   ],
 
   // v0.5.191 二维养成优先级矩阵（50% 终局 + 50% 资源）与终局实测基准
