@@ -104,31 +104,31 @@ window.POKECATCH_KALOS_DATA = {
       },
       "countersE5": {
         "winRate": 0,
-        "avgTurns": 22.4,
+        "avgTurns": 20.4,
         "squad": [
           {
             "id": 70941,
             "name": "超级耿鬼"
           },
           {
-            "id": 73761,
-            "name": "超级巨金怪"
-          },
-          {
             "id": 385,
             "name": "基拉祈"
           },
           {
-            "id": 73061,
-            "name": "超级波士可多拉"
+            "id": 376,
+            "name": "巨金怪"
           },
           {
-            "id": 72121,
-            "name": "超级巨钳螳螂"
+            "id": 462,
+            "name": "自爆磁怪"
           },
           {
-            "id": 72081,
-            "name": "超级大钢蛇"
+            "id": 306,
+            "name": "波士可多拉"
+          },
+          {
+            "id": 601,
+            "name": "齿轮怪"
           }
         ]
       }
@@ -207,7 +207,7 @@ window.POKECATCH_KALOS_DATA = {
       },
       "countersE5": {
         "winRate": 0,
-        "avgTurns": 22.2,
+        "avgTurns": 22.3,
         "squad": [
           {
             "id": 64601,
@@ -226,12 +226,12 @@ window.POKECATCH_KALOS_DATA = {
             "name": "怪颚龙"
           },
           {
-            "id": 72821,
-            "name": "超级沙奈朵"
+            "id": 567,
+            "name": "始祖大鸟"
           },
           {
-            "id": 73101,
-            "name": "超级雷电兽"
+            "id": 464,
+            "name": "超甲狂犀"
           }
         ]
       }
@@ -279,16 +279,12 @@ window.POKECATCH_KALOS_DATA = {
         "weather": null
       },
       "countersE1": {
-        "winRate": 74,
-        "avgTurns": 11.5,
+        "winRate": 61,
+        "avgTurns": 8.4,
         "squad": [
           {
             "id": 64602,
             "name": "焰白酋雷姆"
-          },
-          {
-            "id": 468,
-            "name": "波克基斯"
           },
           {
             "id": 471,
@@ -305,12 +301,16 @@ window.POKECATCH_KALOS_DATA = {
           {
             "id": 584,
             "name": "双倍多多冰"
+          },
+          {
+            "id": 713,
+            "name": "冰岩怪"
           }
         ]
       },
       "countersE5": {
         "winRate": 0,
-        "avgTurns": 13.3,
+        "avgTurns": 13.6,
         "squad": [
           {
             "id": 64602,
@@ -325,16 +325,16 @@ window.POKECATCH_KALOS_DATA = {
             "name": "冰伊布"
           },
           {
-            "id": 73621,
-            "name": "超级冰鬼护"
+            "id": 365,
+            "name": "帝牙海狮"
           },
           {
             "id": 584,
             "name": "双倍多多冰"
           },
           {
-            "id": 365,
-            "name": "帝牙海狮"
+            "id": 131,
+            "name": "拉普拉斯"
           }
         ]
       }
@@ -412,20 +412,12 @@ window.POKECATCH_KALOS_DATA = {
         ]
       },
       "countersE5": {
-        "winRate": 100,
-        "avgTurns": 14.6,
+        "winRate": 21,
+        "avgTurns": 19.2,
         "squad": [
           {
             "id": 72081,
             "name": "超级大钢蛇"
-          },
-          {
-            "id": 73061,
-            "name": "超级波士可多拉"
-          },
-          {
-            "id": 73761,
-            "name": "超级巨金怪"
           },
           {
             "id": 49316,
@@ -436,8 +428,16 @@ window.POKECATCH_KALOS_DATA = {
             "name": "巨金怪"
           },
           {
-            "id": 74481,
-            "name": "超级路卡利欧"
+            "id": 306,
+            "name": "波士可多拉"
+          },
+          {
+            "id": 462,
+            "name": "自爆磁怪"
+          },
+          {
+            "id": 601,
+            "name": "齿轮怪"
           }
         ]
       }
@@ -486,7 +486,7 @@ window.POKECATCH_KALOS_DATA = {
       },
       "countersE1": {
         "winRate": 100,
-        "avgTurns": 7.1,
+        "avgTurns": 7.7,
         "squad": [
           {
             "id": 717,
@@ -497,12 +497,12 @@ window.POKECATCH_KALOS_DATA = {
             "name": "班基拉斯"
           },
           {
-            "id": 461,
-            "name": "玛狃拉"
-          },
-          {
             "id": 675,
             "name": "霸道熊猫"
+          },
+          {
+            "id": 461,
+            "name": "玛狃拉"
           },
           {
             "id": 553,
@@ -515,8 +515,8 @@ window.POKECATCH_KALOS_DATA = {
         ]
       },
       "countersE5": {
-        "winRate": 100,
-        "avgTurns": 13.6,
+        "winRate": 5,
+        "avgTurns": 18.9,
         "squad": [
           {
             "id": 72481,
@@ -531,16 +531,16 @@ window.POKECATCH_KALOS_DATA = {
             "name": "班基拉斯"
           },
           {
-            "id": 73591,
-            "name": "超级阿勃梭鲁"
-          },
-          {
-            "id": 73191,
-            "name": "超级巨牙鲨"
-          },
-          {
             "id": 635,
             "name": "三首恶龙"
+          },
+          {
+            "id": 197,
+            "name": "月亮伊布"
+          },
+          {
+            "id": 477,
+            "name": "黑夜魔灵"
           }
         ]
       }
@@ -589,15 +589,11 @@ window.POKECATCH_KALOS_DATA = {
       },
       "countersE1": {
         "winRate": 100,
-        "avgTurns": 4.3,
+        "avgTurns": 4.2,
         "squad": [
           {
             "id": 589,
             "name": "骑士蜗牛"
-          },
-          {
-            "id": 214,
-            "name": "赫拉克罗斯"
           },
           {
             "id": 649,
@@ -608,42 +604,46 @@ window.POKECATCH_KALOS_DATA = {
             "name": "巨钳螳螂"
           },
           {
-            "id": 464,
-            "name": "超甲狂犀"
+            "id": 214,
+            "name": "赫拉克罗斯"
           },
           {
             "id": 348,
             "name": "太古盔甲"
+          },
+          {
+            "id": 464,
+            "name": "超甲狂犀"
           }
         ]
       },
       "countersE5": {
-        "winRate": 100,
-        "avgTurns": 12.9,
+        "winRate": 62,
+        "avgTurns": 17.6,
         "squad": [
           {
             "id": 72121,
             "name": "超级巨钳螳螂"
           },
           {
-            "id": 72141,
-            "name": "超级赫拉克罗斯"
-          },
-          {
             "id": 649,
             "name": "盖诺赛克特"
           },
           {
-            "id": 72481,
-            "name": "超级班基拉斯"
+            "id": 464,
+            "name": "超甲狂犀"
+          },
+          {
+            "id": 637,
+            "name": "火神蛾"
+          },
+          {
+            "id": 567,
+            "name": "始祖大鸟"
           },
           {
             "id": 248,
             "name": "班基拉斯"
-          },
-          {
-            "id": 464,
-            "name": "超甲狂犀"
           }
         ]
       }
@@ -722,31 +722,31 @@ window.POKECATCH_KALOS_DATA = {
       },
       "countersE5": {
         "winRate": 0,
-        "avgTurns": 17.1,
+        "avgTurns": 17,
         "squad": [
           {
-            "id": 644,
-            "name": "捷克罗姆"
-          },
-          {
-            "id": 73101,
-            "name": "超级雷电兽"
-          },
-          {
-            "id": 74451,
-            "name": "超级烈咬陆鲨"
-          },
-          {
-            "id": 462,
-            "name": "自爆磁怪"
+            "id": 73821,
+            "name": "原始盖欧卡"
           },
           {
             "id": 47902,
             "name": "洛托姆 (清洗形态)"
           },
           {
+            "id": 47905,
+            "name": "洛托姆 (切割形态)"
+          },
+          {
+            "id": 462,
+            "name": "自爆磁怪"
+          },
+          {
             "id": 135,
             "name": "雷伊布"
+          },
+          {
+            "id": 47904,
+            "name": "洛托姆 (旋转形态)"
           }
         ]
       }
@@ -796,61 +796,61 @@ window.POKECATCH_KALOS_DATA = {
         },
         "e1": {
           "winRate": 100,
-          "avgTurns": 9.4,
+          "avgTurns": 11.4,
           "squad": [
             {
-              "id": 717,
-              "name": "伊裴尔塔尔"
-            },
-            {
-              "id": 442,
-              "name": "花岩怪"
-            },
-            {
-              "id": 430,
-              "name": "乌鸦头头"
+              "id": 249,
+              "name": "洛奇亚"
             },
             {
               "id": 282,
               "name": "沙奈朵"
             },
             {
-              "id": 630,
-              "name": "秃鹰娜"
+              "id": 442,
+              "name": "花岩怪"
             },
             {
               "id": 149,
               "name": "快龙"
+            },
+            {
+              "id": 628,
+              "name": "勇士雄鹰"
+            },
+            {
+              "id": 671,
+              "name": "花洁夫人"
             }
           ]
         },
         "e5": {
           "winRate": 0,
-          "avgTurns": 17.3,
+          "avgTurns": 12.8,
           "squad": [
             {
-              "id": 717,
-              "name": "伊裴尔塔尔"
-            },
-            {
-              "id": 72821,
-              "name": "超级沙奈朵"
-            },
-            {
-              "id": 70062,
-              "name": "超级喷火龙Y"
-            },
-            {
-              "id": 73541,
-              "name": "超级诅咒娃娃"
-            },
-            {
-              "id": 73731,
-              "name": "超级暴飞龙"
+              "id": 73841,
+              "name": "超级烈空坐"
             },
             {
               "id": 149,
               "name": "快龙"
+            },
+            {
+              "id": 373,
+              "name": "暴飞龙"
+            },
+            {
+              "id": 671,
+              "name": "花洁夫人"
+            },
+            {
+              "id": 67101,
+              "name": "花洁夫人 (黄花)"
+            },
+            {
+              "id": 67102,
+              "name": "花洁夫人 (橙花)"
             }
           ]
         }
@@ -898,8 +898,12 @@ window.POKECATCH_KALOS_DATA = {
         },
         "e1": {
           "winRate": 100,
-          "avgTurns": 7.7,
+          "avgTurns": 8.6,
           "squad": [
+            {
+              "id": 589,
+              "name": "骑士蜗牛"
+            },
             {
               "id": 717,
               "name": "伊裴尔塔尔"
@@ -909,50 +913,46 @@ window.POKECATCH_KALOS_DATA = {
               "name": "花岩怪"
             },
             {
-              "id": 248,
-              "name": "班基拉斯"
+              "id": 212,
+              "name": "巨钳螳螂"
             },
             {
-              "id": 675,
-              "name": "霸道熊猫"
+              "id": 623,
+              "name": "泥偶巨人"
             },
             {
-              "id": 589,
-              "name": "骑士蜗牛"
-            },
-            {
-              "id": 430,
-              "name": "乌鸦头头"
+              "id": 687,
+              "name": "乌贼王"
             }
           ]
         },
         "e5": {
-          "winRate": 100,
-          "avgTurns": 14.8,
+          "winRate": 0,
+          "avgTurns": 12.7,
           "squad": [
             {
-              "id": 717,
-              "name": "伊裴尔塔尔"
+              "id": 72141,
+              "name": "超级赫拉克罗斯"
             },
             {
-              "id": 72481,
-              "name": "超级班基拉斯"
+              "id": 48701,
+              "name": "骑拉帝纳 (起源形态)"
             },
             {
               "id": 248,
               "name": "班基拉斯"
             },
             {
-              "id": 73591,
-              "name": "超级阿勃梭鲁"
+              "id": 477,
+              "name": "黑夜魔灵"
             },
             {
-              "id": 73191,
-              "name": "超级巨牙鲨"
+              "id": 464,
+              "name": "超甲狂犀"
             },
             {
-              "id": 72121,
-              "name": "超级巨钳螳螂"
+              "id": 289,
+              "name": "请假王"
             }
           ]
         }
@@ -1030,8 +1030,8 @@ window.POKECATCH_KALOS_DATA = {
           ]
         },
         "e5": {
-          "winRate": 81,
-          "avgTurns": 13.7,
+          "winRate": 87,
+          "avgTurns": 13,
           "squad": [
             {
               "id": 64601,
@@ -1054,8 +1054,8 @@ window.POKECATCH_KALOS_DATA = {
               "name": "超级班基拉斯"
             },
             {
-              "id": 584,
-              "name": "双倍多多冰"
+              "id": 365,
+              "name": "帝牙海狮"
             }
           ]
         }
@@ -1133,7 +1133,7 @@ window.POKECATCH_KALOS_DATA = {
         },
         "e5": {
           "winRate": 0,
-          "avgTurns": 17.6,
+          "avgTurns": 16.9,
           "squad": [
             {
               "id": 644,
@@ -1144,20 +1144,20 @@ window.POKECATCH_KALOS_DATA = {
               "name": "超级暴雪王"
             },
             {
-              "id": 70031,
-              "name": "超级妙蛙花"
-            },
-            {
               "id": 652,
               "name": "布里卡隆"
             },
             {
-              "id": 72541,
-              "name": "超级蜥蜴王"
-            },
-            {
               "id": 470,
               "name": "叶伊布"
+            },
+            {
+              "id": 103,
+              "name": "椰蛋树"
+            },
+            {
+              "id": 154,
+              "name": "大竺葵"
             }
           ]
         }
@@ -1206,7 +1206,7 @@ window.POKECATCH_KALOS_DATA = {
         },
         "e1": {
           "winRate": 100,
-          "avgTurns": 5.2,
+          "avgTurns": 5.5,
           "squad": [
             {
               "id": 382,
@@ -1217,16 +1217,16 @@ window.POKECATCH_KALOS_DATA = {
               "name": "巨翅飞鱼"
             },
             {
+              "id": 80,
+              "name": "呆壳兽"
+            },
+            {
               "id": 693,
               "name": "钢炮臂虾"
             },
             {
-              "id": 321,
-              "name": "吼鲸王"
-            },
-            {
-              "id": 368,
-              "name": "樱花鱼"
+              "id": 272,
+              "name": "乐天河童"
             },
             {
               "id": 503,
@@ -1235,32 +1235,32 @@ window.POKECATCH_KALOS_DATA = {
           ]
         },
         "e5": {
-          "winRate": 94,
-          "avgTurns": 11.9,
+          "winRate": 3,
+          "avgTurns": 10.7,
           "squad": [
             {
               "id": 73821,
               "name": "原始盖欧卡"
             },
             {
-              "id": 70801,
-              "name": "超级呆壳兽"
-            },
-            {
-              "id": 130,
-              "name": "暴鲤龙"
-            },
-            {
-              "id": 70091,
-              "name": "超级水箭龟"
+              "id": 503,
+              "name": "大剑鬼"
             },
             {
               "id": 134,
               "name": "水伊布"
             },
             {
-              "id": 503,
-              "name": "大剑鬼"
+              "id": 365,
+              "name": "帝牙海狮"
+            },
+            {
+              "id": 350,
+              "name": "美纳斯"
+            },
+            {
+              "id": 121,
+              "name": "宝石海星"
             }
           ]
         }
@@ -1405,61 +1405,61 @@ window.POKECATCH_KALOS_DATA = {
         },
         "e1": {
           "winRate": 100,
-          "avgTurns": 9.4,
+          "avgTurns": 11.2,
           "squad": [
             {
-              "id": 64601,
-              "name": "暗黑酋雷姆"
-            },
-            {
-              "id": 248,
-              "name": "班基拉斯"
-            },
-            {
-              "id": 625,
-              "name": "劈斩司令"
-            },
-            {
-              "id": 461,
-              "name": "玛狃拉"
+              "id": 483,
+              "name": "帝牙卢卡"
             },
             {
               "id": 589,
               "name": "骑士蜗牛"
             },
             {
-              "id": 675,
-              "name": "霸道熊猫"
+              "id": 149,
+              "name": "快龙"
+            },
+            {
+              "id": 282,
+              "name": "沙奈朵"
+            },
+            {
+              "id": 445,
+              "name": "烈咬陆鲨"
+            },
+            {
+              "id": 373,
+              "name": "暴飞龙"
             }
           ]
         },
         "e5": {
-          "winRate": 100,
-          "avgTurns": 21.7,
+          "winRate": 0,
+          "avgTurns": 12.1,
           "squad": [
             {
-              "id": 72481,
-              "name": "超级班基拉斯"
-            },
-            {
-              "id": 717,
-              "name": "伊裴尔塔尔"
-            },
-            {
-              "id": 248,
-              "name": "班基拉斯"
-            },
-            {
-              "id": 72821,
-              "name": "超级沙奈朵"
+              "id": 64601,
+              "name": "暗黑酋雷姆"
             },
             {
               "id": 74451,
               "name": "超级烈咬陆鲨"
             },
             {
-              "id": 73591,
-              "name": "超级阿勃梭鲁"
+              "id": 149,
+              "name": "快龙"
+            },
+            {
+              "id": 612,
+              "name": "双斧战龙"
+            },
+            {
+              "id": 445,
+              "name": "烈咬陆鲨"
+            },
+            {
+              "id": 373,
+              "name": "暴飞龙"
             }
           ]
         }
@@ -1508,61 +1508,61 @@ window.POKECATCH_KALOS_DATA = {
         },
         "e1": {
           "winRate": 100,
-          "avgTurns": 8.1,
+          "avgTurns": 9.4,
           "squad": [
             {
               "id": 483,
               "name": "帝牙卢卡"
             },
             {
-              "id": 248,
-              "name": "班基拉斯"
-            },
-            {
-              "id": 625,
-              "name": "劈斩司令"
-            },
-            {
-              "id": 461,
-              "name": "玛狃拉"
-            },
-            {
               "id": 589,
               "name": "骑士蜗牛"
             },
             {
-              "id": 675,
-              "name": "霸道熊猫"
+              "id": 282,
+              "name": "沙奈朵"
+            },
+            {
+              "id": 149,
+              "name": "快龙"
+            },
+            {
+              "id": 445,
+              "name": "烈咬陆鲨"
+            },
+            {
+              "id": 373,
+              "name": "暴飞龙"
             }
           ]
         },
         "e5": {
-          "winRate": 100,
-          "avgTurns": 17.8,
+          "winRate": 0,
+          "avgTurns": 10.9,
           "squad": [
             {
-              "id": 72481,
-              "name": "超级班基拉斯"
-            },
-            {
-              "id": 717,
-              "name": "伊裴尔塔尔"
-            },
-            {
-              "id": 248,
-              "name": "班基拉斯"
-            },
-            {
-              "id": 72821,
-              "name": "超级沙奈朵"
-            },
-            {
-              "id": 73591,
-              "name": "超级阿勃梭鲁"
+              "id": 64601,
+              "name": "暗黑酋雷姆"
             },
             {
               "id": 74451,
               "name": "超级烈咬陆鲨"
+            },
+            {
+              "id": 149,
+              "name": "快龙"
+            },
+            {
+              "id": 612,
+              "name": "双斧战龙"
+            },
+            {
+              "id": 445,
+              "name": "烈咬陆鲨"
+            },
+            {
+              "id": 373,
+              "name": "暴飞龙"
             }
           ]
         }
@@ -1672,32 +1672,32 @@ window.POKECATCH_KALOS_DATA = {
           ]
         },
         "e5": {
-          "winRate": 100,
-          "avgTurns": 10.4,
+          "winRate": 97,
+          "avgTurns": 13.4,
           "squad": [
             {
               "id": 72081,
               "name": "超级大钢蛇"
             },
             {
-              "id": 73761,
-              "name": "超级巨金怪"
-            },
-            {
               "id": 49316,
               "name": "阿尔宙斯 (钢)"
-            },
-            {
-              "id": 73061,
-              "name": "超级波士可多拉"
             },
             {
               "id": 376,
               "name": "巨金怪"
             },
             {
-              "id": 74481,
-              "name": "超级路卡利欧"
+              "id": 306,
+              "name": "波士可多拉"
+            },
+            {
+              "id": 462,
+              "name": "自爆磁怪"
+            },
+            {
+              "id": 601,
+              "name": "齿轮怪"
             }
           ]
         }
@@ -3071,24 +3071,24 @@ window.POKECATCH_KALOS_DATA = {
           "name": "帝牙卢卡"
         },
         {
-          "id": 382,
-          "name": "盖欧卡"
+          "id": 376,
+          "name": "巨金怪"
         },
         {
-          "id": 49316,
-          "name": "阿尔宙斯 (钢)"
+          "id": 289,
+          "name": "请假王"
         },
         {
-          "id": 716,
-          "name": "哲尔尼亚斯"
+          "id": 589,
+          "name": "骑士蜗牛"
         },
         {
-          "id": 48701,
-          "name": "骑拉帝纳 (起源形态)"
+          "id": 598,
+          "name": "坚果哑铃"
         },
         {
-          "id": 487,
-          "name": "骑拉帝纳"
+          "id": 437,
+          "name": "青铜钟"
         }
       ]
     },
@@ -3100,24 +3100,24 @@ window.POKECATCH_KALOS_DATA = {
           "name": "原始固拉多"
         },
         {
-          "id": 73821,
-          "name": "原始盖欧卡"
+          "id": 289,
+          "name": "请假王"
         },
         {
-          "id": 483,
-          "name": "帝牙卢卡"
+          "id": 376,
+          "name": "巨金怪"
         },
         {
-          "id": 382,
-          "name": "盖欧卡"
+          "id": 395,
+          "name": "帝王拿波"
         },
         {
-          "id": 49316,
-          "name": "阿尔宙斯 (钢)"
+          "id": 462,
+          "name": "自爆磁怪"
         },
         {
-          "id": 73761,
-          "name": "超级巨金怪"
+          "id": 143,
+          "name": "卡比兽"
         }
       ]
     }

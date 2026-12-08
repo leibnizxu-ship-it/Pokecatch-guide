@@ -464,8 +464,13 @@
                   if (curAlive.length) {
                     if (boss.rage >= boss.rageMax) {
                       boss.rage = 0;
-                      const burstMv = fixedBurst || bestMoveMulti(boss, curAlive);
-                      for (let i = 0; i < curAlive.length; i++) doAttack(boss, curAlive[i], burstMv, bossPower, false);
+                      const multiMv = fixedBurst ? null : bestMoveMulti(boss, curAlive);
+                      for (let i = 0; i < curAlive.length; i++) {
+                        const t = curAlive[i];
+                        const useFixed = fixedBurst && (fixedBurst.typeless || typeEff(fixedBurst.t, t.types) > 0);
+                        const burstMv = useFixed ? fixedBurst : (fixedBurst ? bestMoveSingle(boss, t) : multiMv);
+                        doAttack(boss, t, burstMv, bossPower, false);
+                      }
                     } else {
                       const t = curAlive[Math.floor(rand() * curAlive.length)];
                       const cntMv = fixedCounter || medianStabMove(boss, t);
@@ -542,7 +547,8 @@
     const fixedCounter = wrapFixedMove(z.counter, bossTypes, weather, isNight);
     const bossBest = bestMoveSingle(bossObj, monObj);
     const bossCnt = fixedCounter || medianStabMove(bossObj, monObj);
-    const bossBurst = fixedBurst || bossBest;
+    const useFixedBurst = fixedBurst && (fixedBurst.typeless || typeEff(fixedBurst.t, monTypes) > 0);
+    const bossBurst = useFixedBurst ? fixedBurst : bossBest;
 
     const hitFromBoss = (mv, scale) => {
       const e = mv.typeless ? 1 : typeEff(mv.t, monTypes);
@@ -621,7 +627,9 @@
   function optimizeBossSquad(bossId, eliteTier, candidateSpecs, opts) {
     const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
     const maxLeg = opts && opts.maxLeg !== undefined ? opts.maxLeg : (tier >= 1 ? 1 : 6);
-    const isLegal = opts && typeof opts.isLegal === "function" ? opts.isLegal : () => true;
+    const isMegaId = (id) => id >= 70000 && id < 90000 && id !== 72001 && !(id >= 71001 && id <= 71103);
+    const baseLegal = opts && typeof opts.isLegal === "function" ? opts.isLegal : () => true;
+    const isLegal = (team, cand) => (!isMegaId(cand.id) || !team.some(x => isMegaId(x.id))) && baseLegal(team, cand);
     const simOpts = opts && opts.night !== undefined ? { night: Boolean(opts.night) } : undefined;
     const useStatus = !(opts && opts.useStatus === false);
 
@@ -1067,8 +1075,10 @@
   function optimizeLeagueSquad(regionKey, eliteTier, candidateSpecs, opts) {
     const league = LEAGUES[regionKey];
     const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
-    const isLegal = opts && typeof opts.isLegal === "function" ? opts.isLegal : () => true;
-    const maxLeg = opts && opts.maxLeg !== undefined ? opts.maxLeg : 6;
+    const isMegaId = (id) => id >= 70000 && id < 90000 && id !== 72001 && !(id >= 71001 && id <= 71103);
+    const baseLegal = opts && typeof opts.isLegal === "function" ? opts.isLegal : () => true;
+    const isLegal = (team, cand) => (!isMegaId(cand.id) || !team.some(x => isMegaId(x.id))) && baseLegal(team, cand);
+    const maxLeg = opts && opts.maxLeg !== undefined ? opts.maxLeg : 1;
     if (!league || !candidateSpecs?.length) return { squad: [], sim: null };
 
     // Build all enemy templates weighted by trainer.power^1.5

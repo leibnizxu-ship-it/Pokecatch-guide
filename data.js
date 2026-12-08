@@ -1117,6 +1117,7 @@ window.POKECATCH_GUIDE_DATA = {
           bullets: [
             "<strong>已升阶（Rank &gt; 0）禁止 Mega 进化</strong>：源码校验 <code>(+mon.rank || 0) &gt; 0</code> 直接拦截，务必用 <strong>0 阶个体</strong> 完成 Mega 后再升阶培养。",
             "<strong>永久进化 + 唯一持有 + 放生退石</strong>：Mega 进化永久改变形态并保留等级/闪光/口味，同种 Mega 全存档限持 1 只；放生 Mega 个体会自动退回对应进化石。",
+            "<strong>每队限带 1 只 Mega（+ 最多 1 只传说）</strong>：实机强制校验每支 6 人队最多上场 <strong>1 只 Mega</strong>；若上场传说 Mega（如超级烈空坐/原始固拉多），将同时占用 1 个 Mega 位与 1 个传说位。",
             "<strong>普通石 / 闪光石严格分离</strong>：野外/据点/天气遭遇首次掉落有 10% 概率直接出闪光石；普通石仅限普通个体，闪光石仅限闪光个体。"
           ]
         },
