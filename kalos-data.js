@@ -1,6 +1,6 @@
 /* Kalos (Gen 6) & Mega Evolution Data + Simulated Guides */
 window.POKECATCH_KALOS_DATA = {
-  "version": "36a57471c9",
+  "version": "v0.6.1 (d789542d2a)",
   "summary": {
     "kalosDexCount": 72,
     "legendaryCount": 7,
@@ -10,8 +10,8 @@ window.POKECATCH_KALOS_DATA = {
   },
   "megaRules": [
     {
-      "title": "永久进化 & 保留个体（不可逆）",
-      "desc": "使用 Mega 石会将基础宝可梦永久转化为对应的 Mega 形态，完整保留等级、闪光状态与口味，但同一种 Mega 形态全存档仅限持有 1 只（受唯一持有规则限制）。若放生 Mega 宝可梦，对应的 Mega 石会自动退回背包。"
+      "title": "0 阶可随时「取回超级石」（v0.6.1 新增）& 唯一持有",
+      "desc": "使用 Mega 石可将基础宝可梦转化为对应的 Mega 形态，完整保留等级、闪光状态与口味，同种 Mega 全存档限持 1 只。v0.6.1 起 0 阶 Mega 可随时在详情卡点击「取回超级石」无损退回基础形态；一旦升阶（Rank > 0）则锁定超级石（放生仍可自动退回背包）。"
     },
     {
       "title": "核心避坑：已升阶（Rank > 0）的宝可梦不能 Mega！",
