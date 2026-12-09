@@ -69,11 +69,17 @@
     return 1 + up - (taste.h === stat ? 0.2 : 0);
   }
 
+  const ELITE_OVER = 0.1; // v0.6.1 CONFIG.ELITE.OVER: 精英阶超阶软上限（超出目标阶每阶仅保留 10%）
+
   function computeStats(mon) {
     const d = TABLES.dex[mon.id];
     if (!d) return { hp: 300, atk: 200, def: 200, spa: 200, spd: 200, spe: 200 };
     const lv = Math.min(100, Math.max(1, mon.level || 100));
-    const ia = (mon.shiny ? 1.1 : 1) * Math.pow(1.15, Math.min(5, Math.max(0, mon.rank || 0)));
+    const rawRank = Math.min(5, Math.max(0, mon.rank || 0));
+    const effRank = (mon.eliteCap > 0 && rawRank > mon.eliteCap)
+      ? mon.eliteCap + (rawRank - mon.eliteCap) * ELITE_OVER
+      : rawRank;
+    const ia = (mon.shiny ? 1.1 : 1) * Math.pow(1.15, effRank);
     const hpBase = Math.floor((Math.floor(2 * d.b[0] * lv / 100) + lv + 10) * ia);
     const hpScale = Math.min(2.5, 1 + 1.5 * lv / 100);
     const maxHp = Math.floor(hpBase * hpScale * (mon.hpMult || 1));
@@ -302,7 +308,7 @@
         id: sp.id,
         level: lv,
         types: TABLES.dex[sp.id].t,
-        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, shiny: Boolean(sp.shiny), taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
+        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, eliteCap: tier, shiny: Boolean(sp.shiny), taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
         pool: buildMovePool(sp.id, lv, weather, isNight)
       };
     });
@@ -534,7 +540,7 @@
 
     const lv = Math.min(100, Math.max(1, spec.level || 100));
     const monTypes = TABLES.dex[spec.id].t;
-    const monStats = computeStats({ id: spec.id, level: lv, rank: spec.rank || 0, shiny: Boolean(spec.shiny), taste: spec.taste || null, tastePct: spec.tastePct || 0, tasteStat: spec.tasteStat || null });
+    const monStats = computeStats({ id: spec.id, level: lv, rank: spec.rank || 0, eliteCap: tier, shiny: Boolean(spec.shiny), taste: spec.taste || null, tastePct: spec.tastePct || 0, tasteStat: spec.tasteStat || null });
     const monPool = buildMovePool(spec.id, lv, weather, isNight);
     const monObj = { id: spec.id, level: lv, types: monTypes, st: monStats, pool: monPool, status: null };
 
@@ -879,7 +885,7 @@
       const lv = Math.min(100, Math.max(1, sp.level || 100));
       return {
         uid: i, id: sp.id, level: lv, types: TABLES.dex[sp.id].t,
-        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, shiny: Boolean(sp.shiny), hpMult: 1.1, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
+        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, eliteCap: tier, shiny: Boolean(sp.shiny), hpMult: 1.1, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
         pool: buildMovePool(sp.id, lv, null, false)
       };
     });
@@ -1101,7 +1107,7 @@
       const lv = Math.min(100, Math.max(1, sp.level || 100));
       const a = {
         id: sp.id, level: lv, types: TABLES.dex[sp.id].t,
-        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, shiny: Boolean(sp.shiny), hpMult: 1.1, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
+        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, eliteCap: tier, shiny: Boolean(sp.shiny), hpMult: 1.1, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
         pool: buildMovePool(sp.id, lv, null, false), status: null
       };
       let total = 0, champTotal = 0;
