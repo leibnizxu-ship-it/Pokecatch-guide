@@ -19,7 +19,7 @@
     if (pm?.n) return pm.n;
     const md = window.POKECATCH_EDISON_DATA?.monDex?.[id];
     if (md?.n) return md.n;
-    const baseId = id > 1000 ? Math.floor(id / 100) : id;
+    const baseId = baseSpeciesId(id);
     if (data.pokemonNames[baseId]) return `${data.pokemonNames[baseId]}(形态)`;
     return `#${id}`;
   }
@@ -379,7 +379,7 @@
       const id = Number(k);
       if (!Number.isFinite(id)) continue;
       dexOwnedSet.add(id);
-      if (id > 1000) dexOwnedSet.add(Math.floor(id / 100));
+      if (id > 1000) dexOwnedSet.add(baseSpeciesId(id));
     }
     let dexCount = 0;
     for (let i = 1; i <= 649; i++) {
@@ -1138,15 +1138,28 @@
   const optEliteRefEl = document.getElementById("opt-elite-ref");
 
   const FORM_SPRITE_ID = {
-    38601: 10001, 38602: 10002, 38603: 10003, 49201: 10006, 48701: 10007,
+    38601: 10001, 38602: 10002, 38603: 10003, 41301: 10004, 41302: 10005,
     47901: 10008, 47902: 10009, 47903: 10010, 47904: 10011, 47905: 10012,
-    64801: 10018, 64101: 10019, 64201: 10020, 64501: 10021, 64601: 10022, 64602: 10023
+    48701: 10007, 49201: 10006, 55001: 10016, 55501: 10017, 64101: 10019,
+    64201: 10020, 64501: 10021, 64601: 10022, 64602: 10023, 64801: 10018,
+    67801: 10025, 68101: 10026, 71001: 10027, 71002: 10028, 71003: 10029,
+    71101: 10030, 71102: 10031, 71103: 10032, 72001: 10086,
+    70031: 10033, 70061: 10034, 70062: 10035, 70091: 10036, 70151: 10090,
+    70181: 10073, 70651: 10037, 70801: 10071, 70941: 10038, 71151: 10039,
+    71271: 10040, 71301: 10041, 71421: 10042, 71501: 10043, 71502: 10044,
+    71811: 10045, 72081: 10072, 72121: 10046, 72141: 10047, 72291: 10048,
+    72481: 10049, 72541: 10065, 72571: 10050, 72601: 10064, 72821: 10051,
+    73021: 10066, 73031: 10052, 73061: 10053, 73081: 10054, 73101: 10055,
+    73191: 10070, 73231: 10087, 73341: 10067, 73541: 10056, 73591: 10057,
+    73621: 10074, 73731: 10089, 73761: 10076, 73801: 10062, 73811: 10063,
+    73821: 10077, 73831: 10078, 73841: 10079, 74281: 10088, 74451: 10058,
+    74481: 10059, 74601: 10060, 74751: 10068, 75311: 10069, 77191: 10075
   };
-  const RARITY_ZH = { legendary: "传说", rare: "稀有", uncommon: "罕见", regular: "普通" };
+  const RARITY_ZH = { legendary: "传说", mega: "Mega", unique: "唯一", rare: "稀有", uncommon: "罕见", regular: "普通" };
 
   function getPokeSpriteUrl(id) {
     const numId = Number(id) || 0;
-    const sid = FORM_SPRITE_ID[numId] || (numId > 1000 ? Math.floor(numId / 100) : numId);
+    const sid = FORM_SPRITE_ID[numId] || baseSpeciesId(numId);
     return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${sid}.png`;
   }
 
@@ -1317,7 +1330,7 @@
   function renderRichPokeCard({ id, name, slotLabel, slotTone = "", badgeHtml = "", shiny = false, flavorOverride = "", reason = "", metaLeft = "", metaRight = "" }) {
     const pm = getPokeRichMeta(id, name);
     const dispName = name || pm.n;
-    const dexNum = id > 1000 ? Math.floor(id / 100) : id;
+    const dexNum = baseSpeciesId(id);
     const rarityLbl = RARITY_ZH[pm.c] || "";
     const typesHtml = (pm.t || []).map((t) => typePillHtml(t)).join(" ");
     const spriteUrl = getPokeSpriteUrl(id);
@@ -1387,7 +1400,7 @@
     const dlg = document.getElementById("quickdex-dialog");
     if (!modal || !dlg) return;
     const pm = getPokeRichMeta(id);
-    const dexNum = id > 1000 ? Math.floor(id / 100) : id;
+    const dexNum = baseSpeciesId(id);
     const own = importedSave?.ownedById?.get(id);
     const statLabels = ["HP", "物攻", "物防", "特攻", "特防", "速度"];
     const statBars = pm.s
@@ -1648,7 +1661,12 @@
 
   // v0.5.191 跨模块通用底层规则：零传说闪光、同族/单形态/官方互斥、统一成本公式
   function baseSpeciesId(id) {
-    return id > 1000 ? Math.floor(id / 100) : id;
+    const n = Number(id) || 0;
+    if (n >= 90000) return 25; // 特别个体 / 插画家皮卡丘
+    if (n >= 70000 && n < 90000 && n !== 72001 && !(n >= 71001 && n <= 71103)) {
+      return Math.floor((n - 70000) / 10); // 50 只 Mega / 原始回归
+    }
+    return n > 1000 ? Math.floor(n / 100) : n;
   }
   const TEAM_APART_PAIRS = [
     [64601, 644], // 暗黑酋雷姆 <-> 捷克罗姆
