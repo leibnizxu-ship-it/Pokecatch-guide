@@ -4000,16 +4000,50 @@
   // Gems
   const gemRankTabsEl = document.getElementById("gem-rankup-tabs");
   const gemRankContentEl = document.getElementById("gem-rankup-content");
+  const gemRarityBannerEl = document.getElementById("gem-rarity-changes-v61");
 
   const gemRankCategories = [
-    { id: "rare", label: "常规 / 准神池 (18系)" },
-    { id: "legendary", label: "传说 / 幻之池 (18系)" },
-    { id: "common", label: "平民 / 常见池 (18系)" },
+    { id: "rare", label: "稀有池 · 340碎片 (18系)" },
+    { id: "legendary", label: "传说池 · 1000碎片 (18系)" },
+    { id: "common", label: "罕见 / 普通池 · 100~170碎片 (18系)" },
     { id: "byType", label: "18 属性三池对比速查" }
   ];
   let activeGemRankTab = "rare";
   let activeGemTypeFilter = "all";
   let gemSortByScore = false;
+
+  function renderGemRarityChangesV61() {
+    if (!gemRarityBannerEl) return;
+    const list = data.rarityChangesV61 || [];
+    if (!list.length) {
+      gemRarityBannerEl.innerHTML = "";
+      return;
+    }
+    const chips = list
+      .slice(0, 12)
+      .map(
+        (c) => `
+          <button type="button" class="p2d-chip" data-qdex-id="${c.id}" style="padding:5px 9px;gap:6px;" title="${esc(c.name)}：${esc(c.oldTier)}(${c.oldPrice}碎片) → ${esc(c.newTier)}(${c.newPrice}碎片) · R5 ${c.oldDays}天 → ${c.newDays}天">
+            <img src="${getPokeSpriteUrl(c.id)}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />
+            <strong>${esc(c.name)}</strong>
+            <span style="font-size:0.74rem;color:var(--muted);">${esc(c.oldTier)}→<b style="color:var(--teal);">${esc(c.newTier)}</b></span>
+            <span style="font-size:0.72rem;color:var(--cobalt);">${c.oldDays}d→${c.newDays}d</span>
+          </button>`
+      )
+      .join("");
+    gemRarityBannerEl.innerHTML = `
+      <details class="callout" style="margin:0;padding:10px 14px;border-left:3px solid var(--teal);background:var(--surface-2,#f8fafc);" open>
+        <summary style="cursor:pointer;font-weight:600;font-size:0.9rem;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span>v0.6.1 稀有度重算速览：122 只终态宝可梦降为「罕见」，升阶单颗成本 340 → 170 碎片减半</span>
+          <span class="tag tag-teal" style="font-size:0.74rem;">点击卡片查看详情</span>
+        </summary>
+        <p style="margin:6px 0 8px;font-size:0.82rem;color:var(--muted);">
+          超甲狂犀、自爆磁怪、水晶灯火灵、帝牙海狮、暴鲤龙、霸王花、椰蛋树、修建老匠等主力已由<strong>稀有</strong>下调为<strong>罕见</strong>（已自动移入「罕见 / 普通池」，「稀有池」空位由火神蛾、美纳斯、龙头地鼠、艾路雷朵、班基拉斯、暴飞龙等真·稀有主力接替）。
+        </p>
+        <div class="p2d-chip-row" style="gap:6px;">${chips}</div>
+      </details>`;
+  }
+  renderGemRarityChangesV61();
 
   function renderGemRankTabs() {
     gemRankTabsEl.innerHTML = gemRankCategories
@@ -4021,7 +4055,7 @@
       gemRankContentEl.innerHTML = `
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>宝石属性</th><th>传说池首选</th><th>常规 / 准神池首选</th><th>平民 / 常见池首选</th></tr></thead>
+            <thead><tr><th>宝石属性</th><th>传说池首选 (1000碎片)</th><th>稀有池首选 (340碎片)</th><th>罕见 / 普通池首选 (100~170碎片)</th></tr></thead>
             <tbody>
               ${data.generalRankUp.byType
                 .map(

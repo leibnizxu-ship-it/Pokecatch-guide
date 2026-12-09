@@ -218,7 +218,7 @@
             <p class="view-kicker">Growth Priority &amp; Gem Upgrades</p>
             <h2>养成优先级与 18 系宝石升阶总表</h2>
             <p class="view-note">
-              包含二维优先养成矩阵与 18 属性分池升阶表；升阶每阶全属性 ×1.15（Rank V 达 ×2.01，累计 15 颗宝石），<strong>升阶后无法再进化</strong>。
+              基于 <strong>v0.6.1</strong> 实机稀有度重算（普通 100 / 罕见 170 / 稀有 340 / 传说 1,000 / Mega 蛋白石 5,000 碎片）；每阶全属性 ×1.15（Rank V 达 ×2.01，累计 15 颗宝石），<strong>升阶后无法再进化</strong>。
             </p>
           </div>
 
@@ -231,6 +231,7 @@
           <div id="gems-sub-rankup" class="gems-subpanel" data-gems-panel="rankup">
             <div class="panel">
               <div id="save-gem-inventory" class="save-note" hidden style="margin-bottom: 14px;"></div>
+              <div id="gem-rarity-changes-v61" style="margin-bottom: 14px;"></div>
               <div id="gem-rankup-tabs" class="tabs" role="tablist" aria-label="宝石升阶分类"></div>
               <div id="gem-rankup-content"></div>
             </div>
@@ -654,13 +655,13 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261209b"></script>
+    <script src="data.js?v=20261209d"></script>
     <script src="dex-data.js?v=20261207g"></script>
     <script src="secrets-data.js?v=20261207i"></script>
-    <script src="edison-data.js?v=20261209c"></script>
+    <script src="edison-data.js?v=20261209d"></script>
     <script src="edison-extra-data.js?v=20261209c"></script>
     <script src="kalos-data.js?v=20261209b"></script>
     <script src="sim-engine.js?v=20261207j"></script>
-    <script src="app.js?v=20261207i"></script>
+    <script src="app.js?v=20261209d"></script>
   </body>
 </html>
