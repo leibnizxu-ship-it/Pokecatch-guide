@@ -1291,7 +1291,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "tyranitarite",
       "cat": "wild_drop",
       "catLabel": "野外掉落",
-      "obtain": "通关卡洛斯联盟后，在 对应栖息地任意地点 击败 幼基拉斯/沙基拉斯/班基拉斯 家族有 5.0% 概率掉落（10% 概率为闪光石）",
+      "obtain": "卡洛斯主线章节首领「超级班基拉斯」击败必得普通石；通关卡洛斯联盟后野外击败幼基拉斯/沙基拉斯/班基拉斯家族有 5.0% 概率掉落（10% 闪光石）",
       "topMoves": [
         "尖石攻击(100)",
         "欺诈(95)"
@@ -2110,7 +2110,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "aerodactylite",
       "cat": "underground",
       "catLabel": "地下通道",
-      "obtain": "通关卡洛斯联盟后，地下通道探索/挖矿有 5% 概率产出（化石翼龙石/大钢蛇石/勾魂眼石三者同池）",
+      "obtain": "通关卡洛斯联盟后，地下通道开启「晶洞（Geode）」有 5% 概率产出（化石翼龙石/大钢蛇石/勾魂眼石三者同池）",
       "topMoves": [
         "神鸟猛击(140)",
         "尖石攻击(100)"
@@ -2174,7 +2174,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "steelixite",
       "cat": "underground",
       "catLabel": "地下通道",
-      "obtain": "通关卡洛斯联盟后，地下通道探索/挖矿有 5% 概率产出（化石翼龙石/大钢蛇石/勾魂眼石三者同池）",
+      "obtain": "通关卡洛斯联盟后，地下通道开启「晶洞（Geode）」有 5% 概率产出（化石翼龙石/大钢蛇石/勾魂眼石三者同池）",
       "topMoves": [
         "地震(100)",
         "铁尾(100)"
@@ -2205,7 +2205,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "alakazite",
       "cat": "casino",
       "catLabel": "游乐厅",
-      "obtain": "游乐厅推币机（Coin Pusher）大奖掉落（把顶层大奖推落台面即可获得胡地石）",
+      "obtain": "通关卡洛斯联盟后解锁游乐厅推币机（每次 10 代币、1.4 秒冷却、2,000 枚保底必出胡地石，10% 闪光石）",
       "topMoves": [
         "预知未来(120)",
         "精神强念(90)"
@@ -2872,7 +2872,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "sablenite",
       "cat": "underground",
       "catLabel": "地下通道",
-      "obtain": "通关卡洛斯联盟后，地下通道探索/挖矿有 5% 概率产出（化石翼龙石/大钢蛇石/勾魂眼石三者同池）",
+      "obtain": "通关卡洛斯联盟后，地下通道开启「晶洞（Geode）」有 5% 概率产出（化石翼龙石/大钢蛇石/勾魂眼石三者同池）",
       "topMoves": [
         "灵骚(110)",
         "欺诈(95)"
@@ -2904,7 +2904,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "mawilite",
       "cat": "wild_drop",
       "catLabel": "野外掉落",
-      "obtain": "通关卡洛斯联盟后，在 对应栖息地任意地点 击败 大嘴娃 家族有 5.0% 概率掉落（10% 概率为闪光石）",
+      "obtain": "卡洛斯主线章节首领「超级大嘴娃」击败必得普通石；通关卡洛斯联盟后野外击败大嘴娃家族有 5.0% 概率掉落（10% 闪光石）",
       "topMoves": [
         "嬉闹(90)",
         "加农光炮(80)"
