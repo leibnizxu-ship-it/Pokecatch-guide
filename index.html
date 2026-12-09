@@ -8,10 +8,10 @@
     <title>Poke'Catch 攻略工作台 | 公式配队 · 宝石升阶 · 存档体检 · 配图图鉴</title>
     <meta
       name="description"
-      content="Poke'Catch v0.5.21 模块化攻略工作台：支持一键书签/油猴同步存档、公式求解神兽与地下洞窟最优阵容、三榜整合 General 宝石升阶推荐、18 属性克制与伤害计算器，以及主线/洞窟/神兽全配图图鉴。"
+      content="Poke'Catch v0.6.1 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、v0.6.1 稀有度重算 18 系宝石升阶、全图鉴补全与 18 属性伤害模拟器。"
     />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23d94834' stroke='%23161e2e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="styles.css?v=20261206p" />
+    <link rel="stylesheet" href="styles.css?v=20261209e" />
   </head>
   <body>
     <header class="site-header">
@@ -61,77 +61,131 @@
           <div class="view-header">
             <p class="view-kicker">Poke'Catch v0.6.1 · 模块化实战工作台</p>
             <h1>同步本地存档，按场景直达最优配队与养成</h1>
-            <p class="view-note">
-              纯本地解析 <code>gachamon-save-v1</code>，绝不上传任何进度或凭证。已同步至最新 <strong>v0.6.1</strong>（卡洛斯 · 50 只 Mega · 蛋白石 · 朋友狩猎）。
-            </p>
+            <div class="ed-pills">
+              <span class="ed-pill is-accent"><strong>v0.6.1</strong> 实机数据同步</span>
+              <span class="ed-pill">卡洛斯 · 50 Mega · 蛋白石 · 朋友狩猎</span>
+              <span class="ed-pill is-teal">纯本地解析 <code>gachamon-save-v1</code> · 零上传</span>
+            </div>
           </div>
 
           <div class="quick-cards">
-            <button type="button" class="quick-card" data-ws-jump="dex">
-              <div class="quick-card-title">全图鉴补全路线</div>
-              <div class="quick-card-desc">扫描存档图鉴缺口，列出刷图地图、天气、时段与免刷图进化/孵蛋</div>
-            </button>
             <button type="button" class="quick-card" data-ws-jump="optimizer">
-              <div class="quick-card-title">公式求解最优阵容</div>
-              <div class="quick-card-desc">实机引擎直算 67 只神兽/传说 Mega 团本、6 大联盟精英与 6 大地下洞窟阵容</div>
+              <div class="quick-card-head">
+                <span class="quick-card-title">公式求解最优阵容</span>
+                <span class="tag tag-cobalt">6 大场景</span>
+              </div>
+              <ul class="ed-bullets">
+                <li><strong>67 神兽/Mega 团本</strong>：普通 + 精英 I–V</li>
+                <li><strong>6 联盟精英 · 6 地下洞窟</strong>：含蛋白石</li>
+                <li><strong>糖果塔 · 世界/方块首领</strong>：支持存档求解</li>
+              </ul>
             </button>
+
             <button type="button" class="quick-card" data-ws-jump="gems">
-              <div class="quick-card-title">General 宝石升阶榜</div>
-              <div class="quick-card-desc">整合地下 / 神兽战 / 对战塔三榜均分，含 18 属性宝石分配与三模式原图</div>
+              <div class="quick-card-head">
+                <span class="quick-card-title">养成与 18 系宝石升阶</span>
+                <span class="tag tag-teal">v0.6.1 重算</span>
+              </div>
+              <ul class="ed-bullets">
+                <li><strong>稀有度重算</strong>：122 终态降为罕见（成本减半）</li>
+                <li><strong>18 系三池榜</strong>：传说 / 稀有 / 罕见分池对比</li>
+                <li><strong>二维 Top 5</strong>：闪光 · 口味 · 宝石综合排序</li>
+              </ul>
             </button>
+
             <button type="button" class="quick-card" data-ws-jump="guides">
-              <div class="quick-card-title">攻略与解密（含卡洛斯 &amp; Mega）</div>
-              <div class="quick-card-desc">6 大地区主线与联盟、7 大卡洛斯神兽解锁、50 只 Mega 进化石与传说团本全百科</div>
+              <div class="quick-card-head">
+                <span class="quick-card-title">攻略与解密（卡洛斯 &amp; Mega）</span>
+                <span class="tag tag-gold">全百科</span>
+              </div>
+              <ul class="ed-bullets">
+                <li><strong>6 地区主线与联盟</strong>：含卡洛斯 5 战 Mega</li>
+                <li><strong>从零 11 波神兽</strong>：4 只裸 R0 滚雪球全收服</li>
+                <li><strong>50 Mega &amp; 全解密</strong>：石碑密文 / 8 周团本表</li>
+              </ul>
             </button>
+
+            <button type="button" class="quick-card" data-ws-jump="dex">
+              <div class="quick-card-head">
+                <span class="quick-card-title">全图鉴补全路线</span>
+                <span class="tag tag-muted">闪光 ×2</span>
+              </div>
+              <ul class="ed-bullets">
+                <li><strong>自动扫缺口</strong>：按地区拆解未收录宝可梦</li>
+                <li><strong>野外刷图汇总</strong>：地图 / 天气 / 昼夜时段</li>
+                <li><strong>免刷图立得</strong>：直接进化 / 孵蛋 / 化石任务</li>
+              </ul>
+            </button>
+
             <button type="button" class="quick-card" data-ws-jump="calc">
-              <div class="quick-card-title">属性克制与伤害计算</div>
-              <div class="quick-card-desc">双属性弱点计算器、带全 6 世代神兽/Mega 预设的单发伤害模拟器</div>
+              <div class="quick-card-head">
+                <span class="quick-card-title">属性克制与伤害计算</span>
+                <span class="tag tag-muted">实机公式</span>
+              </div>
+              <ul class="ed-bullets">
+                <li><strong>双属性弱点</strong>：一键查 ×4 / ×2 / ×0 抗性</li>
+                <li><strong>伤害模拟器</strong>：全 6 世代神兽/Mega 预设</li>
+                <li><strong>18 系强度梯队</strong>：按 DPR / 存活回合排行</li>
+              </ul>
             </button>
+
             <button type="button" class="quick-card" data-ws-jump="systems">
-              <div class="quick-card-title">全系统机制百科（v0.6.1）</div>
-              <div class="quick-card-desc">Mega 进化与取回超级石、地下蛋白石、朋友狩猎、战斗塔、闪光团本、糖果工厂与游乐厅</div>
+              <div class="quick-card-head">
+                <span class="quick-card-title">全系统机制百科</span>
+                <span class="tag tag-red">v0.6.1 新规</span>
+              </div>
+              <ul class="ed-bullets">
+                <li><strong>Mega 进化</strong>：超级石 0 阶可取回 · 8 周团本</li>
+                <li><strong>地下蛋白石</strong>：R1–R5 需 15 颗 · 5,000 碎片</li>
+                <li><strong>朋友狩猎 / 游乐厅</strong>：18 天轮换 · 2,000 保底</li>
+              </ul>
             </button>
           </div>
 
           <div class="panel">
-            <div class="subhead" style="margin-top: 0;">同步你的 Poke'Catch 存档（纯本地解析，零上传）</div>
-            <div class="sync-methods">
+            <div class="subhead" style="margin-top: 0;">同步本地存档（三选一 · 零上传）</div>
+            <div class="sync-methods-3">
               <article class="sync-card">
                 <div>
-                  <h3>方式一：一键书签直通车 <span class="tag tag-gold">免插件 · 推荐</span></h3>
-                  <p>
-                    将蓝色按钮<strong>拖到浏览器书签栏</strong>（仅需一次）。在 <code>pokecatch-online.app</code> 游玩时点一下书签，自动提取 <code>gachamon-save-v1</code> 并同步到本页。
-                  </p>
+                  <h3>方式一：一键书签 <span class="tag tag-gold">推荐</span></h3>
+                  <ul class="ed-bullets">
+                    <li>拖动蓝色按钮到<strong>浏览器书签栏</strong>（仅一次）</li>
+                    <li>在游戏页点一下书签即自动同步进度</li>
+                  </ul>
                 </div>
                 <div class="sync-actions">
-                  <a id="bookmarklet-link" class="bookmarklet-link" href="#">⚡ 同步 Poke'Catch 到攻略</a>
-                  <button id="bookmarklet-copy-btn" type="button" class="btn btn-secondary">复制书签代码</button>
+                  <a id="bookmarklet-link" class="bookmarklet-link" href="#">⚡ 同步 Poke'Catch</a>
+                  <button id="bookmarklet-copy-btn" type="button" class="btn btn-secondary">复制代码</button>
                 </div>
               </article>
 
               <article class="sync-card">
                 <div>
-                  <h3>方式二：油猴脚本全自动同步 <span class="tag tag-teal">零点击</span></h3>
-                  <p>
-                    安装 Tampermonkey / Violentmonkey 脚本后每 5 秒后台同步进度，切回本页瞬间自动刷新全站推荐，并在游戏右下角增加快捷按钮。
-                  </p>
+                  <h3>方式二：油猴脚本 <span class="tag tag-teal">零点击</span></h3>
+                  <ul class="ed-bullets">
+                    <li>安装后每 <strong>5 秒</strong>后台静默同步</li>
+                    <li>切回本页瞬间自动刷新全站推荐</li>
+                  </ul>
                 </div>
                 <div class="sync-actions">
-                  <a class="btn btn-secondary" href="pokecatch-guide-sync.user.js" download="pokecatch-guide-sync.user.js">下载油猴脚本 (.user.js)</a>
+                  <a class="btn btn-secondary" href="pokecatch-guide-sync.user.js" download="pokecatch-guide-sync.user.js">下载 .user.js</a>
                 </div>
               </article>
-            </div>
 
-            <div id="save-dropzone" class="dropzone">
-              <div>
-                <p class="dropzone-title">方式三：拖入导出的存档 JSON 文件，或点击选择</p>
-                <p class="dropzone-sub">自动记忆在本页浏览器缓存中，刷新不丢失；随时可一键清除。</p>
-              </div>
-              <div class="dropzone-actions">
-                <input id="save-file-input" type="file" accept=".json,application/json" hidden />
-                <button id="save-pick-btn" type="button" class="btn btn-primary">选择存档文件</button>
-                <button id="save-clear-btn" type="button" class="btn btn-secondary" hidden>清除已同步数据</button>
-              </div>
+              <article id="save-dropzone" class="sync-card dropzone-card">
+                <div>
+                  <h3>方式三：导入 JSON <span class="tag tag-muted">拖入/选择</span></h3>
+                  <ul class="ed-bullets">
+                    <li>拖入导出存档或点击下方按钮选择</li>
+                    <li>本地缓存刷新不丢，随时可一键清除</li>
+                  </ul>
+                </div>
+                <div class="sync-actions">
+                  <input id="save-file-input" type="file" accept=".json,application/json" hidden />
+                  <button id="save-pick-btn" type="button" class="btn btn-primary">选择存档文件</button>
+                  <button id="save-clear-btn" type="button" class="btn btn-secondary" hidden>清除存档</button>
+                </div>
+              </article>
             </div>
 
             <div id="save-error" class="cave-rules" hidden></div>
@@ -145,10 +199,12 @@
         <section id="view-optimizer" class="workspace-view" data-view="optimizer" hidden>
           <div class="view-header">
             <p class="view-kicker">Formula Team Optimizer</p>
-            <h2>公式求解最优阵容（神兽 · 地下洞窟 · 糖果塔）</h2>
-            <p class="view-note">
-              切换场景、目标与候选池即可查看推荐阵容；同步存档后可切换「仅从我的存档仓库求解」。
-            </p>
+            <h2>公式求解最优阵容（神兽 · 洞窟 · 糖果 · 首领 · 联盟）</h2>
+            <div class="ed-pills">
+              <span class="ed-pill is-accent">实机引擎直算</span>
+              <span class="ed-pill">精英 I–V / 联盟限 <strong>1 传说 · 1 Mega</strong></span>
+              <span class="ed-pill is-teal">同步存档可切换「仅从我的仓库求解」</span>
+            </div>
           </div>
 
           <div class="panel">
@@ -217,9 +273,11 @@
           <div class="view-header">
             <p class="view-kicker">Growth Priority &amp; Gem Upgrades</p>
             <h2>养成优先级与 18 系宝石升阶总表</h2>
-            <p class="view-note">
-              基于 <strong>v0.6.1</strong> 实机稀有度重算（普通 100 / 罕见 170 / 稀有 340 / 传说 1,000 / Mega 蛋白石 5,000 碎片）；每阶全属性 ×1.15（Rank V 达 ×2.01，累计 15 颗宝石），<strong>升阶后无法再进化</strong>。
-            </p>
+            <div class="ed-pills">
+              <span class="ed-pill is-accent"><strong>v0.6.1 稀有度重算</strong>：普通 100 · 罕见 170 · 稀有 340 · 传说 1,000 · 蛋白石 5,000</span>
+              <span class="ed-pill">每阶 <strong>×1.15</strong> · R5 <strong>×2.01</strong>（15 颗）</span>
+              <span class="ed-pill is-teal">升阶后不可再进化</span>
+            </div>
           </div>
 
           <div id="gems-sub-tabs" class="tabs" role="tablist" aria-label="养成与宝石子模块">
@@ -253,7 +311,11 @@
           <div class="view-header">
             <p class="view-kicker">Guides, Snowball, Growth &amp; Systems</p>
             <h2>攻略与解密（主线 · 滚雪球 · 12周养成 · 解密 · 百科）</h2>
-            <p class="view-note">精英 I–V、世界首领与方块首领配队在「公式配队」切换；本页整合主线速推、从零 11 波神兽滚雪球、12 周养成门槛与全解密。</p>
+            <div class="ed-pills">
+              <span class="ed-pill is-accent">6 地区主线与联盟</span>
+              <span class="ed-pill">4 只裸 R0 → 11 波神兽全收服</span>
+              <span class="ed-pill is-teal">50 Mega · 石碑密文 · 全系统百科</span>
+            </div>
           </div>
 
           <div id="guide-sub-tabs" class="tabs" role="tablist" aria-label="攻略与解密子模块">
@@ -403,9 +465,11 @@
           <div class="view-header">
             <p class="view-kicker">Type Effectiveness &amp; Damage Formula</p>
             <h2>属性克制、实机伤害模拟器与高种族值表</h2>
-            <p class="view-note">
-              选定攻守预设即可一键带入种族值与克制倍率；完整的 18×18 属性矩阵与战斗公式细节可按需展开。
-            </p>
+            <div class="ed-pills">
+              <span class="ed-pill is-accent">双属性弱点一键查</span>
+              <span class="ed-pill">全 6 世代神兽 / Mega 攻守预设</span>
+              <span class="ed-pill is-teal">含 18 属性 DPR / 存活强度梯队</span>
+            </div>
           </div>
 
           <div class="panel">
@@ -591,9 +655,11 @@
           <div class="view-header">
             <p class="view-kicker">Pokédex Completion Planner</p>
             <h2>全图鉴补全路线规划（地图 · 天气 · 时间 · 进化孵蛋）</h2>
-            <p class="view-note">
-              自动读取你同步存档中的 <code>dex</code>（#1–#649），拆分「可直接进化/孵蛋立得」「必须野外刷图（按地图/天气/时段汇总）」「任务与化石」「缺失神兽」，助你最快集齐各地区全图鉴解锁 <strong>野外闪光 ×2</strong>！
-            </p>
+            <div class="ed-pills">
+              <span class="ed-pill is-accent">自动扫描存档图鉴缺口</span>
+              <span class="ed-pill">野外地图 / 天气 / 昼夜时段汇总</span>
+              <span class="ed-pill is-teal">地区全图鉴解锁 <strong>野外闪光 ×2</strong></span>
+            </div>
           </div>
 
           <div class="panel">
@@ -662,6 +728,6 @@
     <script src="edison-extra-data.js?v=20261209c"></script>
     <script src="kalos-data.js?v=20261209b"></script>
     <script src="sim-engine.js?v=20261207j"></script>
-    <script src="app.js?v=20261209d"></script>
+    <script src="app.js?v=20261209e"></script>
   </body>
 </html>

@@ -2538,7 +2538,7 @@
             </div>
             <div class="opt-kpi-box">
               <div class="opt-kpi-label">100局胜率</div>
-              <div class="opt-kpi-val"><span class="tag ${wrCls}">胜率 ${edTeam.wr}% · 均倒 ${edTeam.ko} 只</span></div>
+              <div class="opt-kpi-val"><span class="tag ${wrCls}">胜率 ${edTeam.wr}%${edTeam.ko != null ? ` · 均倒 ${edTeam.ko} 只` : ""}</span></div>
               <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${minNote}</div>
             </div>
             <div class="opt-kpi-box">
@@ -3932,11 +3932,28 @@
           .join("")}
       </div>`
         : "";
+    const noteBullets = String(region.note || "")
+      .split(/[。；]/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => `<li>${esc(s)}</li>`)
+      .join("");
     regionDetailEl.innerHTML = `
-      <p class="region-summary">${region.note}</p>
+      <div class="region-summary"><ul class="ed-bullets">${noteBullets}</ul></div>
       <div class="subhead">道馆推进顺序</div>
       <div class="gym-grid">
-        ${region.gyms.map((g) => `<div class="gym-card"><div class="gym-name">${g.title}</div><div class="gym-meta">主属性：${g.focus}</div><div class="gym-meta">建议：${g.tip}</div></div>`).join("")}
+        ${region.gyms
+          .map(
+            (g) => `
+          <div class="gym-card">
+            <div class="gym-name">${esc(g.title)}</div>
+            <ul class="ed-bullets" style="margin-top:4px;">
+              <li><strong>属性</strong>：${esc(g.focus)}</li>
+              <li><strong>对策</strong>：${esc(g.tip)}</li>
+            </ul>
+          </div>`
+          )
+          .join("")}
       </div>
       <div class="subhead">推荐培养主力</div>
       <div class="team-chips">
@@ -4034,12 +4051,13 @@
     gemRarityBannerEl.innerHTML = `
       <details class="callout" style="margin:0;padding:10px 14px;border-left:3px solid var(--teal);background:var(--surface-2,#f8fafc);" open>
         <summary style="cursor:pointer;font-weight:600;font-size:0.9rem;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <span>v0.6.1 稀有度重算速览：122 只终态宝可梦降为「罕见」，升阶单颗成本 340 → 170 碎片减半</span>
+          <span>v0.6.1 稀有度重算速览：122 只终态降为「罕见」，升阶成本 340 → 170 碎片减半</span>
           <span class="tag tag-teal" style="font-size:0.74rem;">点击卡片查看详情</span>
         </summary>
-        <p style="margin:6px 0 8px;font-size:0.82rem;color:var(--muted);">
-          超甲狂犀、自爆磁怪、水晶灯火灵、帝牙海狮、暴鲤龙、霸王花、椰蛋树、修建老匠等主力已由<strong>稀有</strong>下调为<strong>罕见</strong>（已自动移入「罕见 / 普通池」，「稀有池」空位由火神蛾、美纳斯、龙头地鼠、艾路雷朵、班基拉斯、暴飞龙等真·稀有主力接替）。
-        </p>
+        <ul class="ed-bullets" style="margin:6px 0 8px;">
+          <li><strong>主力降本</strong>：超甲狂犀、自爆磁怪、水晶灯火灵、帝牙海狮、暴鲤龙等已移入「罕见 / 普通池」。</li>
+          <li><strong>稀有池接替</strong>：火神蛾、美纳斯、龙头地鼠、艾路雷朵、班基拉斯、暴飞龙等真·稀有主力领衔。</li>
+        </ul>
         <div class="p2d-chip-row" style="gap:6px;">${chips}</div>
       </details>`;
   }
@@ -4107,11 +4125,19 @@
         </button>`;
     };
     const scoreBar = (label, v) => `<div class="gr-sbar"><span>${label}</span><i><b style="width:${Math.max(0, Math.min(100, v))}%"></b></i><em>${v.toFixed(1)}</em></div>`;
+    const reasonBullets = (txt) => {
+      const parts = String(txt || "")
+        .split(/[；。]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parts.length <= 1) return esc(txt || "");
+      return `<ul class="ed-reason-list">${parts.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`;
+    };
 
     gemRankContentEl.innerHTML = `
       ${typeFilterHtml}
       <div class="gr-list">
-        <div class="gr-head"><span>属性</span><span>首选宝可梦</span><span>次选 / 备选</span><span>地下 / 精英 / 糖果</span><span>综合理由</span></div>
+        <div class="gr-head"><span>属性</span><span>首选宝可梦</span><span>次选 / 备选</span><span>地下 / 精英 / 糖果</span><span>核心要点</span></div>
         ${list
           .map((item) => {
             let ownTag = "";
@@ -4152,7 +4178,7 @@
                 ${mainHtml}
                 <div class="gr-alts">${alts.length ? alts.map(altCard).join("") : `<span class="gr-none">—</span>`}${altNote ? `<div class="gr-alt-note">${esc(altNote)}</div>` : ""}</div>
                 <div class="gr-scores">${scoresHtml}</div>
-                <div class="gr-reason">${esc(item.reason)}</div>
+                <div class="gr-reason">${reasonBullets(item.reason)}</div>
               </div>`;
           })
           .join("")}
@@ -5022,7 +5048,21 @@
       })
       .join("");
     if (sbSummaryEl) {
-      sbSummaryEl.innerHTML = `<div class="region-summary"><strong>${esc(SB.label)}</strong> · 仅需 4 只裸 R0 起步：${startersHtml} · 主线最低单步胜率 <strong>${SB.minWr}%</strong>，7 特殊形态全 <strong>100%</strong>。</div>`;
+      sbSummaryEl.innerHTML = `
+        <div class="opt-kpi-row" style="margin-bottom:12px;">
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">${esc(SB.label)} · 起步 4 只裸 R0</div>
+            <div class="opt-kpi-val" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">${startersHtml}</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">主线 11 波（53 只神兽）</div>
+            <div class="opt-kpi-val"><span class="tag tag-teal">最低单步胜率 ${SB.minWr}%</span></div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">7 只特殊形态终验</div>
+            <div class="opt-kpi-val"><span class="tag tag-gold">全员 100% 稳过</span></div>
+          </div>
+        </div>`;
     }
     const rows = [];
     if (wf === "all" || wf.startsWith("w")) {
@@ -5128,7 +5168,12 @@
     el.innerHTML = `
       <div class="panel">
         <div class="subhead" style="margin-top:0;">1. 挂机刷钱 / 靛莓果 / 花岩怪灵魂推荐地图</div>
-        <p class="region-summary" style="margin-bottom:12px;">训练师金钱公式：<code>${esc(fm.formula)}</code>；跨区落后衰减 0.75 / 0.60 / 0.50×，优先在最新已通地区高收益章节挂机。</p>
+        <div class="region-summary" style="margin-bottom:12px;">
+          <ul class="ed-bullets">
+            <li><strong>训练师金钱公式</strong>：<code>${esc(fm.formula)}</code></li>
+            <li><strong>跨区衰减</strong>：落后 1/2/3+ 地区收益乘 <code>0.75 / 0.60 / 0.50×</code>，优先最新已通高收益章节挂机</li>
+          </ul>
+        </div>
         <div class="table-wrap" style="margin-bottom:14px;">
           <table class="data-table">
             <thead><tr><th>纯刷钱最高地图</th><th>练度</th><th>在线含卖货 / 小时</th><th>离线含卖货 / 小时</th></tr></thead>
@@ -5166,7 +5211,7 @@
             <div class="opt-kpi-val"><span class="tag tag-gold">${cs.coinsPer1M.toLocaleString("zh-CN")} 币</span></div>
           </div>
           <div class="opt-kpi-box">
-            <div class="opt-kpi-label">搬空全 4 地区游戏城</div>
+            <div class="opt-kpi-label">搬空全 ${cs.casinos.length} 地区游戏城</div>
             <div class="opt-kpi-val">${cs.casinos.reduce((s, c) => s + (c.totalCoins || 0), 0).toLocaleString("zh-CN")} 币</div>
           </div>
         </div>

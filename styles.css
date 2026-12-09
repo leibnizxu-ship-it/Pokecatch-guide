@@ -424,16 +424,105 @@ select {
 .view-note {
   margin: 4px 0 0;
   color: var(--ink-muted);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   max-width: 82ch;
 }
 
-/* Quick Entry Grid on Overview */
+/* Edison-style scannable pill strip & bullet lists */
+.ed-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg-subtle, #f1f5f9);
+  border: 1px solid var(--border);
+  font-size: 0.77rem;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+.ed-pill strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.ed-pill.is-accent {
+  background: rgba(37, 99, 235, 0.08);
+  border-color: rgba(37, 99, 235, 0.22);
+  color: var(--cobalt);
+}
+
+.ed-pill.is-teal {
+  background: rgba(13, 148, 136, 0.09);
+  border-color: rgba(13, 148, 136, 0.25);
+  color: var(--teal);
+}
+
+.ed-bullets {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.81rem;
+  line-height: 1.48;
+  color: var(--ink-muted);
+}
+
+.ed-bullets li::marker {
+  color: var(--cobalt);
+}
+
+.ed-bullets strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ed-reason-list {
+  margin: 0;
+  padding-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.ed-reason-list li::marker {
+  color: var(--teal);
+}
+
+.ed-reason-list strong {
+  color: var(--ink);
+}
+
+/* Quick Entry Grid on Overview (balanced 3x2 Edison feature cards) */
 .quick-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-  margin-bottom: 22px;
+  margin-bottom: 18px;
+}
+
+@media (max-width: 980px) {
+  .quick-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .quick-cards {
+    grid-template-columns: 1fr;
+  }
 }
 
 .quick-card {
@@ -441,28 +530,62 @@ select {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 16px;
+  padding: 14px 16px;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .quick-card:hover {
   transform: translateY(-2px);
-  border-color: var(--ink);
+  border-color: var(--cobalt);
   box-shadow: var(--shadow-md);
+}
+
+.quick-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .quick-card-title {
   font-weight: 700;
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   color: var(--ink);
-  margin-bottom: 5px;
+  margin: 0;
 }
 
 .quick-card-desc {
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   color: var(--ink-muted);
+}
+
+/* Balanced 3-col save sync cards */
+.sync-methods-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 920px) {
+  .sync-methods-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sync-card.dropzone-card {
+  border-style: dashed;
+  border-color: var(--border-strong, #cbd5e1);
+}
+
+.sync-card.dropzone-card.is-dragover {
+  border-color: var(--cobalt);
+  background: rgba(37, 99, 235, 0.05);
 }
 
 /* Panels & Split Layout */
@@ -470,9 +593,9 @@ select {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 20px;
+  padding: 18px 20px;
   box-shadow: var(--shadow-sm);
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 .panel:last-child {
@@ -481,8 +604,8 @@ select {
 
 .split-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(300px, 0.82fr);
-  gap: 22px;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.65fr);
+  gap: 18px;
   align-items: start;
 }
 
