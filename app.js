@@ -1598,6 +1598,18 @@
     return { dmg: base * stab * eff * lvMult * nightMult * 0.91, eff, stab };
   }
 
+  // v0.6.1 实机核心规则常量（统一驱动全站 UI 与计算逻辑，避免硬编码旧版数值）
+  const GAME_RULES_V61 = {
+    UNDERGROUND_DAILY_RUNS: 10, // 基础 8 + 槽位加赠 [1,1,0] = 10 趟/天
+    UNDERGROUND_SLOTS: 4,
+    UNDERGROUND_MAX_FLOORS: 1000,
+    ELITE_FRAME_TIERS: [5], // v0.6.1 常规神兽与联盟精英：I–IV 全宝石，仅 V 阶给边框
+    MEGA_RAID_FRAME_TIERS: [3], // 传说 Mega 团本：I 阶直捕，III 阶给边框
+    ELITE_CHROMA_RATE: 0.01,
+    MAX_LEGENDS_ELITE: 1,
+    MAX_MEGAS_PER_TEAM: 1
+  };
+
   function populateOptTargets() {
     if (optBossTierEl) {
       optBossTierEl.hidden = activeOptMode !== "boss" && activeOptMode !== "league";
@@ -1607,9 +1619,9 @@
         optBossTierEl.innerHTML = [
           `<option value="1">精英 I（敌全员 R1 · 传说宝石）</option>`,
           `<option value="2">精英 II（敌全员 R2 · 传说宝石）</option>`,
-          `<option value="3">精英 III（敌全员 R3 · 传说宝石 + 边框）</option>`,
+          `<option value="3">精英 III（敌全员 R3 · 传说宝石）</option>`,
           `<option value="4">精英 IV（敌全员 R4 · 传说宝石）</option>`,
-          `<option value="5">精英 V（敌全员 R5 · 传说宝石 + 边框）</option>`
+          `<option value="5">精英 V（敌全员 R5 · 传说宝石 + 终极边框）</option>`
         ].join("");
         optBossTierEl.value = String(curV);
       } else if (activeOptMode === "boss" && window._bossTierHtmlBackup) {
@@ -2687,7 +2699,7 @@
       // 练度档位切换（R5 终局冲层 36 人排班 vs 裸 R0 起步 36 人排班）
       const sumObj = poolMode === "nonleg" ? UG_SUM?.nonLegend : UG_SUM?.withLegend;
       const sumHint = sumObj
-        ? `<span style="margin-left:auto;font-size:0.76rem;color:var(--ink-soft);">全天 12 趟（4 槽）：总碎片 <strong>${sumObj.totalShards.toLocaleString()}</strong> · 单槽最长 <strong>${Math.round((sumObj.maxSlotMin / 60) * 10) / 10}h</strong></span>`
+        ? `<span style="margin-left:auto;font-size:0.76rem;color:var(--ink-soft);">全天 ${sumObj.runs || GAME_RULES_V61.UNDERGROUND_DAILY_RUNS} 趟（${sumObj.slots || GAME_RULES_V61.UNDERGROUND_SLOTS} 槽）：总碎片 <strong>${sumObj.totalShards.toLocaleString()}</strong> · 单槽最长 <strong>${Math.round((sumObj.maxSlotMin / 60) * 10) / 10}h</strong></span>`
         : "";
       const caveTierBarHtml = `
         <div class="tier-ladder-bar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:8px 12px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:var(--radius-sm);">
@@ -3579,7 +3591,7 @@
         ? activeSim.trainerWinRates.slice().sort((a, b) => a.winRate - b.winRate || b.power - a.power)[0]
         : null;
       const gemTypeNames = (league.gemTypes || []).map((t) => typeNameMap[t] || t).join(" / ");
-      const hasFrame = eliteTier === 3 || eliteTier === 5;
+      const hasFrame = GAME_RULES_V61.ELITE_FRAME_TIERS.includes(eliteTier);
       const wrCls = activeSim.winRate >= 85 ? "tag-teal" : activeSim.winRate >= 40 ? "tag-gold" : "tag-red";
 
       if (optTestedTiersEl) {
