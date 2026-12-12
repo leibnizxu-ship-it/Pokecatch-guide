@@ -2790,9 +2790,26 @@
           ? (poolMode === "nonleg" ? EDISON_UG.nonLegend : EDISON_UG.withLegend)
           : null;
 
+      const SIM = window.POKECATCH_SIM_ENGINE || null;
+      const toUgSpec = (mon) => ({
+        id: mon.id,
+        level: mon.level || 100,
+        rank: mon.rank || 0,
+        shiny: Boolean(mon.shiny),
+        taste: mon.taste || null,
+        tastePct: mon.taste ? 0 : (tasteMult - 1),
+        tasteStat: mon.taste ? null : (mon.moves?.[0]?.[1] === "atk" ? "atk" : "spa")
+      });
+
       if (isPush && pushTeams && pushTeams.length) {
         const t1 = pushTeams[0];
         const t2 = pushTeams[1];
+        const simCheck = SIM?.simulateUndergroundSquad
+          ? SIM.simulateUndergroundSquad(theme.id, t1.ids.map((id) => ({ id, level: 100, rank: 5, shiny: true, tastePct: 0.2, tasteStat: "spa" })), 12, { fromFloor: t1.r5.from || 150 })
+          : null;
+        const simPill = simCheck?.valid
+          ? ` <span class="tag tag-teal">实机引擎直算一队 ${simCheck.avgFloor}F（最高 ${simCheck.maxFloor}F · ${simCheck.shardEq.toLocaleString()}碎）</span>`
+          : "";
         const flatCards = [];
         pushTeams.forEach((sq, sqIdx) => {
           sq.names.forEach((nm, mIdx) => {
@@ -2820,11 +2837,17 @@
             );
           });
         });
-        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（R5 终局冲层 · 36 人互不重复 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队 R5 均层 <strong>${t1.r5.floor}F</strong>（最高 ${t1.r5.max}F · 碎片 <strong>${t1.r5.shards}</strong> · ${t1.r5.sph}/时）${t2 ? ` ｜ 二队 R5 均层 <strong>${t2.r5.floor}F</strong>（碎片 <strong>${t2.r5.shards}</strong>）` : ""}。<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000</div></div>`;
+        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（R5 终局冲层 · 36 人互不重复 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队 R5 均层 <strong>${t1.r5.floor}F</strong>（最高 ${t1.r5.max}F · 碎片 <strong>${t1.r5.shards}</strong> · ${t1.r5.sph}/时）${t2 ? ` ｜ 二队 R5 均层 <strong>${t2.r5.floor}F</strong>（碎片 <strong>${t2.r5.shards}</strong>）` : ""}${simPill}<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000 / 蛋白石3000</div></div>`;
         optBestTeamEl.innerHTML = flatCards.join("");
       } else if (!isPush && r0Teams && r0Teams.length) {
         const t1 = r0Teams[0];
         const t2 = r0Teams[1];
+        const simCheck0 = SIM?.simulateUndergroundSquad
+          ? SIM.simulateUndergroundSquad(theme.id, t1.ids.map((id) => ({ id, level: 100, rank: 0, shiny: false })), 12, { fromFloor: t1.from || 150 })
+          : null;
+        const simPill0 = simCheck0?.valid
+          ? ` <span class="tag tag-teal">实机引擎直算一队 ${simCheck0.avgFloor}F（最高 ${simCheck0.maxFloor}F）</span>`
+          : "";
         const flatCards = [];
         r0Teams.forEach((sq, sqIdx) => {
           sq.names.forEach((nm, mIdx) => {
@@ -2851,11 +2874,32 @@
             );
           });
         });
-        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（裸 R0 起步 · 36 人互不重复 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队均层 <strong>${t1.floor}F</strong>（碎片 <strong>${t1.shards}</strong>）${t2 ? ` ｜ 二队均层 <strong>${t2.floor}F</strong>（碎片 <strong>${t2.shards}</strong>）` : ""}。<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000</div></div>`;
+        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（裸 R0 起步 · 36 人互不重复 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队均层 <strong>${t1.floor}F</strong>（碎片 <strong>${t1.shards}</strong>）${t2 ? ` ｜ 二队均层 <strong>${t2.floor}F</strong>（碎片 <strong>${t2.shards}</strong>）` : ""}${simPill0}<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 晶洞碎片等值：普通107 / 罕见180.2 / 稀有359.8 / 传说1000 / 蛋白石3000</div></div>`;
         optBestTeamEl.innerHTML = flatCards.join("");
       } else {
-        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG?.zh || theme.name)}</strong>（我的存档${tasteTagLabel}）：按你的实际练度（升阶 + 异色）与单宠推层实测筛选最优 3 人队。</div>`;
-        optBestTeamEl.innerHTML = top3
+        const ugOpt = SIM?.optimizeUndergroundSquad && candidates.length
+          ? SIM.optimizeUndergroundSquad(theme.id, candidates.map(toUgSpec), { fromFloor: 150, runs: 20, megaUnlocked: true })
+          : null;
+        const saveCardsList = ugOpt?.squad?.length
+          ? ugOpt.squad.map((sp) => {
+              const found = scored.find((x) => x.mon.id === sp.id) || {
+                mon: candidates.find((c) => c.id === sp.id) || { id: sp.id, name: getMonName(sp.id), level: sp.level, rank: sp.rank, shiny: sp.shiny, types: [] },
+                sim: soloMap.get(sp.id),
+                estFloor: ugOpt.sim?.avgFloor || 0,
+                lossPct: "—",
+                avgHit: "—",
+                hp: "—",
+                enduranceIndex: "—"
+              };
+              return found;
+            })
+          : top3;
+        const ugSim = ugOpt?.sim;
+        const simStatsHtml = ugSim?.valid
+          ? ` · 实机引擎 20 局推层均 <strong>${ugSim.avgFloor}F</strong>（最高 ${ugSim.maxFloor}F）· 期望碎片 <strong>${ugSim.shardEq.toLocaleString()}</strong>（${ugSim.sph.toLocaleString()}/时 · ${ugSim.durationMin}m）`
+          : "";
+        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG?.zh || theme.name)}</strong>（我的存档${tasteTagLabel}）：按你的实际练度（等级 + 升阶 + 异色 + 口味）实机推层求解最优 3 人队${simStatsHtml}。</div>`;
+        optBestTeamEl.innerHTML = saveCardsList
           .map((item, i) =>
             renderRichPokeCard({
               id: item.mon.id,
@@ -2865,12 +2909,12 @@
               shiny: item.mon.shiny,
               flavorOverride: item.sim?.flavor ? `${item.sim.flavor}（主攻 +20%）` : "",
               reason: item.sim
-                ? `实测单刷 R0 ${item.sim.r0}F → R5 ${item.sim.r5}F · 当前练度预估 ${item.estFloor}F`
-                : Number(item.lossPct) <= 6
-                ? `抗性极佳 · 单层仅掉血 ${item.lossPct}%`
+                ? `实测单刷 R0 ${item.sim.r0}F → R5 ${item.sim.r5}F · 全队实机均 ${ugSim?.avgFloor || item.estFloor}F`
+                : ugSim?.valid
+                ? `实机模拟全队均 ${ugSim.avgFloor}F · 预计 ${ugSim.shardEq.toLocaleString()} 碎片`
                 : `高血高伤续航 · 均伤 ${item.avgHit}`,
-              metaLeft: item.sim ? `实测预估 <strong>${item.estFloor}F</strong>` : `HP ${item.hp} · 均伤 <strong>${item.avgHit}</strong>`,
-              metaRight: `续航指数 ${item.enduranceIndex}`
+              metaLeft: ugSim?.valid ? `全队均 <strong>${ugSim.avgFloor}F</strong> · ${ugSim.shardEq.toLocaleString()}碎` : (item.sim ? `实测预估 <strong>${item.estFloor}F</strong>` : `HP ${item.hp}`),
+              metaRight: ugSim?.valid ? `${ugSim.sph.toLocaleString()}/时 · ${ugSim.durationMin}m` : `续航指数 ${item.enduranceIndex}`
             })
           )
           .join("");
