@@ -94,3 +94,30 @@ test("ordinary encounter rates never substitute for special catches", () => {
   assert.equal(guide.acquisition(656, String).weather,"雨天");
   assert.equal(guide.acquisition(651,String).from,650);
 });
+
+test("all Mega and Primal candidates have form-specific stats, attacks and names", () => {
+  const roster = guide.megaRoster();
+  assert.deepEqual(roster.map(m => m.id), model.mega);
+  assert.equal(roster.filter(m => m.tier === "传说").length, 8);
+  for (const mon of roster) {
+    assert.equal(mon.base.length, 6);
+    assert.ok(mon.base.every(v => v > 0));
+    assert.ok(mon.moves.length > 0);
+    for (const [type,stat,power,name,key] of mon.moves) {
+      assert.ok(type && ["atk","spa"].includes(stat) && power > 0);
+      assert.notEqual(name,key);
+      assert.ok(!model.blocked.includes(key));
+    }
+  }
+});
+
+test("Charizard, Mega X and Mega Y use distinct battle stats and typings", () => {
+  const stats = [6,70061,70062].map(id => engine.computeStats({id,level:100}));
+  assert.deepEqual(stats.map(m => m.atk),[173,265,213]);
+  assert.deepEqual(stats.map(m => m.spa),[223,265,323]);
+  assert.deepEqual(engine.monInfo(70061).t,["fire","dragon"]);
+  assert.deepEqual(engine.monInfo(70062).t,["fire","flying"]);
+  const save = guide.collection({mons:[6,70061,70062].map(id=>({id,uid:String(id),rank:2,level:95}))},regions);
+  assert.equal(save.ownedById.size,3);
+  assert.equal(engine.computeStats(save.ownedById.get(70062).best).spa,406);
+});

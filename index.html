@@ -11,7 +11,7 @@
       content="Poke'Catch v0.6.231 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、历史榜单 · v0.6.1 18 系宝石升阶、全图鉴补全与 18 属性伤害模拟器。"
     />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23d94834' stroke='%23161e2e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="styles.css?v=20261212c" />
+    <link rel="stylesheet" href="styles.css?v=20261212d" />
   </head>
   <body>
     <header class="site-header">
@@ -245,7 +245,8 @@
                   <option value="5">精英 V (×2.01 · 限1传说 · 终极边框 · 后续异色挑战)</option>
                 </select>
                 <select id="opt-pool" class="select-input" aria-label="候选池范围">
-                  <option value="all">理论候选阵容</option>
+                  <option value="live">实时配队（含 50 种 Mega）</option>
+                  <option value="all">理论阵容（含历史参考）</option>
                   <option value="nonleg">排除传说（平民/精英限制）</option>
                   <option value="save">仅从我的存档仓库求解</option>
                 </select>
@@ -543,7 +544,8 @@
             <div class="toolbar">
               <div class="filter-row">
                 <select id="dc-preset-atk" class="select-input" aria-label="快速选择攻方宝可梦"></select>
-                <select id="dc-preset-def" class="select-input" aria-label="快速选择守方神兽"></select>
+                <select id="dc-preset-def" class="select-input" aria-label="快速选择守方神兽或 Mega"></select>
+                <select id="dc-move" class="select-input" aria-label="选择攻击招式" hidden></select>
               </div>
             </div>
 
@@ -613,6 +615,7 @@
                   </div>
                 </div>
                 <div id="dc-output" class="dmg-output"></div>
+                <div id="dc-form-stats" hidden style="min-width:0;max-width:100%"></div>
               </div>
             </div>
 
@@ -656,6 +659,7 @@
                 <select id="stats-tier-filter" class="select-input" aria-label="按梯队筛选">
                   <option value="all">全部梯队</option>
                   <option value="传说">传说</option>
+                  <option value="mega">全部 Mega / 原始回归 (50)</option>
                   <option value="准神">准神 (600)</option>
                   <option value="平民核心">平民核心</option>
                 </select>
@@ -767,16 +771,16 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261212c"></script>
-    <script src="dex-data.js?v=20261212c"></script>
-    <script src="secrets-data.js?v=20261212c"></script>
-    <script src="edison-data.js?v=20261212c"></script>
-    <script src="edison-extra-data.js?v=20261212c"></script>
-    <script src="kalos-data.js?v=20261212c"></script>
-    <script src="model-data.js?v=20261212c"></script>
-    <script src="sim-engine.js?v=20261212c"></script>
-    <script src="guide-models.js?v=20261212c"></script>
-    <script src="raid-model.js?v=20261212c"></script>
-    <script src="app.js?v=20261212c"></script>
+    <script src="data.js?v=20261212d"></script>
+    <script src="dex-data.js?v=20261212d"></script>
+    <script src="secrets-data.js?v=20261212d"></script>
+    <script src="edison-data.js?v=20261212d"></script>
+    <script src="edison-extra-data.js?v=20261212d"></script>
+    <script src="kalos-data.js?v=20261212d"></script>
+    <script src="model-data.js?v=20261212d"></script>
+    <script src="sim-engine.js?v=20261212d"></script>
+    <script src="guide-models.js?v=20261212d"></script>
+    <script src="raid-model.js?v=20261212d"></script>
+    <script src="app.js?v=20261212d"></script>
   </body>
 </html>

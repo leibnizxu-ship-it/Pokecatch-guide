@@ -204,6 +204,18 @@
     input.addEventListener('input',render);
     change();
   }
-  root.GuideModels = {unpack, tierName, budget, capture, collection, damage, acquisition, forecast, modeNote, candyFloor, candyStats};
+  function megaRoster() {
+    const engine = root.POKECATCH_SIM_ENGINE;
+    return M.mega.map(id => {
+      const { b, t, l } = engine.monInfo(id);
+      const moves = engine.buildMovePool(id, 100).dmg.map(m =>
+        [m.t, m.c === 'p' ? 'atk' : 'spa', m.bp, M.moveNames[m.key] || m.key, m.key]);
+      const score = ([type, stat, power]) => power * b[stat === 'atk' ? 1 : 3] * (t.includes(type) ? 1.5 : 1);
+      moves.sort((a,b) => score(b) - score(a));
+      return { id, tier:l ? '传说' : 'Mega', types:t, base:b, moves };
+    });
+  }
+
+  root.GuideModels = {megaRoster, unpack, tierName, budget, capture, collection, damage, acquisition, forecast, modeNote, candyFloor, candyStats};
   if (typeof document !== 'undefined') mount();
 })(typeof window !== 'undefined' ? window : globalThis);

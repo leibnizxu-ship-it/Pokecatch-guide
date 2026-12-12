@@ -100,9 +100,14 @@ rows = dex.split('{id:')[1:]
 stats = {i:get_stats(row) for i,row in enumerate(rows,1)}
 capture = {i:int(re.search(r'captureRate:(\d+)', row)[1]) for i,row in enumerate(rows,1)}
 mega = {}
+data["megaStats"] = {}
 for row in s.split('KALOS={megas:[')[1].split('],forms:')[0].split('{base:')[1:]:
     key_id = re.search(r'id:(\d+),tag:',row)
     if key_id and int(key_id[1]) in data['mega']:
+        data["megaStats"][key_id[1]] = {
+            "b": list(numeric_object(row.split('stats:',1)[1].split('}',1)[0]+'}').values()),
+            "t": json.loads(row.split('types:',1)[1].split(']',1)[0]+']')
+        }
         mega[int(key_id[1])] = int(row.split(',')[0]), get_stats(row)
 if len(mega)!=50:
     raise ValueError('Check Mega stats')
@@ -167,6 +172,8 @@ lang = read('zh.js', site+f'bundle/lang-zh-Hans.{langkey}.js')
 if not hashlib.sha256(lang).hexdigest().startswith(langkey):
     raise ValueError('Language digest mismatch')
 names = dict(re.findall(r'"([^"]{1,90})":"([^"]{1,100})"',lang.decode()))
+moves = lang.decode().split('},moves:{',1)[1].split('}',1)[0]
+data['moveNames'] = dict(re.findall(r'"?([a-z0-9-]+)"?:"([^"]+)"', moves))
 data['routes'] = {}
 for i,(_,place,condition) in best.items():
     if i not in stats or i in data['legend']:
