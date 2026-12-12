@@ -10,12 +10,12 @@ window.POKECATCH_KALOS_DATA = {
   },
   "megaRules": [
     {
-      "title": "0 阶可随时「取回超级石」（v0.6.1 新增）& 唯一持有",
-      "desc": "使用 Mega 石可将基础宝可梦转化为对应的 Mega 形态，完整保留等级、闪光状态与口味，同种 Mega 全存档限持 1 只。v0.6.1 起 0 阶 Mega 可随时在详情卡点击「取回超级石」无损退回基础形态；一旦升阶（Rank > 0）则锁定超级石（放生仍可自动退回背包）。"
+      "title": "升阶后也能 Mega 进化",
+      "desc": "普通 Mega 保留原个体的等级与阶数。取回超级石会恢复原形态，同样保留阶数。"
     },
     {
-      "title": "核心避坑：已升阶（Rank > 0）的宝可梦不能 Mega！",
-      "desc": "源码校验：(+mon.rank || 0) > 0 直接禁止 Mega 进化！千万不要把准备 Mega 的宝可梦先拿去地下洞窟升阶，必须用 0 阶个体完成 Mega 进化后再培养。"
+      "title": "至尊宝石只供 8 只至尊个体使用",
+      "desc": "普通 Mega 按自身稀有度使用宝石。至尊宝石只从晶洞获得，暂不能用传说宝石合成。"
     },
     {
       "title": "普通石 / 闪光石严格分离",
@@ -1728,7 +1728,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "gyaradosite",
       "cat": "weather_boss",
       "catLabel": "天气Mega遭遇",
-      "obtain": "通关卡洛斯联盟后，在城都「愤怒之湖」的 愤怒之湖 趁【雷暴】刷图，7.5% 概率遭遇 Mega 首领，击败后 5% 掉落 Mega 石（10% 闪光石）",
+      "obtain": "通关卡洛斯联盟后，在城都「愤怒之湖」的 愤怒之湖 趁【雷暴】刷图，7.5% 概率遭遇 Mega 首领，击败后 3% 掉落 Mega 石（10% 闪光石）",
       "topMoves": [
         "水流尾(90)",
         "攀瀑(80)"
@@ -2397,7 +2397,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "abomasite",
       "cat": "weather_boss",
       "catLabel": "天气Mega遭遇",
-      "obtain": "通关卡洛斯联盟后，在神奥「切锋道馆（冰河徽章）」的 216号道路/217号道路 趁【暴风雪】刷图，7.5% 概率遭遇 Mega 首领，击败后 5% 掉落 Mega 石（10% 闪光石）",
+      "obtain": "通关卡洛斯联盟后，在神奥「切锋道馆（冰河徽章）」的 216号道路/217号道路 趁【暴风雪】刷图，7.5% 概率遭遇 Mega 首领，击败后 3% 掉落 Mega 石（10% 闪光石）",
       "topMoves": [
         "飞叶风暴(130)",
         "木槌(120)"
@@ -2429,7 +2429,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "slowbronite",
       "cat": "weather_boss",
       "catLabel": "天气Mega遭遇",
-      "obtain": "通关卡洛斯联盟后，在关都「浅红道馆（粉红徽章）」的 12-13号道路 趁【雨天】刷图，7.5% 概率遭遇 Mega 首领，击败后 5% 掉落 Mega 石（10% 闪光石）",
+      "obtain": "通关卡洛斯联盟后，在关都「浅红道馆（粉红徽章）」的 12-13号道路 趁【雨天】刷图，7.5% 概率遭遇 Mega 首领，击败后 3% 掉落 Mega 石（10% 闪光石）",
       "topMoves": [
         "预知未来(120)",
         "水炮(110)"
@@ -2492,7 +2492,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "altarianite",
       "cat": "weather_boss",
       "catLabel": "天气Mega遭遇",
-      "obtain": "通关卡洛斯联盟后，在丰缘「烟囱山」的 114号道路 趁【狂风】刷图，7.5% 概率遭遇 Mega 首领，击败后 5% 掉落 Mega 石（10% 闪光石）",
+      "obtain": "通关卡洛斯联盟后，在丰缘「烟囱山」的 114号道路 趁【狂风】刷图，7.5% 概率遭遇 Mega 首领，击败后 3% 掉落 Mega 石（10% 闪光石）",
       "topMoves": [
         "流星群(130)",
         "逆鳞(120)"
@@ -2523,7 +2523,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "glalitite",
       "cat": "weather_boss",
       "catLabel": "天气Mega遭遇",
-      "obtain": "通关卡洛斯联盟后，在丰缘「送神山」的 送神山山顶 趁【下雪】刷图，7.5% 概率遭遇 Mega 首领，击败后 5% 掉落 Mega 石（10% 闪光石）",
+      "obtain": "通关卡洛斯联盟后，在丰缘「送神山」的 送神山山顶 趁【下雪】刷图，7.5% 概率遭遇 Mega 首领，击败后 3% 掉落 Mega 石（10% 闪光石）",
       "topMoves": [
         "暴风雪(110)",
         "冰冻光束(90)"
@@ -2587,7 +2587,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "pidgeotite",
       "cat": "weather_boss",
       "catLabel": "天气Mega遭遇",
-      "obtain": "通关卡洛斯联盟后，在关都「深灰道馆（灰色徽章）」的 1号道路/2号道路 趁【狂风】刷图，7.5% 概率遭遇 Mega 首领，击败后 5% 掉落 Mega 石（10% 闪光石）",
+      "obtain": "通关卡洛斯联盟后，在关都「深灰道馆（灰色徽章）」的 1号道路/2号道路 趁【狂风】刷图，7.5% 概率遭遇 Mega 首领，击败后 3% 掉落 Mega 石（10% 闪光石）",
       "topMoves": [
         "暴风(110)",
         "飞翔(90)"
@@ -2618,7 +2618,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "manectite",
       "cat": "weather_boss",
       "catLabel": "天气Mega遭遇",
-      "obtain": "通关卡洛斯联盟后，在丰缘「紫堇道馆（电力徽章）」的 110号道路 趁【雷暴】刷图，7.5% 概率遭遇 Mega 首领，击败后 5% 掉落 Mega 石（10% 闪光石）",
+      "obtain": "通关卡洛斯联盟后，在丰缘「紫堇道馆（电力徽章）」的 110号道路 趁【雷暴】刷图，7.5% 概率遭遇 Mega 首领，击败后 3% 掉落 Mega 石（10% 闪光石）",
       "topMoves": [
         "打雷(110)",
         "放电(80)"
@@ -2649,7 +2649,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "absolite",
       "cat": "weather_boss",
       "catLabel": "天气Mega遭遇",
-      "obtain": "通关卡洛斯联盟后，在丰缘「茵郁道馆（白羽徽章）」的 120号道路 趁【雷暴】刷图，7.5% 概率遭遇 Mega 首领，击败后 5% 掉落 Mega 石（10% 闪光石）",
+      "obtain": "通关卡洛斯联盟后，在丰缘「茵郁道馆（白羽徽章）」的 120号道路 趁【雷暴】刷图，7.5% 概率遭遇 Mega 首领，击败后 3% 掉落 Mega 石（10% 闪光石）",
       "topMoves": [
         "欺诈(95)",
         "地狱突刺(80)"
@@ -2681,7 +2681,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "sharpedonite",
       "cat": "weather_boss",
       "catLabel": "天气Mega遭遇",
-      "obtain": "通关卡洛斯联盟后，在丰缘「绿岭道馆（心灵徽章）」的 124号道路 趁【雨天】刷图，7.5% 概率遭遇 Mega 首领，击败后 5% 掉落 Mega 石（10% 闪光石）",
+      "obtain": "通关卡洛斯联盟后，在丰缘「绿岭道馆（心灵徽章）」的 124号道路 趁【雨天】刷图，7.5% 概率遭遇 Mega 首领，击败后 3% 掉落 Mega 石（10% 闪光石）",
       "topMoves": [
         "水炮(110)",
         "火箭头锤(130)"
@@ -2776,7 +2776,7 @@ window.POKECATCH_KALOS_DATA = {
       "stoneName": "audinite",
       "cat": "daycare",
       "catLabel": "培育屋",
-      "obtain": "通关卡洛斯联盟后，将「差不多娃娃」放入培育屋并累计孵化 100 颗蛋即可获得（普通/闪光分别计数）",
+      "obtain": "通关卡洛斯联盟后，将「差不多娃娃」放入培育屋并累计照看 25 次孵化即可获得（普通/闪光分别计数）",
       "topMoves": [
         "珍藏(140)",
         "月亮之力(95)"

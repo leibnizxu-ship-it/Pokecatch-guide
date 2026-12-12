@@ -8,10 +8,10 @@
     <title>Poke'Catch 攻略工作台 | 公式配队 · 宝石升阶 · 存档体检 · 配图图鉴</title>
     <meta
       name="description"
-      content="Poke'Catch v0.6.1 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、v0.6.1 稀有度重算 18 系宝石升阶、全图鉴补全与 18 属性伤害模拟器。"
+      content="Poke'Catch v0.6.231 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、历史榜单 · v0.6.1 18 系宝石升阶、全图鉴补全与 18 属性伤害模拟器。"
     />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23d94834' stroke='%23161e2e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="styles.css?v=20261209e" />
+    <link rel="stylesheet" href="styles.css?v=20261212c" />
   </head>
   <body>
     <header class="site-header">
@@ -27,7 +27,7 @@
               id="global-search-input"
               class="global-search-input"
               type="search"
-              placeholder="全局速查宝可梦 / 神兽 / 洞窟（如：请假王、班基拉斯、亚克诺姆）"
+              placeholder="搜名称或编号，查属性、捕获率和升阶用石"
               aria-label="全局搜索宝可梦或神兽"
               autocomplete="off"
             />
@@ -59,24 +59,41 @@
              ========================================================= -->
         <section id="view-overview" class="workspace-view" data-view="overview">
           <div class="view-header">
-            <p class="view-kicker">Poke'Catch v0.6.1 · 模块化实战工作台</p>
-            <h1>同步本地存档，按场景直达最优配队与养成</h1>
+            <p class="view-kicker">Poke'Catch v0.6.231 · 公开客户端 2df7d0f5fb</p>
+            <h1>查挑战规则，按存档规划配队和养成</h1>
             <div class="ed-pills">
-              <span class="ed-pill is-accent"><strong>v0.6.1</strong> 实机数据同步</span>
-              <span class="ed-pill">卡洛斯 · 50 Mega · 蛋白石 · 朋友狩猎</span>
+              <span class="ed-pill is-accent"><strong>v0.6.231</strong> 规则核对 · 12 月 12 日</span>
+              <span class="ed-pill">卡洛斯 · 50 Mega · 至尊宝石 · 朋友狩猎</span>
               <span class="ed-pill is-teal">纯本地解析 <code>gachamon-save-v1</code> · 零上传</span>
             </div>
           </div>
 
+          <section class="panel forecast" id="forecast" aria-label="实机规则速算">
+            <div>
+              <div class="view-kicker">实机规则速算</div>
+              <div class="forecast-fields">
+                <select class="select-input" aria-label="速算模式">
+                  <option value="raid">异色团本</option>
+                  <option value="tower">对战塔</option>
+                  <option value="candy">糖果塔</option>
+                  <option value="world">世界首领破盾</option>
+                  <option value="mega">天气 Mega 石</option>
+                  <option value="egg">培育屋</option>
+                </select>
+                <div><label for="forecast-n"></label><input class="select-input" type="number" id="forecast-n" min="1" required></div>
+              </div>
+            </div>
+            <div><output for="forecast-n"></output><p></p></div>
+          </section>
           <div class="quick-cards">
             <button type="button" class="quick-card" data-ws-jump="optimizer">
               <div class="quick-card-head">
-                <span class="quick-card-title">公式求解最优阵容</span>
+                <span class="quick-card-title">配队与战斗模拟</span>
                 <span class="tag tag-cobalt">6 大场景</span>
               </div>
               <ul class="ed-bullets">
-                <li><strong>67 神兽/Mega 团本</strong>：普通 + 精英 I–V</li>
-                <li><strong>6 联盟精英 · 6 地下洞窟</strong>：含蛋白石</li>
+                <li><strong>神兽挑战与 Mega 团本</strong>：普通 + 精英 I–V</li>
+                <li><strong>6 联盟精英 · 6 地下洞窟</strong>：含至尊宝石</li>
                 <li><strong>糖果塔 · 世界/方块首领</strong>：支持存档求解</li>
               </ul>
             </button>
@@ -84,10 +101,10 @@
             <button type="button" class="quick-card" data-ws-jump="gems">
               <div class="quick-card-head">
                 <span class="quick-card-title">养成与 18 系宝石升阶</span>
-                <span class="tag tag-teal">v0.6.1 重算</span>
+                <span class="tag tag-teal">历史榜单</span>
               </div>
               <ul class="ed-bullets">
-                <li><strong>稀有度重算</strong>：122 终态降为罕见（成本减半）</li>
+                <li><strong>稀有度调整</strong>：普通 Mega 按自身稀有度升阶</li>
                 <li><strong>18 系三池榜</strong>：传说 / 稀有 / 罕见分池对比</li>
                 <li><strong>二维 Top 5</strong>：闪光 · 口味 · 宝石综合排序</li>
               </ul>
@@ -101,7 +118,7 @@
               <ul class="ed-bullets">
                 <li><strong>6 地区主线与联盟</strong>：含卡洛斯 5 战 Mega</li>
                 <li><strong>从零 11 波神兽</strong>：4 只裸 R0 滚雪球全收服</li>
-                <li><strong>50 Mega &amp; 全解密</strong>：石碑密文 / 8 周团本表</li>
+                <li><strong>50 Mega &amp; 全解密</strong>：石碑密文 / 传说团本</li>
               </ul>
             </button>
 
@@ -132,11 +149,11 @@
             <button type="button" class="quick-card" data-ws-jump="systems">
               <div class="quick-card-head">
                 <span class="quick-card-title">全系统机制百科</span>
-                <span class="tag tag-red">v0.6.1 新规</span>
+                <span class="tag tag-red">机制速查</span>
               </div>
               <ul class="ed-bullets">
-                <li><strong>Mega 进化</strong>：超级石 0 阶可取回 · 8 周团本</li>
-                <li><strong>地下蛋白石</strong>：R1–R5 需 15 颗 · 5,000 碎片</li>
+                <li><strong>Mega 进化</strong>：保留阶数 · 周二传说团本</li>
+                <li><strong>地下至尊宝石</strong>：供 8 只至尊 Mega 升阶</li>
                 <li><strong>朋友狩猎 / 游乐厅</strong>：18 天轮换 · 2,000 保底</li>
               </ul>
             </button>
@@ -199,9 +216,9 @@
         <section id="view-optimizer" class="workspace-view" data-view="optimizer" hidden>
           <div class="view-header">
             <p class="view-kicker">Formula Team Optimizer</p>
-            <h2>公式求解最优阵容（神兽 · 洞窟 · 糖果 · 首领 · 联盟）</h2>
+            <h2>配队与战斗模拟（神兽 · 洞窟 · 糖果 · 首领 · 联盟）</h2>
             <div class="ed-pills">
-              <span class="ed-pill is-accent">实机引擎直算</span>
+              <span class="ed-pill is-accent">本地模拟 · 旧版阵容供参考</span>
               <span class="ed-pill">精英 I–V / 联盟限 <strong>1 传说 · 1 Mega</strong></span>
               <span class="ed-pill is-teal">同步存档可切换「仅从我的仓库求解」</span>
             </div>
@@ -225,10 +242,10 @@
                   <option value="2">精英 II (×1.32 · 限1传说 · 宝石奖励)</option>
                   <option value="3">精英 III (×1.52 · 限1传说 · 宝石奖励 · 团本边框)</option>
                   <option value="4">精英 IV (×1.75 · 限1传说 · 宝石奖励)</option>
-                  <option value="5">精英 V (×2.01 · 限1传说 · 终极边框 · 1%闪光)</option>
+                  <option value="5">精英 V (×2.01 · 限1传说 · 终极边框 · 后续异色挑战)</option>
                 </select>
                 <select id="opt-pool" class="select-input" aria-label="候选池范围">
-                  <option value="all">全图鉴理论最优</option>
+                  <option value="all">理论候选阵容</option>
                   <option value="nonleg">排除传说（平民/精英限制）</option>
                   <option value="save">仅从我的存档仓库求解</option>
                 </select>
@@ -246,12 +263,24 @@
               </div>
             </div>
 
+            <p id="mode-note" class="region-summary"></p>
+            <div id="candy-plan" hidden>
+              <div class="forecast-fields">
+                <label>巴黎日期 <input class="select-input" type="date" id="candy-day"></label>
+                <label>最高通关地区 <select class="select-input" id="candy-cap">
+                  <option value="386">丰缘</option><option value="493">神奥</option>
+                  <option value="649">合众</option><option value="721" selected>卡洛斯</option>
+                </select></label>
+                <label>目标营地 <input class="select-input" id="candy-camp" type="number" value="50" min="5" max="1000" step="5"></label>
+              </div>
+              <div id="candy-enemies" class="region-summary"></div>
+            </div>
             <div id="opt-summary"></div>
             <div id="opt-tested-tiers"></div>
             <div id="opt-best-team" class="opt-squad-grid"></div>
 
             <details id="opt-details-drawer" class="collapsible" style="margin-top: 14px;">
-              <summary>展开本队精算站场 / 承伤 / 输出明细与替补对比（存档模式默认展开）</summary>
+              <summary>展开本队估算站场 / 承伤 / 输出明细与替补对比（存档模式默认展开）</summary>
               <div style="margin-top: 10px;">
                 <div class="table-wrap">
                   <table class="data-table">
@@ -274,9 +303,9 @@
             <p class="view-kicker">Growth Priority &amp; Gem Upgrades</p>
             <h2>养成优先级与 18 系宝石升阶总表</h2>
             <div class="ed-pills">
-              <span class="ed-pill is-accent"><strong>v0.6.1 稀有度重算</strong>：普通 100 · 罕见 170 · 稀有 340 · 传说 1,000 · 蛋白石 5,000</span>
+              <span class="ed-pill is-accent"><strong>宝石单价</strong>：普通 100 · 罕见 170 · 稀有 340 · 传说 1,000 · 至尊宝石从晶洞获得</span>
               <span class="ed-pill">每阶 <strong>×1.15</strong> · R5 <strong>×2.01</strong>（15 颗）</span>
-              <span class="ed-pill is-teal">升阶后不可再进化</span>
+              <span class="ed-pill is-teal">升阶锁定常规进化 · 仍可 Mega</span>
             </div>
           </div>
 
@@ -289,6 +318,17 @@
           <div id="gems-sub-rankup" class="gems-subpanel" data-gems-panel="rankup">
             <div class="panel">
               <div id="save-gem-inventory" class="save-note" hidden style="margin-bottom: 14px;"></div>
+              <section class="forecast gem-budget" aria-label="升阶预算">
+                <div>
+                  <div class="view-kicker">升阶预算 · 可合并双属性库存</div>
+                  <div class="forecast-fields">
+                    <select id="budget-id" class="select-input" aria-label="选择升阶对象"></select>
+                    <label>当前阶<select class="select-input" id="budget-from"></select></label>
+                    <label>目标阶<select class="select-input" id="budget-to"></select></label>
+                  </div>
+                </div>
+                <div><output id="budget-result"></output><p id="budget-detail"></p></div>
+              </section>
               <div id="gem-rarity-changes-v61" style="margin-bottom: 14px;"></div>
               <div id="gem-rankup-tabs" class="tabs" role="tablist" aria-label="宝石升阶分类"></div>
               <div id="gem-rankup-content"></div>
@@ -395,6 +435,10 @@
           <!-- Sub-panel: All Systems Encyclopedia -->
           <div id="sub-systems" class="guide-subview" hidden>
             <div class="panel">
+              <details class="collapsible" style="margin-bottom:16px">
+                <summary>查看公开客户端规则与数据来源</summary>
+                <div id="model-reference" class="sys-cards"></div>
+              </details>
               <div id="sys-tabs" class="tabs" role="tablist" aria-label="系统玩法分类"></div>
               <div id="sys-detail"></div>
             </div>
@@ -558,10 +602,11 @@
                       <option value="1">×1 一般</option>
                       <option value="0.5">×0.5 减半</option>
                       <option value="0.25">×0.25 双抗</option>
+                      <option value="0">×0 免疫</option>
                     </select>
                   </div>
                   <div class="dmg-checks">
-                    <label><input id="dc-shiny" type="checkbox" /> 闪光 (×1.1)</label>
+                    <label><input id="dc-shiny" type="checkbox" /> 闪光</label><label>图鉴加成<select id="dc-bonus" aria-label="闪光图鉴加成"><option value="0">+0%</option><option value="2">+2%</option><option value="4">+4%</option><option value="6">+6%</option><option value="8">+8%</option><option value="10" selected>+10%</option><option value="12">+12%</option><option value="14">+14%</option><option value="16">+16%</option><option value="18">+18%</option><option value="20">+20%</option></select></label>
                     <label><input id="dc-stab" type="checkbox" checked /> 本系 STAB (×1.5)</label>
                     <label><input id="dc-night" type="checkbox" /> 夜晚幽灵/恶 (×1.1)</label>
                     <label><input id="dc-leg-zone" type="checkbox" checked /> 神兽区/精英 (无 +10% HP)</label>
@@ -579,24 +624,24 @@
                   <ul>
                     <li>五维：<code>⌊2 × 种族值 × L / 100⌋ + 5</code>（无 IV/EV）。</li>
                     <li>HP：<code>⌊(⌊2×HP×L/100⌋+L+10) × (1+1.5L/100) × 1.1⌋</code>（神兽区/精英去 ×1.1）。</li>
-                    <li>养成叠乘：闪光 <code>×1.1</code> × 升阶 <code>×1.15^Rank</code> × 口味。</li>
+                    <li>养成叠乘：本人闪光按所属地区异色图鉴进度 <code>+0% 至 +20%</code> × 升阶 <code>×1.15^Rank</code> × 口味。</li>
                   </ul>
                 </article>
                 <article class="mech-card">
                   <h3>伤害乘区</h3>
                   <ul>
-                    <li>主体：<code>(⌊2L/5+2⌋ × 威力 × 攻/防 / 50 + 2)</code> × STAB(<code>1.5</code>) × 克制 × 等级差 × 浮动(<code>0.82–1.00</code>)。</li>
-                    <li>等级压制：约 <code>1 + 0.10 × (L攻 − L守)</code>。</li>
-                    <li>无暴击；v0.5.141 起吸取类招式不再回血；连失误保底必中。</li>
+                    <li>主体：<code>(2L/5+2 × 威力 × 攻/防 / 50 + 2)</code> × STAB(<code>1.5</code>) × 克制 × 等级差 × 浮动(<code>0.85–1.00</code>)。</li>
+                    <li>等级压制：<code>1.06 ^ (L攻 − L守)</code>。</li>
+                    <li>单次暴击率 1/24，伤害 ×1.5。计算器按单次命中、无天气与异常、守方零阶计算。</li>
                   </ul>
                 </article>
                 <article class="mech-card">
                   <h3>神兽 6v1 承伤、控场与双向异常</h3>
                   <ul>
-                    <li><strong>6v1 承伤三档 + 30 回合上限</strong>：反击 <code>≈×0.05</code>、普攻 <code>≈×0.38</code>（1/6 单体分摊）、全力 AOE <code>≈×0.70</code>（每 3 回合）；神兽 HP 约 <code>满级HP × 28.6 × 1.15^精英阶</code>，精英 I–V 强制<strong>限 1 传说</strong>。</li>
+                    <li>普通神兽按全队等级、升阶和闪光状态调整血量及输出。精英战不套用这项修正，超过目标阶的每阶只计 0.1 阶。</li>
                     <li><strong>招式命中与连失误保底</strong>：高威力招式按真实命中（80%–100%）计算，连失误保底必中稳态命中率为 <code>1 / (2 − p)</code>（如 80% 招式稳态 83.3%）。</li>
                     <li><strong>控场白嫖轮次 &amp; 精英递增抗性</strong>：睡眠/冰冻跳过 1–2 轮（无反击/AOE，且分别降防/特防 -25%）、混乱 33% 跳轮、麻痹 25% 跳轮且速度 ÷4；精英阶越高，Boss 异常命中上限越低且递增抗性。</li>
-                    <li><strong>Boss 对玩家反向异常与属性免疫</strong>：火招灼烧（玩家物攻 -25% + 每回 5%HP，<strong>火系免疫</strong>）、电招麻痹（25% 丢回合，<strong>电/地免疫</strong>）、冰招冰冻（<strong>冰系免疫</strong>）、毒招中毒（特攻 -25%，<strong>毒/钢免疫</strong>）。</li>
+                    <li><strong>Boss 对玩家反向异常与属性免疫</strong>：火招灼烧（玩家物攻 -25% + 每回 5%HP，<strong>火系免疫</strong>）、电招麻痹（25% 丢回合，招式仍受属性免疫影响）、冰招冰冻（<strong>冰系免疫</strong>）、毒招中毒（特攻 -25%，<strong>毒/钢免疫</strong>）。</li>
                   </ul>
                 </article>
               </div>
@@ -678,6 +723,7 @@
                 <option value="hoenn">丰缘 (#252–386)</option>
                 <option value="sinnoh">神奥 (#387–493)</option>
                 <option value="unova">合众 (#494–649)</option>
+                <option value="kalos">卡洛斯 (#650–721)</option>
               </select>
             </div>
             <div id="dex-planner-body"></div>
@@ -693,7 +739,7 @@
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <span>Pokecatch-guide · Poke'Catch v0.6.1 模块化攻略工作台</span>
+        <span>Pokecatch-guide · Poke'Catch v0.6.231 模块化攻略工作台</span>
         <span>纯本地静态网页 · 所有存档解析均在浏览器内完成</span>
       </div>
     </footer>
@@ -721,13 +767,16 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261209h"></script>
-    <script src="dex-data.js?v=20261207g"></script>
-    <script src="secrets-data.js?v=20261207i"></script>
-    <script src="edison-data.js?v=20261209h"></script>
-    <script src="edison-extra-data.js?v=20261209g"></script>
-    <script src="kalos-data.js?v=20261209b"></script>
-    <script src="sim-engine.js?v=20261212a"></script>
-    <script src="app.js?v=20261212a"></script>
+    <script src="data.js?v=20261212c"></script>
+    <script src="dex-data.js?v=20261212c"></script>
+    <script src="secrets-data.js?v=20261212c"></script>
+    <script src="edison-data.js?v=20261212c"></script>
+    <script src="edison-extra-data.js?v=20261212c"></script>
+    <script src="kalos-data.js?v=20261212c"></script>
+    <script src="model-data.js?v=20261212c"></script>
+    <script src="sim-engine.js?v=20261212c"></script>
+    <script src="guide-models.js?v=20261212c"></script>
+    <script src="raid-model.js?v=20261212c"></script>
+    <script src="app.js?v=20261212c"></script>
   </body>
 </html>

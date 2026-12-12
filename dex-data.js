@@ -1,4 +1,4 @@
-// Complete Pokédex Completion Metadata (Gen 1-5: #1-#649) for Poke'Catch v0.5.21
+// Complete Pokédex Completion Metadata (Gen 1-6: #1-#721) for Poke'Catch v0.5.21
 // Covers: Chinese names, evolution/breeding chains, wild spawn maps, weather & time-of-day recommendations, quests/fossils/legendaries
 window.POKECATCH_DEX_DATA = {
   regions: [
@@ -6,7 +6,8 @@ window.POKECATCH_DEX_DATA = {
     { id: "johto", name: "城都地区", start: 152, end: 251 },
     { id: "hoenn", name: "丰缘地区", start: 252, end: 386 },
     { id: "sinnoh", name: "神奥地区", start: 387, end: 493 },
-    { id: "unova", name: "合众地区", start: 494, end: 649 }
+    { id: "unova", name: "合众地区", start: 494, end: 649 },
+    { id: "kalos", name: "卡洛斯地区", start: 650, end: 721 }
   ],
 
   // Special & detailed acquisition rules by Dex ID (used to give exact map, weather, time, or evo/breed instructions)

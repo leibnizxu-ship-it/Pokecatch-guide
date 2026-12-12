@@ -1,0 +1,96 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const model = global.POKECATCH_MODEL = require("../model-data.js");
+const engine = require("../sim-engine.js");
+require("../guide-models.js");
+const guide = global.GuideModels;
+global.window = global;
+require("../dex-data.js");
+const regions = global.POKECATCH_DEX_DATA.regions;
+
+test("client snapshot covers all six generations, forms, status and multi-hit metadata", () => {
+  assert.equal(model.build,"2df7d0f5fb");
+  assert.equal(model.mega.length,50);
+  assert.equal(model.mega.filter(id=>engine.monInfo(id).l).length,8);
+  for(let id=1;id<=721;id++) assert.ok(engine.hasMon(id));
+  assert.deepEqual(engine.getMove("toxic").st,["poison",75]);
+  assert.equal(engine.getMove("pin-missile").bp,25);
+  assert.equal(engine.getMove("explosion").bl,true);
+});
+
+test("same-species copies remain separate and non-Mega forms count toward species", () => {
+  const mons = [{id:25,uid:"a",level:100,rank:1},{id:25,uid:"b",level:5,rank:5,shiny:true,taste:{h:"spa"}}];
+  const save = guide.collection({mons,dex:{72001:{},70061:{shiny:1}}},regions);
+  assert.equal(save.ownedById.get(25).best.uid,"a");
+  assert.equal(save.ownedById.get(25).bestTaste,null);
+  assert.equal(save.mons[1].shinyBonus,0);
+  assert.equal(save.shinyProgress.kanto.n,1);
+  assert.ok(save.dexOwnedSet.has(720));
+  assert.ok(!save.dexOwnedSet.has(6));
+  const all = Object.fromEntries(Array.from({length:721},(_,i)=>[i+1,{shiny:1}]));
+  assert.equal(guide.collection({mons,dex:all},regions).mons[1].shinyBonus,.2);
+});
+
+test("ordinary single-hit damage uses floor operations and exponential level scaling", () => {
+  const args={atkBase:134,atkLv:99,hpBase:100,rank:1,shinyBonus:.02,taste:1.2,power:85,defLv:100,defBase:70,isStab:true,eff:2};
+  assert.deepEqual(guide.damage(args),{calcHp:984,effAtkStat:380,defStat:145,lvDiffMult:1/1.06,minDmg:450,maxDmg:530,critMin:675,critMax:795});
+  assert.equal(guide.damage({...args,eff:0}).maxDmg,0);
+});
+
+test("Paris day seed, Candy Factory camps and rank thresholds", () => {
+  assert.deepEqual(guide.candyFloor("2026-12-12","water",49,721),[321,260,211,73,211,594]);
+  assert.deepEqual(guide.candyFloor("2026-12-12","water",50,721),[]);
+  assert.equal(guide.candyStats(61).rank,1);
+  assert.deepEqual(guide.candyStats(81),{level:100,rank:5,statMult:1.04});
+  for (const cap of [386,493,649,721]) for(const type of ["fairy","dragon","normal","ice"]) {
+    const ids=guide.candyFloor("2026-12-13",type,49,cap);
+    assert.equal(ids.length,6);
+    assert.ok(ids.every(id=>engine.monInfo(id).t.includes(type) && !model.legend.includes(id)));
+  }
+});
+
+test("raid pity, battle tower, shield and normal boss aura", () => {
+  assert.match(guide.forecast('raid',150)[0],/100%/);
+  assert.doesNotMatch(guide.forecast('raid',149)[0],/100%/);
+  assert.match(guide.forecast('world',1300)[0],/78,000/);
+  assert.match(guide.forecast('tower',80)[0],/阶数池 7/);
+  const boss = (tier, rank) => engine.simulateBossSquad(144,tier,[{id:6,level:100,rank}],2).bossHp;
+  assert.ok(boss(0,1)>boss(0,0));
+  assert.equal(boss(1,1),boss(1,0));
+});
+
+test("all underground themes and league regions accept a squad", () => {
+  const squad=[149,248,289].map(id=>({id,level:100,rank:2}));
+  for(const key of Object.keys(engine.LEAGUES)) assert.ok(engine.simulateLeagueSquad(key,1,squad,1).valid);
+  for(const theme of ["flooded","volcanic","crystal","shadowy","ancient","tunnels"]) {
+    const result=engine.simulateUndergroundSquad(theme,squad,1,{fromFloor:25});
+    assert.ok(result.valid && Number.isFinite(result.shardEq));
+  }
+});
+
+test("compressed v2 saves restore individual and dex fields", () => {
+  const packed = {fmt:2, mz:{r:["kalos"], m:[["uid1",650,100,0,0,null,null,{shiny:true,rank:3}]],dx:1},dex:{650:[1,0,1,1]}};
+  const save = guide.unpack(packed);
+  assert.equal(save.mons[0].reg,"kalos");
+  assert.equal(save.mons[0].rank,3);
+  assert.equal(save.mons[0].shiny,true);
+  assert.equal(guide.collection(save,regions).shinyProgress.kalos.n,1);
+});
+
+test("current rarity, mixed type inventory and Supreme restrictions", () => {
+  assert.equal(Object.keys(model.tiers).length,771);
+  assert.equal(Object.values(model.tiers).filter(t=>t===4).length,8);
+  for (const id of [65,94,130,181,208,229,306,125,466,124,226]) assert.equal(model.tiers[id],2);
+  for (const id of [302,303]) assert.equal(model.tiers[id],1);
+  const cost = guide.budget(130,2,5,{"water:2":4,"flying:2":6,"fire:2":2,"water:1":3});
+  assert.deepEqual([cost.need,cost.have,cost.missing,cost.price],[12,10,2,680]);
+  assert.equal(guide.budget(71501,0,5).price,null);
+});
+
+test("ordinary encounter rates never substitute for special catches", () => {
+  assert.equal(guide.capture(1),45*.6/255);
+  assert.equal(guide.capture(1,"golden-razz-berry"),45*.6/255*1.5);
+  assert.equal(guide.capture(144),null);
+  assert.equal(guide.acquisition(656, String).weather,"雨天");
+  assert.equal(guide.acquisition(651,String).from,650);
+});
