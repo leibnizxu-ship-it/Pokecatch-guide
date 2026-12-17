@@ -35,6 +35,27 @@
     return rate*(M.berries[berry] || 1);
   }
 
+  // 存档里“确实拥有”的宝可梦：仓库/队伍 (save.mons) + 培育屋 + 地下探索派出。
+  // 按 uid 去重，避免同一只被重复计算（fmt 2 压缩格式下这些字段仍在最外层）。
+  function allOwnedMons(save) {
+    const out = [];
+    const seenUid = new Set();
+    const push = (raw) => {
+      if (!raw || raw.id == null) return;
+      if (raw.uid != null) {
+        if (seenUid.has(raw.uid)) return;
+        seenUid.add(raw.uid);
+      }
+      out.push(raw);
+    };
+    for (const m of save?.mons || []) push(m);
+    for (const entry of save?.pension?.mons || []) push(entry?.mon || entry);
+    for (const slot of save?.under?.slots || []) {
+      for (const m of slot?.mons || []) push(m);
+    }
+    return out;
+  }
+
   function collection(save, regions) {
     const dexOwnedSet = new Set(), shinyIds = new Set(), shinyProgress = {}, ownedById = new Map();
     for (const [key, entry] of Object.entries(save.dex || {})) {
@@ -58,7 +79,7 @@
       shinyProgress[r.id] = { n, total, bonus: step * (MAX / STEPS),
         next: step === STEPS ? 0 : Math.ceil((step+1)*total/STEPS) - n };
     }
-    const mons = save.mons.map(raw => {
+    const mons = allOwnedMons(save).map(raw => {
       const id = Number(raw.id), base = baseOf(id);
       const region = regions.find(r => base >= r.start && base <= r.end);
       const shinyBonus = raw.shiny ? (region && raw.uid ? shinyProgress[region.id].bonus : M.combat.SHINY_STAT_BONUS) : 0;
@@ -113,11 +134,13 @@
     const u = M.UNDERGROUND, b = M.BLOC_BOSS;
     const runs = u.PER_DAY + u.PER_BOUGHT.slice(0, save?.underExtra || 0).reduce((a,b)=>a+b,0);
     const notes = {
-      boss:'普通神兽会按队伍养成调整强度。精英战中，超过目标阶的部分只计 10%。旧测方案用于选队，主卡显示本地模拟。',
+      boss:'普通神兽会按队伍养成调整强度。精英战中，超过目标阶的部分只计 10%。精英 V 通关后开放“异色”挑战：沿用精英 V 减伤档位，Boss 为异色（全属性 +10%）并乘客户端 ELITE_CHROMA 倍率，战胜后每球 1% 捕获、无树果与保底。旧测方案用于选队，主卡显示本地模拟。',
+      mraid:'传说超级团体战每周二（巴黎时间）更新一只，8 只传说 Mega / 原始回归循环。名单与轮换取自公开客户端 MEGA_RAID.BOSSES，并可由公共每日快照的 mega 字段校正。阶段按精英 I–V 估算，实际以服务器为准。',
       cave:(save ? '按存档每天可派 '+runs+' 趟。' : '每天基础 8 趟，增购槽位后依次为 9、10、10 趟。')+' 每 10 层遇守卫。历史队伍的碎片估值仅供比较。',
       candy:'今日属性由服务器下发，可在顶栏手选。每 5 层休整，每 10 层得 5 颗神奇糖，50 层到达每日上限。下方为历史阵容与推层估算。',
       league:'每区连续挑战多位训练家。按候选阵容抽样模拟，先看胜率最低的一战。理论闪光按 +10% 估计，存档按地区图鉴计算。',
       world:'破盾用较高的攻击端计算，闪光固定加 10%。每天最多 3 次，实际护盾进度与加成以服务器为准。',
+      train:'定向培养：只用你存档中已有的宝可梦（仓库与队伍、培育屋、地下探索派出），按目标把每只拉到 Lv.100 · R5 · 主攻口味 +20% 后，求解最高胜率的 6 人队，并列出每只还差的等级、升阶宝石与金币。只使用你实际拥有的形态，不假设未拥有的 Mega 或异色。',
       bloc:'限时 '+b.RIPOSTE_S+' 秒，普攻约每 '+b.HIT_S+' 秒一次，特殊攻击每 '+b.SPECIAL_S+' 秒一次。首领每 '+b.BOSS_S+' 秒出手。'
     };
     document.getElementById('mode-note').textContent = notes[mode] || '';
@@ -165,7 +188,12 @@
       case 'candy': {
         const {level,rank,statMult} = candyStats(n);
         const label = n%c.CAMP ? 'Lv.'+level+' · R'+rank+' · 面板 ×'+statMult.toFixed(2) : '休整营地 · 恢复队伍';
-        return [label, '从第 1 层开始，至此累计可得 '+Math.min(c.SB_DAY,Math.floor(n/c.SB_EVERY)*c.SB_N)+' / 25 颗神奇糖。第 61 层首次遇到 R1，第 81 层起在 R5 之上每层再加 4%。'];
+        const dailyCap = c.SB_DAY ?? Infinity; // v0.6.252: client config uses 1/0, i.e. no daily cap
+        const earned = Math.min(dailyCap,Math.floor(n/c.SB_EVERY)*c.SB_N);
+        const sugar = dailyCap === Infinity
+          ? '从第 1 层开始，v0.6.252 起神奇糖无每日上限，至此累计可得 '+earned+' 颗。'
+          : '从第 1 层开始，至此累计可得 '+earned+' / '+dailyCap+' 颗神奇糖。';
+        return [label, sugar+'第 61 层首次遇到 R1，第 81 层起在 R5 之上每层再加 4%。'];
       }
       case 'world': {
         const seconds = Math.min(w.MAX_S,Math.max(w.MIN_S,w.RUN_S*(n/w.REF)**w.RUN_EXP));
@@ -216,6 +244,14 @@
     });
   }
 
-  root.GuideModels = {megaRoster, unpack, tierName, budget, capture, collection, damage, acquisition, forecast, modeNote, candyFloor, candyStats};
+  // Optimizer candidate entries for all 50 Mega / Primal forms (moves as [type, cat, power, label]).
+  function optimizerMegaRoster() {
+    return megaRoster().map(m => ({
+      id: m.id, tier: m.tier, types: m.types, base: m.base,
+      moves: m.moves.slice(0, 6).map(([type, cat, bp, name]) => [type, cat, bp, name])
+    })).filter(m => m.moves.length);
+  }
+
+  root.GuideModels = {megaRoster, optimizerMegaRoster, unpack, tierName, budget, capture, collection, allOwnedMons, damage, acquisition, forecast, modeNote, candyFloor, candyStats};
   if (typeof document !== 'undefined') mount();
 })(typeof window !== 'undefined' ? window : globalThis);

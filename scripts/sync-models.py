@@ -26,7 +26,7 @@ groups = {
     'combat': 'CAPTURE_BONUS CAPTURE_MAX LEGENDARY_CAPTURE_RATE SHINY_RATE SHINY_STAT_BONUS LEVEL_GAP CRIT_CHANCE CRIT_MULT HP_BOOST HP_LEVEL_MAX HP_LEVEL_SCALE OFFLINE_XP_MULT OFFLINE_ITEM_RATE BUFF_MIN BUFF_STACK',
     'SHINY_DEX': 'MAX STEPS', 'PENSION': 'EGG_MIN HATCH_MIN SHINY_RATE SHINY_PARENT_RATE SHINY_BERRY_MULT',
     'ROAMING': 'CATCH MIN_LEVEL STAY_MIN', 'TOWER': 'LEVEL_START LEVEL_STEP LEVEL_MAX SIZE BP_FLOOR BP_BOSS BOSS_EVERY OVER_PT',
-    'TASTES': 'MAX CAP LIKE0 DIS0', 'CANDY_RUN': 'TEAM RANK_FROM RANK_EVERY OVER_AFTER CAMP SB_N SB_AT SB_EVERY SB_DAY',
+    'TASTES': 'MAX CAP LIKE0 DIS0', 'CANDY_RUN': 'TEAM SIZE RANK_FROM RANK_EVERY OVER_AFTER CAMP STARTS STEP K K2 OVER_PAY SB_N SB_AT SB_EVERY SB_SLOW SB_SLOW_EVERY SKIP_PAY SB_DAY',
     'LEGEND_ZONE': 'COUNTER RAGE WILD', 'ELITE': 'OVER FREEZE_MS LEGENDS', 'MEGA_CHAPTER': 'GEM SHINY HP EVENT',
     'UNDERGROUND': 'TEAM PER_DAY PER_BOUGHT SLOT_BUY FLOORS LOOT_MULT LV0 STEP OVER CAMP GUARD_EVERY GUARD_MULT START_FLOORS RANK_MAX RANK_STAT GEM_PRICE GEM_FUSE GEM_FUSE_TOP OFFER_HOURS',
     'BLOC_BOSS': 'TEAM RIPOSTE_S HIT_S SPECIAL_S SPECIAL_X BOSS_S SPREAD_X LIKE BST HP_K TEAM_K BOSS_K',
@@ -45,8 +45,11 @@ for group, names in groups.items():
             number = json.loads(val)
         else:
             parts = val.split('/')
-            number = float(parts[0]) / (float(parts[1]) if len(parts)>1 else 1)
-            if number.is_integer():
+            numerator = float(parts[0])
+            denominator = float(parts[1]) if len(parts)>1 else 1
+            # The client uses `1/0` for "no daily cap" (CANDY_RUN.SB_DAY in v0.6.252).
+            number = numerator / denominator if denominator else (float('inf') if numerator else 0)
+            if number != float('inf') and number.is_integer():
                 number = int(number)
         data[group][name] = number
 data['casinoBets'] = [int(x) for x in re.findall(r'bet:(\d+)',config.split('CASINOS:[')[1].split('ONLINE_TRADE:')[0])]
@@ -91,6 +94,16 @@ from functools import lru_cache
 
 def numeric_object(body):
     return object_literal(re.sub(r'([:,\[])\.', r'\g<1>0.', body))
+
+# LegendZones 精英档位倍率 Z (ELITE_ADJ: 每 Boss 5 档 [hp, power]) 与异色倍率 De (ELITE_CHROMA: [hp, power]).
+# 异色挑战在精英 V 基础上再乘异色倍率，且 Boss 为异色（全属性 +10%）.
+elite_adj = re.search(r',Z=\{(\d+:.+?)\},De=\{([^{}]+)\},Be=\{', s, re.S)
+if not elite_adj:
+    raise ValueError('Check ELITE_ADJ / ELITE_CHROMA schema')
+data['ELITE_ADJ'] = numeric_object('{' + elite_adj[1] + '}')
+data['ELITE_CHROMA'] = numeric_object('{' + elite_adj[2] + '}')
+if len(data['ELITE_CHROMA']) < 55 or len(data['ELITE_ADJ']) < 55:
+    raise ValueError('Check ELITE_CHROMA entries')
 
 def get_stats(row):
     values = re.search(r'stats:\{hp:(\d+),atk:(\d+),def:(\d+),spa:(\d+),spd:(\d+),spe:(\d+)\}', row)
