@@ -170,8 +170,10 @@
     Math.floor(Math.floor(Math.floor(2 * lv / 5 + 2) * power * atk / Math.max(1, def)) / 50) + 2;
 
   // Unlike normal battle, initial offsets depend on position, not the speed stat.
+  // Non-owned raid bots (own === false) receive the flat shiny bonus instead of regional shiny dex.
   function blocMember(mon, bossId) {
-    const stats = computeStats({ ...mon, hpMult: combat.HP_BOOST });
+    const shinyBonus = mon.own === false ? combat.SHINY_STAT_BONUS : mon.shinyBonus;
+    const stats = computeStats({ ...mon, shinyBonus, hpMult: combat.HP_BOOST });
     const move = blocMove(mon, bossId);
     const attacks = rotation[bossId].map(key => moveProfile(key, monInfo(bossId).t, monInfo(mon.id).t));
     return { mon, stats, move, attacks };
@@ -204,15 +206,28 @@
   }
 
   // FNV-1a and Park–Miller make a given date and UID sequence reproducible.
-  function blocSeed(day, team) {
+  function blocFnv(str) {
     let hash = 2166136261;
-    for (const ch of day + "|" + team.map(mon => mon.uid).join(",")) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+    for (const ch of str) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
     return hash >>> 0;
   }
 
-  function simulateBloc(team, id, taste, seed) {
+  function blocSeed(day, team) {
+    return blocFnv(day + "|" + team.map(mon => mon.uid).join(","));
+  }
+
+  // Weekend multi-flavor block rewards rotate across the 5 flavors starting at blocFnv("blocall|" + day) % 5.
+  function blocWeekendColors(blocks, day) {
+    const counts = { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
+    const r0 = blocFnv("blocall|" + day) % 5;
+    for (let j = 0; j < blocks; j++) counts[flavors[(r0 + j) % 5]]++;
+    return counts;
+  }
+
+  function simulateBloc(team, id, taste, seed, day) {
     const members = team.map(mon => blocMember(mon, id));
     const stages = blocStages(id, taste);
+    const critChance = 1 / 16; // Live client a.BlocBoss hardcodes se() < 1/16 (differs from normal combat CRIT_CHANCE 1/24)
     let state = seed % 2147483647 || 1;
     const random = () => (state = state * 16807 % 2147483647) / 2147483647;
     const roll = () => 0.85 + 0.15 * random();
@@ -247,7 +262,7 @@
       } else {
         const { mon, move, stats } = members[slot];
         const hit = damageBase(Math.min(100, mon.level), move.power, stats[move.stat], stage[move.vs]);
-        const crit = random() < 1 / 16;
+        const crit = random() < critChance;
         const dealt = Math.round(hit * move.stab * move.eff * roll() * (crit ? 1.5 : 1) * (special ? bloc.SPECIAL_X : 1) * bloc.TEAM_K);
         damage += dealt;
         left -= dealt;
@@ -259,24 +274,35 @@
         } else p.normal += bloc.HIT_S * (0.92 + 0.16 * random());
       }
     }
-    return { step, damage, rainbow: stages[step].rainbow, blocks: stages[step].blocks, survivors: alive.length };
+    const out = { step, damage, rainbow: stages[step].rainbow, blocks: stages[step].blocks, survivors: alive.length };
+    if (day != null && taste === "all") out.colors = blocWeekendColors(stages[step].blocks, day);
+    return out;
   }
 
-  function blocAverage(team, bosses, tastes, repeats) {
-    let n = 0, step = 0, rainbow = 0, blocks = 0;
+  function blocAverage(team, bosses, tastes, repeats, day) {
+    let n = 0, nColors = 0, step = 0, rainbow = 0, blocks = 0;
+    const colors = day != null ? { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 } : null;
     for (const id of bosses) for (const taste of tastes) {
       for (let i = 0; i < repeats; i++) {
-        const result = simulateBloc(team, id, taste, blocSeed(id + "-" + taste + "-" + i, team));
+        const result = simulateBloc(team, id, taste, blocSeed(id + "-" + taste + "-" + i, team), day);
         step += result.step;
         rainbow += result.rainbow;
         blocks += result.blocks;
+        if (result.colors) {
+          for (const k of flavors) colors[k] += result.colors[k];
+          nColors++;
+        }
         n++;
       }
     }
-    return { n, step: step / n, rainbow: rainbow / n, blocks: blocks / n };
+    const out = { n, step: step / n, rainbow: rainbow / n, blocks: blocks / n };
+    if (colors && nColors) {
+      out.colors = Object.fromEntries(flavors.map(k => [k, colors[k] / nColors]));
+    }
+    return out;
   }
 
-  const api = { fits, shieldPower, shieldAttack, shieldPlan, flavors, blocMove, blocStages, blocSeed, selectBlocTeam, simulateBloc, blocAverage };
+  const api = { fits, shieldPower, shieldAttack, shieldPlan, flavors, blocMove, blocStages, blocFnv, blocSeed, blocWeekendColors, selectBlocTeam, simulateBloc, blocAverage };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.POKECATCH_RAID_MODEL = api;
 })(typeof window !== "undefined" ? window : globalThis);

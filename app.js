@@ -59,6 +59,96 @@
   const guideSubViews = [...document.querySelectorAll(".guide-subview")];
   const gemsSubTabs = [...document.querySelectorAll("[data-gems-sub]")];
   const gemsSubViews = [...document.querySelectorAll(".gems-subpanel")];
+  const shinySubTabs = [...document.querySelectorAll("#shiny-sub-tabs [data-shiny-sub]")];
+  const predictSubTabs = [...document.querySelectorAll("#predict-sub-tabs [data-predict-sub]")];
+  const shinyFrameEl = document.getElementById("shiny-viewer-frame");
+  const predictFrameEl = document.getElementById("predict-viewer-frame");
+  const shinyStandaloneEl = document.getElementById("shiny-open-standalone");
+  const predictStandaloneEl = document.getElementById("predict-open-standalone");
+
+  const VIEWER_SHINY_URLS = {
+    wild: "viewer/路闪与捕捉.html",
+    egg: "viewer/蛋闪.html"
+  };
+  const VIEWER_PREDICT_URLS = {
+    slot: "viewer/老虎机.html",
+    trade: "viewer/交易预测.html",
+    taste: "viewer/口味王.html"
+  };
+  let activeShinySub = "wild";
+  let activePredictSub = "slot";
+
+  function getViewerTargetOrigin() {
+    return window.location.origin === "null" ? "*" : window.location.origin;
+  }
+
+  function getCachedSaveRaw() {
+    if (lastAppliedSig) return lastAppliedSig;
+    try {
+      return localStorage.getItem(CACHE_SAVE_KEY) || "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function syncSaveToViewerFrame(frame) {
+    if (!frame || !frame.contentWindow) return;
+    const raw = getCachedSaveRaw();
+    const targetOrigin = getViewerTargetOrigin();
+    try {
+      if (raw) {
+        frame.contentWindow.postMessage({ type: "pokecatch-save-sync", raw }, targetOrigin);
+      } else {
+        frame.contentWindow.postMessage({ type: "pokecatch-save-clear" }, targetOrigin);
+      }
+    } catch (_) {}
+  }
+
+  function syncAllViewerFrames() {
+    for (const frame of [shinyFrameEl, predictFrameEl]) {
+      if (!frame) continue;
+      if (frame.dataset.viewerLoaded === "1" || frame.getAttribute("src")) {
+        syncSaveToViewerFrame(frame);
+      }
+    }
+  }
+
+  function switchViewerSub(frame, standaloneEl, tabs, urlMap, dataKey, subId) {
+    const resolved = Object.hasOwn(urlMap, subId) ? subId : Object.keys(urlMap)[0];
+    const targetUrl = urlMap[resolved];
+    for (const btn of tabs) {
+      btn.classList.toggle("is-active", btn.dataset[dataKey] === resolved);
+    }
+    if (standaloneEl && targetUrl) {
+      standaloneEl.setAttribute("href", targetUrl);
+    }
+    if (frame && targetUrl) {
+      const currentSrc = frame.getAttribute("src") || "";
+      if (currentSrc !== targetUrl) {
+        frame.dataset.viewerLoaded = "0";
+        frame.setAttribute("src", targetUrl);
+      } else {
+        syncSaveToViewerFrame(frame);
+      }
+    }
+    return resolved;
+  }
+
+  function switchShinySub(subId) {
+    activeShinySub = switchViewerSub(shinyFrameEl, shinyStandaloneEl, shinySubTabs, VIEWER_SHINY_URLS, "shinySub", subId);
+  }
+
+  function switchPredictSub(subId) {
+    activePredictSub = switchViewerSub(predictFrameEl, predictStandaloneEl, predictSubTabs, VIEWER_PREDICT_URLS, "predictSub", subId);
+  }
+
+  for (const frame of [shinyFrameEl, predictFrameEl]) {
+    if (!frame) continue;
+    frame.addEventListener("load", () => {
+      frame.dataset.viewerLoaded = "1";
+      syncSaveToViewerFrame(frame);
+    });
+  }
 
   const hashAliases = {
     overview: ["overview"],
@@ -88,7 +178,14 @@
     "type-chart": ["calc"],
     "stats-mechanics": ["calc"],
     systems: ["guides", "systems"],
-    "other-systems": ["guides", "systems"]
+    "other-systems": ["guides", "systems"],
+    shiny: ["shiny", "wild"],
+    wild: ["shiny", "wild"],
+    egg: ["shiny", "egg"],
+    predict: ["predict", "slot"],
+    slot: ["predict", "slot"],
+    trade: ["predict", "trade"],
+    "taste-predict": ["predict", "taste"]
   };
 
   function switchGuideSub(subId) {
@@ -129,6 +226,12 @@
     if (targetWs === "gems" && subId) {
       switchGemsSub(subId);
     }
+    if (targetWs === "shiny") {
+      switchShinySub(subId || activeShinySub);
+    }
+    if (targetWs === "predict") {
+      switchPredictSub(subId || activePredictSub);
+    }
     if (updateHash) {
       history.replaceState(null, "", `#${targetWs}`);
     }
@@ -143,6 +246,12 @@
   }
   for (const btn of gemsSubTabs) {
     btn.addEventListener("click", () => switchGemsSub(btn.dataset.gemsSub));
+  }
+  for (const btn of shinySubTabs) {
+    btn.addEventListener("click", () => switchShinySub(btn.dataset.shinySub));
+  }
+  for (const btn of predictSubTabs) {
+    btn.addEventListener("click", () => switchPredictSub(btn.dataset.predictSub));
   }
   document.addEventListener("click", (e) => {
     const jump = e.target.closest("[data-ws-jump]");
@@ -581,7 +690,7 @@
     let blocText = "";
     let blocJumpTarget = "universal";
     if (paris.isWeekend) {
-      blocText = `<strong>周末彩虹方块</strong> <span class="broadcast-muted">最高 5 彩虹 / 17 阶</span>`;
+      blocText = `<strong>周末彩虹方块</strong> <span class="broadcast-muted">最高 5 彩虹 / 18 阶</span>`;
       if (isBlocToday && b.boss) {
         blocText += ` · <strong>${esc(getMonName(b.boss))}</strong>`;
         blocJumpTarget = String(b.boss);
@@ -599,7 +708,7 @@
             .map((k) => `<option value="${k}" ${manualBlocTaste === k ? "selected" : ""}>${TASTE_SHORT[k]}</option>`)
             .join("")}
         </select>`;
-      blocText = `${tasteSel} <span class="broadcast-muted">3 彩虹 / 13 阶</span>`;
+      blocText = `${tasteSel} <span class="broadcast-muted">3 彩虹 / 14 阶</span>`;
     }
     const blocHtml = `
       <span class="broadcast-badge is-bloc">方块首领</span>
@@ -752,6 +861,7 @@
     }
 
     renderSaveSummary();
+    syncAllViewerFrames();
     if (rerenderLists) {
       renderStatsTable();
       renderOptimizer();
@@ -795,6 +905,7 @@
       localStorage.removeItem(CACHE_META_KEY);
     } catch (_) {}
     renderSaveSummary();
+    syncAllViewerFrames();
     renderStatsTable();
     renderOptimizer();
     renderGemRankUp();
@@ -815,6 +926,18 @@
   });
 
   window.addEventListener("message", (e) => {
+    if (e.data && e.data.type === "pokecatch-viewer-ready") {
+      const sameOriginOk = window.location.origin === "null" || e.origin === window.location.origin;
+      if (!sameOriginOk) return;
+      if (shinyFrameEl && e.source === shinyFrameEl.contentWindow) {
+        shinyFrameEl.dataset.viewerLoaded = "1";
+        syncSaveToViewerFrame(shinyFrameEl);
+      } else if (predictFrameEl && e.source === predictFrameEl.contentWindow) {
+        predictFrameEl.dataset.viewerLoaded = "1";
+        syncSaveToViewerFrame(predictFrameEl);
+      }
+      return;
+    }
     if (e.origin !== "https://pokecatch-online.app" && e.origin !== location.origin) return;
     if (!e.data || e.data.type !== "pokecatch-save-sync" || typeof e.data.saveJson !== "string") return;
     try {
@@ -1603,12 +1726,12 @@
     return { dmg: base * stab * eff * lvMult * nightMult * 0.925, eff, stab };
   }
 
-  // v0.6.1 实机核心规则常量（统一驱动全站 UI 与计算逻辑，避免硬编码旧版数值）
+  // v0.6.231 实机核心规则常量（与 model-data.js 对齐，统一驱动全站 UI 与计算逻辑）
   const GAME_RULES_V61 = {
     UNDERGROUND_DAILY_RUNS: 10, // 基础 8 + 槽位加赠 [1,1,0] = 10 趟/天
     UNDERGROUND_SLOTS: 4,
     UNDERGROUND_MAX_FLOORS: 1000,
-    ELITE_FRAME_TIERS: [5], // v0.6.1 常规神兽与联盟精英：I–IV 全宝石，仅 V 阶给边框
+    ELITE_FRAME_TIERS: [5], // 常规神兽与联盟精英：I–IV 全宝石，仅 V 阶给边框
     MEGA_RAID_FRAME_TIERS: [3], // 传说 Mega 团本：I 阶直捕，III 阶给边框
     ELITE_CHROMA_RATE: 0.01,
     MAX_LEGENDS_ELITE: 1,
@@ -1676,7 +1799,7 @@
     }
   }
 
-  // v0.5.191 跨模块通用底层规则：零传说闪光、同族/单形态/官方互斥、统一成本公式
+  // 跨模块通用底层规则：同族/单形态/官方互斥、统一成本公式（v0.6.0 起异色关可捕获异色传说）
   function baseSpeciesId(id) {
     const n = Number(id) || 0;
     if (n >= 90000) return 25; // 特别个体 / 插画家皮卡丘
@@ -1722,11 +1845,16 @@
   }
 
   function calcMonCost(mon, tasteMult) {
-    const gemCost = mon.tier === "传说" ? 1000 : mon.tier === "平民" ? 100 : 340;
+    const gemPrices = model.UNDERGROUND?.GEM_PRICE || [100, 170, 340, 1000, 5000];
+    const fallbackIdx = mon.tier === "传说" ? 3 : mon.tier === "平民" ? 0 : mon.tier === "罕见" ? 1 : 2;
+    const tierIdx = model.tiers?.[mon.id] ?? fallbackIdx;
+    const gemCost = gemPrices[tierIdx] ?? gemPrices[2];
     const r = Number(mon.rank || 0);
-    const s = mon.tier === "传说" ? 0 : (mon.shiny ? 1 : 0);
-    const t = tasteMult >= 1.19 ? 17 : tasteMult >= 1.09 ? 1 : 0;
-    return 10 * r * gemCost + 1200 * s + (t === 0 ? 0 : 20 + 6 * (t - 1));
+    const gemsUsed = (r * (r + 1)) / 2;
+    const s = mon.shiny ? 1 : 0;
+    const tasteMax = model.TASTES?.MAX || 25;
+    const t = tasteMult >= 1.19 ? tasteMax : tasteMult >= 1.09 ? 1 : 0;
+    return gemsUsed * gemCost + 1200 * s + (t === 0 ? 0 : 20 + 6 * (t - 1));
   }
 
   function getCandidateRoster(poolMode) {
@@ -1850,17 +1978,19 @@
       const bossImmuneBurn = boss.types.includes("fire");
       const bossImmunePara = boss.types.includes("electric");
       const bossIsSpecial = boss.base[3] >= boss.base[1];
-      const eliteStatusCap = Math.max(0.35, 0.75 - eliteTier * 0.06);
+      const ELITE_RESIST = [1, 0.92, 0.84, 0.76, 0.68, 0.60];
+      const eliteStatusCap = ELITE_RESIST[eliteTier] ?? 1;
 
       const CC_ROLES = {
         "败露球菇": "sleep", "妙蛙花": "sleep", "罗丝雷朵": "sleep",
         "自爆磁怪": "para", "捷克罗姆": "para", "雷公": "para", "闪电鸟": "para",
         "耿鬼": "confuse", "双弹瓦斯": "confuse"
       };
-      function moveAcc(pow, type) {
-        if (pow >= 100) return type === "rock" || type === "fighting" || type === "ice" || type === "electric" ? 0.80 : 0.90;
-        if (pow >= 95) return type === "rock" ? 0.85 : 0.95;
-        return 1.00;
+      function moveAcc(pow) {
+        const [p0, p1, aMin] = [40, 150, 80];
+        if (pow <= p0) return 1.0;
+        if (pow >= p1) return aMin / 100;
+        return (100 - ((pow - p0) / (p1 - p0)) * (100 - aMin)) / 100;
       }
 
       // Exclude Boss's own species & same-form group from candidates (v0.5.191 legality)
@@ -1917,12 +2047,12 @@
         let debuffBonus = 0;
         if (useStatusModel && monStatus === "poison" && !bossImmunePoison) {
           activeStatus = "poison";
-          statusDot = Math.round(bossEstHp * 0.17 * (eliteStatusCap / 0.75) * Math.min(1, survTurns / FIGHT_ROUNDS));
+          statusDot = Math.round(bossEstHp * 0.17 * eliteStatusCap * Math.min(1, survTurns / FIGHT_ROUNDS));
           statusLabel = "中毒 · 全队受特攻-25%";
           debuffBonus = bossIsSpecial ? 800 : 150;
         } else if (useStatusModel && monStatus === "burn" && !bossImmuneBurn) {
           activeStatus = "burn";
-          statusDot = Math.round(bossEstHp * 0.11 * (eliteStatusCap / 0.75) * Math.min(1, survTurns / FIGHT_ROUNDS));
+          statusDot = Math.round(bossEstHp * 0.11 * eliteStatusCap * Math.min(1, survTurns / FIGHT_ROUNDS));
           statusLabel = "灼烧 · 全队受物攻-25%";
           debuffBonus = !bossIsSpecial ? 800 : 150;
         }
@@ -2823,6 +2953,30 @@
         tasteStat: mon.taste ? null : (mon.moves?.[0]?.[1] === "atk" ? "atk" : "spa")
       });
 
+      const ugExtra = window.PLUGIN_EXTRA_DATA?.undergroundExtra || null;
+      const ugExtraParts = [];
+      if (ugExtra?.MILESTONES?.length) {
+        const msText = ugExtra.MILESTONES.map((m) => `${m.floor ?? m.at ?? m.f ?? m[0]}F`).filter(Boolean).join("/");
+        if (msText) ugExtraParts.push(`里程碑 ${msText}`);
+      } else if (ugExtra) {
+        ugExtraParts.push("里程碑 100/150/200F");
+      }
+      if (ugExtra?.MEGA_STONES) {
+        const keys = Array.isArray(ugExtra.MEGA_STONES.KEYS) ? ugExtra.MEGA_STONES.KEYS.join("/") : "aerodactylite/steelixite/sablenite";
+        const pct = typeof ugExtra.MEGA_STONES.RATE === "number" ? `${Math.round(ugExtra.MEGA_STONES.RATE * 100)}%` : "10%";
+        const pity = ugExtra.MEGA_STONES.PITY ? `，${ugExtra.MEGA_STONES.PITY.FROM}次起每次+${(ugExtra.MEGA_STONES.PITY.STEP * 100).toFixed(1)}%` : "";
+        ugExtraParts.push(`Mega石 ${keys} (${pct}${pity})`);
+      }
+      if (ugExtra?.fossilShinyRule) {
+        const fr = ugExtra.fossilShinyRule;
+        const baseR = typeof fr === "string" ? fr : (fr.baseRate || fr.base || "1/2048");
+        const fullR = typeof fr === "object" ? (fr.completeDexRate || fr.completeDex || fr.fullDex || "1/1024") : "";
+        ugExtraParts.push(`化石异色 ${baseR}${fullR ? `（全图鉴 ${fullR}）` : ""}`);
+      }
+      const ugExtraHtml = ugExtraParts.length
+        ? `<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">${esc(ugExtraParts.join(" ｜ "))}</div>`
+        : "";
+
       if (isPush && pushTeams && pushTeams.length) {
         const t1 = pushTeams[0];
         const t2 = pushTeams[1];
@@ -2859,7 +3013,7 @@
             );
           });
         });
-        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（R5 终局冲层 · 36 人互不重复 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队 R5 均层 <strong>${t1.r5.floor}F</strong>（最高 ${t1.r5.max}F · 碎片 <strong>${t1.r5.shards}</strong> · ${t1.r5.sph}/时）${t2 ? ` ｜ 二队 R5 均层 <strong>${t2.r5.floor}F</strong>（碎片 <strong>${t2.r5.shards}</strong>）` : ""}${simPill}<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 模拟按 ×1.2 掉落计算碎片等值，至尊宝石不折算</div></div>`;
+        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（R5 终局冲层 · 36 人互不重复 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队 R5 均层 <strong>${t1.r5.floor}F</strong>（最高 ${t1.r5.max}F · 碎片 <strong>${t1.r5.shards}</strong> · ${t1.r5.sph}/时）${t2 ? ` ｜ 二队 R5 均层 <strong>${t2.r5.floor}F</strong>（碎片 <strong>${t2.r5.shards}</strong>）` : ""}${simPill}<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 模拟按 ×1.2 掉落计算碎片等值，至尊宝石不折算</div>${ugExtraHtml}</div>`;
         optBestTeamEl.innerHTML = flatCards.join("");
       } else if (!isPush && r0Teams && r0Teams.length) {
         const t1 = r0Teams[0];
@@ -2896,7 +3050,7 @@
             );
           });
         });
-        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（裸 R0 起步 · 36 人互不重复 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队均层 <strong>${t1.floor}F</strong>（碎片 <strong>${t1.shards}</strong>）${t2 ? ` ｜ 二队均层 <strong>${t2.floor}F</strong>（碎片 <strong>${t2.shards}</strong>）` : ""}${simPill0}<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 模拟按 ×1.2 掉落计算碎片等值，至尊宝石不折算</div></div>`;
+        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（裸 R0 起步 · 36 人互不重复 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队均层 <strong>${t1.floor}F</strong>（碎片 <strong>${t1.shards}</strong>）${t2 ? ` ｜ 二队均层 <strong>${t2.floor}F</strong>（碎片 <strong>${t2.shards}</strong>）` : ""}${simPill0}<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 模拟按 ×1.2 掉落计算碎片等值，至尊宝石不折算</div>${ugExtraHtml}</div>`;
         optBestTeamEl.innerHTML = flatCards.join("");
       } else {
         const fromFloor = [1, ...model.UNDERGROUND.START_FLOORS].filter(f => f <= (importedSave?.underBest || 1)).pop() || 1;
@@ -2921,7 +3075,7 @@
         const simStatsHtml = ugSim?.valid
           ? ` · 从 ${ugSim.fromFloor}F 出发 · 20 局模拟均 <strong>${ugSim.avgFloor}F</strong>（最高 ${ugSim.maxFloor}F）· 碎片等值 <strong>${ugSim.shardEq.toLocaleString()}</strong>（${ugSim.sph.toLocaleString()}/时 · ${ugSim.durationMin}m）`
           : "";
-        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG?.zh || theme.name)}</strong>（${poolLabel}${tasteTagLabel}）：按等级、升阶、异色和口味推荐 3 人队${simStatsHtml}。</div>`;
+        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG?.zh || theme.name)}</strong>（${poolLabel}${tasteTagLabel}）：按等级、升阶、异色和口味推荐 3 人队${simStatsHtml}。${ugExtraHtml}</div>`;
         optBestTeamEl.innerHTML = saveCardsList
           .map((item, i) =>
             renderRichPokeCard({
@@ -4722,9 +4876,45 @@
       }
     }
 
+    const extraData = window.PLUGIN_EXTRA_DATA || null;
+    function lookupExtraEvo(id) {
+      const me = extraData?.missingEvolutions;
+      if (!me) return null;
+      const list = Array.isArray(me) ? me : (Array.isArray(me.items) ? me.items : (Array.isArray(me.list) ? me.list : null));
+      const evoItems = (!Array.isArray(me) && me.evoItems) || extraData?.evoItems || {};
+      const hit = list ? list.find((e) => Number(e?.to ?? e?.id) === id) : (me[id] || null);
+      if (!hit || typeof hit !== "object") return null;
+      const fromId = Number(hit.from || hit.prev || 0);
+      const fromName = hit.fromName || (fromId ? getMonName(fromId) : "");
+      const itemKey = hit.item || hit.edge?.item || "";
+      const itemZh = hit.itemZh || (itemKey ? (evoItems[itemKey] || itemKey) : "");
+      const lv = hit.level || hit.edge?.level || 0;
+      const cond = [lv ? `Lv.${lv}` : "", itemZh].filter(Boolean).join(" + ") || "见游戏图鉴";
+      return {
+        type: "evo",
+        from: fromId || undefined,
+        method: `${fromName || `#${fromId}`}${fromId ? ` (#${fromId})` : ""} · ${cond}`
+      };
+    }
+    function lookupExtraRoute(id) {
+      const mr = extraData?.missingRoutes;
+      if (!mr) return null;
+      const list = Array.isArray(mr) ? mr : (Array.isArray(mr.items) ? mr.items : (Array.isArray(mr.list) ? mr.list : null));
+      const hit = list ? list.find((r) => Number(r?.id) === id) : (mr[id] || null);
+      if (!hit || typeof hit !== "object") return null;
+      const spawns = Array.isArray(hit.spawns) ? hit.spawns : [];
+      if (!spawns.length) return null;
+      const s = spawns[0];
+      const regLabel = regCnMap[hit.rg || getRegionOfId(id)] || hit.rg || "";
+      const mapLabel = [regLabel, s.label || "野外"].filter(Boolean).join(" · ") + (spawns.length > 1 ? `（共 ${spawns.length} 处）` : "");
+      const pctStr = typeof s.pct === "number" ? `${(s.pct * 100).toFixed(s.pct < 0.01 ? 2 : 1)}%` : "基础分布";
+      const lvStr = s.min != null && s.max != null ? `Lv.${s.min}–${s.max}` : "见游戏图鉴";
+      return { type: "wild", map: mapLabel, weather: pctStr, time: lvStr };
+    }
+
     const buckets = { wild: [], instant: [], special: [], legendary: [] };
     for (const id of missingIds) {
-      const meta = dexData.entries[id] || window.GuideModels.acquisition(id, getMonName);
+      const meta = dexData.entries[id] || window.GuideModels.acquisition(id, getMonName) || lookupExtraEvo(id) || lookupExtraRoute(id);
       const reg = getRegionOfId(id);
       const name = meta?.name || getMonName(id);
       if (!meta) {
@@ -5043,9 +5233,9 @@
     if (sbWaveFilterEl && sbWaveFilterEl.options.length <= 1) {
       const waves = [...new Set(SB.main.map((s) => s.wave))].sort((a, b) => a - b);
       sbWaveFilterEl.innerHTML =
-        `<option value="all">全部 11 波 (53 只) + 7 特殊形态</option>` +
+        `<option value="all">全部 11 波（53 只常规神兽）+ 7 种特殊形态</option>` +
         waves.map((w) => `<option value="w${w}">第 ${w} 波</option>`).join("") +
-        `<option value="special">7 只特殊形态终验</option>`;
+        `<option value="special">7 种特殊形态（需精英解锁）</option>`;
     }
     const wf = sbWaveFilterEl?.value || "all";
     const startersHtml = SB.starters
@@ -5062,12 +5252,12 @@
             <div class="opt-kpi-val" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">${startersHtml}</div>
           </div>
           <div class="opt-kpi-box">
-            <div class="opt-kpi-label">主线 11 波（53 只神兽）</div>
+            <div class="opt-kpi-label">常规神兽 11 波（53 只，不含世界首领阿尔宙斯）</div>
             <div class="opt-kpi-val"><span class="tag tag-teal">最低单步胜率 ${SB.minWr}%</span></div>
           </div>
           <div class="opt-kpi-box">
-            <div class="opt-kpi-label">7 只特殊形态终验</div>
-            <div class="opt-kpi-val"><span class="tag tag-gold">历史测试阵容</span></div>
+            <div class="opt-kpi-label">7 种特殊形态验证</div>
+            <div class="opt-kpi-val"><span class="tag tag-gold">历史参考阵容</span></div>
           </div>
         </div>`;
     }
@@ -5284,7 +5474,7 @@
     ];
     sec.innerHTML = `
       <div class="subhead" style="margin-top:0;">口味与能量方块养成优先榜（主口味 + 避坑口味 + 喂满建议）</div>
-      <p class="region-summary" style="margin-bottom:12px;">${esc(TP.stepsNote || "用彩虹方块洗出「喜欢主攻 +10% / 嫌弃废攻 -20%」即得起步收益，再喂单色方块补满 16 颗（+20%）；红（辣·物攻）与蓝（涩·特攻）互不抢库存。")}</p>
+      <p class="region-summary" style="margin-bottom:12px;">${esc(TP.stepsNote || "用彩虹方块洗出「喜欢主攻 +10% / 嫌弃废攻 -20%」即得起步收益，再喂单色方块补满 25 颗（+20%）；红（辣·物攻）与蓝（涩·特攻）互不抢库存。")}</p>
       <div class="flavor-guide-grid">
         ${flavorGuide.map(([t, b, d]) => `<div class="flavor-guide-card"><strong>${t}</strong><span style="color:var(--accent-ink);font-weight:700;">${b}</span><span>${d}</span></div>`).join("")}
       </div>
@@ -5374,6 +5564,64 @@
       applySaveText(cachedSave, cachedMetaRaw ? JSON.parse(cachedMetaRaw) : { source: "file" }, true, false);
     }
   } catch (_) {}
+
+  // Direction B collapsible left sidebar & mobile drawer
+  (function initSidebar() {
+    const collapseBtn = document.getElementById("sidebar-collapse-btn");
+    const mobileBtn = document.getElementById("mobile-menu-btn");
+    const backdrop = document.getElementById("sidebar-backdrop");
+    const SIDEBAR_KEY = "pokecatch_guide_sidebar_collapsed_v1";
+
+    document.querySelectorAll(".sidebar-nav .ws-tab").forEach((btn) => {
+      const label = btn.querySelector(".nav-label");
+      if (label && !btn.getAttribute("title")) {
+        btn.setAttribute("title", label.textContent.trim());
+      }
+    });
+
+    function setCollapsed(collapsed) {
+      document.body.classList.toggle("sidebar-collapsed", collapsed);
+      if (collapseBtn) {
+        collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+        collapseBtn.setAttribute("title", collapsed ? "展开侧边栏" : "折叠侧边栏");
+      }
+      try { localStorage.setItem(SIDEBAR_KEY, collapsed ? "1" : "0"); } catch (_) {}
+    }
+
+    function setMobileOpen(open) {
+      document.body.classList.toggle("sidebar-mobile-open", open);
+      if (mobileBtn) mobileBtn.setAttribute("aria-expanded", String(open));
+      if (backdrop) backdrop.hidden = !open;
+    }
+
+    try {
+      if (localStorage.getItem(SIDEBAR_KEY) === "1") setCollapsed(true);
+    } catch (_) {}
+
+    if (collapseBtn) {
+      collapseBtn.addEventListener("click", () => {
+        setCollapsed(!document.body.classList.contains("sidebar-collapsed"));
+      });
+    }
+    if (mobileBtn) {
+      mobileBtn.addEventListener("click", () => {
+        setMobileOpen(!document.body.classList.contains("sidebar-mobile-open"));
+      });
+    }
+    if (backdrop) {
+      backdrop.addEventListener("click", () => setMobileOpen(false));
+    }
+    document.addEventListener("click", (e) => {
+      if (document.body.classList.contains("sidebar-mobile-open") && e.target.closest(".sidebar-nav .ws-tab")) {
+        setMobileOpen(false);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && document.body.classList.contains("sidebar-mobile-open")) {
+        setMobileOpen(false);
+      }
+    });
+  })();
 
   applyHashRoute();
 

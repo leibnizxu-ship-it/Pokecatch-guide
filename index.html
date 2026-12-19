@@ -8,52 +8,97 @@
     <title>Poke'Catch 攻略工作台 | 公式配队 · 宝石升阶 · 存档体检 · 配图图鉴</title>
     <meta
       name="description"
-      content="Poke'Catch v0.6.231 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、历史榜单 · v0.6.1 18 系宝石升阶、全图鉴补全与 18 属性伤害模拟器。"
+      content="Poke'Catch v0.6.231 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、历史榜单、18 系宝石升阶、全图鉴补全与 18 属性伤害模拟器。"
     />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23d94834' stroke='%23161e2e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="styles.css?v=20261212d" />
   </head>
-  <body>
-    <header class="site-header">
-      <div class="container">
-        <div class="header-top">
+  <body class="layout-sidebar">
+    <div class="app-shell">
+      <aside id="app-sidebar" class="app-sidebar" aria-label="功能分组导航">
+        <div class="sidebar-head">
           <a class="brand" href="#overview" data-ws-jump="overview">
             <span class="brand-mark" aria-hidden="true"></span>
-            <span>Poke'Catch 攻略工作台</span>
+            <span class="brand-text">Poke'Catch 攻略工作台</span>
           </a>
-
-          <div class="global-search-wrap">
-            <input
-              id="global-search-input"
-              class="global-search-input"
-              type="search"
-              placeholder="搜名称或编号，查属性、捕获率和升阶用石"
-              aria-label="全局搜索宝可梦或神兽"
-              autocomplete="off"
-            />
-            <div id="global-search-results" class="global-search-results" hidden></div>
-          </div>
-
-          <button id="header-save-pill" type="button" class="header-save-pill" data-ws-jump="overview">
-            <span class="status-dot" aria-hidden="true"></span>
-            <span id="header-save-text">未同步存档 · 点击同步</span>
+          <button id="sidebar-collapse-btn" type="button" class="sidebar-toggle-btn" aria-label="折叠或展开侧边栏" aria-expanded="true" title="折叠侧边栏">
+            <span aria-hidden="true">‹</span>
           </button>
         </div>
 
-        <nav class="workspace-nav" role="tablist" aria-label="模块化功能导航">
-          <button type="button" class="ws-tab is-active" role="tab" data-ws="overview" aria-selected="true">总览与存档</button>
-          <button type="button" class="ws-tab" role="tab" data-ws="optimizer" aria-selected="false">公式配队</button>
-          <button type="button" class="ws-tab" role="tab" data-ws="gems" aria-selected="false">养成与宝石</button>
-          <button type="button" class="ws-tab" role="tab" data-ws="guides" aria-selected="false">攻略与解密</button>
-          <button type="button" class="ws-tab" role="tab" data-ws="dex" aria-selected="false">图鉴补全</button>
-          <button type="button" class="ws-tab" role="tab" data-ws="calc" aria-selected="false">伤害计算</button>
+        <nav class="workspace-nav sidebar-nav" role="tablist" aria-label="模块化功能导航">
+          <div class="nav-group" role="group" aria-label="核心">
+            <span class="nav-group-label">核心</span>
+            <button type="button" class="ws-tab is-active" role="tab" data-ws="overview" aria-selected="true">
+              <span class="nav-ico" aria-hidden="true">⌂</span><span class="nav-label">总览与存档</span>
+            </button>
+            <button type="button" class="ws-tab" role="tab" data-ws="optimizer" aria-selected="false">
+              <span class="nav-ico" aria-hidden="true">⚔</span><span class="nav-label">公式配队</span>
+            </button>
+            <button type="button" class="ws-tab" role="tab" data-ws="calc" aria-selected="false">
+              <span class="nav-ico" aria-hidden="true">∑</span><span class="nav-label">伤害计算</span>
+            </button>
+          </div>
+          <div class="nav-group" role="group" aria-label="养成与图鉴">
+            <span class="nav-group-label">养成与图鉴</span>
+            <button type="button" class="ws-tab" role="tab" data-ws="gems" aria-selected="false">
+              <span class="nav-ico" aria-hidden="true">◆</span><span class="nav-label">养成与宝石</span>
+            </button>
+            <button type="button" class="ws-tab" role="tab" data-ws="dex" aria-selected="false">
+              <span class="nav-ico" aria-hidden="true">◎</span><span class="nav-label">图鉴补全</span>
+            </button>
+            <button type="button" class="ws-tab" role="tab" data-ws="guides" aria-selected="false">
+              <span class="nav-ico" aria-hidden="true">▤</span><span class="nav-label">攻略与解密</span>
+            </button>
+          </div>
+          <div class="nav-group" role="group" aria-label="闪光与预测">
+            <span class="nav-group-label">闪光与预测</span>
+            <button type="button" class="ws-tab" role="tab" data-ws="shiny" aria-selected="false">
+              <span class="nav-ico" aria-hidden="true">✦</span><span class="nav-label">闪光与蛋闪</span>
+            </button>
+            <button type="button" class="ws-tab" role="tab" data-ws="predict" aria-selected="false">
+              <span class="nav-ico" aria-hidden="true">⟐</span><span class="nav-label">老虎机与预测</span>
+            </button>
+          </div>
         </nav>
-      </div>
-      <div id="daily-broadcast" class="broadcast-bar" aria-live="polite"></div>
-    </header>
 
-    <main id="main-content" class="app-main">
-      <div class="container">
+        <div class="sidebar-footer">
+          <span class="sidebar-version">v0.6.231 · 本地零上传</span>
+        </div>
+      </aside>
+      <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+      <div class="app-body">
+        <header class="site-header">
+          <div class="container">
+            <div class="header-top">
+              <button id="mobile-menu-btn" type="button" class="mobile-menu-btn" aria-label="打开导航菜单" aria-expanded="false" aria-controls="app-sidebar">
+                <span aria-hidden="true">☰</span>
+              </button>
+
+              <div class="global-search-wrap">
+                <input
+                  id="global-search-input"
+                  class="global-search-input"
+                  type="search"
+                  placeholder="搜名称或编号，查属性、捕获率和升阶用石"
+                  aria-label="全局搜索宝可梦或神兽"
+                  autocomplete="off"
+                />
+                <div id="global-search-results" class="global-search-results" hidden></div>
+              </div>
+
+              <button id="header-save-pill" type="button" class="header-save-pill" data-ws-jump="overview">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span id="header-save-text">未同步存档 · 点击同步</span>
+              </button>
+            </div>
+          </div>
+          <div id="daily-broadcast" class="broadcast-bar" aria-live="polite"></div>
+        </header>
+
+        <main id="main-content" class="app-main">
+          <div class="container">
         <!-- =========================================================
              VIEW 1: OVERVIEW & SAVE SYNC
              ========================================================= -->
@@ -68,17 +113,61 @@
             </div>
           </div>
 
-          <section class="panel">
-            <div class="view-kicker">存档工具 · 本地预测</div>
-            <h2><a href="viewer/打开闪光查看器.html">闪光查看器 ↗</a></h2>
-            <div class="ed-pills">
-              <a class="ed-pill" href="viewer/路闪与捕捉.html">路闪与捕捉</a>
-              <a class="ed-pill" href="viewer/蛋闪.html">蛋闪</a>
-              <a class="ed-pill" href="viewer/老虎机.html">老虎机</a>
-              <a class="ed-pill" href="viewer/交易预测.html">交易预测</a>
-              <a class="ed-pill" href="viewer/口味王.html">口味王</a>
+          <div class="panel save-panel">
+            <div id="save-dropzone" class="save-primary-bar dropzone-card">
+              <div class="save-primary-info">
+                <span class="save-primary-title">同步本地存档</span>
+                <span class="save-primary-hint">拖入 JSON 或点击导入 · 浏览器本地解析，零上传</span>
+              </div>
+              <div class="sync-actions">
+                <input id="save-file-input" type="file" accept=".json,application/json" hidden />
+                <button id="save-pick-btn" type="button" class="btn btn-primary">导入存档 JSON</button>
+                <button id="save-clear-btn" type="button" class="btn btn-secondary" hidden>清除存档</button>
+              </div>
             </div>
-          </section>
+
+            <div id="save-error" class="cave-rules" hidden></div>
+            <div id="save-summary" class="save-summary" hidden></div>
+
+            <details class="compact-details">
+              <summary>其他同步方式与说明（一键书签 · 油猴脚本 · 独立查看器）</summary>
+              <div class="compact-details-body">
+                <div class="sync-methods-2">
+                  <article class="sync-card">
+                    <div>
+                      <h3>一键书签 <span class="tag tag-gold">推荐</span></h3>
+                      <ul class="ed-bullets">
+                        <li>拖动蓝色按钮到<strong>浏览器书签栏</strong>（仅一次）</li>
+                        <li>在游戏页点一下书签即自动同步进度</li>
+                      </ul>
+                    </div>
+                    <div class="sync-actions">
+                      <a id="bookmarklet-link" class="bookmarklet-link" href="#">⚡ 同步 Poke'Catch</a>
+                      <button id="bookmarklet-copy-btn" type="button" class="btn btn-secondary">复制代码</button>
+                    </div>
+                  </article>
+
+                  <article class="sync-card">
+                    <div>
+                      <h3>油猴脚本 <span class="tag tag-teal">零点击</span></h3>
+                      <ul class="ed-bullets">
+                        <li>安装后每 <strong>5 秒</strong>后台静默同步</li>
+                        <li>切回本页瞬间自动刷新全站推荐</li>
+                      </ul>
+                    </div>
+                    <div class="sync-actions">
+                      <a class="btn btn-secondary" href="pokecatch-guide-sync.user.js" download="pokecatch-guide-sync.user.js">下载 .user.js</a>
+                    </div>
+                  </article>
+                </div>
+                <div class="compact-details-meta">
+                  <span>支持格式：<code>gachamon-save-v1</code> JSON 导出文件；同步状态保存在浏览器本地，刷新不丢失。</span>
+                  <a class="ed-pill" href="viewer/打开闪光查看器.html" target="_blank" rel="noopener">独立打开闪光查看器 ↗</a>
+                </div>
+              </div>
+            </details>
+          </div>
+
           <section class="panel forecast" id="forecast" aria-label="实机规则速算">
             <div>
               <div class="view-kicker">实机规则速算</div>
@@ -96,128 +185,83 @@
             </div>
             <div><output for="forecast-n"></output><p></p></div>
           </section>
-          <div class="quick-cards">
-            <button type="button" class="quick-card" data-ws-jump="optimizer">
-              <div class="quick-card-head">
-                <span class="quick-card-title">配队与战斗模拟</span>
-                <span class="tag tag-cobalt">6 大场景</span>
+
+          <div class="module-directory" aria-label="功能模块导航">
+            <section class="module-band">
+              <div class="module-band-head">
+                <h2 class="module-band-title">核心工具</h2>
+                <span class="module-band-note">配队求解与实机公式</span>
               </div>
-              <ul class="ed-bullets">
-                <li><strong>神兽挑战与 Mega 团本</strong>：普通 + 精英 I–V</li>
-                <li><strong>6 联盟精英 · 6 地下洞窟</strong>：含至尊宝石</li>
-                <li><strong>糖果塔 · 世界/方块首领</strong>：支持存档求解</li>
-              </ul>
-            </button>
-
-            <button type="button" class="quick-card" data-ws-jump="gems">
-              <div class="quick-card-head">
-                <span class="quick-card-title">养成与 18 系宝石升阶</span>
-                <span class="tag tag-teal">历史榜单</span>
+              <div class="module-band-grid">
+                <button type="button" class="module-card" data-ws-jump="optimizer">
+                  <div class="module-card-head">
+                    <span class="module-card-title">公式配队</span>
+                    <span class="tag tag-cobalt">6 场景</span>
+                  </div>
+                  <p class="module-card-desc">神兽、洞窟、糖果塔、首领与联盟精英，支持存档求解</p>
+                </button>
+                <button type="button" class="module-card" data-ws-jump="calc">
+                  <div class="module-card-head">
+                    <span class="module-card-title">伤害计算</span>
+                    <span class="tag tag-muted">实机公式</span>
+                  </div>
+                  <p class="module-card-desc">双属性弱点查询、单发伤害模拟与 18 属性强度梯队</p>
+                </button>
               </div>
-              <ul class="ed-bullets">
-                <li><strong>稀有度调整</strong>：普通 Mega 按自身稀有度升阶</li>
-                <li><strong>18 系三池榜</strong>：传说 / 稀有 / 罕见分池对比</li>
-                <li><strong>二维 Top 5</strong>：闪光 · 口味 · 宝石综合排序</li>
-              </ul>
-            </button>
+            </section>
 
-            <button type="button" class="quick-card" data-ws-jump="guides">
-              <div class="quick-card-head">
-                <span class="quick-card-title">攻略与解密（卡洛斯 &amp; Mega）</span>
-                <span class="tag tag-gold">全百科</span>
+            <section class="module-band">
+              <div class="module-band-head">
+                <h2 class="module-band-title">养成与图鉴</h2>
+                <span class="module-band-note">升阶规划、缺口定位与攻略百科</span>
               </div>
-              <ul class="ed-bullets">
-                <li><strong>6 地区主线与联盟</strong>：含卡洛斯 5 战 Mega</li>
-                <li><strong>从零 11 波神兽</strong>：4 只裸 R0 滚雪球全收服</li>
-                <li><strong>50 Mega &amp; 全解密</strong>：石碑密文 / 传说团本</li>
-              </ul>
-            </button>
-
-            <button type="button" class="quick-card" data-ws-jump="dex">
-              <div class="quick-card-head">
-                <span class="quick-card-title">全图鉴补全路线</span>
-                <span class="tag tag-muted">闪光 ×2</span>
+              <div class="module-band-grid is-cols-3">
+                <button type="button" class="module-card" data-ws-jump="gems">
+                  <div class="module-card-head">
+                    <span class="module-card-title">养成与宝石</span>
+                    <span class="tag tag-teal">18 系</span>
+                  </div>
+                  <p class="module-card-desc">宝石升阶预算、二维优先 Top 5 与能量方块口味</p>
+                </button>
+                <button type="button" class="module-card" data-ws-jump="dex">
+                  <div class="module-card-head">
+                    <span class="module-card-title">图鉴补全</span>
+                    <span class="tag tag-muted">闪光 ×2</span>
+                  </div>
+                  <p class="module-card-desc">自动扫描存档缺口，拆解野外刷图、进化与化石任务</p>
+                </button>
+                <button type="button" class="module-card" data-ws-jump="guides">
+                  <div class="module-card-head">
+                    <span class="module-card-title">攻略与解密</span>
+                    <span class="tag tag-gold">全百科</span>
+                  </div>
+                  <p class="module-card-desc">主线联盟、神兽滚雪球、12 周养成与石碑密文解密</p>
+                </button>
               </div>
-              <ul class="ed-bullets">
-                <li><strong>自动扫缺口</strong>：按地区拆解未收录宝可梦</li>
-                <li><strong>野外刷图汇总</strong>：地图 / 天气 / 昼夜时段</li>
-                <li><strong>免刷图立得</strong>：直接进化 / 孵蛋 / 化石任务</li>
-              </ul>
-            </button>
+            </section>
 
-            <button type="button" class="quick-card" data-ws-jump="calc">
-              <div class="quick-card-head">
-                <span class="quick-card-title">属性克制与伤害计算</span>
-                <span class="tag tag-muted">实机公式</span>
+            <section class="module-band">
+              <div class="module-band-head">
+                <h2 class="module-band-title">闪光与预测</h2>
+                <span class="module-band-note">内嵌本地预测器 · 存档自动同步</span>
               </div>
-              <ul class="ed-bullets">
-                <li><strong>双属性弱点</strong>：一键查 ×4 / ×2 / ×0 抗性</li>
-                <li><strong>伤害模拟器</strong>：全 6 世代神兽/Mega 预设</li>
-                <li><strong>18 系强度梯队</strong>：按 DPR / 存活回合排行</li>
-              </ul>
-            </button>
-
-            <button type="button" class="quick-card" data-ws-jump="systems">
-              <div class="quick-card-head">
-                <span class="quick-card-title">全系统机制百科</span>
-                <span class="tag tag-red">机制速查</span>
+              <div class="module-band-grid">
+                <button type="button" class="module-card" data-ws-jump="shiny">
+                  <div class="module-card-head">
+                    <span class="module-card-title">闪光与蛋闪</span>
+                    <span class="tag tag-red">PRNG</span>
+                  </div>
+                  <p class="module-card-desc">路闪捕捉序列与培育屋蛋闪种子预测</p>
+                </button>
+                <button type="button" class="module-card" data-ws-jump="predict">
+                  <div class="module-card-head">
+                    <span class="module-card-title">老虎机与预测</span>
+                    <span class="tag tag-purple">3 工具</span>
+                  </div>
+                  <p class="module-card-desc">游乐厅老虎机、交易日程与口味王走势查看</p>
+                </button>
               </div>
-              <ul class="ed-bullets">
-                <li><strong>Mega 进化</strong>：保留阶数 · 周二传说团本</li>
-                <li><strong>地下至尊宝石</strong>：供 8 只至尊 Mega 升阶</li>
-                <li><strong>朋友狩猎 / 游乐厅</strong>：18 天轮换 · 2,000 保底</li>
-              </ul>
-            </button>
-          </div>
-
-          <div class="panel">
-            <div class="subhead" style="margin-top: 0;">同步本地存档（三选一 · 零上传）</div>
-            <div class="sync-methods-3">
-              <article class="sync-card">
-                <div>
-                  <h3>方式一：一键书签 <span class="tag tag-gold">推荐</span></h3>
-                  <ul class="ed-bullets">
-                    <li>拖动蓝色按钮到<strong>浏览器书签栏</strong>（仅一次）</li>
-                    <li>在游戏页点一下书签即自动同步进度</li>
-                  </ul>
-                </div>
-                <div class="sync-actions">
-                  <a id="bookmarklet-link" class="bookmarklet-link" href="#">⚡ 同步 Poke'Catch</a>
-                  <button id="bookmarklet-copy-btn" type="button" class="btn btn-secondary">复制代码</button>
-                </div>
-              </article>
-
-              <article class="sync-card">
-                <div>
-                  <h3>方式二：油猴脚本 <span class="tag tag-teal">零点击</span></h3>
-                  <ul class="ed-bullets">
-                    <li>安装后每 <strong>5 秒</strong>后台静默同步</li>
-                    <li>切回本页瞬间自动刷新全站推荐</li>
-                  </ul>
-                </div>
-                <div class="sync-actions">
-                  <a class="btn btn-secondary" href="pokecatch-guide-sync.user.js" download="pokecatch-guide-sync.user.js">下载 .user.js</a>
-                </div>
-              </article>
-
-              <article id="save-dropzone" class="sync-card dropzone-card">
-                <div>
-                  <h3>方式三：导入 JSON <span class="tag tag-muted">拖入/选择</span></h3>
-                  <ul class="ed-bullets">
-                    <li>拖入导出存档或点击下方按钮选择</li>
-                    <li>本地缓存刷新不丢，随时可一键清除</li>
-                  </ul>
-                </div>
-                <div class="sync-actions">
-                  <input id="save-file-input" type="file" accept=".json,application/json" hidden />
-                  <button id="save-pick-btn" type="button" class="btn btn-primary">选择存档文件</button>
-                  <button id="save-clear-btn" type="button" class="btn btn-secondary" hidden>清除存档</button>
-                </div>
-              </article>
-            </div>
-
-            <div id="save-error" class="cave-rules" hidden></div>
-            <div id="save-summary" class="save-summary" hidden></div>
+            </section>
           </div>
         </section>
 
@@ -227,7 +271,7 @@
         <section id="view-optimizer" class="workspace-view" data-view="optimizer" hidden>
           <div class="view-header">
             <p class="view-kicker">Formula Team Optimizer</p>
-            <h2>配队与战斗模拟（神兽 · 洞窟 · 糖果 · 首领 · 联盟）</h2>
+            <h2>配队与战斗模拟</h2>
             <div class="ed-pills">
               <span class="ed-pill is-accent">本地模拟 · 旧版阵容供参考</span>
               <span class="ed-pill">精英 I–V / 联盟限 <strong>1 传说 · 1 Mega</strong></span>
@@ -238,12 +282,12 @@
           <div class="panel">
             <div class="opt-controls-bar">
               <div id="opt-mode-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="配队求解场景">
-                <button type="button" class="tab-btn is-active" data-opt-mode="boss">神兽挑战 · 6 人队</button>
-                <button type="button" class="tab-btn" data-opt-mode="cave">地下洞窟 · 3 人队</button>
-                <button type="button" class="tab-btn" data-opt-mode="candy">糖果塔 · 6 人队</button>
-                <button type="button" class="tab-btn" data-opt-mode="world">世界首领 · 阿尔宙斯</button>
-                <button type="button" class="tab-btn" data-opt-mode="bloc">方块首领 · 10 人队</button>
-                <button type="button" class="tab-btn" data-opt-mode="league">联盟精英 · 6 人队</button>
+                <button type="button" class="tab-btn is-active" data-opt-mode="boss">神兽挑战</button>
+                <button type="button" class="tab-btn" data-opt-mode="cave">地下洞窟</button>
+                <button type="button" class="tab-btn" data-opt-mode="candy">糖果塔</button>
+                <button type="button" class="tab-btn" data-opt-mode="world">世界首领</button>
+                <button type="button" class="tab-btn" data-opt-mode="bloc">方块首领</button>
+                <button type="button" class="tab-btn" data-opt-mode="league">联盟精英</button>
               </div>
               <div class="opt-filter-strip">
                 <select id="opt-target" class="select-input" aria-label="选择目标神兽或洞窟主题"></select>
@@ -251,7 +295,7 @@
                   <option value="0">普通难度 (×1.00 · 不限传说)</option>
                   <option value="1">精英 I (×1.15 · 限1传说 · 宝石/特殊道具)</option>
                   <option value="2">精英 II (×1.32 · 限1传说 · 宝石奖励)</option>
-                  <option value="3">精英 III (×1.52 · 限1传说 · 宝石奖励 · 团本边框)</option>
+                  <option value="3">精英 III (×1.52 · 限1传说 · 宝石奖励)</option>
                   <option value="4">精英 IV (×1.75 · 限1传说 · 宝石奖励)</option>
                   <option value="5">精英 V (×2.01 · 限1传说 · 终极边框 · 后续异色挑战)</option>
                 </select>
@@ -362,20 +406,20 @@
         <section id="view-guides" class="workspace-view" data-view="guides" hidden>
           <div class="view-header">
             <p class="view-kicker">Guides, Snowball, Growth &amp; Systems</p>
-            <h2>攻略与解密（主线 · 滚雪球 · 12周养成 · 解密 · 百科）</h2>
+            <h2>攻略与解密</h2>
             <div class="ed-pills">
               <span class="ed-pill is-accent">6 地区主线与联盟</span>
-              <span class="ed-pill">4 只裸 R0 → 11 波神兽全收服</span>
+              <span class="ed-pill">裸 R0 起步 · 11 波神兽滚雪球（53 常规 + 7 形态）</span>
               <span class="ed-pill is-teal">50 Mega · 石碑密文 · 全系统百科</span>
             </div>
           </div>
 
           <div id="guide-sub-tabs" class="tabs" role="tablist" aria-label="攻略与解密子模块">
             <button type="button" class="tab-btn is-active" data-guide-sub="main">主线与联盟</button>
-            <button type="button" class="tab-btn" data-guide-sub="snowball">从零神兽滚雪球</button>
-            <button type="button" class="tab-btn" data-guide-sub="growth">12 周养成与门槛</button>
-            <button type="button" class="tab-btn" data-guide-sub="farming">挂机与游戏城</button>
-            <button type="button" class="tab-btn" data-guide-sub="secrets">神兽解密与解锁</button>
+            <button type="button" class="tab-btn" data-guide-sub="snowball">神兽滚雪球</button>
+            <button type="button" class="tab-btn" data-guide-sub="growth">12 周养成</button>
+            <button type="button" class="tab-btn" data-guide-sub="farming">挂机与游乐厅</button>
+            <button type="button" class="tab-btn" data-guide-sub="secrets">神兽解密</button>
             <button type="button" class="tab-btn" data-guide-sub="systems">全系统百科</button>
           </div>
 
@@ -456,16 +500,16 @@
             </div>
           </div>
 
-          <!-- Sub-panel: Snowball Route (11 Waves -> 53+7 Legendaries) -->
+          <!-- Sub-panel: Snowball Route (11 Waves -> 53 Regular Legendaries + 7 Forms, excl. World Boss Arceus) -->
           <div id="sub-snowball" class="guide-subview" hidden>
             <div class="panel">
               <div class="toolbar">
                 <div id="snowball-plan-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="滚雪球起步方案">
-                  <button type="button" class="tab-btn is-active" data-sb-plan="planA">方案 A · 最小起步 (骑士蜗牛 · 97.3%)</button>
-                  <button type="button" class="tab-btn" data-sb-plan="planB">方案 B · 全季节常驻 (巨钳螳螂 · 98.0%)</button>
+                  <button type="button" class="tab-btn is-active" data-sb-plan="planA">方案 A · 最小起步（骑士蜗牛 · 均胜 97.3%）</button>
+                  <button type="button" class="tab-btn" data-sb-plan="planB">方案 B · 全季常驻（巨钳螳螂 · 均胜 98.0%）</button>
                 </div>
                 <select id="snowball-wave-filter" class="select-input" aria-label="按波次筛选">
-                  <option value="all">全部 11 波 + 7 特殊形态</option>
+                  <option value="all">全部 11 波（53 常规神兽）+ 7 特殊形态</option>
                 </select>
               </div>
               <div id="snowball-summary" style="margin-bottom: 12px;"></div>
@@ -595,7 +639,7 @@
                       <option value="2">Rank II (×1.32)</option>
                       <option value="3">Rank III (×1.52)</option>
                       <option value="4">Rank IV (×1.75)</option>
-                      <option value="5">Rank V (×2.00)</option>
+                      <option value="5">Rank V (×2.01)</option>
                     </select>
                   </div>
                   <div>
@@ -655,7 +699,7 @@
                     <li>普通神兽按全队等级、升阶和闪光状态调整血量及输出。精英战不套用这项修正，超过目标阶的每阶只计 0.1 阶。</li>
                     <li><strong>招式命中与连失误保底</strong>：高威力招式按真实命中（80%–100%）计算，连失误保底必中稳态命中率为 <code>1 / (2 − p)</code>（如 80% 招式稳态 83.3%）。</li>
                     <li><strong>控场白嫖轮次 &amp; 精英递增抗性</strong>：睡眠/冰冻跳过 1–2 轮（无反击/AOE，且分别降防/特防 -25%）、混乱 33% 跳轮、麻痹 25% 跳轮且速度 ÷4；精英阶越高，Boss 异常命中上限越低且递增抗性。</li>
-                    <li><strong>Boss 对玩家反向异常与属性免疫</strong>：火招灼烧（玩家物攻 -25% + 每回 5%HP，<strong>火系免疫</strong>）、电招麻痹（25% 丢回合，招式仍受属性免疫影响）、冰招冰冻（<strong>冰系免疫</strong>）、毒招中毒（特攻 -25%，<strong>毒/钢免疫</strong>）。</li>
+                    <li><strong>Boss 对玩家反向异常与属性免疫</strong>：火招灼烧（玩家物攻 -25% + 每回 1/8 HP（首领 1/60–1/44 HP），<strong>火系免疫</strong>）、电招麻痹（25% 丢回合，招式仍受属性免疫影响）、冰招冰冻（<strong>冰系免疫</strong>）、毒招中毒（特攻 -25%，<strong>毒/钢免疫</strong>）。</li>
                   </ul>
                 </article>
               </div>
@@ -714,7 +758,7 @@
         <section id="view-dex" class="workspace-view" data-view="dex" hidden>
           <div class="view-header">
             <p class="view-kicker">Pokédex Completion Planner</p>
-            <h2>全图鉴补全路线规划（地图 · 天气 · 时间 · 进化孵蛋）</h2>
+            <h2>全图鉴补全路线</h2>
             <div class="ed-pills">
               <span class="ed-pill is-accent">自动扫描存档图鉴缺口</span>
               <span class="ed-pill">野外地图 / 天气 / 昼夜时段汇总</span>
@@ -726,13 +770,13 @@
             <div id="dex-progress-strip" class="kpi-strip"></div>
             <div id="dex-toolbar" class="toolbar">
               <div id="dex-cat-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="图鉴缺口分类">
-                <button type="button" class="tab-btn is-active" data-dex-cat="wild">野外刷图路线 (地图/天气/时段)</button>
-                <button type="button" class="tab-btn" data-dex-cat="instant">免刷图立得 (直接进化/孵蛋)</button>
+                <button type="button" class="tab-btn is-active" data-dex-cat="wild">野外刷图</button>
+                <button type="button" class="tab-btn" data-dex-cat="instant">进化 / 孵蛋</button>
                 <button type="button" class="tab-btn" data-dex-cat="special">任务 / 化石</button>
-                <button type="button" class="tab-btn" data-dex-cat="legendary">缺失神兽 / 游走</button>
+                <button type="button" class="tab-btn" data-dex-cat="legendary">神兽 / 游走</button>
               </div>
               <select id="dex-region-filter" class="select-input" aria-label="按地区筛选图鉴缺口">
-                <option value="all">全部 5 大地区</option>
+                <option value="all">全部 6 大地区</option>
                 <option value="kanto">关都 (#1–151)</option>
                 <option value="johto">城都 (#152–251)</option>
                 <option value="hoenn">丰缘 (#252–386)</option>
@@ -749,15 +793,58 @@
             <div id="dex-weather-rules" class="mechanics-grid" style="margin-bottom: 0;"></div>
           </div>
         </section>
-      </div>
-    </main>
 
-    <footer class="site-footer">
-      <div class="container footer-inner">
-        <span>Pokecatch-guide · Poke'Catch v0.6.231 模块化攻略工作台</span>
-        <span>纯本地静态网页 · 所有存档解析均在浏览器内完成</span>
+        <!-- =========================================================
+             VIEW 7: SHINY & EGG PREDICTOR (EMBEDDED VIEWER)
+             ========================================================= -->
+        <section id="view-shiny" class="workspace-view" data-view="shiny" hidden>
+          <div class="view-header">
+            <p class="view-kicker">Shiny &amp; Egg Predictor</p>
+            <h2>闪光与蛋闪</h2>
+          </div>
+
+          <div class="viewer-toolbar">
+            <div id="shiny-sub-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="闪光预测工具">
+              <button type="button" class="tab-btn is-active" role="tab" data-shiny-sub="wild" aria-selected="true">路闪与捕捉</button>
+              <button type="button" class="tab-btn" role="tab" data-shiny-sub="egg" aria-selected="false">蛋闪</button>
+            </div>
+            <a id="shiny-open-standalone" class="viewer-standalone-link" href="viewer/路闪与捕捉.html" target="_blank" rel="noopener">新标签页打开 ↗</a>
+          </div>
+
+          <iframe id="shiny-viewer-frame" class="viewer-frame" src="viewer/路闪与捕捉.html" loading="lazy" title="闪光与蛋闪预测"></iframe>
+        </section>
+
+        <!-- =========================================================
+             VIEW 8: SLOT, TRADE & TASTE PREDICTOR (EMBEDDED VIEWER)
+             ========================================================= -->
+        <section id="view-predict" class="workspace-view" data-view="predict" hidden>
+          <div class="view-header">
+            <p class="view-kicker">Slot, Trade &amp; Taste Predictor</p>
+            <h2>老虎机与预测</h2>
+          </div>
+
+          <div class="viewer-toolbar">
+            <div id="predict-sub-tabs" class="tabs" style="margin-bottom: 0;" role="tablist" aria-label="老虎机与预测工具">
+              <button type="button" class="tab-btn is-active" role="tab" data-predict-sub="slot" aria-selected="true">老虎机</button>
+              <button type="button" class="tab-btn" role="tab" data-predict-sub="trade" aria-selected="false">交易日程</button>
+              <button type="button" class="tab-btn" role="tab" data-predict-sub="taste" aria-selected="false">口味王</button>
+            </div>
+            <a id="predict-open-standalone" class="viewer-standalone-link" href="viewer/老虎机.html" target="_blank" rel="noopener">新标签页打开 ↗</a>
+          </div>
+
+          <iframe id="predict-viewer-frame" class="viewer-frame" src="viewer/老虎机.html" loading="lazy" title="老虎机与预测工具"></iframe>
+        </section>
+          </div>
+        </main>
+
+        <footer class="site-footer">
+          <div class="container footer-inner">
+            <span>Pokecatch-guide · Poke'Catch v0.6.231 模块化攻略工作台</span>
+            <span>纯本地静态网页 · 所有存档解析均在浏览器内完成</span>
+          </div>
+        </footer>
       </div>
-    </footer>
+    </div>
 
     <!-- Lightbox Modal -->
     <div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
@@ -789,6 +876,7 @@
     <script src="edison-extra-data.js?v=20261212d"></script>
     <script src="kalos-data.js?v=20261212d"></script>
     <script src="model-data.js?v=20261212d"></script>
+    <script src="plugin-extra-data.js"></script>
     <script src="sim-engine.js?v=20261212d"></script>
     <script src="guide-models.js?v=20261212d"></script>
     <script src="raid-model.js?v=20261212d"></script>

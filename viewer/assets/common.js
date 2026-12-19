@@ -156,8 +156,90 @@ if(page==='wild'){
 put('uploadHint','可拖入 JSON。优先读取本标签页暂存，其次读取攻略站存档。预测按单机规则计算，不修改存档。');
 const clear=node($('dropZone'),'button','清除查看器暂存，重新读取攻略站存档');
 clear.onclick=()=>{sessionStorage.removeItem(key);location.reload()};
+const isEmbedded=(()=>{
+  try{return Boolean(window.parent&&window.parent!==window)}catch{return true}
+})();
+function saveSessionSubset(data){
+  const fields=['trainer','mons','pension','wildN','stats','casino','money','tradeOut','worldOuts','bag','items'];
+  try{sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(fields.map(k=>[k,data[k]]))))}catch{}
+}
+function resetViewer(){
+  save=undefined;
+  roll=undefined;
+  clearInterval(timer);
+  timer=undefined;
+  try{sessionStorage.removeItem(key)}catch{}
+  if($('file')) $('file').value='';
+  put('fileName','');
+  put('saveTime','');
+  $('results').hidden=true;
+  $('error').hidden=true;
+  put('error','');
+}
+if(isEmbedded){
+  document.documentElement.classList.add('is-embedded');
+  const style=document.createElement('style');
+  style.id='pokecatch-embedded-style';
+  style.textContent=[
+    'html.is-embedded{--line:#e1e7f0;--ink:#161e2e;--muted:#4a586e;--soft:#6c7a90;--border-strong:#cdd6e3;--surface:#f1f4f8;--card:#ffffff;--accent:#d94834;--accent-hover:#b93624;--focus:#2563eb;color:var(--ink);background:transparent;font-family:"Plus Jakarta Sans","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif}',
+    'html.is-embedded body{background:transparent;color:var(--ink);margin:0}',
+    'html.is-embedded main{width:100%;max-width:100%;margin:0;padding:18px 20px 24px}',
+    'html.is-embedded main>a[href="../index.html"],html.is-embedded main>nav.page-nav{display:none!important}',
+    'html.is-embedded h1{margin:0 0 6px;font-size:1.35rem;font-weight:750;letter-spacing:-0.02em;color:var(--ink)}',
+    'html.is-embedded h2{margin:0 0 4px;font-size:1.05rem;font-weight:700;color:var(--ink)}',
+    'html.is-embedded h3{margin:16px 0 6px;font-size:0.96rem;font-weight:680;color:var(--ink)}',
+    'html.is-embedded p,html.is-embedded small,html.is-embedded footer{color:var(--muted);font-size:.9rem;line-height:1.6}',
+    'html.is-embedded small{color:var(--soft)}',
+    'html.is-embedded a{color:var(--focus);font-weight:600}',
+    'html.is-embedded a:hover{color:var(--accent)}',
+    'html.is-embedded .card,html.is-embedded .feature-link,html.is-embedded .upload,html.is-embedded #cards article,html.is-embedded .meta{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(22,30,46,.04);padding:18px 20px;margin:14px 0}',
+    'html.is-embedded .feature-link{border-top:3px solid var(--accent);transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease}',
+    'html.is-embedded .feature-link:hover{border-color:var(--border-strong);border-top-color:var(--accent-hover);box-shadow:0 4px 12px rgba(22,30,46,.07);transform:translateY(-1px);text-decoration:none}',
+    'html.is-embedded strong,html.is-embedded .hero{color:var(--accent);font-variant-numeric:tabular-nums}',
+    'html.is-embedded .hero{font-size:1.18rem;font-weight:750;letter-spacing:-0.015em}',
+    'html.is-embedded .meta strong{color:var(--ink);font-size:1rem}',
+    'html.is-embedded .meta span{color:var(--soft);font-variant-numeric:tabular-nums}',
+    'html.is-embedded button{background:var(--surface);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 14px;font-weight:600;transition:background-color .15s ease,border-color .15s ease,color .15s ease}',
+    'html.is-embedded button:hover{background:#e7ecf3;border-color:var(--ink);color:var(--ink)}',
+    'html.is-embedded input,html.is-embedded select{background:var(--card);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 10px;transition:border-color .15s ease,box-shadow .15s ease}',
+    'html.is-embedded input:hover,html.is-embedded select:hover{border-color:#9aa8bc}',
+    'html.is-embedded button:focus-visible,html.is-embedded input:focus-visible,html.is-embedded select:focus-visible,html.is-embedded a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}',
+    'html.is-embedded .table-wrap{border:1px solid var(--line);border-radius:10px;background:var(--card)}',
+    'html.is-embedded table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}',
+    'html.is-embedded th{background:var(--surface);color:var(--ink);font-weight:680;font-size:.86rem;border-bottom:1px solid var(--border-strong);padding:9px 12px;position:sticky;top:0}',
+    'html.is-embedded td{color:var(--ink);border-bottom:1px solid var(--line);padding:8px 12px;font-size:.9rem}',
+    'html.is-embedded tr:nth-child(even){background:#fafbfd}',
+    'html.is-embedded tr:last-child td{border-bottom:none}',
+    'html.is-embedded #error{color:var(--accent-hover);background:#fef2f0;border:1px solid #f7c7c0;border-radius:10px;padding:10px 14px}',
+    'html.is-embedded footer{margin:16px 0 4px;color:var(--soft);font-size:.84rem}',
+    '@media(max-width:600px){html.is-embedded main{padding:12px 10px 18px}html.is-embedded .card,html.is-embedded .upload,html.is-embedded #cards article,html.is-embedded .meta{padding:13px 14px}html.is-embedded th,html.is-embedded td{padding:7px 8px;font-size:.84rem}}'
+  ].join('\n');
+  document.head.append(style);
+  window.addEventListener('message',event=>{
+    if(event.source!==window.parent)return;
+    if(window.location.origin!=='null'&&event.origin!==window.location.origin)return;
+    const msg=event.data;
+    if(!msg||typeof msg!=='object')return;
+    if(msg.type==='pokecatch-save-sync'){
+      if(msg.raw==null||msg.raw===''){resetViewer();return}
+      try{
+        const text=typeof msg.raw==='string'?msg.raw:JSON.stringify(msg.raw);
+        load(text,'攻略站存档');
+        saveSessionSubset(save);
+      }catch(e){fail(e)}
+    }else if(msg.type==='pokecatch-save-clear'){
+      resetViewer();
+    }
+  });
+}
 try{
   const own=sessionStorage.getItem(key);
   const text=own||localStorage.getItem('pokecatch_guide_cached_save_v1');
   if(text) load(text,own?'查看器暂存':'攻略站存档');
 }catch(e){fail(e)}
+if(isEmbedded){
+  try{
+    const targetOrigin=window.location.origin!=='null'?window.location.origin:'*';
+    window.parent.postMessage({type:'pokecatch-viewer-ready'},targetOrigin);
+  }catch{}
+}

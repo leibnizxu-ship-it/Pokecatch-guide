@@ -1,6 +1,6 @@
 /* Kalos (Gen 6) & Mega Evolution Data + Simulated Guides */
 window.POKECATCH_KALOS_DATA = {
-  "version": "v0.6.1 (d789542d2a)",
+  "version": "v0.6.231 (2df7d0f5fb)",
   "summary": {
     "kalosDexCount": 72,
     "legendaryCount": 7,
@@ -15,7 +15,7 @@ window.POKECATCH_KALOS_DATA = {
     },
     {
       "title": "至尊宝石只供 8 只至尊个体使用",
-      "desc": "普通 Mega 按自身稀有度使用宝石。至尊宝石只从晶洞获得，暂不能用传说宝石合成。"
+      "desc": "普通 Mega 按自身稀有度使用宝石。至尊宝石只从晶洞获得，不能通过宝石合成获得（GEM_FUSE_TOP=2，最高仅支持合成至稀有宝石）。"
     },
     {
       "title": "普通石 / 闪光石严格分离",
@@ -3133,7 +3133,7 @@ window.POKECATCH_KALOS_DATA = {
     },
     {
       "step": "3. 通关联盟解锁全部 Mega 收集",
-      "tips": "击败冠军卡露妮后立刻开启：精通塔复战可尔妮必得「闪光路卡利欧石」；培育屋孵袋兽给袋兽石、挂差不多娃娃孵 100 蛋给差不多娃娃石；地下通道 5% 挖出化石翼龙/大钢蛇/勾魂眼石；把沙奈朵/暴飞龙/烈咬陆鲨升到 Rank 5 直接送对应 Mega 石。"
+      "tips": "击败冠军卡露妮后立刻开启：精通塔复战可尔妮必得「闪光路卡利欧石」；培育屋孵袋兽给袋兽石、挂差不多娃娃孵 25 蛋给差不多娃娃石；地下通道 5% 挖出化石翼龙/大钢蛇/勾魂眼石；把沙奈朵/暴飞龙/烈咬陆鲨升到 Rank 5 直接送对应 Mega 石。"
     },
     {
       "step": "4. 7 大神兽推荐攻略顺序",

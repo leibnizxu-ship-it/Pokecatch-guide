@@ -29,10 +29,11 @@
     return {tier,types,have,need,missing,price:tier===4 ? null : missing*M.UNDERGROUND.GEM_PRICE[tier]};
   }
 
+  const CAPTURE_BERRIES = new Set(['razz-berry', 'golden-razz-berry']);
   function capture(id, berry) {
     if (!M.capture[id] || M.legend.includes(id)) return null;
     const rate = Math.min(M.combat.CAPTURE_MAX, M.capture[id]*M.combat.CAPTURE_BONUS/255);
-    return rate*(M.berries[berry] || 1);
+    return rate*(CAPTURE_BERRIES.has(berry) ? (M.berries[berry] || 1) : 1);
   }
 
   function collection(save, regions) {
@@ -85,12 +86,12 @@
       return {type:roam?'roam':'legendary', map:roam?'地区游走':'特殊获取',time:'查看游戏图鉴的解锁条件'};
     }
     if ([696,698].includes(id)) return {type:'fossil',map:'卡洛斯 · 地下探险',weather:'不限',time:'化石复活'};
-    const wild = {650:['2 号道路','不限','白天'],653:['白檀森林','晴天','不限'],656:['3 号道路','雨天','不限']}[id];
+    const wild = {650:['2号道路','不限','白天'],653:['白檀森林','晴天','不限'],656:['朋友狩猎','雨天','夜晚']}[id];
     if (wild) return {type:'wild',map:'卡洛斯 · '+wild[0],weather:wild[1],time:wild[2]};
     const route = M.routes[id];
     if (!route) return;
     const [region, place, when] = route;
-    const weather = {rain:'雨天',storm:'雷暴',sun:'晴天',sand:'沙暴',snow:'雪天',ash:'灰烬',blizzard:'暴风雪',fog:'雾天'};
+    const weather = {rain:'雨天',storm:'雷暴',sun:'晴天',sand:'沙暴',snow:'雪天',ash:'灰烬',blizzard:'暴风雪',fog:'雾天',breeze:'微风',gale:'强风'};
     const timing = {day:'白天',night:'夜晚',spring:'春季',summer:'夏季',autumn:'秋季',winter:'冬季'};
     return {type:'wild',map:region+' · '+place,weather:weather[when] || '基础分布',time:timing[when] || '见游戏图鉴'};
   }
@@ -133,7 +134,10 @@
     }
     const final = pool.filter(id => !(M.next[id] <= cap));
     const pick = final.length >= M.CANDY_RUN.TEAM ? final : pool;
-    if (!pick.length) return cap < 493 ? candyFloor(day,type,floor,493) : [];
+    if (!pick.length) {
+      const nextCap = [151, 251, 386, 493].find(c => c > cap);
+      return nextCap ? candyFloor(day, type, floor, nextCap) : [];
+    }
     // FNV-1a of the Paris day and floor seeds the game's Park–Miller draw.
     let hash = 2166136261;
     for (const ch of `candy|${day}|${floor}`) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
@@ -143,10 +147,22 @@
       return pick[Math.floor(seed / 2147483647 * pick.length)];
     });
   }
+  function candyLevel(n) {
+    const curve = M.CANDY_RUN.CURVE;
+    if (Array.isArray(curve) && curve.length) {
+      if (n <= curve[0][0]) return curve[0][1];
+      for (let i = 1; i < curve.length; i++) {
+        const [f0, l0] = curve[i - 1], [f1, l1] = curve[i];
+        if (n <= f1) return f1 === f0 ? l1 : Math.min(100, Math.floor(l0 + (n - f0) * (l1 - l0) / (f1 - f0)));
+      }
+      return Math.min(100, curve[curve.length - 1][1]);
+    }
+    return Math.min(100, Math.floor(80 + (n - 1) * 20 / 55));
+  }
   function candyStats(n) {
     const c = M.CANDY_RUN;
     const rank = Math.max(0, Math.min(5,1+Math.floor((n-c.RANK_FROM)/c.RANK_EVERY)));
-    return {level:Math.min(100,Math.floor(80+(n-1)*20/55)),rank,statMult:1+c.OVER_AFTER*Math.max(0,n-80)};
+    return {level:candyLevel(n),rank,statMult:1+c.OVER_AFTER*Math.max(0,n-80)};
   }
 
   function forecast(mode, n) {
@@ -157,7 +173,7 @@
           '从零开始，假设同日同区连续投球。每次成功率 1%，连续失败 149 次后下一球保底。跨日重置，特殊活动另算。'];
       case 'tower': {
         const boss = n%t.BOSS_EVERY===0;
-        const level = Math.min(t.LEVEL_MAX,Math.floor(t.LEVEL_START+(n-1)*t.LEVEL_STEP));
+        const level = Math.min(t.LEVEL_MAX,Math.floor(t.LEVEL_START+(n-1)*t.LEVEL_STEP)+(boss?(t.BOSS_LEVEL ?? 3):0));
         const points = n<=35 ? 0 : Math.floor(n<=65?(n-35)/10:n<=85?3+(n-65)*3/20:6+(n-85)*9/75)+(boss?2:0);
         return ['Lv.'+level+' · '+(boss?'首领':'常规')+'层 · 队伍阶数池 '+points,
           '敌方阶数平均分配，每只最多 R5。等级落后超过 10 级会退场，建议至少 Lv.'+Math.max(1,level-10)+'。每 10 层遇首领。'];
