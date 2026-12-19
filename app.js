@@ -837,6 +837,7 @@
     const finalMeta = { source: meta?.source || "file", at: meta?.at || new Date().toISOString() };
     importedSave = buildSaveState(saveObj, finalMeta);
     lastAppliedSig = sanitizedJson;
+    window._bossVariantSel = null;
     window._bossOptCache?.clear();
     window._leagueOptCache?.clear();
 
@@ -2092,7 +2093,12 @@
     const baseMon = rosterMon
       ? rosterMon
       : dexMon
-        ? { id, name: dexMon.n, tier: dexMon.r, types: dexMon.t, base: dexMon.b, moves: dexMon.m }
+        ? {
+            id, name: dexMon.n || dexMon.name, tier: dexMon.r || "常规",
+            types: dexMon.t || dexMon.types, base: dexMon.b || dexMon.base,
+            moves: dexMon.m || window.POKECATCH_SIM_ENGINE.buildMovePool(id, 100).dmg.map(m =>
+              [m.t, m.c === "p" ? "atk" : "spa", m.bp, model.moveNames[m.key] || m.key])
+          }
         : { id, name: fallbackName || `#${id}`, tier: "常规", types: ["normal"], base: [90, 100, 90, 100, 90, 85], moves: [["normal", "atk", 90, "主攻招式"]] };
     const { rank, shiny, tasteMult } = parseEdisonBuild(buildLbl, baseMon.tier === "传说");
     return { ...baseMon, level: 100, rank, shiny, buildTasteMult: tasteMult, buildLbl: buildLbl || "裸R0", fromSave: false };
@@ -2114,10 +2120,11 @@
     const shield = activeOptMode === "world" && optTargetEl.value.startsWith("shield");
     optNightEl.disabled = shield || activeOptMode === "bloc";
     optStatusEl.disabled = activeOptMode !== "boss";
+    // Boss challenges only optimize owned individuals. Reference teams have fixed rosters.
+    const isBoss = activeOptMode === "boss";
     const rawPoolMode = normalizePoolMode(optPoolEl?.value);
-    const saveFallback = rawPoolMode === "save" && !importedSave;
-    const poolMode = saveFallback ? "live" : rawPoolMode;
-    const live = poolMode === "live";
+    const saveFallback = !isBoss && rawPoolMode === "save" && !importedSave;
+    const poolMode = isBoss ? "save" : saveFallback ? "live" : rawPoolMode;
     optTasteEl.disabled = shield || (poolMode === "save" && ["candy","world","bloc","league","cave"].includes(activeOptMode));
     if (document.getElementById("mode-note")) window.GuideModels.modeNote(activeOptMode, importedSave);
     setOptBottomNotes("");
@@ -2133,10 +2140,13 @@
     const night = optNightEl.checked;
     const tasteMult = optTasteEl.disabled ? 1 : Number(optTasteEl?.value || 1);
     const tasteTagLabel = tasteMult > 1 ? ` · 口味 ×${tasteMult.toFixed(1)}` : "";
-    if (optDetailsDrawerEl) optDetailsDrawerEl.open = poolMode === "save";
+    if (optDetailsDrawerEl) {
+      optDetailsDrawerEl.hidden = false;
+      optDetailsDrawerEl.open = poolMode === "save" && !!importedSave;
+    }
     if (optTestedTiersEl) optTestedTiersEl.innerHTML = "";
 
-    const candidates = getCandidateRoster(poolMode);
+    const candidates = isBoss && !importedSave ? [] : getCandidateRoster(poolMode);
 
     if (activeOptMode === "boss") {
       const EDISON = window.POKECATCH_EDISON_DATA || null;
@@ -2579,13 +2589,13 @@
         }
         return null;
       };
-      const solveExactBossTeam = (candMons, cacheTag) => {
+      const solveSavedBossTeam = (candMons) => {
         if (!window.POKECATCH_SIM_ENGINE?.optimizeBossSquad || !window.POKECATCH_SIM_ENGINE.hasBoss(boss.id) || !candMons.length) {
           return null;
         }
         const cache = (window._bossOptCache ||= new Map());
         const saveSig = importedSave ? `${importedSave.totalMons || 0}:${importedSave.maxLevelCount || 0}:${importedSave.shinyCount || 0}:${importedSave.dexCount || 0}` : "nosave";
-        const key = `${boss.id}:${eliteTier}:${cacheTag}:${candMons.length}:${maxLeg}:${tasteMult}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${saveSig}`;
+        const key = `${boss.id}:${eliteTier}:save:${candMons.length}:${maxLeg}:${tasteMult}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${saveSig}`;
         if (cache.has(key)) return cache.get(key);
         const specs = candMons.map(toExactSpec);
         const res = window.POKECATCH_SIM_ENGINE.optimizeBossSquad(boss.id, eliteTier, specs, {
@@ -2602,24 +2612,20 @@
         return null;
       };
 
-      // In save mode (or when no preset Edison squad is used), optimize top6 directly with the exact game combat engine!
-      let exactOptRes = null;
-      if (live || poolMode === "save" || !edisonBoss) {
-        exactOptRes = solveExactBossTeam(legalCandidates, poolMode);
-        if (exactOptRes && exactOptRes.squad?.length) {
-          const byId = new Map(scored.map((it) => [it.mon.id, it]));
-          const optItems = exactOptRes.squad.map((sp) => byId.get(sp.id)).filter(Boolean);
-          if (optItems.length) {
-            top6.length = 0;
-            top6Set.clear();
-            for (const it of optItems) {
-              top6.push(it);
-              top6Set.add(it);
-            }
-            // Sync statusPicked to the single highest-probability real DOT unit inside top6
-            const dotUnits = top6.filter((it) => it.activeStatus && it.realDotProb > 0.05).sort((a, b) => b.realDotProb - a.realDotProb || b.directDmg - a.directDmg);
-            statusPicked = dotUnits[0] || null;
+      const exactOptRes = legalCandidates.length ? solveSavedBossTeam(legalCandidates) : null;
+      if (exactOptRes && exactOptRes.squad?.length) {
+        const byId = new Map(scored.map((it) => [it.mon.id, it]));
+        const optItems = exactOptRes.squad.map((sp) => byId.get(sp.id)).filter(Boolean);
+        if (optItems.length) {
+          top6.length = 0;
+          top6Set.clear();
+          for (const it of optItems) {
+            top6.push(it);
+            top6Set.add(it);
           }
+          // Sync statusPicked to the single highest-probability real DOT unit inside top6
+          const dotUnits = top6.filter((it) => it.activeStatus && it.realDotProb > 0.05).sort((a, b) => b.realDotProb - a.realDotProb || b.directDmg - a.directDmg);
+          statusPicked = dotUnits[0] || null;
         }
       }
 
@@ -2732,141 +2738,100 @@
       const bvAll = window.POKECATCH_EDISON_EXTRA?.bossVariants?.[boss.id] || null;
       const curVars = bvAll?.[eliteTier]?.variants || [];
       const histKey = `${boss.id}:${eliteTier}:hist`;
-      const activeHistIdx =
-        live && window._bossVariantSel?.key === histKey && window._bossVariantSel.idx >= 0 && window._bossVariantSel.idx < curVars.length
-          ? window._bossVariantSel.idx
-          : -1;
-      const selectedVar = activeHistIdx >= 0 && curVars[activeHistIdx]?.ids?.length ? curVars[activeHistIdx] : null;
-      const edTeam = selectedVar
-        ? {
-            ids: selectedVar.ids,
-            names: selectedVar.names,
-            builds: selectedVar.builds,
-            wr: selectedVar.wr,
-            turns: selectedVar.turns,
-            cost: selectedVar.cost,
-            tier: selectedVar.tier,
-            summary: selectedVar.summary,
-            tag: selectedVar.tag
-          }
-        : null;
+      const selection = window._bossVariantSel;
+      const requested = selection?.key === histKey ? selection.idx : -1;
+      const steady = curVars.findIndex(v => v.tag === "稳刷推荐");
+      const activeHistIdx = curVars[requested]?.ids?.length ? requested
+        : top6.length ? -1 : Math.max(0, steady);
+      const edTeam = curVars[activeHistIdx] || null;
+      if (optDetailsDrawerEl && edTeam) optDetailsDrawerEl.open = false;
       const edMinTeam = edisonBoss?.min?.[eliteTier] || edisonBoss?.steady?.[eliteTier] || null;
       const noEliteTag = noEliteMode ? `<span class="tag tag-gold">无独立精英 · 普通</span>` : "";
 
       const bossBottomNotes = [];
       if (noEliteMode) bossBottomNotes.push(`<p class="region-summary">该神兽暂无独立精英关，已按普通难度（×1.00）求解。</p>`);
-      if (statusNote) bossBottomNotes.push(`<p class="region-summary">异常策略：${statusNote.replace(/^ · /, "")}</p>`);
+      if (!edTeam && statusNote) bossBottomNotes.push(`<p class="region-summary">异常策略：${statusNote.replace(/^ · /, "")}</p>`);
       if (bossBottomNotes.length) setOptBottomNotes(bossBottomNotes.join(""));
 
       let tableRowsSource = scored;
       let tablePickedSet = top6Set;
       let tableRealRounds = realRounds;
 
-      if (optTestedTiersEl) {
-        if (bvAll) {
-          const ladderHtml = eliteLabels
-            .map((lbl, idx) => {
-              const info = bvAll[idx];
-              const steadyRef = edisonBoss?.steady?.[idx] || edisonBoss?.min?.[idx];
-              const isAct = idx === eliteTier;
-              if (!info) {
-                return `<button type="button" class="tier-step-btn is-disabled" disabled><span class="tier-step-name">${lbl}</span><span class="tier-step-rank">无独立精英</span><span class="tier-step-meta">—</span></button>`;
-              }
+      if (optTestedTiersEl && (bvAll || top6.length)) {
+        const ladderHtml = eliteLabels
+          .map((lbl, idx) => {
+            const info = bvAll?.[idx];
+            const steadyRef = edisonBoss?.steady?.[idx] || edisonBoss?.min?.[idx];
+            const isAct = idx === eliteTier;
+            if (!bvAll && (idx === 0 || boss.hasElite !== false)) {
               return `<button type="button" class="tier-step-btn ${isAct ? "is-active" : ""}" data-tier-step="${idx}">
-                <span class="tier-step-name">${lbl}</span>
-                <span class="tier-step-rank">${esc(info.minTier || "裸R0")}</span>
-                <span class="tier-step-meta">${steadyRef ? `旧测 ${steadyRef.wr}% · ${steadyRef.turns}回` : `成本 ${info.minCost.toLocaleString("zh-CN")}`}</span>
-              </button>`;
-            })
-            .join("");
-          // 实时计算「我的存档最优 6 人队」的 100 局模拟胜率卡片
-          let saveCardHtml = "";
-          if (importedSave) {
-            let svTeam = top6;
-            let svSim = sim;
-            if (poolMode !== "save") {
-              const svCands = getCandidateRoster("save").filter((m) => baseSpeciesId(m.id) !== bossBaseId);
-              if (svCands.length) {
-                const svExact = solveExactBossTeam(svCands, "save");
-                if (svExact && svExact.squad?.length) {
-                  svTeam = svExact.squad.map((sp) => ({ mon: sp._mon }));
-                  svSim = svExact.sim;
-                } else {
-                  const svScored = svCands.map((m) => scoreBossMon(m, tasteMult));
-                  const svTop6 = [];
-                  let svLeg = 0;
-                  for (const item of [...svScored].sort((a, b) => b.staticScore - a.staticScore)) {
-                    if (svTop6.length >= 6) break;
-                    const isL = item.mon.tier === "传说";
-                    if (isL && svLeg >= maxLeg) continue;
-                    if (!isLegalTeamMember(svTop6.map((x) => x.mon), item.mon, bossBaseId)) continue;
-                    svTop6.push(item);
-                    if (isL) svLeg++;
-                  }
-                  svTeam = svTop6;
-                  svSim = svTop6.length ? (runExactBossSim(svTop6, 100) || simulateSquad(svTop6, 100, null)) : null;
-                }
-              } else {
-                svTeam = [];
-                svSim = null;
-              }
+                <span class="tier-step-name">${lbl}</span></button>`;
             }
-            if (svTeam.length && svSim) {
-              const svLegCnt = svTeam.filter((x) => x.mon.tier === "传说").length;
-              const svShinyCnt = svTeam.filter((x) => x.mon.shiny).length;
-              const svRankSum = svTeam.reduce((s, x) => s + (x.mon.rank || 0), 0);
-              const svMaxRank = Math.max(...svTeam.map((x) => x.mon.rank || 0));
-              const svTasteCnt = svTeam.filter((x) => x.mon.saveTaste?.up && Object.values(x.mon.saveTaste.up).some((v) => v > 0)).length;
-              const svWr = Math.round(svSim.winRate || 0);
-              const svTurns = Number(svSim.avgTurns || 0).toFixed(1);
-              const svKOs = Number(svSim.avgKOs || 0).toFixed(1);
-              const svWrCls = svWr >= 85 ? "tag-teal" : svWr >= 40 ? "tag-gold" : "tag-red";
-              const isSaveActive = poolMode === "save";
-              saveCardHtml = `<button type="button" class="variant-card is-clickable is-save-card ${isSaveActive ? "is-rec" : ""}" data-boss-variant="save" title="切换至我的存档最优 6 人队">
-                <div class="variant-card-head">
-                  <span class="tag ${isSaveActive ? "tag-teal" : "tag-purple"}">我的存档最优 · 最高 R${svMaxRank}</span>
-                  <span class="tag ${svWrCls}">胜率 ${svWr}% · ${svTurns}回</span>
-                </div>
-                <div class="variant-card-sum">均倒 ${svKOs} 只 · 共 ${svRankSum} 阶 · ${svShinyCnt} 闪 · ${svTasteCnt} 口味 · ${svLegCnt} 传说</div>
-              </button>`;
+            if (!info) {
+              return `<button type="button" class="tier-step-btn is-disabled" disabled><span class="tier-step-name">${lbl}</span><span class="tier-step-rank">无独立精英</span><span class="tier-step-meta">—</span></button>`;
             }
-          }
-
-          const isLiveActive = live && !edTeam;
-          const liveCardHtml = `<button type="button" class="variant-card is-clickable ${isLiveActive ? "is-rec" : ""}" data-boss-variant="live" title="切换至全图鉴最优解（含 50 种 Mega）">
+            return `<button type="button" class="tier-step-btn ${isAct ? "is-active" : ""}" data-tier-step="${idx}">
+              <span class="tier-step-name">${lbl}</span>
+              <span class="tier-step-rank">${esc(info.minTier || "裸R0")}</span>
+              <span class="tier-step-meta">${steadyRef ? `旧测 ${steadyRef.wr}% · ${steadyRef.turns}回` : `成本 ${info.minCost.toLocaleString("zh-CN")}`}</span>
+            </button>`;
+          })
+          .join("");
+        // 实时计算「我的存档最优 6 人队」的 100 局模拟胜率卡片
+        let saveCardHtml = "";
+        if (top6.length && curVars.length) {
+          const svLegCnt = top6.filter((x) => x.mon.tier === "传说").length;
+          const svShinyCnt = top6.filter((x) => x.mon.shiny).length;
+          const svRankSum = top6.reduce((s, x) => s + (x.mon.rank || 0), 0);
+          const svMaxRank = Math.max(...top6.map((x) => x.mon.rank || 0));
+          const svTasteCnt = top6.filter((x) => x.mon.saveTaste?.up && Object.values(x.mon.saveTaste.up).some((v) => v > 0)).length;
+          const svWr = Math.round(sim.winRate || 0);
+          const svTurns = Number(sim.avgTurns || 0).toFixed(1);
+          const svKOs = Number(sim.avgKOs || 0).toFixed(1);
+          const svWrCls = svWr >= 85 ? "tag-teal" : svWr >= 40 ? "tag-gold" : "tag-red";
+          const isSaveActive = !edTeam;
+          saveCardHtml = `<button type="button" class="variant-card is-clickable is-save-card ${isSaveActive ? "is-rec" : ""}" data-boss-variant="save" title="切换至我的存档最优 6 人队">
             <div class="variant-card-head">
-              <span class="tag ${isLiveActive ? "tag-teal" : "tag-cobalt"}">全图鉴最优解 · 含 Mega</span>
-              ${isLiveActive ? `<span class="tag ${sim.winRate >= 85 ? "tag-teal" : sim.winRate >= 40 ? "tag-gold" : "tag-red"}">胜率 ${Math.round(sim.winRate)}% · ${sim.avgTurns.toFixed(1)}回</span>` : `<span class="tag tag-muted">实时求解</span>`}
+              <span class="tag ${isSaveActive ? "tag-teal" : "tag-purple"}">我的存档最优 · 最高 R${svMaxRank}</span>
+              <span class="tag ${svWrCls}">胜率 ${svWr}% · ${svTurns}回</span>
             </div>
-            <div class="variant-card-sum">全图鉴 + 50 Mega 实时模拟最优 6 人队</div>
+            <div class="variant-card-sum">均倒 ${svKOs} 只 · 共 ${svRankSum} 阶 · ${svShinyCnt} 闪 · ${svTasteCnt} 口味 · ${svLegCnt} 传说</div>
           </button>`;
-
-          const varsHtml = curVars.length || saveCardHtml
-            ? `<div class="variant-compare-panel">
-                <div class="variant-compare-title">
-                  <span>方案对比（${eliteLabels[eliteTier]}）</span>
-                </div>
-                <div class="variant-compare-grid">
-                  ${saveCardHtml}
-                  ${liveCardHtml}
-                  ${curVars
-                    .map((v, idx) => {
-                      const isSel = idx === activeHistIdx;
-                      const wrTag = v.wr >= 85 ? "tag-teal" : v.wr >= 40 ? "tag-gold" : "tag-red";
-                      return `<button type="button" class="variant-card is-clickable ${isSel ? "is-rec" : ""}" data-boss-variant="${idx}" title="查看历史参考方案：${esc(v.tag || `方案 #${idx + 1}`)}">
-                        <div class="variant-card-head">
-                          <span class="tag ${isSel ? "tag-teal" : "tag-cobalt"}">${esc(v.tag || `参考 #${idx + 1}`)} · ${esc(v.tier)}</span>
-                          <span class="tag ${wrTag}">旧测 ${v.wr}% · ${v.turns}回</span>
-                        </div>
-                        <div class="variant-card-sum">${esc(v.summary || "全员裸面板 R0")}</div>
-                      </button>`;
-                    })
-                    .join("")}
-                </div>
-              </div>`
-            : "";
-          optTestedTiersEl.innerHTML = `<div class="tier-ladder-strip">${ladderHtml}</div>${varsHtml}`;
         }
+
+        const varsHtml = curVars.length
+          ? `<div class="variant-compare-panel">
+              <div class="variant-compare-title">
+                <span>方案对比（${eliteLabels[eliteTier]}）</span>
+              </div>
+              <div class="variant-compare-grid">
+                ${saveCardHtml}
+                ${curVars
+                  .map((v, idx) => {
+                    const isSel = idx === activeHistIdx;
+                    const wrTag = v.wr >= 85 ? "tag-teal" : v.wr >= 40 ? "tag-gold" : "tag-red";
+                    return `<button type="button" class="variant-card is-clickable ${isSel ? "is-rec" : ""}" data-boss-variant="${idx}" title="查看历史参考方案：${esc(v.tag || `方案 #${idx + 1}`)}">
+                      <div class="variant-card-head">
+                        <span class="tag ${isSel ? "tag-teal" : "tag-cobalt"}">${esc(v.tag || `参考 #${idx + 1}`)} · ${esc(v.tier)}</span>
+                        <span class="tag ${wrTag}">旧测 ${v.wr}% · ${v.turns}回</span>
+                      </div>
+                      <div class="variant-card-sum">${esc(v.summary || "全员裸面板 R0")}</div>
+                    </button>`;
+                  })
+                  .join("")}
+              </div>
+            </div>`
+          : "";
+        optTestedTiersEl.innerHTML = `<div class="tier-ladder-strip">${ladderHtml}</div>${varsHtml}`;
+      }
+
+      if (!edTeam && !top6.length) {
+        const note = importedSave ? "存档里没有符合出战条件的宝可梦。" : "请导入存档，按仓库中的宝可梦配队。";
+        optSummaryEl.innerHTML = `<p class="region-summary">${esc(boss.name)} · ${eliteLabels[eliteTier]} 暂无历史方案。${note}
+          <button type="button" class="tab-btn" data-ws-jump="overview">同步存档</button></p>`;
+        optBestTeamEl.innerHTML = optTableHeadEl.innerHTML = optTableBodyEl.innerHTML = "";
+        if (optDetailsDrawerEl) optDetailsDrawerEl.hidden = true;
+        return;
       }
 
       if (edTeam) {
@@ -2878,11 +2843,12 @@
           item.buildLbl = bLbl;
           return item;
         });
-        const edSim = runExactBossSim(edScored, 100) || simulateSquad(edScored, 100);
-        const edIdSet = new Set(edTeam.ids);
+        // Populate individual estimates for these six members only.
+        const estimates = simulateSquad(edScored, 100, null);
+        const edSim = runExactBossSim(edScored, 100) || estimates;
         tableRealRounds = Math.max(1, Math.round(edSim.avgTurns));
         tablePickedSet = new Set(edScored);
-        tableRowsSource = [...edScored, ...scored.filter((x) => !edIdSet.has(x.mon.id))];
+        tableRowsSource = edScored;
 
         const wrCls = edSim.winRate >= 85 ? "tag-teal" : edSim.winRate >= 40 ? "tag-gold" : "tag-red";
         const minNote = edMinTeam && edMinTeam.cost < edTeam.cost
@@ -2891,7 +2857,7 @@
         optSummaryEl.innerHTML = `
           <div class="opt-kpi-row">
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}</div>
+              <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}（历史方案）</div>
               <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])} <span class="tag tag-muted">×${eliteMult.toFixed(2)}</span></div>
               <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">血量 <strong>${(edSim.bossHp || bossEstHp).toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · 限1传说" : ""} ${noEliteTag}</div>
             </div>
@@ -3998,6 +3964,7 @@
     bossSpriteGridEl.addEventListener("click", (e) => {
       const chip = e.target.closest("[data-boss-pick]");
       if (!chip || !optTargetEl) return;
+      window._bossVariantSel = null;
       optTargetEl.value = chip.dataset.bossPick;
       renderBossPicker(false);
       renderOptimizer();
@@ -4046,6 +4013,7 @@
     }
     const tierBtn = e.target.closest("[data-tier-step]");
     if (tierBtn && optBossTierEl) {
+      window._bossVariantSel = null;
       optBossTierEl.value = tierBtn.dataset.tierStep;
       renderOptimizer();
       return;
@@ -4059,13 +4027,7 @@
         renderOptimizer();
         return;
       }
-      if (val === "live") {
-        window._bossVariantSel = null;
-        if (optPoolEl) optPoolEl.value = "live";
-        renderOptimizer();
-        return;
-      }
-      if (optPoolEl) optPoolEl.value = "live";
+      if (!/^\d+$/.test(val)) return;
       const bossVal = optTargetEl?.value || "";
       const tierVal = optBossTierEl?.value || "0";
       window._bossVariantSel = { key: `${bossVal}:${tierVal}:hist`, idx: Number(val) || 0 };
