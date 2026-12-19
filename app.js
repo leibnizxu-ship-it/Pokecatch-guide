@@ -174,9 +174,9 @@
     casino: ["guides", "farming"],
     "world-boss": ["optimizer"],
     "bloc-boss": ["optimizer"],
-    calc: ["calc"],
-    "type-chart": ["calc"],
-    "stats-mechanics": ["calc"],
+    calc: ["optimizer"],
+    "type-chart": ["optimizer"],
+    "stats-mechanics": ["optimizer"],
     systems: ["guides", "systems"],
     "other-systems": ["guides", "systems"],
     shiny: ["shiny", "wild"],
@@ -309,18 +309,9 @@
         seenMon.add(m.name);
         results.push({
           title: `${m.name} (${m.tier})`,
-          sub: `属性：${m.types.map((t) => typeNameMap[t] || t).join(" / ")} · 跳转至伤害计算与种族值表`,
-          badge: "伤害/种族",
-          action: () => {
-            statsSearchEl.value = m.name;
-            renderStatsTable();
-            const idx = data.optimizerRoster.findIndex((x) => x.name === m.name);
-            if (idx >= 0) {
-              dcPresetAtkEl.value = model.megaStats[m.id] ? "mega-"+m.id : String(idx);
-              applyDamagePresets();
-            }
-            switchWorkspace("calc");
-          }
+          sub: `属性：${m.types.map((t) => typeNameMap[t] || t).join(" / ")} · 查看速查卡`,
+          badge: "速查",
+          action: () => openQuickDex(m.id)
         });
       }
     }
@@ -1042,11 +1033,13 @@
       </table>`;
   }
 
-  populateTypeSelects();
-  renderTypeCalculator();
-  renderTypeMatrix();
-  defType1El.addEventListener("change", renderTypeCalculator);
-  defType2El.addEventListener("change", renderTypeCalculator);
+  if (defType1El && defType2El && calcResultEl && matrixWrapEl) {
+    populateTypeSelects();
+    renderTypeCalculator();
+    renderTypeMatrix();
+    defType1El.addEventListener("change", renderTypeCalculator);
+    defType2El.addEventListener("change", renderTypeCalculator);
+  }
 
   // =========================================================
   // 4. Preset-Powered Stat & Damage Calculator + Base Stats Table
@@ -1086,9 +1079,11 @@
   const moveSelect = document.getElementById("dc-move");
   const megaOptions = megaRoster.map(m => `<option value="mega-${m.id}">${m.name}</option>`).join("");
   const megaGroup = `<optgroup label="Mega / 原始回归 · 50 种">${megaOptions}</optgroup>`;
-  dcPresetAtkEl.innerHTML = '<option value="">快速填充攻方宝可梦…</option>' + megaGroup +
-    data.optimizerRoster.map((m, i) => model.megaStats[m.id] ? "" : `<option value="${i}">攻方：${m.name} (${m.tier})</option>`).join("");
-  dcPresetDefEl.innerHTML = '<option value="">快速填充守方神兽或 Mega…</option>' + megaGroup + renderBossOptGroups("index");
+  if (dcPresetAtkEl && dcPresetDefEl) {
+    dcPresetAtkEl.innerHTML = '<option value="">快速填充攻方宝可梦…</option>' + megaGroup +
+      data.optimizerRoster.map((m, i) => model.megaStats[m.id] ? "" : `<option value="${i}">攻方：${m.name} (${m.tier})</option>`).join("");
+    dcPresetDefEl.innerHTML = '<option value="">快速填充守方神兽或 Mega…</option>' + megaGroup + renderBossOptGroups("index");
+  }
 
   function preset(value, list) {
     if (value.startsWith("mega-")) return megaRoster.find(m => m.id === Number(value.slice(5)));
@@ -1125,9 +1120,10 @@
     renderDamageCalculator();
   }
 
-  for (const select of [dcPresetAtkEl,dcPresetDefEl,moveSelect]) select.addEventListener("change",applyDamagePresets);
+  for (const select of [dcPresetAtkEl,dcPresetDefEl,moveSelect]) if (select) select.addEventListener("change",applyDamagePresets);
 
   function renderDamageCalculator() {
+    if (!dcOutputEl || !document.getElementById("dc-atk-base")) return;
     const atkBase = Math.max(1, Number(document.getElementById("dc-atk-base").value) || 100);
     const atkLv = Math.min(100, Math.max(1, Number(document.getElementById("dc-atk-lv").value) || 100));
     const hpBase = Math.max(1, Number(document.getElementById("dc-hp-base").value) || 100);
@@ -1191,6 +1187,7 @@
   const statsBodyEl = document.getElementById("stats-table-body");
 
   function renderStatsTable() {
+    if (!statsTierEl || !statsSortEl || !statsSearchEl || !statsBodyEl) return;
     const tier = statsTierEl.value;
     const sortBy = statsSortEl.value;
     const q = statsSearchEl.value.trim().toLowerCase();
@@ -1237,10 +1234,12 @@
       .join("");
   }
 
-  statsTierEl.addEventListener("change", renderStatsTable);
-  statsSortEl.addEventListener("change", renderStatsTable);
-  statsSearchEl.addEventListener("input", renderStatsTable);
-  renderStatsTable();
+  if (statsTierEl && statsSortEl && statsSearchEl && statsBodyEl) {
+    statsTierEl.addEventListener("change", renderStatsTable);
+    statsSortEl.addEventListener("change", renderStatsTable);
+    statsSearchEl.addEventListener("input", renderStatsTable);
+    renderStatsTable();
+  }
 
   // =========================================================
   // 5. Formula-Driven Optimal Team Solver
