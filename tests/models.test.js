@@ -9,7 +9,9 @@ require("../dex-data.js");
 const regions = global.POKECATCH_DEX_DATA.regions;
 
 test("client snapshot covers all six generations, forms, status and multi-hit metadata", () => {
-  assert.equal(model.build,"2df7d0f5fb");
+  assert.equal(model.build,"e3c578d23d");
+  assert.equal(model.version,"0.6.28");
+  assert.equal(model.CANDY_RUN.SB_DAY,Infinity);
   assert.equal(model.mega.length,50);
   assert.equal(model.mega.filter(id=>engine.monInfo(id).l).length,8);
   for(let id=1;id<=721;id++) assert.ok(engine.hasMon(id));

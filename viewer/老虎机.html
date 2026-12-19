@@ -1,1 +1,131 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>老虎机收益 · Pokecatch 查看器</title><link rel="stylesheet" href="assets/viewer.css"></head><body data-page="slots"><main><a href="../index.html">← Pokecatch 攻略站</a><h1>老虎机收益</h1><p>比较不同倍率的预算收益。</p><nav class="page-nav" aria-label="功能页面"><a data-feature href="打开闪光查看器.html">功能入口</a><a data-feature href="路闪与捕捉.html">路闪与捕捉</a><a data-feature href="蛋闪.html">蛋闪预测</a><a data-feature href="交易预测.html">交易预测</a><a data-feature href="口味王.html">口味王</a></nav><section class="upload" id="dropZone"><label>选择存档 JSON <input id="file" type="file" accept=".json,application/json"></label><p id="uploadHint">也可以拖入存档 · 在本地读取</p></section><p id="error" role="alert" hidden></p><section id="results" hidden><div class="meta"><strong id="fileName"></strong><span id="saveTime"></span></div><section class="card queued"><h2>老虎机 · 未来投入收益</h2><div class="controls"><label class="control">投入预算<select id="slotBudget"><option value="10000000">1kw（1,000 万）</option><option value="50000000">5kw（5,000 万）</option><option value="100000000">1e（1 亿）</option></select></label></div><p class="muted">选择 1kw、5kw 或 1e 金钱预算；只统计 10x、50x、100x、250x。每种倍率单独投入预算，从存档的下一转起算，包含全部大小奖。金钱与游戏币是不同货币。</p><div class="hero" id="slotBest"></div><p id="slotWallet" class="note"></p><div class="table-wrap" id="slotTable"></div><p class="note">单转花费 = 2,500 × 倍率；此游戏版本固定启用全部 5 条中奖线（三条横线和两条对角线），没有档位切换。收益是新增游戏币，不是金钱净利润；各行是独立方案，不能相加。按完整转数计算，余额不再投入。</p></section></section><footer>继续游戏后请重新导入最新存档。页面只查询，不修改游戏数据。</footer></main><script src="../model-data.js"></script><script src="assets/pokemon.js"></script><script src="assets/core.js"></script><script src="assets/common.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>游戏城老虎机 · Pokecatch 查看器</title>
+  <link rel="stylesheet" href="assets/viewer.css">
+</head>
+<body data-page="slots">
+  <main>
+    <a href="../index.html">← Pokecatch 攻略站</a>
+    <nav class="page-nav" aria-label="功能页面">
+      <a data-feature href="打开闪光查看器.html">功能入口</a>
+      <a data-feature href="路闪与捕捉.html">路闪与捕捉</a>
+      <a data-feature href="蛋闪.html">蛋闪预测</a>
+      <a data-feature href="交易预测.html">交易预测</a>
+      <a data-feature href="口味王.html">口味王</a>
+    </nav>
+
+    <section class="upload upload-compact" id="dropZone">
+      <input id="file" type="file" accept=".json,application/json" hidden>
+      <button type="button" id="importBtn" class="import-js-btn">导入JS</button>
+    </section>
+
+    <p id="error" role="alert" hidden></p>
+
+    <section id="results" hidden>
+      <div class="meta" hidden><strong id="fileName"></strong><span id="saveTime"></span></div>
+
+      <section class="slot-dash" id="slotDash">
+        <div class="slot-dash-head">
+          <h2>游戏城老虎机</h2>
+          <span class="slot-wallet-tag" id="slotWallet"></span>
+        </div>
+
+        <div class="slot-ctrl-rows">
+          <div class="slot-ctrl-row">
+            <span class="slot-ctrl-label">倍率</span>
+            <div class="slot-pills" id="slotMultPills">
+              <button type="button" class="slot-pill" data-mult="1">×1</button>
+              <button type="button" class="slot-pill" data-mult="5">×5</button>
+              <button type="button" class="slot-pill" data-mult="10">×10</button>
+              <button type="button" class="slot-pill is-active" data-mult="50">×50</button>
+              <button type="button" class="slot-pill" data-mult="100">×100</button>
+              <button type="button" class="slot-pill" data-mult="250">×250</button>
+            </div>
+          </div>
+
+          <div class="slot-ctrl-row">
+            <span class="slot-ctrl-label">本金</span>
+            <div class="slot-pills" id="slotBudgetPills">
+              <button type="button" class="slot-pill is-active" data-budget="inf">无限</button>
+              <button type="button" class="slot-pill" data-budget="10000000">1000 万</button>
+              <button type="button" class="slot-pill" data-budget="20000000">2000 万</button>
+              <button type="button" class="slot-pill" data-budget="50000000">5000 万</button>
+              <label class="slot-inline-input">
+                <input id="slotCustomBudget" type="number" min="1" step="100" placeholder="自定义金额（万）">
+                <span>万 宝可梦币</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="slot-ctrl-row">
+            <span class="slot-ctrl-label">局数</span>
+            <div class="slot-pills" id="slotSpinsPills">
+              <button type="button" class="slot-pill" data-spins="20">20 局</button>
+              <button type="button" class="slot-pill" data-spins="50">50 局</button>
+              <button type="button" class="slot-pill" data-spins="100">100 局</button>
+              <button type="button" class="slot-pill is-active" data-spins="500">500 局</button>
+              <button type="button" class="slot-pill" data-spins="1000">1000 局</button>
+              <button type="button" class="slot-pill" data-spins="max">本次本金可玩满局数</button>
+              <label class="slot-inline-input">
+                <input id="slotCustomSpins" type="number" min="1" max="2000" step="10" placeholder="自定义局数 ≤2000">
+                <span>局</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="slot-best-panel" id="slotBestPanel">
+          <div class="slot-best-head">
+            <span class="slot-best-title">最优倍数推荐（按投入本金）</span>
+            <span class="slot-best-summary" id="slotBest"></span>
+            <button type="button" class="slot-apply-btn" id="slotApplyBest">切换至最优倍数</button>
+          </div>
+          <div class="slot-best-grid" id="slotBestGrid"></div>
+        </div>
+
+        <div class="slot-kpis" id="slotKpis">
+          <div class="slot-kpi"><span>投入本金</span><strong id="kpiBudget">无限</strong></div>
+          <div class="slot-kpi"><span>每局下注</span><strong id="kpiBet">-</strong></div>
+          <div class="slot-kpi"><span>本金可玩</span><strong id="kpiAffordable">不限</strong></div>
+          <div class="slot-kpi"><span>本次游玩</span><strong id="kpiPlayed">-</strong></div>
+          <div class="slot-kpi"><span>局数模式</span><strong id="kpiMode">固定</strong></div>
+          <div class="slot-kpi"><span>本次总投入</span><strong id="kpiSpent">-</strong></div>
+          <div class="slot-kpi"><span>收获代币</span><strong id="kpiCoins">-</strong></div>
+          <div class="slot-kpi"><span>净收益（代币）</span><strong id="kpiNetCoins">-</strong></div>
+          <div class="slot-kpi"><span>折合宝可梦币</span><strong id="kpiNetMoney">-</strong></div>
+          <div class="slot-kpi"><span>本段 777</span><strong id="kpiSeven">-</strong></div>
+        </div>
+
+        <div class="slot-banner" id="slotBanner"></div>
+
+        <div class="slot-zoom-bar">
+          <span class="slot-zoom-label">缩放</span>
+          <span>第</span>
+          <input id="slotZoomFrom" type="number" min="1" value="1">
+          <span>局 到 第</span>
+          <input id="slotZoomTo" type="number" min="1" value="500">
+          <span>局</span>
+          <button type="button" class="slot-zbtn" id="slotZoomApply">缩放到所选</button>
+          <button type="button" class="slot-zbtn" id="slotZoomReset">重置缩放</button>
+          <span class="slot-zoom-hint">（也可直接在曲线上按住左键拖动选段）</span>
+        </div>
+
+        <div class="slot-chart-card">
+          <div class="slot-chart-title">净收益（代币）</div>
+          <div class="slot-chart-wrap" id="slotChartWrap">
+            <svg id="slotChartSvg" viewBox="0 0 960 320" preserveAspectRatio="none"></svg>
+            <div class="slot-tooltip" id="slotTooltip" hidden></div>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+  <script src="../model-data.js"></script>
+  <script src="assets/pokemon.js"></script>
+  <script src="assets/core.js"></script>
+  <script src="assets/common.js"></script>
+</body>
+</html>

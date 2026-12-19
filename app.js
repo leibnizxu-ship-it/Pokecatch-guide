@@ -854,10 +854,12 @@
       localStorage.setItem(CACHE_META_KEY, JSON.stringify(finalMeta));
     } catch (_) {}
 
-    // Auto-select user's current boss & warehouse mode in optimizer
+    // Auto-select user's current boss & save-first mode in optimizer
+    window._caveMultiCache?.clear();
+    window._activeCaveSquadIdx = 0;
     if (optPoolEl) optPoolEl.value = "save";
     if (importedSave.currentFoeId && data.bossProfiles.some((b) => b.id === importedSave.currentFoeId)) {
-      if (activeOptMode === "boss") optTargetEl.value = String(importedSave.currentFoeId);
+      if (activeOptMode === "boss" && optTargetEl) optTargetEl.value = String(importedSave.currentFoeId);
     }
 
     renderSaveSummary();
@@ -898,8 +900,10 @@
     lastAppliedSig = "";
     window._bossOptCache?.clear();
     window._leagueOptCache?.clear();
+    window._caveMultiCache?.clear();
+    window._activeCaveSquadIdx = 0;
     errorEl.hidden = true;
-    optPoolEl.value = "live";
+    if (optPoolEl) optPoolEl.value = "live";
     try {
       localStorage.removeItem(CACHE_SAVE_KEY);
       localStorage.removeItem(CACHE_META_KEY);
@@ -1154,8 +1158,7 @@
         const cells = ["hp","atk","def","spa","spd","spe"].map(k => `<td>${stats[k]}</td>`).join("");
         return `<tr><th scope="row">${id===attacker.id?"✓ ":""}${esc(getMonName(id))}</th>${cells}</tr>`;
       }).join("");
-      comparison.innerHTML = `<div class="subhead">形态对比 · Lv.${atkLv} R${rank} · 异色加成 ${Math.round(shinyBonus*100)}%</div>
-        <p>按各形态原始种族值计算，未计口味和手动修改。</p>
+      comparison.innerHTML = `<div class="subhead">形态对比 · Lv.${atkLv} R${rank} · 异色 +${Math.round(shinyBonus*100)}%</div>
         <div style="overflow-x:auto"><table><thead><tr><th>形态</th><th>HP</th><th>物攻</th><th>物防</th><th>特攻</th><th>特防</th><th>速度</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`;
     }
@@ -1243,18 +1246,103 @@
   // 5. Formula-Driven Optimal Team Solver
   // =========================================================
   const optModeTabsEl = document.getElementById("opt-mode-tabs");
-  const optTargetEl = document.getElementById("opt-target");
+  const optTargetEl = document.getElementById("opt-target") || document.getElementById("opt-boss-select");
   const optBossTierEl = document.getElementById("opt-boss-tier");
-  const optPoolEl = document.getElementById("opt-pool");
+  const optPoolEl = document.getElementById("opt-pool") || document.getElementById("opt-pool-select");
   const optTasteEl = document.getElementById("opt-taste");
   const optNightEl = document.getElementById("opt-night");
   const optStatusEl = document.getElementById("opt-status");
   const optSummaryEl = document.getElementById("opt-summary");
   const optTestedTiersEl = document.getElementById("opt-tested-tiers");
+  const optCaveMultiSquadEl = document.getElementById("opt-cave-multisquad");
   const optBestTeamEl = document.getElementById("opt-best-team");
   const optTableHeadEl = document.getElementById("opt-table-head");
   const optTableBodyEl = document.getElementById("opt-table-body");
   const optEliteRefEl = document.getElementById("opt-elite-ref");
+  const bossPickerWrapEl = document.getElementById("boss-picker-wrap");
+  const bossRegionTabsEl = document.getElementById("boss-region-tabs");
+  const bossSpriteGridEl = document.getElementById("boss-sprite-grid");
+  const optNotesDetailsEl = document.getElementById("opt-notes-details");
+  const optBottomNotesEl = document.getElementById("opt-bottom-notes");
+  const optCandySubTabsEl = document.getElementById("opt-candy-sub-tabs");
+
+  function normalizePoolMode(val) {
+    return val === "save" ? "save" : "live";
+  }
+
+  function setOptBottomNotes(html) {
+    if (!optBottomNotesEl) return;
+    optBottomNotesEl.innerHTML = html || "";
+    optBottomNotesEl.hidden = !html;
+  }
+
+  const BOSS_PICKER_REGIONS = [
+    { key: "all", label: "全部" },
+    { key: "kanto", label: "关都" },
+    { key: "johto", label: "城都" },
+    { key: "hoenn", label: "丰缘" },
+    { key: "sinnoh", label: "神奥" },
+    { key: "unova", label: "合众" },
+    { key: "kalos", label: "卡洛斯" },
+    { key: "special", label: "特殊形态" }
+  ];
+  let activeBossRegion = "all";
+
+  function getBossPickerRegion(bossId) {
+    const n = Number(bossId) || 0;
+    if (n > 721 || model.megaStats[n]) return "special";
+    if (n <= 151) return "kanto";
+    if (n <= 251) return "johto";
+    if (n <= 386) return "hoenn";
+    if (n <= 493) return "sinnoh";
+    if (n <= 649) return "unova";
+    return "kalos";
+  }
+
+  function renderBossPicker(syncRegionToSelected = false) {
+    if (!bossPickerWrapEl || !bossRegionTabsEl || !bossSpriteGridEl) return;
+    const isBoss = activeOptMode === "boss";
+    bossPickerWrapEl.hidden = !isBoss;
+    if (!isBoss) return;
+
+    const selectedId = Number(optTargetEl?.value) || data.bossProfiles[0]?.id;
+    if (syncRegionToSelected && activeBossRegion !== "all") {
+      const selReg = getBossPickerRegion(selectedId);
+      if (selReg !== activeBossRegion) activeBossRegion = selReg;
+    }
+
+    const counts = { all: data.bossProfiles.length };
+    for (const b of data.bossProfiles) {
+      const rk = getBossPickerRegion(b.id);
+      counts[rk] = (counts[rk] || 0) + 1;
+    }
+
+    bossRegionTabsEl.innerHTML = BOSS_PICKER_REGIONS
+      .map((r) => {
+        const active = r.key === activeBossRegion;
+        const cnt = counts[r.key] || 0;
+        return `<button type="button" class="boss-region-tab ${active ? "is-active" : ""}" role="tab" aria-selected="${active}" data-boss-region="${r.key}">${r.label} <span class="boss-region-count">${cnt}</span></button>`;
+      })
+      .join("");
+
+    const filtered = activeBossRegion === "all"
+      ? data.bossProfiles
+      : data.bossProfiles.filter((b) => getBossPickerRegion(b.id) === activeBossRegion);
+
+    bossSpriteGridEl.innerHTML = filtered
+      .map((b) => {
+        const active = b.id === selectedId;
+        const shortName = b.name.split(" (")[0];
+        const typesHtml = (b.types || []).map((t) => typePillHtml(t)).join("");
+        const sprite = getPokeSpriteUrl(b.id);
+        return `<button type="button" class="boss-chip ${active ? "is-active" : ""}" role="option" aria-selected="${active}" data-boss-pick="${b.id}" title="${esc(b.name)}">
+          <img class="boss-chip-sprite" src="${sprite}" alt="${esc(shortName)}" loading="lazy" onerror="this.style.opacity='0.2'" />
+          <span class="boss-chip-name">${esc(shortName)}</span>
+          <span class="boss-chip-types">${typesHtml}</span>
+        </button>`;
+      })
+      .join("");
+  }
 
   const FORM_SPRITE_ID = {
     38601: 10001, 38602: 10002, 38603: 10003, 41301: 10004, 41302: 10005,
@@ -1726,7 +1814,7 @@
     return { dmg: base * stab * eff * lvMult * nightMult * 0.925, eff, stab };
   }
 
-  // v0.6.231 实机核心规则常量（与 model-data.js 对齐，统一驱动全站 UI 与计算逻辑）
+  // v0.6.28 实机核心规则常量（与 model-data.js 对齐，统一驱动全站 UI 与计算逻辑）
   const GAME_RULES_V61 = {
     UNDERGROUND_DAILY_RUNS: 10, // 基础 8 + 槽位加赠 [1,1,0] = 10 趟/天
     UNDERGROUND_SLOTS: 4,
@@ -1789,7 +1877,7 @@
         .join("");
     } else {
       optTargetEl.innerHTML = data.types
-        .map((t) => `<option value="${t.id}">糖果塔 · ${t.name}系 (${t.id})</option>`)
+        .map((t) => `<option value="${t.id}">今日属性 · ${t.name}系</option>`)
         .join("");
       const todayCandy = resolveTodayCandy(getParisSchedule().date);
       const prefType = todayCandy.type;
@@ -1858,11 +1946,11 @@
   }
 
   function getCandidateRoster(poolMode) {
+    const mode = normalizePoolMode(poolMode);
     const seenIds = new Set();
     const list = [];
     for (const mon of data.optimizerRoster) {
-      if (poolMode === "nonleg" && mon.tier === "传说") continue;
-      if (poolMode === "save") {
+      if (mode === "save") {
         if (!importedSave) continue;
         const info = importedSave.ownedById.get(mon.id);
         if (!info) continue;
@@ -1877,7 +1965,7 @@
         list.push({ ...mon, level: 100, shiny: false, rank: 0, fromSave: false });
       }
     }
-    if (poolMode === "save" && importedSave && window.POKECATCH_EDISON_DATA?.monDex) {
+    if (mode === "save" && importedSave && window.POKECATCH_EDISON_DATA?.monDex) {
       const monDex = window.POKECATCH_EDISON_DATA.monDex;
       for (const [id, info] of importedSave.ownedById.entries()) {
         if (seenIds.has(id)) continue;
@@ -1901,6 +1989,93 @@
       }
     }
     return list;
+  }
+
+  function getSaveCaveInstances() {
+    if (!importedSave || !Array.isArray(importedSave.mons)) return [];
+    const SIM = window.POKECATCH_SIM_ENGINE || null;
+    const rosterById = new Map();
+    for (const m of data.optimizerRoster) {
+      if (!rosterById.has(m.id)) rosterById.set(m.id, m);
+    }
+    const monDex = window.POKECATCH_EDISON_DATA?.monDex || {};
+    const instances = [];
+    importedSave.mons.forEach((rawMon, idx) => {
+      if (!rawMon || !rawMon.id) return;
+      const id = Number(rawMon.id);
+      const level = Math.max(1, Math.min(100, Number(rawMon.level || 1)));
+      const rank = Math.max(0, Math.min(5, Number(rawMon.rank || 0)));
+      const shiny = Boolean(rawMon.shiny);
+      const shinyBonus = Number(rawMon.shinyBonus || 0);
+      const saveTaste = rawMon.taste || null;
+      const instanceKey = rawMon.uid ? `uid:${rawMon.uid}` : `idx:${idx}`;
+      const rMon = rosterById.get(id);
+      if (rMon) {
+        const moves = model.megaStats[id] && SIM?.monInfo?.(id)
+          ? rMon.moves.filter((mv) => SIM.monInfo(id).m.some(([lv, key]) => key === mv[4] && lv <= level))
+          : rMon.moves;
+        if (!moves.length) return;
+        instances.push({
+          ...rMon,
+          moves,
+          level,
+          rank,
+          shiny,
+          shinyBonus,
+          saveTaste,
+          instanceKey,
+          fromSave: true
+        });
+        return;
+      }
+      const dm = monDex[id];
+      if (dm && dm.b && dm.m && dm.m.length) {
+        instances.push({
+          id,
+          name: dm.n || getMonName(id),
+          tier: dm.r || "常规",
+          types: dm.t || ["normal"],
+          base: dm.b,
+          moves: dm.m,
+          level,
+          rank,
+          shiny,
+          shinyBonus,
+          saveTaste,
+          instanceKey,
+          fromSave: true
+        });
+        return;
+      }
+      const simInfo = SIM?.monInfo?.(id);
+      if (simInfo && simInfo.b && simInfo.t) {
+        const pool = SIM.buildMovePool ? SIM.buildMovePool(id, level) : null;
+        const dmgMoves = (pool?.dmg || []).slice(0, 4).map((mv) => [
+          mv.t,
+          mv.c === "p" ? "atk" : "spa",
+          mv.bp,
+          model.moveNames?.[mv.key] || mv.key,
+          mv.key
+        ]);
+        if (!dmgMoves.length) return;
+        instances.push({
+          id,
+          name: getMonName(id),
+          tier: simInfo.l ? "传说" : "常规",
+          types: simInfo.t,
+          base: simInfo.b,
+          moves: dmgMoves,
+          level,
+          rank,
+          shiny,
+          shinyBonus,
+          saveTaste,
+          instanceKey,
+          fromSave: true
+        });
+      }
+    });
+    return instances;
   }
 
   function parseEdisonBuild(buildLbl, isLegend) {
@@ -1929,32 +2104,38 @@
   const candyCamp = document.getElementById("candy-camp");
   const candyCap = document.getElementById("candy-cap");
   let candySave;
-  for (const input of [candyDay, candyCamp, candyCap]) input.addEventListener("change", renderOptimizer);
+  for (const input of [candyDay, candyCamp, candyCap]) {
+    if (input) input.addEventListener("change", renderOptimizer);
+  }
 
   function renderOptimizer() {
     const isCandy = activeOptMode === "candy";
-    document.getElementById("candy-plan").hidden = !isCandy;
+    const candyPlanEl = document.getElementById("candy-plan");
+    if (candyPlanEl) candyPlanEl.hidden = !isCandy;
     const shield = activeOptMode === "world" && optTargetEl.value.startsWith("shield");
     optNightEl.disabled = shield || activeOptMode === "bloc";
     optStatusEl.disabled = activeOptMode !== "boss";
-    optTasteEl.disabled = shield || (optPoolEl.value === "save" && ["candy","world","bloc","league","cave"].includes(activeOptMode));
-    window.GuideModels.modeNote(activeOptMode, importedSave);
-    const poolMode = optPoolEl.value;
+    const rawPoolMode = normalizePoolMode(optPoolEl?.value);
+    const saveFallback = rawPoolMode === "save" && !importedSave;
+    const poolMode = saveFallback ? "live" : rawPoolMode;
     const live = poolMode === "live";
-    const poolLabel = poolMode === "save" ? "我的存档" : "实时配队 · 含 Mega";
+    optTasteEl.disabled = shield || (poolMode === "save" && ["candy","world","bloc","league","cave"].includes(activeOptMode));
+    if (document.getElementById("mode-note")) window.GuideModels.modeNote(activeOptMode, importedSave);
+    setOptBottomNotes("");
+    if (bossPickerWrapEl) {
+      if (activeOptMode === "boss") renderBossPicker(true);
+      else bossPickerWrapEl.hidden = true;
+    }
+    if (optCaveMultiSquadEl && (activeOptMode !== "cave" || poolMode !== "save" || !importedSave)) {
+      optCaveMultiSquadEl.hidden = true;
+      optCaveMultiSquadEl.innerHTML = "";
+    }
+    const poolLabel = poolMode === "save" ? "我的存档最优解" : "全图鉴最优解（含 Mega）";
     const night = optNightEl.checked;
     const tasteMult = optTasteEl.disabled ? 1 : Number(optTasteEl?.value || 1);
     const tasteTagLabel = tasteMult > 1 ? ` · 口味 ×${tasteMult.toFixed(1)}` : "";
     if (optDetailsDrawerEl) optDetailsDrawerEl.open = poolMode === "save";
     if (optTestedTiersEl) optTestedTiersEl.innerHTML = "";
-
-    if (poolMode === "save" && !importedSave) {
-      optSummaryEl.innerHTML = `尚未同步存档——请先在「总览与存档」同步，或切换回「理论候选阵容 / 排除传说」。`;
-      optBestTeamEl.innerHTML = "";
-      optTableHeadEl.innerHTML = "";
-      optTableBodyEl.innerHTML = "";
-      return;
-    }
 
     const candidates = getCandidateRoster(poolMode);
 
@@ -2551,21 +2732,12 @@
 
       const bvAll = window.POKECATCH_EDISON_EXTRA?.bossVariants?.[boss.id] || null;
       const curVars = bvAll?.[eliteTier]?.variants || [];
-      const varKey = `${boss.id}:${eliteTier}:${poolMode}`;
-      if (!window._bossVariantSel || window._bossVariantSel.key !== varKey) {
-        const recIdx = curVars.findIndex((v) => v.tag === "稳刷推荐");
-        window._bossVariantSel = { key: varKey, idx: recIdx >= 0 ? recIdx : 0 };
-      }
-      const activeVarIdx =
-        window._bossVariantSel.idx >= 0 && window._bossVariantSel.idx < curVars.length
+      const histKey = `${boss.id}:${eliteTier}:hist`;
+      const activeHistIdx =
+        live && window._bossVariantSel?.key === histKey && window._bossVariantSel.idx >= 0 && window._bossVariantSel.idx < curVars.length
           ? window._bossVariantSel.idx
-          : 0;
-      const selectedVar = poolMode === "all" && curVars[activeVarIdx]?.ids?.length ? curVars[activeVarIdx] : null;
-
-      const baseEdTeam =
-        !live && poolMode !== "save" && edisonBoss
-          ? (poolMode === "nonleg" ? (edisonBoss.nonLeg?.[eliteTier] || edisonBoss.steady?.[eliteTier]) : edisonBoss.steady?.[eliteTier]) || edisonBoss.min?.[eliteTier]
-          : null;
+          : -1;
+      const selectedVar = activeHistIdx >= 0 && curVars[activeHistIdx]?.ids?.length ? curVars[activeHistIdx] : null;
       const edTeam = selectedVar
         ? {
             ids: selectedVar.ids,
@@ -2578,9 +2750,14 @@
             summary: selectedVar.summary,
             tag: selectedVar.tag
           }
-        : baseEdTeam;
+        : null;
       const edMinTeam = edisonBoss?.min?.[eliteTier] || edisonBoss?.steady?.[eliteTier] || null;
-      const noEliteTag = noEliteMode ? `<span class="tag tag-gold">无独立精英 · 已展示普通难度</span>` : "";
+      const noEliteTag = noEliteMode ? `<span class="tag tag-gold">无独立精英 · 普通</span>` : "";
+
+      const bossBottomNotes = [];
+      if (noEliteMode) bossBottomNotes.push(`<p class="region-summary">该神兽暂无独立精英关，已按普通难度（×1.00）求解。</p>`);
+      if (statusNote) bossBottomNotes.push(`<p class="region-summary">异常策略：${statusNote.replace(/^ · /, "")}</p>`);
+      if (bossBottomNotes.length) setOptBottomNotes(bossBottomNotes.join(""));
 
       let tableRowsSource = scored;
       let tablePickedSet = top6Set;
@@ -2646,7 +2823,7 @@
               const svKOs = Number(svSim.avgKOs || 0).toFixed(1);
               const svWrCls = svWr >= 85 ? "tag-teal" : svWr >= 40 ? "tag-gold" : "tag-red";
               const isSaveActive = poolMode === "save";
-              saveCardHtml = `<button type="button" class="variant-card is-clickable is-save-card ${isSaveActive ? "is-rec" : ""}" data-boss-variant="save" title="点击切换至我的存档最优 6 人队">
+              saveCardHtml = `<button type="button" class="variant-card is-clickable is-save-card ${isSaveActive ? "is-rec" : ""}" data-boss-variant="save" title="切换至我的存档最优 6 人队">
                 <div class="variant-card-head">
                   <span class="tag ${isSaveActive ? "tag-teal" : "tag-purple"}">我的存档最优 · 最高 R${svMaxRank}</span>
                   <span class="tag ${svWrCls}">胜率 ${svWr}% · ${svTurns}回</span>
@@ -2654,37 +2831,38 @@
                 <div class="variant-card-sum">均倒 ${svKOs} 只 · 共 ${svRankSum} 阶 · ${svShinyCnt} 闪 · ${svTasteCnt} 口味 · ${svLegCnt} 传说</div>
               </button>`;
             }
-          } else {
-            saveCardHtml = `<button type="button" class="variant-card is-clickable is-save-card" data-ws-jump="overview" title="前往同步存档">
-              <div class="variant-card-head">
-                <span class="tag tag-purple">我的存档最优</span>
-                <span class="tag tag-muted">未同步存档</span>
-              </div>
-              <div class="variant-card-sum">点击前往同步存档，自动从仓库求解最优 6 人队并实测 100 局胜率</div>
-            </button>`;
           }
+
+          const isLiveActive = live && !edTeam;
+          const liveCardHtml = `<button type="button" class="variant-card is-clickable ${isLiveActive ? "is-rec" : ""}" data-boss-variant="live" title="切换至全图鉴最优解（含 50 种 Mega）">
+            <div class="variant-card-head">
+              <span class="tag ${isLiveActive ? "tag-teal" : "tag-cobalt"}">全图鉴最优解 · 含 Mega</span>
+              ${isLiveActive ? `<span class="tag ${sim.winRate >= 85 ? "tag-teal" : sim.winRate >= 40 ? "tag-gold" : "tag-red"}">胜率 ${Math.round(sim.winRate)}% · ${sim.avgTurns.toFixed(1)}回</span>` : `<span class="tag tag-muted">实时求解</span>`}
+            </div>
+            <div class="variant-card-sum">全图鉴 + 50 Mega 实时模拟最优 6 人队</div>
+          </button>`;
 
           const varsHtml = curVars.length || saveCardHtml
             ? `<div class="variant-compare-panel">
                 <div class="variant-compare-title">
-                  <span>测试阶数与口味配置方案（${eliteLabels[eliteTier]} · ${poolMode === "all" ? "点击方案卡片切换下方 6 人队" : poolMode === "save" ? "当前按${poolLabel}计算" : "当前为非全图鉴池 · 点击方案卡片将切回全图鉴 6 人队"}）</span>
-                  <span class="tag tag-muted">点击任意宝可梦立绘可看完整图鉴</span>
+                  <span>方案对比（${eliteLabels[eliteTier]}）</span>
                 </div>
                 <div class="variant-compare-grid">
+                  ${saveCardHtml}
+                  ${liveCardHtml}
                   ${curVars
                     .map((v, idx) => {
-                      const isSel = idx === activeVarIdx && poolMode === "all";
+                      const isSel = idx === activeHistIdx;
                       const wrTag = v.wr >= 85 ? "tag-teal" : v.wr >= 40 ? "tag-gold" : "tag-red";
-                      return `<button type="button" class="variant-card is-clickable ${isSel ? "is-rec" : ""}" data-boss-variant="${idx}" title="点击切换至 ${esc(v.tag || `方案 #${idx + 1}`)} 6 人队">
+                      return `<button type="button" class="variant-card is-clickable ${isSel ? "is-rec" : ""}" data-boss-variant="${idx}" title="查看历史参考方案：${esc(v.tag || `方案 #${idx + 1}`)}">
                         <div class="variant-card-head">
-                          <span class="tag ${isSel ? "tag-teal" : "tag-cobalt"}">${esc(v.tag || `方案 #${idx + 1}`)} · ${esc(v.tier)}</span>
+                          <span class="tag ${isSel ? "tag-teal" : "tag-cobalt"}">${esc(v.tag || `参考 #${idx + 1}`)} · ${esc(v.tier)}</span>
                           <span class="tag ${wrTag}">旧测 ${v.wr}% · ${v.turns}回</span>
                         </div>
                         <div class="variant-card-sum">${esc(v.summary || "全员裸面板 R0")}</div>
                       </button>`;
                     })
                     .join("")}
-                  ${saveCardHtml}
                 </div>
               </div>`
             : "";
@@ -2846,25 +3024,7 @@
       const theme = caveThemeTargets.find((c) => c.id === optTargetEl.value) || caveThemeTargets[0];
       const EDISON_UG = window.POKECATCH_EDISON_DATA?.underground?.[theme.id] || null;
       const UG_SUM = window.POKECATCH_EDISON_DATA?.undergroundSummary || null;
-      const isPush = (window._caveTierMode || "r5") === "r5";
-
-      // 练度档位切换（R5 终局冲层 36 人排班 vs 裸 R0 起步 36 人排班）
-      const sumObj = poolMode === "nonleg" ? UG_SUM?.nonLegend : UG_SUM?.withLegend;
-      const sumHint = sumObj
-        ? `<span style="margin-left:auto;font-size:0.76rem;color:var(--ink-soft);">旧版排班 ${sumObj.runs || GAME_RULES_V61.UNDERGROUND_DAILY_RUNS} 趟（${sumObj.slots || GAME_RULES_V61.UNDERGROUND_SLOTS} 槽）：总碎片 <strong>${sumObj.totalShards.toLocaleString()}</strong> · 单槽最长 <strong>${Math.round((sumObj.maxSlotMin / 60) * 10) / 10}h</strong></span>`
-        : "";
-      const caveTierBarHtml = `
-        <div class="tier-ladder-bar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:8px 12px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:var(--radius-sm);">
-          <span style="font-size:0.78rem;font-weight:700;color:var(--ink-muted);">实测排班档位</span>
-          <button type="button" class="tab-btn ${!live && poolMode !== "save" && isPush ? "is-active" : ""}" data-cave-tier="r5" style="padding:4px 12px;font-size:0.78rem;">R5 终局冲层（含 R0/R5 对比）</button>
-          <button type="button" class="tab-btn ${!live && poolMode !== "save" && !isPush ? "is-active" : ""}" data-cave-tier="r0" style="padding:4px 12px;font-size:0.78rem;">裸 R0 起步排班</button>
-          ${
-            importedSave
-              ? `<button type="button" class="tab-btn ${poolMode === "save" ? "is-active" : ""}" data-cave-tier="save" style="padding:4px 12px;font-size:0.78rem;">我的存档最优 · 3 人队</button>`
-              : `<button type="button" class="tab-btn" data-ws-jump="overview" style="padding:4px 12px;font-size:0.78rem;">我的存档最优（未同步）</button>`
-          }
-          ${sumHint}
-        </div>`;
+      const SIM = window.POKECATCH_SIM_ENGINE || null;
 
       // 构建该主题实测单宠推层映射（id -> { id, name, flavor, leg, r0, r5 }）
       const soloPoolAll = [
@@ -2873,9 +3033,8 @@
       ];
       const soloMap = new Map(soloPoolAll.map((m) => [m.id, m]));
 
-      // 存档模式下用实测单刷层数按实际升阶 + 异色线性插值；池外宝可梦用解析兜底
       const foeStats = calcFullStats([95, 95, 95, 95, 95, 85], 100, false, 0, false);
-      const scored = candidates.map((mon) => {
+      function scoreCaveMon(mon) {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, false, mon.shinyBonus);
         const sim = soloMap.get(mon.id);
         let estFloor = 0;
@@ -2889,14 +3048,20 @@
         let avgHit = 0;
         let avgRatio = 0;
         let mainCat = mon.moves[0]?.[1] || "atk";
+        let bestMoveLabel = mon.moves[0]?.[3] || "主攻";
+        let bestMoveDmg = 0;
         for (const ft of theme.enemyTypes) {
           let bestA = 1;
-          for (const [mt, cat, p] of mon.moves) {
-            const atkVal = (cat === "atk" ? stA[1] : stA[3]) * tasteMult;
+          for (const [mt, cat, p, mLabel] of mon.moves) {
+            const atkVal = (cat === "atk" ? stA[1] : stA[3]) * (mon.fromSave ? 1 : tasteMult);
             const r = calcExpectedHit(mon.level, atkVal, p, mon.types, mt, 100, cat === "atk" ? foeStats[2] : foeStats[4], [ft], false);
             if (r.dmg > bestA) {
               bestA = r.dmg;
               mainCat = cat;
+              if (r.dmg > bestMoveDmg) {
+                bestMoveDmg = r.dmg;
+                bestMoveLabel = mLabel || bestMoveLabel;
+              }
             }
           }
           const fPhys = calcExpectedHit(100, foeStats[1], 85, [ft], ft, mon.level, stA[2], mon.types, false).dmg;
@@ -2921,36 +3086,22 @@
           avgHit: Math.round(avgHit),
           lossPct: (avgLossPct * 100).toFixed(1),
           hp: stA[0],
+          bestMoveLabel,
           tasteRec: getTasteRec(mon.base, mainCat)
         };
-      });
-
-      scored.sort((a, b) => (b.estFloor - a.estFloor) || (b.enduranceIndex - a.enduranceIndex));
-      const top3 = [];
-      for (const item of scored) {
-        if (!isLegalTeamMember(top3.map((x) => x.mon), item.mon, null)) continue;
-        top3.push(item);
-        if (top3.length >= 3) break;
       }
 
-      const pushTeams =
-        !live && poolMode !== "save" && EDISON_UG
-          ? (poolMode === "nonleg" ? EDISON_UG.pushNonLegend : EDISON_UG.pushWithLegend)
-          : null;
-      const r0Teams =
-        !live && poolMode !== "save" && EDISON_UG
-          ? (poolMode === "nonleg" ? EDISON_UG.nonLegend : EDISON_UG.withLegend)
-          : null;
-
-      const SIM = window.POKECATCH_SIM_ENGINE || null;
-      const toUgSpec = (mon) => ({
+      const toUgSpec = (mon, itemRef) => ({
         id: mon.id,
         level: mon.level || 100,
         rank: mon.rank || 0,
-        shiny: Boolean(mon.shiny), shinyBonus: mon.shinyBonus,
+        shiny: Boolean(mon.shiny),
+        shinyBonus: mon.shinyBonus,
         taste: mon.saveTaste || null,
         tastePct: mon.fromSave ? 0 : (tasteMult - 1),
-        tasteStat: mon.taste ? null : (mon.moves?.[0]?.[1] === "atk" ? "atk" : "spa")
+        tasteStat: mon.saveTaste ? null : (mon.moves?.[0]?.[1] === "atk" ? "atk" : "spa"),
+        _instanceKey: mon.instanceKey || `id:${mon.id}`,
+        _item: itemRef || null
       });
 
       const ugExtra = window.PLUGIN_EXTRA_DATA?.undergroundExtra || null;
@@ -2973,120 +3124,291 @@
         const fullR = typeof fr === "object" ? (fr.completeDexRate || fr.completeDex || fr.fullDex || "1/1024") : "";
         ugExtraParts.push(`化石异色 ${baseR}${fullR ? `（全图鉴 ${fullR}）` : ""}`);
       }
-      const ugExtraHtml = ugExtraParts.length
-        ? `<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">${esc(ugExtraParts.join(" ｜ "))}</div>`
-        : "";
+      const sumObj = UG_SUM?.withLegend || null;
+      const caveBottomNotes = [
+        `<p class="region-summary">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 模拟按 ×1.2 掉落计算碎片等值，至尊宝石不折算。</p>`
+      ];
+      if (ugExtraParts.length) {
+        caveBottomNotes.push(`<p class="region-summary">${esc(ugExtraParts.join(" ｜ "))}</p>`);
+      }
+      if (sumObj) {
+        caveBottomNotes.push(`<p class="region-summary">旧版全图鉴 36 人排班参考（${sumObj.runs || GAME_RULES_V61.UNDERGROUND_DAILY_RUNS} 趟 / ${sumObj.slots || GAME_RULES_V61.UNDERGROUND_SLOTS} 槽）：总碎片 ${sumObj.totalShards.toLocaleString()} · 单槽最长 ${Math.round((sumObj.maxSlotMin / 60) * 10) / 10}h。</p>`);
+      }
+      setOptBottomNotes(caveBottomNotes.join(""));
 
-      if (isPush && pushTeams && pushTeams.length) {
-        const t1 = pushTeams[0];
-        const t2 = pushTeams[1];
-        const simCheck = SIM?.simulateUndergroundSquad
-          ? SIM.simulateUndergroundSquad(theme.id, t1.ids.map((id) => ({ id, level: 100, rank: 5, shiny: true, tastePct: 0.2, tasteStat: "spa" })), 12, { fromFloor: t1.r5.from || 150 })
-          : null;
-        const simPill = simCheck?.valid
-          ? ` <span class="tag tag-teal">一队本地模拟 ${simCheck.avgFloor}F（最高 ${simCheck.maxFloor}F · ${simCheck.shardEq.toLocaleString()}碎）</span>`
-          : "";
-        const flatCards = [];
-        pushTeams.forEach((sq, sqIdx) => {
-          sq.names.forEach((nm, mIdx) => {
-            const mId = sq.ids[mIdx];
-            const flv = sq.flavors?.[mIdx] || "";
-            const sim = soloMap.get(mId);
-            const owned = importedSave?.ownedById?.get(mId);
-            const ownTag = owned
-              ? `<span class="tag tag-teal">已有 Lv.${owned.best.level}${owned.best.shiny ? "★" : ""}</span>`
-              : `<span class="tag tag-cobalt">${sqIdx === 0 ? "一队主力" : "二队排班"}</span>`;
-            flatCards.push(
-              renderRichPokeCard({
-                id: mId,
-                name: nm,
-                slotLabel: sqIdx === 0 ? `一#${mIdx + 1}` : `二#${mIdx + 1}`,
-                slotTone: sqIdx === 0 ? "" : "is-gold",
-                badgeHtml: ownTag,
-                flavorOverride: flv ? `${flv}（主攻 +20%）` : "",
-                reason: sim
-                  ? `单刷实测 R0 ${sim.r0}F → R5 ${sim.r5}F · 整队 R5 均 ${sq.r5.floor}F（最高 ${sq.r5.max}F）`
-                  : `全局36人不重复${sqIdx === 0 ? "一" : "二"}队 · R0 ${sq.r0.floor}F → R5 ${sq.r5.floor}F`,
-                metaLeft: `碎片 <strong>${sq.r5.shards}</strong>（${sq.r5.sph}/时）· ${sq.r5.min}m`,
-                metaRight: `起步 ${sq.r5.from}F`
-              })
-            );
-          });
+      const enemyTypePills = theme.enemyTypes.map((t) => typePillHtml(t)).join(" ");
+
+      if (poolMode === "save" && importedSave) {
+        const fromFloor = [1, ...model.UNDERGROUND.START_FLOORS].filter((f) => f <= (importedSave.underBest || 1)).pop() || 1;
+        const megaUnlocked = Boolean(importedSave.candyBadges?.includes("Maître Unys"));
+        const saveSig = `${importedSave.mons?.length || 0}:${importedSave.lv100Count || 0}:${importedSave.underBest || 0}:${lastAppliedSig.length}`;
+        const cache = (window._caveMultiCache ||= new Map());
+        const cacheKey = `${theme.id}:${fromFloor}:${megaUnlocked ? 1 : 0}:${saveSig}`;
+
+        let cachedResult = cache.get(cacheKey);
+        if (!cachedResult) {
+          const allInstances = getSaveCaveInstances();
+          const scoredAll = allInstances.map(scoreCaveMon);
+          scoredAll.sort((a, b) => (b.estFloor - a.estFloor) || (b.enduranceIndex - a.enduranceIndex) || (b.mon.level - a.mon.level));
+
+          // Keep up to 4 best individual copies per species so multi-copy owners can field copies across Squads 1..4
+          const speciesCopyCount = new Map();
+          const shortlisted = [];
+          for (const it of scoredAll) {
+            const cnt = speciesCopyCount.get(it.mon.id) || 0;
+            if (cnt >= 4) continue;
+            speciesCopyCount.set(it.mon.id, cnt + 1);
+            shortlisted.push(it);
+            if (shortlisted.length >= 72) break;
+          }
+
+          const usedInstances = new Set();
+          const squads = [];
+          for (let s = 0; s < 4; s++) {
+            const remaining = shortlisted.filter((it) => !usedInstances.has(it.mon.instanceKey));
+            if (!remaining.length) break;
+
+            let chosenItems = [];
+            let sqSim = null;
+
+            if (SIM?.optimizeUndergroundSquad) {
+              const specs = remaining.map((it) => toUgSpec(it.mon, it));
+              const ugRes = SIM.optimizeUndergroundSquad(theme.id, specs, { fromFloor, runs: 12, megaUnlocked });
+              if (ugRes?.squad?.length) {
+                chosenItems = ugRes.squad.map((sp) => sp._item).filter(Boolean);
+                sqSim = ugRes.sim || null;
+              }
+            }
+            if (!chosenItems.length) {
+              const seenBase = new Set();
+              let hasMega = false;
+              for (const it of remaining) {
+                if (chosenItems.length >= 3) break;
+                const bId = baseSpeciesId(it.mon.id);
+                if (seenBase.has(bId)) continue;
+                const isMega = Boolean(model.megaStats[it.mon.id]);
+                if (isMega && hasMega) continue;
+                seenBase.add(bId);
+                if (isMega) hasMega = true;
+                chosenItems.push(it);
+              }
+              if (chosenItems.length && SIM?.simulateUndergroundSquad) {
+                sqSim = SIM.simulateUndergroundSquad(theme.id, chosenItems.map((it) => toUgSpec(it.mon, it)), 12, { fromFloor, megaUnlocked });
+              }
+            }
+
+            if (!chosenItems.length) break;
+            for (const it of chosenItems) usedInstances.add(it.mon.instanceKey);
+            squads.push({
+              squadIdx: s,
+              members: chosenItems,
+              sim: sqSim
+            });
+          }
+
+          cachedResult = { squads, scoredAll, fromFloor };
+          if (cache.size > 16) cache.clear();
+          cache.set(cacheKey, cachedResult);
+        }
+
+        const { squads, scoredAll } = cachedResult;
+        if (window._activeCaveTheme !== theme.id) {
+          window._activeCaveTheme = theme.id;
+          window._activeCaveSquadIdx = 0;
+        }
+        const activeIdx = Math.min(Math.max(0, Number(window._activeCaveSquadIdx || 0)), Math.max(0, squads.length - 1));
+        window._activeCaveSquadIdx = activeIdx;
+        const activeSquad = squads[activeIdx] || null;
+        const activeSim = activeSquad?.sim;
+        const totalAssigned = squads.reduce((acc, sq) => acc + sq.members.length, 0);
+
+        const squadSlotMap = new Map();
+        squads.forEach((sq, sIdx) => {
+          sq.members.forEach((it) => squadSlotMap.set(it.mon.instanceKey, sIdx + 1));
         });
-        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（R5 终局冲层 · 36 人互不重复 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队 R5 均层 <strong>${t1.r5.floor}F</strong>（最高 ${t1.r5.max}F · 碎片 <strong>${t1.r5.shards}</strong> · ${t1.r5.sph}/时）${t2 ? ` ｜ 二队 R5 均层 <strong>${t2.r5.floor}F</strong>（碎片 <strong>${t2.r5.shards}</strong>）` : ""}${simPill}<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 模拟按 ×1.2 掉落计算碎片等值，至尊宝石不折算</div>${ugExtraHtml}</div>`;
-        optBestTeamEl.innerHTML = flatCards.join("");
-      } else if (!isPush && r0Teams && r0Teams.length) {
-        const t1 = r0Teams[0];
-        const t2 = r0Teams[1];
-        const simCheck0 = SIM?.simulateUndergroundSquad
-          ? SIM.simulateUndergroundSquad(theme.id, t1.ids.map((id) => ({ id, level: 100, rank: 0, shiny: false })), 12, { fromFloor: t1.from || 150 })
-          : null;
-        const simPill0 = simCheck0?.valid
-          ? ` <span class="tag tag-teal">一队本地模拟 ${simCheck0.avgFloor}F（最高 ${simCheck0.maxFloor}F）</span>`
-          : "";
-        const flatCards = [];
-        r0Teams.forEach((sq, sqIdx) => {
-          sq.names.forEach((nm, mIdx) => {
-            const mId = sq.ids[mIdx];
-            const sim = soloMap.get(mId);
-            const owned = importedSave?.ownedById?.get(mId);
-            const ownTag = owned
-              ? `<span class="tag tag-teal">已有 Lv.${owned.best.level}${owned.best.shiny ? "★" : ""}</span>`
-              : `<span class="tag tag-cobalt">${sqIdx === 0 ? "一队主力" : "二队排班"}</span>`;
-            flatCards.push(
-              renderRichPokeCard({
-                id: mId,
-                name: nm,
-                slotLabel: sqIdx === 0 ? `一#${mIdx + 1}` : `二#${mIdx + 1}`,
-                slotTone: sqIdx === 0 ? "" : "is-gold",
-                badgeHtml: ownTag,
-                flavorOverride: sim?.flavor ? `${sim.flavor}（主攻 +20%）` : "",
-                reason: sim
-                  ? `单刷实测 R0 ${sim.r0}F → R5 ${sim.r5}F · 整队裸 R0 均 ${sq.floor}F`
-                  : `全局36人不重复${sqIdx === 0 ? "一" : "二"}队 · 裸 R0 均 ${sq.floor}F`,
-                metaLeft: `碎片 <strong>${sq.shards}</strong>${sq.sph ? `（${sq.sph}/时）` : ""} · ${sq.min}m`,
-                metaRight: `起步 ${sq.from}F`
-              })
-            );
-          });
-        });
-        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG.zh)}</strong>（裸 R0 起步 · 36 人互不重复 · ${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：一队均层 <strong>${t1.floor}F</strong>（碎片 <strong>${t1.shards}</strong>）${t2 ? ` ｜ 二队均层 <strong>${t2.floor}F</strong>（碎片 <strong>${t2.shards}</strong>）` : ""}${simPill0}<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 模拟按 ×1.2 掉落计算碎片等值，至尊宝石不折算</div>${ugExtraHtml}</div>`;
-        optBestTeamEl.innerHTML = flatCards.join("");
+
+        optSummaryEl.innerHTML = `
+          <div class="opt-kpi-row">
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">地下主题 · ${poolLabel}</div>
+              <div class="opt-kpi-val">${esc(EDISON_UG?.zh || theme.name.split(" (")[0])}</div>
+              <div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap;">${enemyTypePills}</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">不重复排班（4 槽）</div>
+              <div class="opt-kpi-val"><strong>${squads.length} 支 3 人队</strong></div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">共派出 ${totalAssigned} 只独立个体 · 互不复用</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">当前查看 · 第 ${activeIdx + 1} 队${activeIdx === 0 ? "（主力）" : ""}</div>
+              <div class="opt-kpi-val">${activeSim?.valid ? `<span class="tag tag-teal">均 ${activeSim.avgFloor}F</span> <span style="font-size:0.78rem;color:var(--ink-soft);">最高 ${activeSim.maxFloor}F</span>` : `起步 ${fromFloor}F`}</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">起步 ${activeSim?.fromFloor || fromFloor}F · 点击下方队卡切换明细</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">单趟碎片 / 时效</div>
+              <div class="opt-kpi-val">${activeSim?.valid ? `<strong>${activeSim.shardEq.toLocaleString("zh-CN")} 碎</strong>` : "—"}</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${activeSim?.valid ? `${activeSim.sph.toLocaleString("zh-CN")}/时 · 约 ${activeSim.durationMin}m` : "本地推层估算"}</div>
+            </div>
+          </div>`;
+
+        if (optCaveMultiSquadEl) {
+          optCaveMultiSquadEl.hidden = false;
+          optCaveMultiSquadEl.innerHTML = squads.length
+            ? squads
+                .map((sq, idx) => {
+                  const isPrimary = idx === 0;
+                  const isAct = idx === activeIdx;
+                  const sqTitle = isPrimary ? "第 1 队 · 主力最优" : `第 ${idx + 1} 队 · 备选不重复`;
+                  const floorBadge = sq.sim?.valid
+                    ? `均 ${sq.sim.avgFloor}F · 最高 ${sq.sim.maxFloor}F`
+                    : `预估 ${Math.round(sq.members.reduce((a, x) => a + (x.estFloor || 0), 0) / Math.max(1, sq.members.length))}F`;
+                  const footLeft = sq.sim?.valid
+                    ? `碎片 ${sq.sim.shardEq.toLocaleString("zh-CN")}（${sq.sim.sph.toLocaleString("zh-CN")}/时）`
+                    : `${sq.members.length} 只独立个体`;
+                  const footRight = sq.sim?.valid ? `起步 ${sq.sim.fromFloor}F · ${sq.sim.durationMin}m` : `点击查看明细`;
+                  const membersHtml = sq.members
+                    .map((it) => {
+                      const m = it.mon;
+                      const lvMeta = `Lv.${m.level}${m.rank ? ` R${m.rank}` : ""}${m.shiny ? " ★" : ""}`;
+                      const subHint = `${it.sim?.flavor ? it.sim.flavor : it.tasteRec.shortPrimary} · ${it.bestMoveLabel}`;
+                      return `<div class="cave-member-chip">
+                        <img src="${getPokeSpriteUrl(m.id)}" alt="${esc(m.name)}" loading="lazy" onerror="this.style.opacity='0.2'" />
+                        <div class="cave-member-info">
+                          <span class="cave-member-name">${esc(m.name)}</span>
+                          <span class="cave-member-lv">${lvMeta}</span>
+                          <span class="cave-member-sub">${esc(subHint)}</span>
+                        </div>
+                      </div>`;
+                    })
+                    .join("");
+                  return `<div class="cave-squad-card ${isPrimary ? "is-primary" : ""} ${isAct ? "is-active" : ""}" role="button" tabindex="0" aria-selected="${isAct}" data-cave-squad-idx="${idx}">
+                    <div class="cave-squad-head">
+                      <div class="cave-squad-title">
+                        <span class="cave-squad-rank ${isPrimary ? "is-primary" : ""}">${sqTitle}</span>
+                      </div>
+                      <span class="cave-squad-floor">${floorBadge}</span>
+                    </div>
+                    <div class="cave-squad-members">${membersHtml}</div>
+                    <div class="cave-squad-foot"><span>${footLeft}</span><span>${footRight}</span></div>
+                  </div>`;
+                })
+                .join("")
+            : `<div class="empty-state">存档中暂无可用于地下洞窟的宝可梦。</div>`;
+        }
+
+        const displayMembers = activeSquad?.members || [];
+        optBestTeamEl.innerHTML = displayMembers
+          .map((item, i) =>
+            renderRichPokeCard({
+              id: item.mon.id,
+              name: item.mon.name,
+              slotLabel: `队${activeIdx + 1}#${i + 1}`,
+              slotTone: activeIdx === 0 ? "" : "is-gold",
+              badgeHtml: `<span class="tag tag-cobalt">Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}</span>`,
+              shiny: item.mon.shiny,
+              flavorOverride: item.sim?.flavor ? `${item.sim.flavor}（主攻 +20%）` : "",
+              reason: item.sim
+                ? `单刷 R0 ${item.sim.r0}F → R5 ${item.sim.r5}F · 第 ${activeIdx + 1} 队模拟均 ${activeSim?.avgFloor || item.estFloor}F`
+                : activeSim?.valid
+                ? `第 ${activeIdx + 1} 队模拟均 ${activeSim.avgFloor}F · 预计 ${activeSim.shardEq.toLocaleString()} 碎片`
+                : `主攻 ${item.bestMoveLabel} · 均伤 ${item.avgHit}`,
+              metaLeft: activeSim?.valid ? `本队均 <strong>${activeSim.avgFloor}F</strong> · ${activeSim.shardEq.toLocaleString()}碎` : (item.sim ? `实测预估 <strong>${item.estFloor}F</strong>` : `HP ${item.hp}`),
+              metaRight: activeSim?.valid ? `${activeSim.sph.toLocaleString()}/时 · ${activeSim.durationMin}m` : `续航指数 ${item.enduranceIndex}`
+            })
+          )
+          .join("");
+
+        const activeKeys = new Set(displayMembers.map((x) => x.mon.instanceKey));
+        const tableList = [...displayMembers, ...scoredAll.filter((x) => !activeKeys.has(x.mon.instanceKey)).slice(0, 12)];
+        optTableHeadEl.innerHTML = `<th>排班</th><th>宝可梦</th><th>推荐口味</th><th>属性</th><th>实测 R0 / R5</th><th>预估单刷</th><th>单层掉血</th><th>续航指数</th>`;
+        optTableBodyEl.innerHTML = tableList
+          .map((item, idx) => {
+            const assignedNo = squadSlotMap.get(item.mon.instanceKey);
+            const slotBadge = assignedNo
+              ? `<span class="tag ${assignedNo === activeIdx + 1 ? "tag-teal" : "tag-cobalt"}">第 ${assignedNo} 队</span>`
+              : `<span class="tag tag-muted">替补 #${idx + 1}</span>`;
+            return `<tr>
+              <td class="boss-id">${slotBadge}</td>
+              <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${item.mon.id}">${esc(item.mon.name)}</button>${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}</span></td>
+              <td><span class="tag tag-cobalt">${item.sim?.flavor ? `${item.sim.flavor}(+20%)` : item.tasteRec.primary}</span></td>
+              <td>${item.mon.types.map((t) => typePillHtml(t)).join(" ")}</td>
+              <td>${item.sim ? `${item.sim.r0}F / <strong>${item.sim.r5}F</strong>` : "—"}</td>
+              <td>${item.estFloor ? `<span class="tag tag-teal">${item.estFloor}F</span>` : "—"}</td>
+              <td>${item.lossPct}%</td>
+              <td><span class="tag ${assignedNo ? "tag-gold" : "tag-cobalt"}">${item.enduranceIndex}</span></td>
+            </tr>`;
+          })
+          .join("");
       } else {
-        const fromFloor = [1, ...model.UNDERGROUND.START_FLOORS].filter(f => f <= (importedSave?.underBest || 1)).pop() || 1;
+        // 全图鉴最优解（含 50 种 Mega）
+        if (optCaveMultiSquadEl) {
+          optCaveMultiSquadEl.hidden = true;
+          optCaveMultiSquadEl.innerHTML = "";
+        }
+        const scored = candidates.map(scoreCaveMon);
+        scored.sort((a, b) => (b.estFloor - a.estFloor) || (b.enduranceIndex - a.enduranceIndex));
+        const top3 = [];
+        for (const item of scored) {
+          if (!isLegalTeamMember(top3.map((x) => x.mon), item.mon, null)) continue;
+          top3.push(item);
+          if (top3.length >= 3) break;
+        }
+        const fromFloor = 150;
         const ugOpt = SIM?.optimizeUndergroundSquad && candidates.length
-          ? SIM.optimizeUndergroundSquad(theme.id, candidates.map(toUgSpec), { fromFloor, runs: 20, megaUnlocked: importedSave?.candyBadges?.includes("Maître Unys") })
+          ? SIM.optimizeUndergroundSquad(theme.id, candidates.map((m) => toUgSpec(m)), { fromFloor, runs: 20, megaUnlocked: true })
           : null;
-        const saveCardsList = ugOpt?.squad?.length
+        const liveCardsList = ugOpt?.squad?.length
           ? ugOpt.squad.map((sp) => {
-              const found = scored.find((x) => x.mon.id === sp.id) || {
+              return scored.find((x) => x.mon.id === sp.id) || {
                 mon: candidates.find((c) => c.id === sp.id) || { id: sp.id, name: getMonName(sp.id), level: sp.level, rank: sp.rank, shiny: sp.shiny, types: [] },
                 sim: soloMap.get(sp.id),
                 estFloor: ugOpt.sim?.avgFloor || 0,
                 lossPct: "—",
                 avgHit: "—",
                 hp: "—",
-                enduranceIndex: "—"
+                bestMoveLabel: "主攻",
+                enduranceIndex: "—",
+                tasteRec: { primary: "辣(物攻)", shortPrimary: "辣" }
               };
-              return found;
             })
           : top3;
         const ugSim = ugOpt?.sim;
-        const simStatsHtml = ugSim?.valid
-          ? ` · 从 ${ugSim.fromFloor}F 出发 · 20 局模拟均 <strong>${ugSim.avgFloor}F</strong>（最高 ${ugSim.maxFloor}F）· 碎片等值 <strong>${ugSim.shardEq.toLocaleString()}</strong>（${ugSim.sph.toLocaleString()}/时 · ${ugSim.durationMin}m）`
-          : "";
-        optSummaryEl.innerHTML = `${caveTierBarHtml}<div class="region-summary">地下主题 <strong>${esc(EDISON_UG?.zh || theme.name)}</strong>（${poolLabel}${tasteTagLabel}）：按等级、升阶、异色和口味推荐 3 人队${simStatsHtml}。${ugExtraHtml}</div>`;
-        optBestTeamEl.innerHTML = saveCardsList
+
+        optSummaryEl.innerHTML = `
+          <div class="opt-kpi-row">
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">地下主题 · ${poolLabel}</div>
+              <div class="opt-kpi-val">${esc(EDISON_UG?.zh || theme.name.split(" (")[0])}</div>
+              <div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap;">${enemyTypePills}</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">20 局本地模拟均层</div>
+              <div class="opt-kpi-val">${ugSim?.valid ? `<span class="tag tag-teal">均 ${ugSim.avgFloor}F</span> <span style="font-size:0.78rem;color:var(--ink-soft);">最高 ${ugSim.maxFloor}F</span>` : "—"}</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">起步 ${ugSim?.fromFloor || fromFloor}F${tasteTagLabel}</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">单趟碎片等值</div>
+              <div class="opt-kpi-val">${ugSim?.valid ? `<strong>${ugSim.shardEq.toLocaleString("zh-CN")} 碎</strong>` : "—"}</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${ugSim?.valid ? `${ugSim.sph.toLocaleString("zh-CN")}/时 · ${ugSim.durationMin}m` : "本地推层估算"}</div>
+            </div>
+            <div class="opt-kpi-box">
+              <div class="opt-kpi-label">配队规则</div>
+              <div class="opt-kpi-val">3 人不重复物种</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">最多 1 只 Mega · 导入存档自动生成 4 队</div>
+            </div>
+          </div>`;
+
+        optBestTeamEl.innerHTML = liveCardsList
           .map((item, i) =>
             renderRichPokeCard({
               id: item.mon.id,
               name: item.mon.name,
               slotLabel: `#${i + 1}`,
-              badgeHtml: `<span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>`,
+              badgeHtml: `<span class="tag tag-cobalt">${item.mon.tier || "常规"}</span>`,
               shiny: item.mon.shiny,
               flavorOverride: item.sim?.flavor ? `${item.sim.flavor}（主攻 +20%）` : "",
               reason: item.sim
-                ? `实测单刷 R0 ${item.sim.r0}F → R5 ${item.sim.r5}F · 全队模拟均 ${ugSim?.avgFloor || item.estFloor}F`
+                ? `单刷实测 R0 ${item.sim.r0}F → R5 ${item.sim.r5}F · 全队模拟均 ${ugSim?.avgFloor || item.estFloor}F`
                 : ugSim?.valid
                 ? `本地模拟全队均 ${ugSim.avgFloor}F · 预计 ${ugSim.shardEq.toLocaleString()} 碎片`
                 : `高血高伤续航 · 均伤 ${item.avgHit}`,
@@ -3095,41 +3417,7 @@
             })
           )
           .join("");
-      }
 
-      // 下方单宠明细表：使用该主题真实实测单宠推层榜（soloR0 / soloR5）
-      if (!live && poolMode !== "save" && soloPoolAll.length) {
-        const poolList = (poolMode === "nonleg" ? EDISON_UG.nonLegPool : soloPoolAll)
-          .slice()
-          .sort((a, b) => (isPush ? b.r5 - a.r5 || b.r0 - a.r0 : b.r0 - a.r0 || b.r5 - a.r5))
-          .slice(0, 15);
-        optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>池别</th><th>推荐口味</th><th>属性</th><th>裸 R0 单刷层</th><th>R5 满配单刷层</th><th>升阶增幅</th>`;
-        optTableBodyEl.innerHTML = poolList
-          .map((m, idx) => {
-            const pm = getPokeRichMeta(m.id, m.name);
-            const types = (pm.t || []).map((t) => typePillHtml(t)).join(" ");
-            const owned = importedSave?.ownedById?.get(m.id);
-            const ownBadge = owned ? ` <span class="tag tag-teal">Lv.${owned.best.level}${owned.best.shiny ? "★" : ""}</span>` : "";
-            const gain = m.r5 - m.r0;
-            return `
-              <tr>
-                <td class="boss-id">#${idx + 1}</td>
-                <td class="boss-name">
-                  <button type="button" class="pk-name-link" data-qdex-id="${m.id}" style="display:inline-flex;align-items:center;gap:6px;">
-                    <img src="${getPokeSpriteUrl(m.id)}" alt="" style="width:30px;height:30px;image-rendering:pixelated;" loading="lazy" onerror="this.style.opacity='0.2'" />
-                    <span>${esc(m.name)}</span>
-                  </button>${ownBadge}
-                </td>
-                <td><span class="tag ${m.leg ? "tag-gold" : "tag-muted"}">${m.leg ? "传说" : "常规"}</span></td>
-                <td><span class="tag tag-cobalt">${esc(m.flavor || "—")}（+20%）</span></td>
-                <td>${types}</td>
-                <td>${!isPush ? `<strong>${m.r0}F</strong>` : `${m.r0}F`}</td>
-                <td><span class="tag ${idx < 3 ? "tag-red" : idx < 6 ? "tag-gold" : "tag-teal"}">${m.r5}F</span></td>
-                <td style="font-family:var(--font-mono);color:var(--teal);font-weight:700;">+${gain}F</td>
-              </tr>`;
-          })
-          .join("");
-      } else {
         optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>属性</th><th>实测 R0 / R5</th><th>当前预估层</th><th>单层掉血</th><th>续航指数</th>`;
         optTableBodyEl.innerHTML = scored
           .slice(0, 12)
@@ -3137,7 +3425,7 @@
             (item, idx) => `
             <tr>
               <td class="boss-id">#${idx + 1}</td>
-              <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${item.mon.id}">${esc(item.mon.name)}</button>${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span></td>
+              <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${item.mon.id}">${esc(item.mon.name)}</button>${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.tier}</span></td>
               <td><span class="tag tag-cobalt">${item.sim?.flavor ? `${item.sim.flavor}(+20%)` : item.tasteRec.primary}</span></td>
               <td>${item.mon.types.map((t) => typePillHtml(t)).join(" ")}</td>
               <td>${item.sim ? `${item.sim.r0}F / <strong>${item.sim.r5}F</strong>` : "—"}</td>
@@ -3162,13 +3450,15 @@
         candyDay.value = getParisSchedule().date;
       }
       if (!candyDay.value) candyDay.value = getParisSchedule().date;
-      const camp = Math.min(1000, Math.max(5, Math.round(Number(candyCamp.value || 50)/5)*5));
-      candyCamp.value = camp;
+      const candyDayVal = candyDay ? candyDay.value : getParisSchedule().date;
+      const candyCapVal = candyCap ? Number(candyCap.value) : 721;
+      const camp = Math.min(1000, Math.max(5, Math.round(Number(candyCamp?.value || 50)/5)*5));
+      if (candyCamp) candyCamp.value = camp;
       const foes = [];
       const engine = window.POKECATCH_SIM_ENGINE;
       const rows = [];
       for (let floor=camp-4; floor<camp; floor++) {
-        const ids = window.GuideModels.candyFloor(candyDay.value, ft, floor, Number(candyCap.value));
+        const ids = window.GuideModels.candyFloor(candyDayVal, ft, floor, candyCapVal);
         const stats = window.GuideModels.candyStats(floor);
         rows.push(`<div><strong>F${floor} · Lv.${stats.level} R${stats.rank}</strong>　${ids.map(id=>esc(getMonName(id))).join(" / ")}</div>`);
         for (const id of ids) {
@@ -3177,8 +3467,11 @@
             pool:engine.buildMovePool(id, stats.level, null, night) });
         }
       }
-      document.getElementById("candy-enemies").innerHTML = rows.join("") +
-        `<p>F${camp} 休整 · ${window.GuideModels.forecast("candy",camp)[1]} 对手按上方条件推算。存档队按这四层评分，旧版参考队不随日期变化。</p>`;
+      const candyEnemiesEl = document.getElementById("candy-enemies");
+      if (candyEnemiesEl) {
+        candyEnemiesEl.innerHTML = rows.join("") +
+          `<p>F${camp} 休整 · ${window.GuideModels.forecast("candy",camp)[1]} 对手按上方条件推算。</p>`;
+      }
 
       const scored = candidates.map((mon) => {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, false, mon.shinyBonus);
@@ -3208,7 +3501,7 @@
           sumLoss5 += (hitsTaken * foeDmg * 5) / stA[0];
           sumHit += bestMove.dmg;
         }
-        const n = foes.length;
+        const n = Math.max(1, foes.length);
         return {
           mon,
           score: Math.round((sumScore / n) * 100),
@@ -3229,229 +3522,84 @@
         if (top6.length >= 6) break;
       }
 
-      const candyView = live || poolMode === "save" ? "type" : window._candyViewMode || "type";
-      const baselines = window.POKECATCH_EDISON_DATA?.candyBaselines || [];
-      const candyBarHtml = baselines.length
-        ? `<div class="tier-ladder-bar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:8px 12px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:var(--radius-sm);">
-            <span style="font-size:0.78rem;font-weight:700;color:var(--ink-muted);">糖果塔方案</span>
-            <button type="button" class="tab-btn ${candyView === "type" ? "is-active" : ""}" data-candy-view="type" style="padding:4px 12px;font-size:0.78rem;">当前属性专属 6 人队</button>
-            <button type="button" class="tab-btn ${candyView === "baseline" ? "is-active" : ""}" data-candy-view="baseline" style="padding:4px 12px;font-size:0.78rem;">免换队 F50 通用队（3 套）</button>
-          </div>`
-        : "";
-
       const edCfObj = EDISON_CF?.[ft] || null;
-      const edCfEntry = !live && poolMode !== "save" && edCfObj ? (poolMode === "nonleg" ? edCfObj.nonLegend : edCfObj.legend) : null;
-      const f50Note = data.endgameBenchmarks?.candyF50
-        ? `<div style="font-size:0.78rem;color:var(--ink-soft);margin-top:4px;"><strong>F50 历史参考队：</strong>${esc(data.endgameBenchmarks.candyF50)}</div>`
-        : "";
-
-      const activeCandyTier = window._candyTier || "r2";
-      const candySaveCardHtml = importedSave
-        ? `<button type="button" class="variant-card is-clickable is-save-card ${poolMode === "save" ? "is-rec" : ""}" data-candy-tier="save" title="点击切换至我的存档最优 6 人队">
-            <div class="variant-card-head"><span class="tag ${poolMode === "save" ? "tag-teal" : "tag-purple"}">我的存档最优</span><strong>仓库最优 6 宠</strong></div>
-            <div class="variant-card-sum">按你的实际等级、升阶与异色求解当前属性最优冲层队</div>
-          </button>`
-        : `<button type="button" class="variant-card is-clickable is-save-card" data-ws-jump="overview" title="前往同步存档">
-            <div class="variant-card-head"><span class="tag tag-purple">我的存档最优</span><span class="tag tag-muted">未同步</span></div>
-            <div class="variant-card-sum">点击前往同步存档，自动求解你的糖果塔最优 6 人队</div>
-          </button>`;
-
-      if (candyView === "baseline" && baselines.length) {
-        const pickedBase =
-          poolMode === "nonleg"
-            ? baselines[0]
-            : baselines.find((b) => b.id === (window._candyBaseId || "mixed")) || baselines[1] || baselines[0];
-        const baseTabsHtml = baselines
-          .map(
-            (b) =>
-              `<button type="button" class="tab-btn ${b.id === pickedBase.id ? "is-active" : ""}" data-candy-base="${b.id}" style="padding:4px 10px;font-size:0.76rem;">${esc(b.title)}</button>`
-          )
-          .join("");
-        optSummaryEl.innerHTML = `${candyBarHtml}<div class="region-summary"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${baseTabsHtml}</div><strong>${esc(pickedBase.title)}</strong>（${esc(pickedBase.tierTag)}）：${esc(pickedBase.note)}</div>`;
-        if (optTestedTiersEl) {
-          const tiers = [
-            ["r0", "裸 R0", pickedBase.r0, "tag-cobalt"],
-            ["t20", "单味 +20%", pickedBase.t20, "tag-teal"],
-            ["r2", "推荐 R2", pickedBase.r2, "tag-gold"],
-            ["r5", "满配 R5", pickedBase.r5, "tag-red"]
-          ].filter(([, , st]) => st);
-          optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>18 属性通刷实测均层（点击切换高亮档位）</span><span class="tag tag-muted">点击宝可梦立绘查看图鉴</span></div><div class="variant-compare-grid">${tiers
-            .map(
-              ([tk, lbl, st, cls]) =>
-                `<button type="button" class="variant-card is-clickable ${poolMode !== "save" && activeCandyTier === tk ? "is-rec" : ""}" data-candy-tier="${tk}"><div class="variant-card-head"><span class="tag ${cls}">${lbl}</span><strong>均 ${st.avgFloor} 层</strong></div><div class="variant-card-sum">最弱属性 ${st.minFloor} 层 · ${st.clear50Types ?? "—"}/18 属性稳过 F50</div></button>`
-            )
-            .join("")}${candySaveCardHtml}</div></div>`;
-        }
-        const curBaseStat = pickedBase[activeCandyTier] || pickedBase.r2 || pickedBase.r0;
-        const curTierLbl = { r0: "裸 R0", t20: "单味 +20%", r2: "推荐 R2", r5: "满配 R5" }[activeCandyTier] || "推荐 R2";
-        optBestTeamEl.innerHTML = pickedBase.names
-          .map((nm, i) => {
-            const mId = pickedBase.ids[i];
-            const flv = pickedBase.flavors?.[i] || "";
-            const owned = importedSave?.ownedById?.get(mId);
-            const ownTag = owned
-              ? `<span class="tag tag-teal">已有 Lv.${owned.best.level}${owned.best.shiny ? "★" : ""}</span>`
-              : `<span class="tag tag-cobalt">通用核心</span>`;
-            return renderRichPokeCard({
-              id: mId,
-              name: nm,
-              slotLabel: `#${i + 1}`,
-              slotTone: "is-gold",
-              badgeHtml: ownTag,
-              flavorOverride: flv ? `${flv}（主攻 +20%）` : "",
-              reason: `18/18 全属性免换队成员 · 目标为每日 25 颗神奇糖`,
-              metaLeft: curBaseStat ? `${curTierLbl} 均 <strong>${curBaseStat.avgFloor}F</strong>` : "",
-              metaRight: curBaseStat ? `最弱 ${curBaseStat.minFloor}F` : ""
-            });
-          })
-          .join("");
-        optTableHeadEl.innerHTML = `<th>通用队方案</th><th>定位</th><th>裸 R0 均层</th><th>+20% 味均层</th><th>R2 均层</th><th>R5 均层</th><th>6 人核心成员</th>`;
-        optTableBodyEl.innerHTML = baselines
-          .map(
-            (b) => `<tr>
-              <td class="boss-name">${esc(b.title)}</td>
-              <td><span class="tag tag-cobalt">${esc(b.tierTag)}</span></td>
-              <td>${b.r0 ? `${b.r0.avgFloor}F` : "—"}</td>
-              <td>${b.t20 ? `${b.t20.avgFloor}F` : "—"}</td>
-              <td><strong>${b.r2 ? `${b.r2.avgFloor}F` : "—"}</strong></td>
-              <td><span class="tag tag-gold">${b.r5 ? `${b.r5.avgFloor}F` : "—"}</span></td>
-              <td class="dex-wrap-cell">${b.names.map((n, idx) => `<button type="button" class="pk-name-link" data-qdex-id="${b.ids[idx]}">${esc(n)}</button>`).join(" / ")}</td>
-            </tr>`
-          )
-          .join("");
-      } else if (edCfEntry) {
-        const cfTierKey = activeCandyTier === "t20" ? "r2" : activeCandyTier;
-        const cfFloor = edCfEntry[cfTierKey] ?? edCfEntry.r2;
-        const cfTierLbl = { r0: "裸 R0", r2: "推荐 R2", r5: "满配 R5" }[cfTierKey] || "推荐 R2";
-        optSummaryEl.innerHTML = `${candyBarHtml}<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（${poolMode === "nonleg" ? "纯非传说" : "含传说"}）：裸R0 均 <strong>${edCfEntry.r0}层</strong> · R2 均 <strong>${edCfEntry.r2}层</strong> · R5 均 <strong>${edCfEntry.r5}层</strong>。${f50Note}</div>`;
-        if (optTestedTiersEl) {
-          optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>测试阶数冲层对照（点击卡片切换当前档位或切至我的存档）</span><span class="tag tag-muted">点击宝可梦立绘查看图鉴</span></div><div class="variant-compare-grid">
-            <button type="button" class="variant-card is-clickable ${cfTierKey === "r0" ? "is-rec" : ""}" data-candy-tier="r0"><div class="variant-card-head"><span class="tag tag-cobalt">裸面板 R0</span><strong>均 ${edCfEntry.r0} 层</strong></div><div class="variant-card-sum">零宝石投入起步基准，适合快速拿每日低保</div></button>
-            <button type="button" class="variant-card is-clickable ${cfTierKey === "r2" ? "is-rec" : ""}" data-candy-tier="r2"><div class="variant-card-head"><span class="tag tag-teal">推荐起步 R2</span><strong>均 ${edCfEntry.r2} 层</strong></div><div class="variant-card-sum">每只 3 颗宝石（×1.32），性价比最高</div></button>
-            <button type="button" class="variant-card is-clickable ${cfTierKey === "r5" ? "is-rec" : ""}" data-candy-tier="r5"><div class="variant-card-head"><span class="tag tag-gold">满配毕业 R5</span><strong>均 ${edCfEntry.r5} 层</strong></div><div class="variant-card-sum">每只 15 颗宝石（×2.01），极限冲层</div></button>
-            ${candySaveCardHtml}
-          </div></div>`;
-        }
-        optBestTeamEl.innerHTML = edCfEntry.names
-          .map((nm, i) => {
-            const mId = edCfEntry.ids[i];
-            const flv = edCfEntry.flavors?.[i] || "";
-            const matched = scored.find((x) => x.mon.id === mId);
-            const ownTag = importedSave && importedSave.ownedById.get(mId)
-              ? `<span class="tag tag-teal">已有 Lv.${importedSave.ownedById.get(mId).maxLevel}</span>`
-              : `<span class="tag tag-cobalt">推荐核心</span>`;
-            const cReason = matched
-              ? matched.eff >= 2 && matched.defMult < 1
-                ? `×${matched.eff}克制 + 抗${ftName}系 · 攻守兼备`
-                : matched.eff >= 2
-                  ? `×${matched.eff}属性克制 · ${matched.moveLabel}速清`
-                  : matched.defMult < 1
-                    ? `抗${ftName}系低战损 · 稳冲高层`
-                    : `高种族抗补盲 · ${cfTierLbl} 均 ${cfFloor} 层`
-              : `推荐席位 · ${cfTierLbl} 均 ${cfFloor} 层`;
-            return renderRichPokeCard({
-              id: mId,
-              name: nm,
-              slotLabel: `#${i + 1}`,
-              slotTone: "is-gold",
-              badgeHtml: ownTag,
-              flavorOverride: flv ? `${flv}（主攻 +20%）` : "",
-              reason: cReason,
-              metaLeft: `${cfTierLbl} 均 <strong>${cfFloor}F</strong>（R0 ${edCfEntry.r0} / R5 ${edCfEntry.r5}）`,
-              metaRight: matched ? `单发 ${matched.hit} (×${matched.eff})` : `均层 ${cfFloor}F`
-            });
-          })
-          .join("");
-
-        // 实测替补池（legSubs / nonLegSubs，按 R2 单刷层数降序）
-        const rawSubs =
-          poolMode === "nonleg"
-            ? (edCfObj.nonLegSubs || [])
-            : [...(edCfObj.legSubs || []), ...(edCfObj.nonLegSubs || [])];
-        const seenSub = new Set();
-        const subList = rawSubs
-          .filter((m) => (seenSub.has(m.id) ? false : (seenSub.add(m.id), true)))
-          .sort((a, b) => (b.r2 || 0) - (a.r2 || 0));
-        if (subList.length) {
-          optTableHeadEl.innerHTML = `<th>排名</th><th>实测替补宝可梦</th><th>池别</th><th>推荐口味</th><th>属性</th><th>R2 单刷实测层</th><th>对${ftName}系克制</th>`;
-          optTableBodyEl.innerHTML = subList
-            .map((m, idx) => {
-              const pm = getPokeRichMeta(m.id, m.name);
-              const types = (pm.t || []).map((t) => typePillHtml(t)).join(" ");
-              const owned = importedSave?.ownedById?.get(m.id);
-              const ownBadge = owned ? ` <span class="tag tag-teal">Lv.${owned.best.level}${owned.best.shiny ? "★" : ""}</span>` : "";
-              const defMult = typeMultVs(ft, pm.t && pm.t.length ? pm.t : ["normal"]);
-              return `<tr>
-                <td class="boss-id">#${idx + 1}</td>
-                <td class="boss-name">
-                  <button type="button" class="pk-name-link" data-qdex-id="${m.id}" style="display:inline-flex;align-items:center;gap:6px;">
-                    <img src="${getPokeSpriteUrl(m.id)}" alt="" style="width:30px;height:30px;image-rendering:pixelated;" loading="lazy" onerror="this.style.opacity='0.2'" />
-                    <span>${esc(m.name)}</span>
-                  </button>${ownBadge}
-                </td>
-                <td><span class="tag ${m.leg ? "tag-gold" : "tag-muted"}">${m.leg ? "传说" : "常规"}</span></td>
-                <td><span class="tag tag-cobalt">${esc(m.flavor || "—")}（+20%）</span></td>
-                <td>${types}</td>
-                <td><span class="tag ${idx < 3 ? "tag-red" : idx < 6 ? "tag-gold" : "tag-teal"}">${m.r2}F</span></td>
-                <td><span class="tag ${defMult === 0 ? "tag-teal" : defMult < 1 ? "tag-cobalt" : defMult > 1 ? "tag-red" : "tag-muted"}">受${ftName} ×${defMult}</span></td>
-              </tr>`;
-            })
-            .join("");
-        }
-      } else {
-        optSummaryEl.innerHTML = `${candyBarHtml}<div class="region-summary">糖果塔 ${typePillHtml(ft)} <strong>${ftName}系</strong>（${poolLabel}${tasteTagLabel}）· 按 24 个对手的平均攻防和先手情况排序，伤害与掉血为估计值。${f50Note}</div>`;
-        if (optTestedTiersEl && edCfObj) {
-          const refTeam = edCfObj.legend || edCfObj.nonLegend;
-          if (refTeam) {
-            optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title"><span>测试阶数冲层对照（当前按${poolLabel}计算）</span><span class="tag tag-muted">点击档位卡片可切回全图鉴参考</span></div><div class="variant-compare-grid">
-              <button type="button" class="variant-card is-clickable" data-candy-tier="r0"><div class="variant-card-head"><span class="tag tag-cobalt">裸面板 R0</span><strong>均 ${refTeam.r0} 层</strong></div><div class="variant-card-sum">全图鉴零宝石起步基准</div></button>
-              <button type="button" class="variant-card is-clickable" data-candy-tier="r2"><div class="variant-card-head"><span class="tag tag-teal">推荐起步 R2</span><strong>均 ${refTeam.r2} 层</strong></div><div class="variant-card-sum">全图鉴 R2 性价比基准</div></button>
-              <button type="button" class="variant-card is-clickable" data-candy-tier="r5"><div class="variant-card-head"><span class="tag tag-gold">满配毕业 R5</span><strong>均 ${refTeam.r5} 层</strong></div><div class="variant-card-sum">全图鉴 R5 极限冲层基准</div></button>
-              ${candySaveCardHtml}
-            </div></div>`;
-          }
-        }
-        optBestTeamEl.innerHTML = top6
-          .map((item, i) => {
-            const cReason =
-              item.eff >= 2 && item.defMult < 1
-                ? `×${item.eff}克制 + 抗${ftName}系 · 攻守兼备`
-                : item.eff >= 2
-                  ? `×${item.eff}属性克制 · ${item.moveLabel}速清`
-                  : item.defMult < 1
-                    ? `抗${ftName}系低战损 · 稳冲高层`
-                    : `高爆发泛用输出 · ${item.moveLabel}`;
-            return renderRichPokeCard({
-              id: item.mon.id,
-              name: item.mon.name,
-              slotLabel: `#${i + 1}`,
-              slotTone: "is-gold",
-              badgeHtml: `<span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span>`,
-              shiny: item.mon.shiny,
-              reason: cReason,
-              metaLeft: `均伤 <strong>${item.hit}</strong> · 最佳一击 ×${item.eff}`,
-              metaRight: `5 次对位掉血 ${item.loss5Pct}%`
-            });
-          })
-          .join("");
-        optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>最佳招式 / 克制</th><th>单发期望</th><th>受${ftName}系倍率</th><th>5 次对位掉血</th><th>冲层评分</th>`;
-        optTableBodyEl.innerHTML = scored
-          .slice(0, 12)
-          .map(
-            (item, idx) => `
-            <tr>
-              <td class="boss-id">#${idx + 1}</td>
-              <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${item.mon.id}">${esc(item.mon.name)}</button>${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}` : item.mon.tier}</span></td>
-              <td><span class="tag tag-cobalt">${item.tasteRec.primary}</span> <span style="font-size:0.76rem;color:var(--ink-soft);">副:${item.tasteRec.secondary}</span></td>
-              <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
-              <td><strong>${item.hit}</strong></td>
-              <td><span class="tag ${item.defMult === 0 ? "tag-teal" : item.defMult < 1 ? "tag-cobalt" : item.defMult > 1 ? "tag-red" : "tag-muted"}">×${item.defMult}</span></td>
-              <td>${item.loss5Pct}%</td>
-              <td><span class="tag ${idx < 6 ? "tag-gold" : "tag-cobalt"}">${item.score}</span></td>
-            </tr>`
-          )
-          .join("");
+      const refTeam = edCfObj?.legend || edCfObj?.nonLegend || null;
+      const candyBottomNotes = [
+        `<p class="region-summary">按巴黎 ${esc(candyDayVal)} F${camp - 4}–F${camp - 1} 共 ${foes.length} 个对手的平均攻防与先手情况实时求解（存档优先）。展开上方「糖果塔推演」可调整日期、地区上限与营地层数。</p>`
+      ];
+      if (data.endgameBenchmarks?.candyF50) {
+        candyBottomNotes.push(`<p class="region-summary"><strong>F50 历史免换队参考：</strong>${esc(data.endgameBenchmarks.candyF50)}</p>`);
       }
+      setOptBottomNotes(candyBottomNotes.join(""));
+
+      if (optCandySubTabsEl) {
+        optCandySubTabsEl.hidden = false;
+      }
+
+      const avgScore = top6.length ? Math.round(top6.reduce((s, x) => s + x.score, 0) / top6.length) : 0;
+      const superCnt = top6.filter((x) => x.eff >= 2).length;
+      const resistCnt = top6.filter((x) => x.defMult < 1).length;
+
+      optSummaryEl.innerHTML = `
+        <div class="opt-kpi-row">
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">今日属性 · ${poolLabel}</div>
+            <div class="opt-kpi-val">${typePillHtml(ft)} <strong>${ftName}系</strong></div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">巴黎 ${esc(candyDayVal)} · F${camp - 4}–F${camp - 1}${tasteTagLabel}</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">最优 6 人队评分</div>
+            <div class="opt-kpi-val"><span class="tag tag-teal">均分 ${avgScore}</span></div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">×2 克制 ${superCnt}/6 · 抗${ftName} ${resistCnt}/6</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">历史参考冲层（R0 / R2 / R5）</div>
+            <div class="opt-kpi-val">${refTeam ? `${refTeam.r0}F / <strong>${refTeam.r2}F</strong> / <span class="tag tag-gold">${refTeam.r5}F</span>` : `目标 F${camp}`}</div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">每 5 层休整 · 每 10 层得 5 颗神奇糖</div>
+          </div>
+        </div>`;
+
+      optBestTeamEl.innerHTML = top6
+        .map((item, i) => {
+          const cReason =
+            item.eff >= 2 && item.defMult < 1
+              ? `×${item.eff}克制 + 抗${ftName}系 · 攻守兼备`
+              : item.eff >= 2
+                ? `×${item.eff}属性克制 · ${item.moveLabel}速清`
+                : item.defMult < 1
+                  ? `抗${ftName}系低战损 · 稳冲高层`
+                  : `高爆发泛用输出 · ${item.moveLabel}`;
+          return renderRichPokeCard({
+            id: item.mon.id,
+            name: item.mon.name,
+            slotLabel: `#${i + 1}`,
+            slotTone: "is-gold",
+            badgeHtml: `<span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>`,
+            shiny: item.mon.shiny,
+            reason: cReason,
+            metaLeft: `均伤 <strong>${item.hit}</strong> · 最佳一击 ×${item.eff}`,
+            metaRight: `5 次对位掉血 ${item.loss5Pct}%`
+          });
+        })
+        .join("");
+
+      optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>最佳招式 / 克制</th><th>单发期望</th><th>受${ftName}系倍率</th><th>5 次对位掉血</th><th>冲层评分</th>`;
+      optTableBodyEl.innerHTML = scored
+        .slice(0, 12)
+        .map(
+          (item, idx) => `
+          <tr>
+            <td class="boss-id">#${idx + 1}</td>
+            <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${item.mon.id}">${esc(item.mon.name)}</button>${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span></td>
+            <td><span class="tag tag-cobalt">${item.tasteRec.primary}</span> <span style="font-size:0.76rem;color:var(--ink-soft);">副:${item.tasteRec.secondary}</span></td>
+            <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
+            <td><strong>${item.hit}</strong></td>
+            <td><span class="tag ${item.defMult === 0 ? "tag-teal" : item.defMult < 1 ? "tag-cobalt" : item.defMult > 1 ? "tag-red" : "tag-muted"}">×${item.defMult}</span></td>
+            <td>${item.loss5Pct}%</td>
+            <td><span class="tag ${idx < 6 ? "tag-gold" : "tag-cobalt"}">${item.score}</span></td>
+          </tr>`
+        )
+        .join("");
     }
 
     if (activeOptMode === "world" || activeOptMode === "bloc") {
@@ -3459,7 +3607,7 @@
       const engine = window.POKECATCH_SIM_ENGINE;
       const extra = window.POKECATCH_EDISON_EXTRA;
       const saveMode = poolMode === "save";
-      const poolKey = poolMode === "nonleg" ? "nonLegend" : "legend";
+      const poolKey = "legend";
       const target = optTargetEl.value;
       const names = id => extra.pokeMeta[id]?.n || getMonName(id);
       const fmt = n => n.toLocaleString("zh-CN");
@@ -3492,13 +3640,15 @@
           ${[1, 1.5, 2].map(x => `<option value="${x}" ${x === boost ? "selected" : ""}>×${x}${x === 1 ? " 无增伤" : ""}</option>`).join("")}
         </select>`;
         optSummaryEl.innerHTML = `<div class="opt-kpi-row">
-          ${kpi("阿尔宙斯 · 每日破盾", `${groups.length} 队 · ${count} 只`, saveMode ? "按仓库个体计算，忽略理论档位" : `Lv.100 · R${rank}${rank ? " · 非传说按异色" : " · 无异色"}`)}
+          ${kpi("阿尔宙斯 · 每日破盾", `${groups.length} 队 · ${count} 只`, saveMode ? "按仓库个体计算" : `Lv.100 · R${rank}${rank ? " · 非传说按异色" : " · 无异色"}`)}
           ${kpi("常规伤害 · 未计浮动", fmt(total("damage")), `约 ${fmt(total("low"))} – ${fmt(total("high"))}`)}
-          ${kpi("当日增伤", picker, "按游戏显示手动选择，全队共享 ±10% 浮动")}
-          ${kpi("单队战力 ≥ 2,312", "持续 80 秒封顶", "超出部分仍增加伤害，可优先补足其他队的时长")}
-          </div>
-          <p class="save-note">神奥联盟通关后开放。巴黎周五 18:00 起，护盾最多持续 3 天，每天 18:00 重置 3 次攻击，每只个体每天限用一次。破盾后立即进入 24 小时捕获期。</p>
-          <p class="variant-card-sum">战力取物攻与特攻较高值，异色固定 +10%，忽略口味、招式与昼夜。按战力分组后尝试跨队调换。时长为 60 × √(战力 ÷ 1,300)，限 20–80 秒，伤害逐只取整。${saveMode ? "按全天可出战计算，已用次数和休息名单请在实机确认。" : ""}</p>`;
+          ${kpi("当日增伤", picker, "按游戏显示手动选择（±10% 浮动）")}
+          ${kpi("单队战力 ≥ 2,312", "持续 80 秒封顶", "超出仍增伤，可优先补足各队时长")}
+          </div>`;
+        setOptBottomNotes(
+          `<p class="region-summary">神奥联盟通关后开放。巴黎周五 18:00 起，护盾最多持续 3 天，每天 18:00 重置 3 次攻击，每只个体每天限用一次。破盾后立即进入 24 小时捕获期。</p>` +
+          `<p class="region-summary">战力取物攻与特攻较高值，异色固定 +10%，忽略口味、招式与昼夜。按战力分组后尝试跨队调换。时长为 60 × √(战力 ÷ 1,300)，限 20–80 秒，伤害逐只取整。${saveMode ? "按全天可出战计算，已用次数和休息名单请在实机确认。" : ""}</p>`
+        );
         optSummaryEl.querySelector("[data-shield-boost]").onchange = renderOptimizer;
         optBestTeamEl.innerHTML = groups.map((g, i) => `
           <article class="opt-squad-card">
@@ -3530,9 +3680,11 @@
           ${kpi(`${tierLabel} · 模拟 ${sim.runs} 局`, `胜率 ${sim.winRate}%`, `平均 ${sim.avgTurns} 回合 · 倒下 ${sim.avgKOs} 只`)}
           ${kpi("每次有效胜利", "1% 捕获率", "先留出仓库空位，捕获成功后当期结束")}
           ${kpi("累计捕获概率", "69 胜约 50%", "230 胜约 90%，不保证必出")}
-          </div>
-          <p class="save-note">破盾后限时 24 小时。格斗招式克制一般系，幽灵系可免疫一般招式，但要防其他属性的攻击。模拟胜率与捕获概率分开计算。</p>
-          <p class="variant-card-sum">${saveMode ? "从存档中筛选可用队员，按实际练度试算。" : `Lv.100，非传说异色按 +10%，主攻口味 ×${tasteMult.toFixed(1)}。展开下方明细比较练度。`}结果为本地抽样估计。</p>`;
+          </div>`;
+        setOptBottomNotes(
+          `<p class="region-summary">破盾后限时 24 小时。格斗招式克制一般系，幽灵系可免疫一般招式，但要防其他属性的攻击。模拟胜率与捕获概率分开计算。</p>` +
+          `<p class="region-summary">${saveMode ? "从存档中筛选可用队员，按实际练度试算。" : `Lv.100，非传说异色按 +10%，主攻口味 ×${tasteMult.toFixed(1)}。展开明细表比较不同练度。`}结果为本地抽样估计。</p>`
+        );
         optBestTeamEl.innerHTML = squad.map((m, i) => {
           const sc = engine.scoreMonForBoss(493, 0, m, { night });
           const mv = engine.getMove(sc.moveKey);
@@ -3578,15 +3730,20 @@
         const dailyTaste = paris.isWeekend ? "all" : taste;
         const forecast = boss && saveMode && dailyTaste && squad.every(m => m.uid)
           ? raid.simulateBloc(squad, boss.id, dailyTaste, raid.blocSeed(paris.date, squad)) : null;
+        const forecastHint = forecast
+          ? `巴黎 ${paris.date.slice(5)} 试算：第 ${forecast.step} 阶 · ${forecast.blocks} 方块 · ${forecast.rainbow} 彩虹`
+          : `${squad.length} 人 · ${boss ? boss.aoe ? "有群攻，注意抗性" : "随机单体攻击" : "可选单个首领查克制"}`;
         optSummaryEl.innerHTML = `<div class="opt-kpi-row">
-          ${kpi("方块首领 · " + options[tier], boss ? esc(boss.name) : "16 位首领均值", `${squad.length} 人 · ${boss ? boss.aoe ? "有群攻，注意全队抗性" : "随机单体攻击" : "在上方选择单个首领可查看克制"}`)}
+          ${kpi("方块首领 · " + options[tier], boss ? esc(boss.name) : "16 位首领均值", forecastHint)}
           ${kpi("平日 · " + label, describe(weekday), detail(weekday))}
           ${kpi("周末 · 全味", describe(weekend), detail(weekend))}
           ${kpi("平日首领口味", tastePicker, taste === "spe" ? "首领每 4.17 秒出手" : "单味强化对应属性 20%")}
-          </div>
-          ${forecast ? `<p class="save-note">按巴黎 ${paris.date}、所选首领、${paris.isWeekend ? "全味" : label}和下方站位试算：第 ${forecast.step} 阶，普通方块 ${forecast.blocks} 颗，彩虹 ${forecast.rainbow} 颗。调换顺序会改变结果，请以实机当日目标为准。</p>` : ""}
-          <p class="variant-card-sum">合众联盟通关后每天 1 次。150 秒内，我方约每 1.1 秒普攻一次，每 12 秒打出 3 倍伤害，速度不缩短间隔。平日第 8 阶得 3 颗彩虹，周末第 2、4、7、9、12 阶各得 1 颗。</p>
-          <p class="variant-card-sum">${saveMode ? "按存档逐只评估伤害与承伤后选队，再按站位模拟。" : `按参考队模拟，Lv.100，非传说异色按 +10%，主攻口味 ×${tasteMult.toFixed(1)}。`}平均值为固定种子抽样，首领和口味以游戏内为准。</p>`;
+          </div>`;
+        setOptBottomNotes(
+          (forecast ? `<p class="region-summary">按巴黎 ${paris.date}、所选首领、${paris.isWeekend ? "全味" : label}和当前站位试算：第 ${forecast.step} 阶，普通方块 ${forecast.blocks} 颗，彩虹 ${forecast.rainbow} 颗（调换站位顺序会改变结果）。</p>` : "") +
+          `<p class="region-summary">合众联盟通关后每天 1 次。150 秒内，我方约每 1.1 秒普攻一次，每 12 秒打出 3 倍伤害，速度不缩短间隔。平日第 8 阶得 3 颗彩虹，周末第 2、4、7、9、12 阶各得 1 颗。</p>` +
+          `<p class="region-summary">${saveMode ? "按存档逐只评估伤害与承伤后选队，再按站位模拟。" : `按参考队模拟，Lv.100，非传说异色按 +10%，主攻口味 ×${tasteMult.toFixed(1)}。`}平均值为固定种子抽样，首领和口味以游戏内为准。</p>`
+        );
         optSummaryEl.querySelector("[data-bloc-taste]").onchange = renderOptimizer;
         optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title">切换练度重新模拟</div>
           <div class="variant-compare-grid">${Object.entries(options).map(([key, title]) => {
@@ -3625,13 +3782,13 @@
       if (optBossTierEl && Number(optBossTierEl.value) !== eliteTier) optBossTierEl.value = String(eliteTier);
       const eliteLabels = ["", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V"];
       const activeBuild = window._leagueBuild || (eliteTier >= 4 ? "r5" : eliteTier >= 2 ? "r3" : "r0");
-      const maxLeg = poolMode === "nonleg" ? 0 : model.ELITE.LEGENDS;
+      const maxLeg = model.ELITE.LEGENDS;
       const cache = (window._leagueOptCache ||= new Map());
       const saveSig = importedSave ? `${importedSave.totalMons || 0}:${importedSave.maxLevelCount || 0}:${importedSave.shinyCount || 0}` : "nosave";
 
       // Build curated high-BST full-dex candidate pool (~55 top mons) for fast all-dex solving
       const buildAllSpecs = (rank, shiny) => {
-        const pool = getCandidateRoster(poolMode === "nonleg" ? "nonleg" : "all");
+        const pool = getCandidateRoster("live");
         const sorted = [...pool].sort((a, b) => {
           const ba = (a.base || []).reduce((s, v) => s + v, 0);
           const bb = (b.base || []).reduce((s, v) => s + v, 0);
@@ -3698,7 +3855,7 @@
         const ladderHtml = [1, 2, 3, 4, 5]
           .map((t) => {
             const isAct = t === eliteTier;
-            const rewardStr = t === 3 || t === 5 ? "传说宝石 + 边框" : "1 传说宝石";
+            const rewardStr = GAME_RULES_V61.ELITE_FRAME_TIERS.includes(t) ? "传说宝石 + 边框" : "1 传说宝石";
             return `<button type="button" class="tier-step-btn ${isAct ? "is-active" : ""}" data-league-tier="${t}">
               <span class="tier-step-name">${eliteLabels[t]}</span>
               <span class="tier-step-rank">敌全员 Lv.100 R${t}</span>
@@ -3755,10 +3912,9 @@
         optTestedTiersEl.innerHTML = `<div class="tier-ladder-strip">${ladderHtml}</div>
           <div class="variant-compare-panel">
             <div class="variant-compare-title">
-              <span>联盟精英配置方案对照（${esc(league.name)} · ${eliteLabels[eliteTier]} · 点击方案卡片切换 6 人队）</span>
-              <span class="tag tag-muted">1v1 车轮连战 · 每场战前自动回满血</span>
+              <span>方案对照（${esc(league.name)} · ${eliteLabels[eliteTier]}）</span>
             </div>
-            <div class="variant-compare-grid">${presetCardsHtml}${saveCardHtml}</div>
+            <div class="variant-compare-grid">${saveCardHtml}${presetCardsHtml}</div>
           </div>`;
       }
 
@@ -3825,6 +3981,49 @@
         })
         .join("");
     }
+
+    if (saveFallback && optSummaryEl) {
+      optSummaryEl.insertAdjacentHTML("afterbegin", `<div class="opt-fallback-note">尚未导入存档，已暂按全图鉴最优解计算</div>`);
+    }
+  }
+
+  if (bossRegionTabsEl) {
+    bossRegionTabsEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-boss-region]");
+      if (!btn) return;
+      activeBossRegion = btn.dataset.bossRegion || "all";
+      renderBossPicker(false);
+    });
+  }
+  if (bossSpriteGridEl) {
+    bossSpriteGridEl.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-boss-pick]");
+      if (!chip || !optTargetEl) return;
+      optTargetEl.value = chip.dataset.bossPick;
+      renderBossPicker(false);
+      renderOptimizer();
+    });
+  }
+  if (optCaveMultiSquadEl) {
+    const activateCaveSquad = (card) => {
+      if (!card) return;
+      const idx = Number(card.dataset.caveSquadIdx);
+      if (!Number.isInteger(idx)) return;
+      window._activeCaveSquadIdx = idx;
+      renderOptimizer();
+    };
+    optCaveMultiSquadEl.addEventListener("click", (e) => {
+      activateCaveSquad(e.target.closest("[data-cave-squad-idx]"));
+    });
+    optCaveMultiSquadEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        const card = e.target.closest("[data-cave-squad-idx]");
+        if (card) {
+          e.preventDefault();
+          activateCaveSquad(card);
+        }
+      }
+    });
   }
 
   document.addEventListener("click", (e) => {
@@ -3840,7 +4039,7 @@
       if (val === "save") {
         if (optPoolEl) optPoolEl.value = "save";
       } else {
-        if (optPoolEl && optPoolEl.value === "save") optPoolEl.value = "all";
+        if (optPoolEl && optPoolEl.value === "save") optPoolEl.value = "live";
         window._leagueBuild = val;
       }
       renderOptimizer();
@@ -3854,15 +4053,23 @@
     }
     const bossVarBtn = e.target.closest("[data-boss-variant]");
     if (bossVarBtn) {
-      if (bossVarBtn.dataset.bossVariant === "save") {
+      const val = bossVarBtn.dataset.bossVariant;
+      if (val === "save") {
+        window._bossVariantSel = null;
         if (optPoolEl) optPoolEl.value = "save";
         renderOptimizer();
         return;
       }
-      if (optPoolEl && optPoolEl.value !== "all") optPoolEl.value = "all";
+      if (val === "live") {
+        window._bossVariantSel = null;
+        if (optPoolEl) optPoolEl.value = "live";
+        renderOptimizer();
+        return;
+      }
+      if (optPoolEl) optPoolEl.value = "live";
       const bossVal = optTargetEl?.value || "";
       const tierVal = optBossTierEl?.value || "0";
-      window._bossVariantSel = { key: `${bossVal}:${tierVal}:all`, idx: Number(bossVarBtn.dataset.bossVariant) || 0 };
+      window._bossVariantSel = { key: `${bossVal}:${tierVal}:hist`, idx: Number(val) || 0 };
       renderOptimizer();
       return;
     }
@@ -3872,8 +4079,7 @@
       if (val === "save") {
         if (optPoolEl) optPoolEl.value = "save";
       } else {
-        if (optPoolEl && optPoolEl.value !== "nonleg") optPoolEl.value = "all";
-        window._caveTierMode = val;
+        if (optPoolEl) optPoolEl.value = "live";
       }
       renderOptimizer();
       return;
@@ -3883,10 +4089,8 @@
       const val = candyTierBtn.dataset.candyTier;
       if (val === "save") {
         if (optPoolEl) optPoolEl.value = "save";
-        window._candyViewMode = "type";
       } else {
-        if (optPoolEl && optPoolEl.value !== "nonleg") optPoolEl.value = "all";
-        window._candyTier = val;
+        if (optPoolEl) optPoolEl.value = "live";
       }
       renderOptimizer();
       return;
@@ -3897,7 +4101,7 @@
       if (val === "save") {
         if (optPoolEl) optPoolEl.value = "save";
       } else {
-        if (optPoolEl && optPoolEl.value === "save") optPoolEl.value = "all";
+        if (optPoolEl && optPoolEl.value === "save") optPoolEl.value = "live";
         window._blocTier = val;
       }
       renderOptimizer();
@@ -3906,7 +4110,6 @@
     const candyViewBtn = e.target.closest("[data-candy-view]");
     if (candyViewBtn) {
       window._candyViewMode = candyViewBtn.dataset.candyView;
-      if (window._candyViewMode === "baseline" && optPoolEl.value !== "nonleg") optPoolEl.value = "all";
       renderOptimizer();
       return;
     }
@@ -3983,16 +4186,34 @@
     const btn = e.target.closest("[data-opt-mode]");
     if (!btn) return;
     activeOptMode = btn.dataset.optMode;
+    window._bossVariantSel = null;
     syncOptModeButtons();
     populateOptTargets();
     renderOptimizer();
   });
-  optTargetEl.addEventListener("change", renderOptimizer);
-  if (optBossTierEl) optBossTierEl.addEventListener("change", renderOptimizer);
-  optPoolEl.addEventListener("change", renderOptimizer);
+  if (optTargetEl) {
+    optTargetEl.addEventListener("change", () => {
+      window._bossVariantSel = null;
+      if (activeOptMode === "boss") renderBossPicker(true);
+      renderOptimizer();
+    });
+  }
+  if (optBossTierEl) {
+    optBossTierEl.addEventListener("change", () => {
+      window._bossVariantSel = null;
+      renderOptimizer();
+    });
+  }
+  if (optPoolEl) {
+    optPoolEl.addEventListener("change", () => {
+      window._bossVariantSel = null;
+      renderOptimizer();
+    });
+  }
   if (optTasteEl) optTasteEl.addEventListener("change", renderOptimizer);
   optNightEl.addEventListener("change", renderOptimizer);
   if (optStatusEl) optStatusEl.addEventListener("change", renderOptimizer);
+  if (optPoolEl) optPoolEl.value = importedSave ? "save" : "live";
   populateOptTargets();
   renderOptimizer();
 
@@ -4191,11 +4412,11 @@
   if (gemRarityBannerEl) {
     gemRarityBannerEl.innerHTML = `
       <div class="callout">
-        <strong>v0.6.231 升阶用石</strong>
+        <strong>v${esc(model.version)} 升阶用石</strong>
         <ul class="ed-bullets">
           <li>胡地、耿鬼、暴鲤龙、电龙、大钢蛇、黑鲁加、波士可多拉、电击兽、电击魔兽、迷唇姐和巨翅飞鱼用稀有宝石。勾魂眼和大嘴娃用罕见宝石。</li>
           <li>普通 Mega 保留原阶数。8 只至尊 Mega 使用至尊宝石，柜台不售，也不能合成。</li>
-          <li>下方为 v0.6.1 历史投入排序，旧分池与天数仅作参考，以上述新稀有度为准。</li>
+          <li>上方为 v0.6.1 历史投入排序，旧分池与天数仅作参考，以上述新稀有度为准。</li>
         </ul>
       </div>`;
   }
@@ -4547,7 +4768,7 @@
                         ? `<article class="p2d-bench-card">
                             <div class="p2d-bench-card-head">
                               <div>
-                                <span class="p2d-bench-kicker tone-teal">糖果塔 · 每日 25 神奇糖</span>
+                                <span class="p2d-bench-kicker tone-teal">糖果塔 · 神奇糖无日上限</span>
                                 <h4 class="p2d-bench-title">F50 参考 6 人队（免每日换队）</h4>
                               </div>
                               <button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="candy:">糖果塔配队 ↗</button>
@@ -4665,7 +4886,7 @@
         <input id="kalos-mega-search" type="search" value="${esc(megaSearchQuery)}" placeholder="搜索 Mega 名称 / 属性 / 地点 / 天气..." style="min-width:220px; padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:var(--surface-1); color:var(--text);" />
       </div>
       <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">
-        共匹配 <strong>${filtered.length}</strong> / ${K.megas.length} 只 Mega（按种族值降序；提醒：已升阶 Rank &gt; 0 的宝可梦不可 Mega 进化）。
+        共匹配 <strong>${filtered.length}</strong> / ${K.megas.length} 只 Mega
       </div>
       <div class="table-wrap">
         <table class="data-table">
@@ -4965,11 +5186,10 @@
       }
       const mapRows = [...byMap.values()];
       dexBodyEl.innerHTML = `
-        <p class="region-summary">按已知路线归类，共 <strong>${mapRows.length} 组出没条件</strong>，刷图时吃 <strong>Enigma Berry (未捕获 ×3)</strong>，稀有种再叠 <strong>Nanab Berry (×2)</strong>。</p>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th>目标地图</th><th>推荐天气</th><th>推荐时间段</th><th>可刷缺失物种</th></tr>
+              <tr><th>目标地图（共 ${mapRows.length} 组）</th><th>推荐天气</th><th>推荐时间段</th><th>可刷缺失物种</th></tr>
             </thead>
             <tbody>
               ${mapRows
@@ -4990,11 +5210,10 @@
       const readyInPc = list.filter((x) => x.inPc);
       const others = list.filter((x) => !x.inPc);
       dexBodyEl.innerHTML = `
-        <p class="region-summary">其中 <strong>${readyInPc.length} 只</strong>你仓库中现在就有前置/亲代宝可梦，<strong>不用刷任何地图</strong>，直接喂糖进化或放培育屋 + 百变怪孵蛋即可点亮！</p>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th>编号</th><th>缺失图鉴</th><th>状态</th><th>具体获取方式</th></tr>
+              <tr><th>编号</th><th>缺失图鉴（仓库可立得 ${readyInPc.length}/${list.length}）</th><th>状态</th><th>具体获取方式</th></tr>
             </thead>
             <tbody>
               ${[...readyInPc, ...others]
@@ -5065,7 +5284,6 @@
         </div>`;
     } else {
       dexBodyEl.innerHTML = `
-        <p class="region-summary">注意：神兽挑战区与游走神兽（4% 捕率 / 停留 15 分钟）仅在<strong>在线活跃</strong>时生效，离线挂机不会触发。</p>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
@@ -5328,7 +5546,7 @@
           <div class="opt-kpi-box">
             <div class="opt-kpi-label">糖果工厂日均经验</div>
             <div class="opt-kpi-val"><strong>8,926 万</strong> / 日</div>
-            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">F50 拿满 25 神奇糖 · 整十层双倍特大糖</div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">F10/20/30 及后续每 20 层得 5 神奇糖 · 无日上限</div>
           </div>
           <div class="opt-kpi-box">
             <div class="opt-kpi-label">对战塔 12 周跃迁</div>
@@ -5365,12 +5583,6 @@
     el.innerHTML = `
       <div class="panel">
         <div class="subhead" style="margin-top:0;">1. 挂机刷钱 / 靛莓果 / 花岩怪灵魂推荐地图</div>
-        <div class="region-summary" style="margin-bottom:12px;">
-          <ul class="ed-bullets">
-            <li><strong>训练师金钱公式</strong>：<code>${esc(fm.formula)}</code></li>
-            <li><strong>跨区衰减</strong>：落后 1/2/3+ 地区收益乘 <code>0.75 / 0.60 / 0.50×</code>，优先最新已通高收益章节挂机</li>
-          </ul>
-        </div>
         <div class="table-wrap" style="margin-bottom:14px;">
           <table class="data-table">
             <thead><tr><th>纯刷钱最高地图</th><th>练度</th><th>在线含卖货 / 小时</th><th>离线含卖货 / 小时</th></tr></thead>
@@ -5389,6 +5601,15 @@
             <tbody>${fm.souls.map((r) => `<tr><td class="boss-name">${esc(r.map)}</td><td class="dex-wrap-cell" style="font-size:0.78rem;">${esc(r.note)}</td><td><strong>${esc(r.online)}</strong></td><td><span class="tag tag-gold">${esc(r.h108)}</span></td><td>${esc(r.off8h)}</td></tr>`).join("")}</tbody>
           </table>
         </div>
+        <details class="rule-notes-details">
+          <summary>收益公式与跨区衰减说明</summary>
+          <div class="rule-notes-body">
+            <ul class="ed-bullets">
+              <li><strong>训练师金钱公式</strong>：<code>${esc(fm.formula)}</code></li>
+              <li><strong>跨区衰减</strong>：落后 1/2/3+ 地区收益乘 <code>0.75 / 0.60 / 0.50×</code>，优先最新已通高收益章节挂机</li>
+            </ul>
+          </div>
+        </details>
       </div>
 
       <div class="panel">
@@ -5473,8 +5694,7 @@
       ["🟡 酸（黄方块）", "物防 +20%", "物耐前排/反伤坦位备选"]
     ];
     sec.innerHTML = `
-      <div class="subhead" style="margin-top:0;">口味与能量方块养成优先榜（主口味 + 避坑口味 + 喂满建议）</div>
-      <p class="region-summary" style="margin-bottom:12px;">${esc(TP.stepsNote || "用彩虹方块洗出「喜欢主攻 +10% / 嫌弃废攻 -20%」即得起步收益，再喂单色方块补满 25 颗（+20%）；红（辣·物攻）与蓝（涩·特攻）互不抢库存。")}</p>
+      <div class="subhead" style="margin-top:0;">口味与能量方块养成优先榜</div>
       <div class="flavor-guide-grid">
         ${flavorGuide.map(([t, b, d]) => `<div class="flavor-guide-card"><strong>${t}</strong><span style="color:var(--accent-ink);font-weight:700;">${b}</span><span>${d}</span></div>`).join("")}
       </div>
@@ -5501,7 +5721,13 @@
             });
           })
           .join("")}
-      </div>`;
+      </div>
+      <details class="rule-notes-details">
+        <summary>口味与能量方块洗炼规则</summary>
+        <div class="rule-notes-body">
+          <p class="region-summary" style="margin:0;">${esc(TP.stepsNote || "用彩虹方块洗出「喜欢主攻 +10% / 嫌弃废攻 -20%」即得起步收益，再喂单色方块补满 25 颗（+20%）；红（辣·物攻）与蓝（涩·特攻）互不抢库存。")}</p>
+        </div>
+      </details>`;
   }
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-taste-pool]");

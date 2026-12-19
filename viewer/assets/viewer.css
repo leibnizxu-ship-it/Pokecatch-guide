@@ -10,3 +10,59 @@ p,small,footer{font-size:.92rem;color:#466474;font-weight:400}h1,h2,p{margin:8px
 .table-wrap{overflow:auto;max-height:480px}table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line)}th{background:#e7f4f1;position:sticky;top:0}tr:nth-child(even){background:#f6f9fa}
 [hidden]{display:none!important}main{overflow-wrap:anywhere}label{display:block;margin:8px 0}
 @media(max-width:600px){.card,.upload,#cards article{padding:12px}nav{gap:6px}nav a{padding:5px 9px}th,td{padding:6px;font-size:14px}}
+.upload-compact{display:flex;align-items:center;gap:10px;padding:10px 14px!important;margin:10px 0!important}
+.import-js-btn{background:#0051d5!important;color:#fff!important;border:1px solid #0051d5!important;border-radius:8px;padding:7px 16px;font-weight:700;font-size:.9rem;cursor:pointer}
+.import-js-btn:hover{background:#003fa8!important;border-color:#003fa8!important;color:#fff!important}
+
+/* Light Workbench-Matched Slot Machine Dashboard */
+.slot-dash{background:#ffffff;color:#111c2d;border:1px solid #dce3ec;border-radius:14px;padding:18px 20px;margin:12px 0;font-variant-numeric:tabular-nums;box-shadow:0 2px 10px rgba(17,28,45,.04)}
+.slot-dash-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.slot-dash-head h2{margin:0!important;font-size:1.12rem!important;font-weight:800;color:#111c2d!important;letter-spacing:-.01em}
+.slot-wallet-tag{font-size:.82rem;color:#475569;font-weight:600}
+.slot-ctrl-rows{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.slot-ctrl-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.slot-ctrl-label{min-width:38px;font-size:.82rem;font-weight:700;color:#475569}
+.slot-pills{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.slot-pill{background:#f1f4f8!important;color:#334155!important;border:1px solid #dce3ec!important;border-radius:8px!important;padding:6px 13px!important;font-size:.82rem!important;font-weight:600!important;cursor:pointer;transition:background .14s ease,border-color .14s ease,color .14s ease}
+.slot-pill:hover{background:#e2e8f0!important;border-color:#cbd5e1!important;color:#111c2d!important}
+.slot-pill.is-active{background:#0051d5!important;border-color:#0051d5!important;color:#ffffff!important;font-weight:700!important}
+.slot-inline-input{display:inline-flex!important;align-items:center;gap:6px;margin:0!important;font-size:.82rem;color:#475569}
+.slot-inline-input input{width:136px;background:#ffffff!important;color:#111c2d!important;border:1px solid #cbd5e1!important;border-radius:8px!important;padding:6px 10px!important;font-size:.82rem!important}
+.slot-inline-input input::placeholder{color:#94a3b8}
+.slot-best-panel{background:#f8f9fb;border:1px solid #dce3ec;border-radius:11px;padding:12px 14px;margin-bottom:14px}
+.slot-best-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.slot-best-title{font-size:.82rem;font-weight:800;color:#b70011}
+.slot-best-summary{font-size:.84rem;color:#111c2d;font-weight:600;flex:1}
+.slot-apply-btn{background:#b70011!important;color:#ffffff!important;border:none!important;border-radius:7px!important;padding:5px 12px!important;font-size:.8rem!important;font-weight:700!important;cursor:pointer}
+.slot-apply-btn:hover{background:#99000e!important;color:#ffffff!important}
+.slot-best-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+@media(max-width:860px){.slot-best-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:520px){.slot-best-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.slot-best-card{background:#ffffff!important;border:1px solid #dce3ec!important;border-radius:9px!important;padding:8px 10px!important;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:2px;color:#334155!important}
+.slot-best-card:hover{border-color:#94a3b8!important;background:#f8fafc!important}
+.slot-best-card.is-best{border-color:#b70011!important;background:#fff5f5!important}
+.slot-best-card.is-selected{box-shadow:0 0 0 1.5px #0051d5 inset}
+.slot-best-card .sb-top{display:flex;align-items:center;justify-content:space-between;font-size:.82rem;font-weight:800;color:#111c2d}
+.slot-best-card .sb-badge{font-size:.68rem;padding:1px 6px;border-radius:999px;background:#b70011;color:#ffffff;font-weight:700}
+.slot-best-card .sb-net{font-size:.86rem;font-weight:800}
+.slot-best-card .sb-net.is-pos{color:#15803d}
+.slot-best-card .sb-net.is-neg{color:#b70011}
+.slot-best-card .sb-sub{font-size:.72rem;color:#64748b}
+.slot-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-bottom:12px}
+@media(max-width:860px){.slot-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.slot-kpi{background:#f8f9fb;border:1px solid #dce3ec;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.slot-kpi span{font-size:.74rem;color:#64748b;font-weight:600}
+.slot-kpi strong{font-size:1rem!important;font-weight:800!important;color:#111c2d!important;line-height:1.25}
+.slot-kpi strong.is-pos{color:#15803d!important}
+.slot-kpi strong.is-neg{color:#b70011!important}
+.slot-banner{background:#eff6ff;border:1px solid #bfdbfe;border-radius:9px;padding:9px 13px;font-size:.82rem;color:#1e3a8a;margin-bottom:12px}
+.slot-zoom-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.8rem;color:#475569;margin-bottom:10px}
+.slot-zoom-bar input{width:76px;background:#ffffff!important;color:#111c2d!important;border:1px solid #cbd5e1!important;border-radius:7px!important;padding:5px 8px!important;font-size:.8rem!important}
+.slot-zbtn{background:#f1f4f8!important;color:#111c2d!important;border:1px solid #cbd5e1!important;border-radius:7px!important;padding:5px 11px!important;font-size:.79rem!important;font-weight:600!important;cursor:pointer}
+.slot-zbtn:hover{background:#e2e8f0!important;border-color:#94a3b8!important;color:#111c2d!important}
+.slot-zoom-hint{color:#64748b;font-size:.77rem}
+.slot-chart-card{background:#f8f9fb;border:1px solid #dce3ec;border-radius:11px;padding:12px 14px 10px}
+.slot-chart-title{font-size:.8rem;font-weight:700;color:#475569;margin-bottom:6px}
+.slot-chart-wrap{position:relative;width:100%;user-select:none}
+#slotChartSvg{width:100%;height:320px;display:block;cursor:crosshair}
+.slot-tooltip{position:absolute;pointer-events:none;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:7px 10px;font-size:.76rem;color:#111c2d;line-height:1.45;white-space:nowrap;box-shadow:0 6px 18px rgba(17,28,45,.12);z-index:5}

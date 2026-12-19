@@ -1,4 +1,4 @@
-// Complete Pokédex Completion Metadata (Gen 1-6: #1-#721) for Poke'Catch v0.6.231
+// Complete Pokédex Completion Metadata (Gen 1-6: #1-#721) for Poke'Catch v0.6.28
 // Covers: Chinese names, evolution/breeding chains, wild spawn maps, weather & time-of-day recommendations, quests/fossils/legendaries
 window.POKECATCH_DEX_DATA = {
   regions: [
@@ -13,6 +13,7 @@ window.POKECATCH_DEX_DATA = {
   // Special & detailed acquisition rules by Dex ID (used to give exact map, weather, time, or evo/breed instructions)
   // type: 'evo' | 'breed' | 'wild' | 'quest' | 'fossil' | 'legendary' | 'roam'
   entries: {
+    201: { name: "未知图腾", type: "wild", reg: "johto", map: "城都·阿露福遗迹 / 神奥·随意遗迹（全 28 形态）", weather: "U–X 雨天/雷暴；Y/Z/!/? 雷暴专属", time: "A–O 基础（K–O 限白天），P–T 夜晚；v0.6.251 起任意字母均计入城都图鉴物种" },
     // --- Hoenn (#252-#386) ---
     276: { name: "傲骨燕", type: "wild", reg: "hoenn", map: "104号道路 / 橙华森林 (Route 104 / Bois Clémenti)", weather: "微风 (Light Breeze) 提升飞行系", time: "白天 / 早晨 (8:00–20:00)" },
     277: { name: "大王燕", type: "evo", reg: "hoenn", from: 276, method: "由 傲骨燕 (#276) Lv.22 进化（或 115号道路 野外遇敌）" },
@@ -27,12 +28,12 @@ window.POKECATCH_DEX_DATA = {
     381: { name: "拉帝欧斯", type: "roam", reg: "hoenn", map: "丰缘游走神兽 / 丰缘神兽区", weather: "微风 (Light Breeze) 利好龙系", time: "仅在线活跃时刷新（游走 4% 捕率 / 15 分钟）" },
     384: { name: "烈空坐", type: "legendary", reg: "hoenn", map: "天空之柱 / 丰缘神兽区", weather: "全天气", time: "在线挑战（攻略推荐冰/岩主力 6 人队）" },
     385: { name: "基拉祈", type: "legendary", reg: "hoenn", map: "丰缘幻之神兽区", weather: "全天气", time: "在线挑战（火/地面系主力）" },
-    386: { name: "代欧奇希斯", type: "legendary", reg: "hoenn", map: "丰缘神兽区（诞生之岛，每周一 UTC 轮换形态）", weather: "全天气", time: "在线挑战（夜晚 20:00–8:00 恶系 ×1.1 更稳）" },
+    386: { name: "代欧奇希斯", type: "legendary", reg: "hoenn", map: "丰缘神兽区（诞生之岛，每周一 UTC 轮换形态）", weather: "全天气", time: "在线挑战（夜晚 20:00–8:00 恶系 ×1.1；通关精英 V 后每周开放当周形态异色团本）" },
 
     // --- Sinnoh (#387-#493) ---
     389: { name: "土台龟", type: "evo", reg: "sinnoh", from: 388, method: "由 树林龟 (#388) Lv.32 升级进化" },
     406: { name: "含羞苞", type: "breed", reg: "sinnoh", from: 315, altFrom: 407, method: "将 毒蔷薇 (#315) 或 罗丝雷朵 (#407) + 百变怪孵蛋（或 204号道路 白天刷）" },
-    421: { name: "樱花儿", type: "evo", reg: "sinnoh", from: 420, method: "由 樱花宝 (#420) Lv.25 升级进化" },
+    421: { name: "樱花儿", type: "evo", reg: "sinnoh", from: 420, method: "由 樱花宝 (#420) Lv.25 升级进化；晴天形态 (#42101) 于大晴天在神奥甜甜蜜树遭遇（v0.6.24）" },
     428: { name: "长耳兔", type: "evo", reg: "sinnoh", from: 427, method: "由 卷卷耳 (#427) 亲密度 / 升级进化（可喂安抚之铃或带队升级）" },
     433: { name: "铃铛响", type: "breed", reg: "sinnoh", from: 358, method: "将 风铃铃 (#358) + 百变怪放入培育屋孵蛋（或 天冠山 刷）" },
     439: { name: "魔尼尼", type: "breed", reg: "sinnoh", from: 122, method: "将 魔墙人偶 (#122) + 百变怪放入培育屋孵蛋" },
@@ -98,6 +99,7 @@ window.POKECATCH_DEX_DATA = {
     543: { name: "百足蜈蚣", type: "wild", reg: "unova", map: "矢车森林 (Forêt d'Empoigne)", weather: "雨天 / 全天气", time: "全时段（与虫宝包同图可一起刷！）" },
     544: { name: "车轮球", type: "evo", reg: "unova", from: 543, method: "由 百足蜈蚣 (#543) Lv.22 升级进化" },
     545: { name: "蜈蚣王", type: "evo", reg: "unova", from: 544, method: "由 车轮球 (#544) Lv.30 升级进化" },
+    550: { name: "野蛮鲈鱼", type: "wild", reg: "unova", map: "合众水域及洞窟水域（蓝条纹 / 红条纹双形态）", weather: "雨天提升水系（洞窟内亦按昼夜区分形态）", time: "白天 (08:00–20:00) 蓝条纹 / 夜晚 (20:00–08:00) 红条纹（v0.6.26 起洞窟同步生效）" },
     556: { name: "沙铃仙人掌", type: "wild", reg: "unova", map: "荒漠度假地 (Désert Délassant)", weather: "晴天 / 沙暴 (Sun)", time: "白天 (10:00–20:00) 配合 Enigma Berry (×3 效果)" },
     558: { name: "岩殿居蟹", type: "evo", reg: "unova", from: 557, method: "由 石居蟹 (#557) Lv.34 升级进化" },
     564: { name: "原盖海龟", type: "fossil", reg: "unova", map: "古代城堡 / 七宝市博物馆 (Musée de Maillard)", weather: "全天气", time: "获取背盖化石 (Cover Fossil) 复活（或玩家交易）" },
@@ -120,16 +122,16 @@ window.POKECATCH_DEX_DATA = {
     646: { name: "酋雷姆", type: "legendary", reg: "unova", map: "巨人洞窟 (Grotte Cyclopéenne)", weather: "全天气", time: "在线挑战（钢/格斗/龙/岩/妖精克制）" },
     647: { name: "凯路迪欧", type: "legendary", reg: "unova", map: "合众幻之神兽区", weather: "全天气", time: "在线挑战（草/电/飞/超/妖精克制）" },
     648: { name: "美洛耶塔", type: "legendary", reg: "unova", map: "合众幻之神兽区", weather: "全天气", time: "在线挑战（恶/虫系克制，夜晚 ×1.1）" },
-    649: { name: "盖诺赛克特", type: "legendary", reg: "unova", map: "合众幻之神兽区", weather: "全天气", time: "在线挑战（火系 ×4 弱点，凤王/水晶灯火灵/喷火龙）" }
+    649: { name: "盖诺赛克特", type: "legendary", reg: "unova", map: "合众幻之神兽区（P2 实验室 · 精英 I–IV 解锁 4 卡带）", weather: "全天气", time: "在线挑战（火系 ×4 弱点；捕获异色本体与各卡带形态后解锁对应卡带异色团本）" }
   },
 
-  // Generic weather & time-of-day spawn boosters in Poke'Catch v0.6.231
+  // Generic weather & time-of-day spawn boosters in Poke'Catch v0.6.28
   weatherRules: [
-    { weather: "☀️ 晴天 (Sun)", boost: "火系、草系、地面系野外遭遇率上升", tip: "适合刷 矢车森林(虫宝包)、荒漠度假地(沙铃仙人掌)" },
-    { weather: "🌧️ 雨天 (Rain)", boost: "水系、虫系、部分电系遭遇率上升", tip: "适合刷 水域/4号道路(保姆曼波)、矢车森林(百足蜈蚣)" },
-    { weather: "⛈️ 雷暴 (Thunderstorm)", boost: "电系、龙卷云/雷电云等遭遇率上升", tip: "适合刷 5–7号道路(电飞鼠)、合众游走雷电云" },
+    { weather: "☀️ 晴天 (Sun)", boost: "火系、草系、地面系野外遭遇率上升", tip: "适合刷 神奥甜甜蜜树(樱花儿·晴天形态)、矢车森林(虫宝包)、荒漠度假地(沙铃仙人掌)" },
+    { weather: "🌧️ 雨天 (Rain)", boost: "水系、虫系、部分电系遭遇率上升", tip: "适合刷 水域/4号道路(保姆曼波)、矢车森林(百足蜈蚣)；Mega 团本非开启时段雷暴/暴风雪降级为雨/雪" },
+    { weather: "⛈️ 雷暴 (Thunderstorm)", boost: "电系、龙卷云/雷电云与朋友狩猎雷暴物种遭遇率上升", tip: "v0.6.233 起朋友狩猎全 18 属性日均含雷暴物种（含太阳珊瑚/拉鲁拉丝/幕下力士/烛光灵/花蓓蓓/黏美儿/嗡蝠等 15 种）" },
     { weather: "🍃 微风 (Light Breeze)", boost: "飞行系、龙系遭遇率上升（v0.3.13）", tip: "适合刷 104号道路(傲骨燕)、6号道路北(牙牙)、水都兄妹" },
-    { weather: "🌙 夜晚 (20:00–8:00)", boost: "幽灵/恶系招式 ×1.1，夜晚限定/高概率物种出现", tip: "适合刷 森之洋馆(洛托姆)、梦的遗址(食梦梦)、流星瀑布(月石)" },
-    { weather: "🏠 室内洞窟 / 冠军之路", boost: "v0.5.03 起室内不受昼夜时间影响", tip: "地下水脉之穴(螺钉地鼠)、吹寄洞穴(牙牙) 全天 24 小时随时可刷" }
+    { weather: "🌙 夜晚 (20:00–8:00)", boost: "幽灵/恶系招式 ×1.1，夜晚限定/高概率物种出现", tip: "适合刷 森之洋馆(洛托姆)、梦的遗址(食梦梦)、流星瀑布(月石)、野蛮鲈鱼红条纹" },
+    { weather: "🏠 室内洞窟 / 冠军之路", boost: "室内不受夜晚或雨天限定影响（列表不再误显）；野蛮鲈鱼洞窟内仍按昼夜区分蓝/红条纹", tip: "地下水脉之穴(螺钉地鼠)、吹寄洞穴(牙牙) 全天 24 小时可刷；v0.6.26 起章节天气「现在」仅在对应路线生效时标亮" }
   ]
 };

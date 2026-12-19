@@ -45,9 +45,12 @@ for group, names in groups.items():
             number = json.loads(val)
         else:
             parts = val.split('/')
-            number = float(parts[0]) / (float(parts[1]) if len(parts)>1 else 1)
-            if number.is_integer():
-                number = int(number)
+            if len(parts)>1 and float(parts[1]) == 0:
+                number = float('inf')
+            else:
+                number = float(parts[0]) / (float(parts[1]) if len(parts)>1 else 1)
+                if number.is_integer():
+                    number = int(number)
         data[group][name] = number
 data['casinoBets'] = [int(x) for x in re.findall(r'bet:(\d+)',config.split('CASINOS:[')[1].split('ONLINE_TRADE:')[0])]
 data['berries'] = {name:float(value) for name,value in re.findall(r'"([a-z-]+-berry)":\{[^{}]+?mult:([.0-9]+)',config.split('BUFF_BERRIES:{')[1].split('UNDERGROUND:{')[0])}

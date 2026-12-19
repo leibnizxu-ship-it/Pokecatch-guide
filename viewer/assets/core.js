@@ -43,6 +43,9 @@ const reels=[
   [66,10,220,8,6,12,15,8,10,66,6,12,220,15,8,10,6,12,15,8],
   [8,220,10,6,12,15,66,8,10,6,12,10,15,8,66,6,12,10,15,8]
 ];
+const SLOT_MULTS=[1,5,10,50,100,250];
+const SLOT_EV=18485/8000;
+const SLOT_COIN_VAL=2500/SLOT_EV;
 function slots(roll,sq,budget,mult){
   const key=mult+'x3',start=Math.max(0,Math.floor(+sq?.[key]||0));
   const spins=Math.floor(budget/(2500*mult));
@@ -57,4 +60,65 @@ function slots(roll,sq,budget,mult){
   }
   return [mult,spins,spins*2500*mult,pay*mult];
 }
-if(typeof module!=='undefined') module.exports={rolls,candy,threshold,slots,upcoming};
+function slotTrace(roll,sq,mult,spins){
+  const key=mult+'x3',start=Math.max(0,Math.floor(+sq?.[key]||0));
+  const count=Math.max(0,Math.min(50000,Math.floor(spins||0)));
+  const points=[];
+  let cumCoins=0,seven=0,bar=0,pika=0;
+  for(let offset=0;offset<count;offset++){
+    const n=start+offset;
+    const stops=reels.map((_,i)=>Math.floor(20*roll('slot',key+':'+n,i)));
+    let basePay=0,tag=null;
+    for(const line of ['000','111','222','012','210']){
+      const [a,b,c]=reels.map((r,i)=>r[(stops[i]+Number(line[i]))%20]);
+      if(a===b){
+        if(a===c){
+          basePay+=a;
+          if(a===220){tag='seven';seven++}
+          else if(a===66){if(tag!=='seven') tag='bar';bar++}
+          else if(a===15){if(!tag) tag='pika';pika++}
+        }else if(a===6) basePay+=2;
+        else if(a===8) basePay+=1;
+      }
+    }
+    const pay=basePay*mult;
+    cumCoins+=pay;
+    const spin=offset+1;
+    const expected=spin*mult*SLOT_EV;
+    points.push({spin,n,pay,cumCoins,netCoins:cumCoins-expected,tag});
+  }
+  const betPerSpin=2500*mult;
+  const totalSpent=count*betPerSpin;
+  const expectedCoins=count*mult*SLOT_EV;
+  const netCoins=cumCoins-expectedCoins;
+  return {mult,start,spins:count,betPerSpin,totalSpent,totalCoins:cumCoins,expectedCoins,netCoins,netMoney:netCoins*SLOT_COIN_VAL,hits:{seven,bar,pika},points};
+}
+function slotBestByBudget(roll,sq,budget,maxSpins=50000){
+  const rows=SLOT_MULTS.map(mult=>{
+    const bet=2500*mult;
+    const affordable=Math.floor(budget/bet);
+    const spins=Math.min(affordable,maxSpins);
+    if(spins<=0) return {mult,bet,affordable:0,spins:0,capped:false,spent:0,coins:0,netCoins:0,netMoney:0,seven:0,bar:0,pika:0,roi:-Infinity};
+    const key=mult+'x3',start=Math.max(0,Math.floor(+sq?.[key]||0));
+    let pay=0,seven=0,bar=0,pika=0;
+    for(let offset=0;offset<spins;offset++){
+      const n=start+offset;
+      const stops=reels.map((_,i)=>Math.floor(20*roll('slot',key+':'+n,i)));
+      for(const line of ['000','111','222','012','210']){
+        const [a,b,c]=reels.map((r,i)=>r[(stops[i]+Number(line[i]))%20]);
+        if(a===b){
+          if(a===c){pay+=a;if(a===220)seven++;else if(a===66)bar++;else if(a===15)pika++}
+          else if(a===6) pay+=2;
+          else if(a===8) pay+=1;
+        }
+      }
+    }
+    const coins=pay*mult,spent=spins*bet,expected=spins*mult*SLOT_EV,netCoins=coins-expected,netMoney=netCoins*SLOT_COIN_VAL;
+    return {mult,bet,affordable,spins,capped:affordable>maxSpins,spent,coins,netCoins,netMoney,seven,bar,pika,roi:expected>0?netCoins/expected:0};
+  });
+  const playable=rows.filter(r=>r.spins>0);
+  const bestNet=playable.length?playable.reduce((a,b)=>b.netCoins>a.netCoins?b:a):null;
+  const bestCoins=playable.length?playable.reduce((a,b)=>b.coins>a.coins?b:a):null;
+  return {budget,rows,bestNet,bestCoins};
+}
+if(typeof module!=='undefined') module.exports={rolls,candy,threshold,slots,upcoming,slotTrace,slotBestByBudget,SLOT_MULTS,SLOT_EV,SLOT_COIN_VAL};
