@@ -521,24 +521,26 @@ function casino(){
     actualSpins=Math.min(2000,isInf?slotState.spins:Math.min(slotState.spins,affordable));
   }
   const evalBudget=isInf?(wallet>=2500?wallet:50000000):slotState.budget;
-  const bestRes=slotBestByBudget(roll,sq,evalBudget,2000);
+  const bestRes=slotBestByBudget(roll,sq,evalBudget,50000);
   const grid=$('slotBestGrid');
   grid.replaceChildren();
-  const maxAbsNet=Math.max(1,...bestRes.rows.filter(r=>r.spins>0).map(r=>Math.abs(r.netCoins)));
+  const maxCoins=Math.max(1,...bestRes.rows.filter(r=>r.spins>0).map(r=>r.coins));
+  const bestPick=bestRes.bestCoins;
   for(const r of bestRes.rows){
     const btn=document.createElement('button');
     btn.type='button';
-    btn.className='slot-best-card'+(bestRes.bestNet&&r.mult===bestRes.bestNet.mult?' is-best':'')+(r.mult===slotState.mult?' is-selected':'');
+    const isBest=Boolean(bestPick&&r.mult===bestPick.mult);
+    btn.className='slot-best-card'+(isBest?' is-best':'')+(r.mult===slotState.mult?' is-selected':'');
     btn.dataset.bestMult=String(r.mult);
     const isPos=r.netCoins>=0;
-    const barW=r.spins?Math.max(6,Math.round((Math.abs(r.netCoins)/maxAbsNet)*100)):0;
-    btn.innerHTML=`<div class="sb-top"><span>×${r.mult}</span>${bestRes.bestNet&&r.mult===bestRes.bestNet.mult?'<span class="sb-badge">最优</span>':''}</div><div class="sb-net ${r.spins?isPos?'is-pos':'is-neg':''}">${r.spins?fmtSignedCoins(r.netCoins)+' 币':'本金不足'}</div><div class="sb-sub">${r.spins?r.spins+'局 · 777×'+r.seven:'需 '+fmtWan(r.bet)}</div><div class="slot-roi-bar"><div class="slot-roi-fill ${r.spins?isPos?'is-pos':'is-neg':''}" style="width:${barW}%"></div></div>`;
+    const barW=r.spins?Math.max(6,Math.round((r.coins/maxCoins)*100)):0;
+    btn.innerHTML=`<div class="sb-top"><span>×${r.mult}</span>${isBest?'<span class="sb-badge">最优</span>':''}</div><div class="sb-net ${r.spins?isPos?'is-pos':'is-neg':''}">${r.spins?r.coins.toLocaleString()+' 代币':'本金不足'}</div><div class="sb-sub">${r.spins?r.spins.toLocaleString()+'局 · 777×'+r.seven:'需 '+fmtWan(r.bet)}</div><div class="slot-roi-bar"><div class="slot-roi-fill ${r.spins?isPos?'is-pos':'is-neg':''}" style="width:${barW}%"></div></div>`;
     grid.append(btn);
   }
-  if(bestRes.bestNet){
-    const bn=bestRes.bestNet;
+  if(bestPick){
+    const bn=bestPick;
     const budgetTag=isInf?(wallet>=2500?`按存档金钱 ${fmtWan(evalBudget)}`:`按参考本金 5000 万`):`按投入 ${fmtWan(evalBudget)}`;
-    put('slotBest',`${budgetTag}：推荐 ×${bn.mult}（${bn.spins} 局，收获 ${bn.coins.toLocaleString()} 代币，净收益 ${fmtSignedCoins(bn.netCoins)} / ${fmtSignedMoney(bn.netMoney)}，777 ×${bn.seven}）`);
+    put('slotBest',`${budgetTag}：推荐 ×${bn.mult}（${bn.spins.toLocaleString()} 局，共获得 ${bn.coins.toLocaleString()} 代币，净收益 ${fmtSignedCoins(bn.netCoins)} / ${fmtSignedMoney(bn.netMoney)}，777 ×${bn.seven}）`);
     $('slotApplyBest').dataset.mult=String(bn.mult);
     $('slotApplyBest').hidden=bn.mult===slotState.mult;
   }else{
