@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poke'Catch 攻略百科自动同步存档
 // @namespace    https://github.com/leibnizxu-ship-it/Pokecatch-guide
-// @version      1.1.0
+// @version      1.1.1
 // @description  支持在攻略站顶栏一键点击「读取存档」实时拉取 pokecatch-online.app 最新存档（仅 gachamon-save-v1，不含登录凭证），并每 5 秒后台自动同步
 // @match        https://pokecatch-online.app/*
 // @match        https://leibnizxu-ship-it.github.io/Pokecatch-guide/*
@@ -89,7 +89,7 @@
     let pendingTimer = null;
 
     function announceReady() {
-      window.postMessage({ type: "pokecatch-userscript-ready", version: "1.1.0" }, "*");
+      window.postMessage({ type: "pokecatch-userscript-ready", version: "1.1.1" }, "*");
     }
 
     function pushToGuide(opts) {
@@ -127,7 +127,9 @@
     }
 
     window.addEventListener("message", (e) => {
-      if (e.source !== window || !e.data) return;
+      // Note: in Tampermonkey sandbox, e.source is unsafeWindow while `window` is the sandbox proxy,
+      // so comparing `e.source !== window` always rejects page messages! Verify same-origin instead.
+      if (e.origin !== location.origin || !e.data || typeof e.data !== "object") return;
       if (e.data.type === "pokecatch-userscript-ping") {
         announceReady();
         return;
