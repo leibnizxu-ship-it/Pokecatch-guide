@@ -1,6 +1,6 @@
 'use strict';
 const page=document.body.dataset.page, $=id=>document.getElementById(id);
-const put=(id,value)=>$(id).textContent=value;
+const put=(id,value)=>{const el=$(id);if(el) el.textContent=value};
 const pct=x=>(100*x).toFixed(4)+'%';
 const key='pokecatch.viewer.v1';
 let save,roll,timer;
@@ -10,8 +10,16 @@ function node(parent,tag,text=''){
   parent.append(el);
   return el;
 }
+function el(parent,tag,cls='',text=''){
+  const n=document.createElement(tag);
+  if(cls) n.className=cls;
+  if(text!==''&&text!=null) n.textContent=text;
+  if(parent) parent.append(n);
+  return n;
+}
 function table(id,headers,rows){
   const root=typeof id==='string'?$(id):id;
+  if(!root) return;
   root.replaceChildren();
   if(!rows.length){root.textContent='暂无记录';return}
   const t=node(root,'table'),head=node(t,'tr');
@@ -23,47 +31,229 @@ function table(id,headers,rows){
 }
 const matches=(p,q)=>!q||p[1].includes(q)||p[2].includes(q)||p[0]===Number(q.replace('#',''));
 const name=id=>species[id-1]?.[1]||formNames[id]||'#'+id;
+
+function resolveBaseId(id){
+  const n=Number(id);
+  if(!Number.isFinite(n)||n<=0) return null;
+  if(n>=1&&n<=721) return Math.floor(n);
+  if(n>=90000&&n<91000){
+    const sp=n%100;
+    if(sp>=1&&sp<=721) return sp;
+  }
+  if((n>=71001&&n<=71009)||(n>=71101&&n<=71109)||(n>=72001&&n<=72009)){
+    return Math.floor(n/100);
+  }
+  if(n>=70000&&n<90000){
+    const sp=Math.floor((n-70000)/10);
+    if(sp>=1&&sp<=721) return sp;
+  }
+  const sp=Math.floor(n/100);
+  if(sp>=1&&sp<=721) return sp;
+  return null;
+}
+function pokeSpriteUrl(id,shiny=false){
+  const base=resolveBaseId(id);
+  if(!base) return '';
+  return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${shiny?'shiny/':''}${base}.png`;
+}
+function makeSpriteImg(id,alt,shiny=false,size=48){
+  const makeFallback=()=>{
+    const fb=document.createElement('span');
+    fb.className='v-spr-fallback';
+    fb.style.width=size+'px';
+    fb.style.height=size+'px';
+    fb.textContent=id!=null&&id!==''?'#'+id:'?';
+    return fb;
+  };
+  const url=pokeSpriteUrl(id,shiny);
+  if(!url) return makeFallback();
+  const img=document.createElement('img');
+  img.className='v-spr';
+  img.src=url;
+  img.alt=alt||name(id);
+  img.width=size;
+  img.height=size;
+  img.loading='lazy';
+  img.decoding='async';
+  img.onerror=()=>{img.replaceWith(makeFallback())};
+  return img;
+}
+function flavorClass(label){
+  if(!label) return '';
+  if(label.startsWith('辣')) return 'fl-atk';
+  if(label.startsWith('酸')) return 'fl-def';
+  if(label.startsWith('涩')) return 'fl-spa';
+  if(label.startsWith('苦')) return 'fl-spd';
+  if(label.startsWith('甜')) return 'fl-spe';
+  return '';
+}
+
 function wild(){
   const start=save.wildN??save.stats?.battles??0;
   const rows=upcoming(roll,'wild',start,1/+$('wildRate').value,+$('count').value);
   if(!rows.length) throw Error('预测范围内未找到闪光');
   put('wildHero','下一闪 · 第 '+rows[0][0]+' 次有效生成');
-  put('wildNote','起始序号 '+start+'，仅计算普通野外生成。请按实际图鉴和树果状态选择闪光率。');
+  put('wildNote','起始序号 '+start+'，仅计算普通野外生成。点击任意里程碑卡片可立即切换下方宝可梦捕捉对照。');
   const mult=+$('captureMult').value;
-  table('wildTable',['第几次','内部序号','捕获率需高于','最低基础值'],rows.map(([n,k])=>{
+  const maxCap=.6*mult;
+
+  const wildRoot=$('wildTable');
+  wildRoot.classList.add('v-visual-wrap');
+  wildRoot.replaceChildren();
+  const mileGrid=el(wildRoot,'div','v-mile-grid');
+  const mileCards=[];
+  rows.forEach(([n,k],idx)=>{
     const limit=threshold(roll,k);
-    return [n,k,pct(limit),limit>=.6*mult?'无法达到':Math.floor(limit*255/(.6*mult))+1];
-  }));
+    const impossible=limit>=maxCap;
+    const minBase=impossible?null:Math.floor(limit*255/maxCap)+1;
+    const ratio=Math.min(1,limit/maxCap);
+    const tone=impossible?'tone-impossible':ratio>=.7?'tone-hard':ratio>=.35?'tone-mid':'tone-easy';
+    const card=el(mileGrid,'button','v-mile-card');
+    card.type='button';
+    card.dataset.k=String(k);
+    const top=el(card,'div','v-mile-top');
+    el(top,'span','v-mile-rank','第 '+(idx+1)+' 闪');
+    el(top,'span','v-mile-k','#'+k);
+    el(card,'div','v-mile-num','第 '+n.toLocaleString()+' 次');
+    const bar=el(card,'div','v-mile-bar');
+    const fill=el(bar,'div','v-mile-fill '+tone);
+    fill.style.width=(impossible?100:Math.max(4,Math.round(ratio*100)))+'%';
+    el(card,'div','v-mile-sub','门槛 '+pct(limit)+' · '+(impossible?'常规无法达到':'最低基础值 '+minBase));
+    card.onclick=()=>{
+      $('captureIndex').value=String(k);
+      lookup();
+    };
+    mileCards.push(card);
+  });
+
   function lookup(){
     const k=$('captureIndex').value===''?rows[0][1]:Number($('captureIndex').value);
+    for(const c of mileCards) c.classList.toggle('is-active',Number(c.dataset.k)===k);
     const limit=threshold(roll,k);
     put('captureResult','序号 '+k+' · 最终捕获率须高于 '+pct(limit));
     const q=$('pokemonSearch').value.trim().toLowerCase();
     const list=species.filter(p=>matches(p,q));
-    put('pokemonCount','序号 '+k+' · '+list.length+' 种匹配');
-    table('pokemonTable',['编号','名称','基础值','最终概率','判定'],list.map(([id,n])=>{
-      const m=POKECATCH_MODEL,base=m.capture[id];
-      const prob=(m.legend.includes(id)?3/255:Math.min(.6,base*.6/255))*mult;
-      return [id,n,base,pct(prob),prob>limit?'可捕捉':'未通过'];
-    }));
+    const m=POKECATCH_MODEL;
+    let okCount=0;
+    const evaluated=list.map(([id,cn])=>{
+      const base=m.capture[id];
+      const isLegend=m.legend.includes(id);
+      const prob=(isLegend?3/255:Math.min(.6,base*.6/255))*mult;
+      const ok=prob>limit;
+      if(ok) okCount++;
+      return {id,cn,base,isLegend,prob,ok};
+    });
+    put('pokemonCount','序号 '+k+' · '+list.length+' 种匹配（可捕捉 '+okCount+' 种）');
+
+    const pokeRoot=$('pokemonTable');
+    pokeRoot.classList.add('v-visual-wrap');
+    pokeRoot.replaceChildren();
+    if(!evaluated.length){
+      el(pokeRoot,'div','v-empty','未找到匹配的宝可梦');
+      return;
+    }
+    const grid=el(pokeRoot,'div','v-poke-grid');
+    const PAGE=60;
+    let shown=0;
+    const markPct=Math.min(100,Math.max(0,limit*100)).toFixed(2)+'%';
+    function appendBatch(){
+      const frag=document.createDocumentFragment();
+      for(const item of evaluated.slice(shown,shown+PAGE)){
+        const card=document.createElement('div');
+        card.className='v-poke-card '+(item.ok?'is-ok':'is-no');
+        const top=el(card,'div','v-poke-top');
+        top.append(makeSpriteImg(item.id,item.cn,false,48));
+        const info=el(top,'div','v-poke-info');
+        el(info,'div','v-poke-name',item.cn);
+        el(info,'div','v-poke-id','#'+String(item.id).padStart(3,'0')+' · 基础 '+item.base+(item.isLegend?' · 传说':''));
+        const probWrap=el(card,'div','v-prob-wrap');
+        const track=el(probWrap,'div','v-prob-track');
+        const fill=el(track,'div','v-prob-fill '+(item.ok?'is-ok':'is-no'));
+        fill.style.width=Math.min(100,Math.max(0,item.prob*100)).toFixed(2)+'%';
+        const mark=el(track,'div','v-prob-mark');
+        mark.style.left=markPct;
+        mark.title='捕捉门槛 '+pct(limit);
+        const foot=el(card,'div','v-poke-foot');
+        el(foot,'span','v-poke-pct',pct(item.prob));
+        el(foot,'span',item.ok?'v-badge-ok':'v-badge-no',item.ok?'可捕捉 ✓':'未通过 ✗');
+        frag.append(card);
+      }
+      grid.append(frag);
+      shown+=PAGE;
+      if(shown<evaluated.length){
+        const btn=el(pokeRoot,'button','v-more-btn','显示更多（已显示 '+shown+' / '+evaluated.length+'）');
+        btn.type='button';
+        btn.onclick=()=>{btn.remove();appendBatch()};
+      }
+    }
+    appendBatch();
   }
   $('pokemonSearch').oninput=$('captureIndex').oninput=lookup;
   lookup();
 }
+
 function eggs(){
   const p=save.pension||{}, existing=p.eggs||[], rates=POKECATCH_MODEL.PENSION;
   const start=p.laid??((+save.stats?.hatched||0)+existing.length);
-  for(const [id,base] of [['eggNormal',rates.SHINY_RATE],['eggShiny',rates.SHINY_PARENT_RATE]]){
+  for(const [id,base,toneCls] of [['eggNormal',rates.SHINY_RATE,'tone-mid'],['eggShiny',rates.SHINY_PARENT_RATE,'tone-easy']]){
     const prob=base*($('eggBerry').value==='yes'?2:1);
     const rows=upcoming(roll,'egg',start,prob,+$('count').value);
-    put(id+'Hero','第 '+rows[0][0]+' 枚新蛋 · '+pct(prob));
-    table(id+'Table',['第几枚','内部序号'],rows);
+    put(id+'Hero',rows.length?'第 '+rows[0][0]+' 枚新蛋 · '+pct(prob):'预测范围内未找到闪光');
+    put(id+'Note','起始产蛋序号 '+start+' · 单枚闪光率 '+pct(prob));
+    const root=$(id+'Table');
+    root.classList.add('v-visual-wrap');
+    root.replaceChildren();
+    if(!rows.length){
+      el(root,'div','v-empty','预测范围内暂无闪蛋');
+      continue;
+    }
+    const grid=el(root,'div','v-mile-grid');
+    const maxN=Math.max(1,rows[rows.length-1][0]);
+    rows.forEach(([n,k],idx)=>{
+      const card=el(grid,'div','v-mile-card'+(idx===0?' is-active':''));
+      const top=el(card,'div','v-mile-top');
+      el(top,'span','v-mile-rank','🥚 第 '+(idx+1)+' 闪');
+      el(top,'span','v-mile-k','#'+k);
+      el(card,'div','v-mile-num','第 '+n.toLocaleString()+' 枚');
+      const bar=el(card,'div','v-mile-bar');
+      const fill=el(bar,'div','v-mile-fill '+toneCls);
+      fill.style.width=Math.max(8,Math.round((n/maxN)*100))+'%';
+      const gap=idx===0?n:n-rows[idx-1][0];
+      el(card,'div','v-mile-sub',idx===0?'距当前 '+n.toLocaleString()+' 枚':'较上一闪 +'+gap.toLocaleString()+' 枚');
+    });
   }
-  table('eggQueuedTable',['已有蛋','物种','结果'],existing.map((e,i)=>{
+
+  const queuedRoot=$('eggQueuedTable');
+  queuedRoot.classList.add('v-visual-wrap');
+  queuedRoot.replaceChildren();
+  if(!existing.length){
+    put('eggStoredNote','当前存档中暂无待孵化的蛋');
+    el(queuedRoot,'div','v-empty','暂无已有蛋');
+    return;
+  }
+  const grid=el(queuedRoot,'div','v-egg-grid');
+  let shinyTotal=0;
+  existing.forEach((e,i)=>{
     const rate=(e.sp?(+e.sp===2?rates.SHINY_PARENT_RATE:.1):rates.SHINY_RATE)*(e.bx?2:1);
     const value=Number.isInteger(e.k)?roll('egg',e.k):fraction(String(e.uid??e.laidAt));
-    return [i+1,e.id?name(e.id):'—',(e.shiny??(value<rate))?'闪光':'普通'];
-  }));
+    const isShiny=Boolean(e.shiny??(value<rate));
+    if(isShiny) shinyTotal++;
+    const monName=e.id?name(e.id):'未知物种';
+    const card=el(grid,'div','v-egg-card'+(isShiny?' is-shiny':''));
+    const top=el(card,'div','v-egg-top');
+    el(top,'span','v-egg-idx','蛋 #'+(i+1));
+    el(top,'span',isShiny?'v-egg-badge-shiny':'v-egg-badge-norm',isShiny?'✦ 闪光':'普通');
+    const sprWrap=el(card,'div','v-egg-spr');
+    if(e.id){
+      sprWrap.append(makeSpriteImg(e.id,monName,isShiny,52));
+    }else{
+      const fb=el(sprWrap,'span','v-spr-fallback','🥚');
+      fb.style.width='52px';fb.style.height='52px';
+    }
+    el(card,'div','v-egg-name',monName);
+    el(card,'div','v-egg-sub',Number.isInteger(e.k)?'序号 #'+e.k:(e.id?'#'+e.id:'待孵化'));
+  });
+  put('eggStoredNote','共 '+existing.length+' 枚已有蛋 · 预计闪光 '+shinyTotal+' 枚');
 }
 const slotState={mult:50,budget:'inf',spins:500,zoomFrom:1,zoomTo:500,trace:null,wired:false};
 function fmtWan(n){
@@ -166,16 +356,23 @@ function renderSlotChart(trace,fromSpin,toSpin){
     if(t>=minY-1&&t<=maxY+1&&!uniqTicks.some(u=>Math.abs(yOf(u)-yOf(t))<22)) uniqTicks.push(t);
   }
   let g='';
+  const y0Clamped=Math.max(padT,Math.min(padT+plotH,y0));
+  g+=`<defs><clipPath id="slotClipAbove"><rect x="${padL}" y="${padT}" width="${plotW}" height="${Math.max(0,y0Clamped-padT).toFixed(1)}"/></clipPath><clipPath id="slotClipBelow"><rect x="${padL}" y="${y0Clamped.toFixed(1)}" width="${plotW}" height="${Math.max(0,padT+plotH-y0Clamped).toFixed(1)}"/></clipPath></defs>`;
   for(const t of uniqTicks){
     const y=yOf(t).toFixed(1);
     g+=`<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1"/>`;
     g+=`<text x="${padL-8}" y="${(+y+4).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="11">${fmtAxisVal(t)}</text>`;
   }
+  const poly=pts.map(p=>`${xOf(p.spin).toFixed(1)},${yOf(p.netCoins).toFixed(1)}`).join(' ');
+  if(pts.length>=2){
+    const areaPts=`${xOf(pts[0].spin).toFixed(1)},${y0Clamped.toFixed(1)} ${poly} ${xOf(pts[pts.length-1].spin).toFixed(1)},${y0Clamped.toFixed(1)}`;
+    g+=`<polygon fill="#15803d" fill-opacity="0.10" clip-path="url(#slotClipAbove)" points="${areaPts}"/>`;
+    g+=`<polygon fill="#b70011" fill-opacity="0.08" clip-path="url(#slotClipBelow)" points="${areaPts}"/>`;
+  }
   if(y0>=padT&&y0<=padT+plotH){
     g+=`<line x1="${padL}" y1="${y0.toFixed(1)}" x2="${W-padR}" y2="${y0.toFixed(1)}" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 4"/>`;
     g+=`<text x="${W-padR-4}" y="${(y0-5).toFixed(1)}" text-anchor="end" fill="#475569" font-size="11">盈亏平衡</text>`;
   }
-  const poly=pts.map(p=>`${xOf(p.spin).toFixed(1)},${yOf(p.netCoins).toFixed(1)}`).join(' ');
   g+=`<polyline fill="none" stroke="#0051d5" stroke-width="2.1" stroke-linejoin="round" points="${poly}"/>`;
   const bigHits=pts.filter(p=>p.tag==='seven'||p.tag==='bar'||p.tag==='pika');
   const maxShow=bigHits.length>24?bigHits.filter(p=>p.tag==='seven'||p.tag==='bar'):bigHits;
@@ -271,6 +468,10 @@ function renderSlotView(){
   const segNet=segCoins-segSpins*trace.mult*SLOT_EV;
   const segMoney=segNet*SLOT_COIN_VAL;
   const segSeven=segPts.filter(p=>p.tag==='seven').length;
+  const segBar=segPts.filter(p=>p.tag==='bar').length;
+  const segPika=segPts.filter(p=>p.tag==='pika').length;
+  const segExpected=segSpins*trace.mult*SLOT_EV;
+  const segRoi=segExpected>0?(segNet/segExpected)*100:0;
   const isInf=slotState.budget==='inf';
   put('kpiBudget',isInf?'无限':fmtWan(slotState.budget)+' 宝可梦币');
   put('kpiBet',trace.betPerSpin.toLocaleString()+' 宝可梦币');
@@ -286,6 +487,13 @@ function renderSlotView(){
   nm.textContent=fmtSignedMoney(segMoney);
   nm.className=segMoney>=0?'is-pos':'is-neg';
   put('kpiSeven',segSeven+' 次');
+  const strip=$('slotHitsStrip');
+  if(strip){
+    const sevenSvg='<svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true"><rect x="1" y="1" width="16" height="16" rx="4" fill="#b70011"/><text x="9" y="13.2" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="800">7</text></svg>';
+    const barSvg='<svg viewBox="0 0 28 18" width="24" height="16" aria-hidden="true"><rect x="1" y="2" width="26" height="14" rx="3.5" fill="#fef3c7" stroke="#d97706" stroke-width="1.3"/><text x="14" y="12.2" text-anchor="middle" fill="#92400e" font-size="8.5" font-weight="800">BAR</text></svg>';
+    const pikaSvg='<svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true"><circle cx="9" cy="10" r="7.5" fill="#facc15" stroke="#b45309" stroke-width="1"/><polygon points="2.5,6.5 1.5,1 6.5,4.5" fill="#facc15" stroke="#b45309" stroke-width="0.8"/><polygon points="15.5,6.5 16.5,1 11.5,4.5" fill="#facc15" stroke="#b45309" stroke-width="0.8"/><polygon points="1.5,1 3.5,2.8 2.2,3.6" fill="#1e293b"/><polygon points="16.5,1 14.5,2.8 15.8,3.6" fill="#1e293b"/><circle cx="6.4" cy="9.6" r="1.15" fill="#1e293b"/><circle cx="11.6" cy="9.6" r="1.15" fill="#1e293b"/><circle cx="4.8" cy="12" r="1.5" fill="#dc2626"/><circle cx="13.2" cy="12" r="1.5" fill="#dc2626"/></svg>';
+    strip.innerHTML=`<span class="slot-hit-pill is-seven">${sevenSvg}777 ×${segSeven}</span><span class="slot-hit-pill is-bar">${barSvg}BAR ×${segBar}</span><span class="slot-hit-pill is-pika">${pikaSvg}皮卡丘 ×${segPika}</span><span class="slot-hit-pill ${segRoi>=0?'is-pos':'is-neg'}">本段 ROI ${segRoi>=0?'+':''}${segRoi.toFixed(1)}%</span>`;
+  }
   renderSlotChart(trace,from,to);
 }
 function casino(){
@@ -316,13 +524,15 @@ function casino(){
   const bestRes=slotBestByBudget(roll,sq,evalBudget,2000);
   const grid=$('slotBestGrid');
   grid.replaceChildren();
+  const maxAbsNet=Math.max(1,...bestRes.rows.filter(r=>r.spins>0).map(r=>Math.abs(r.netCoins)));
   for(const r of bestRes.rows){
     const btn=document.createElement('button');
     btn.type='button';
     btn.className='slot-best-card'+(bestRes.bestNet&&r.mult===bestRes.bestNet.mult?' is-best':'')+(r.mult===slotState.mult?' is-selected':'');
     btn.dataset.bestMult=String(r.mult);
     const isPos=r.netCoins>=0;
-    btn.innerHTML=`<div class="sb-top"><span>×${r.mult}</span>${bestRes.bestNet&&r.mult===bestRes.bestNet.mult?'<span class="sb-badge">最优</span>':''}</div><div class="sb-net ${r.spins?isPos?'is-pos':'is-neg':''}">${r.spins?fmtSignedCoins(r.netCoins)+' 币':'本金不足'}</div><div class="sb-sub">${r.spins?r.spins+'局 · 777×'+r.seven:'需 '+fmtWan(r.bet)}</div>`;
+    const barW=r.spins?Math.max(6,Math.round((Math.abs(r.netCoins)/maxAbsNet)*100)):0;
+    btn.innerHTML=`<div class="sb-top"><span>×${r.mult}</span>${bestRes.bestNet&&r.mult===bestRes.bestNet.mult?'<span class="sb-badge">最优</span>':''}</div><div class="sb-net ${r.spins?isPos?'is-pos':'is-neg':''}">${r.spins?fmtSignedCoins(r.netCoins)+' 币':'本金不足'}</div><div class="sb-sub">${r.spins?r.spins+'局 · 777×'+r.seven:'需 '+fmtWan(r.bet)}</div><div class="slot-roi-bar"><div class="slot-roi-fill ${r.spins?isPos?'is-pos':'is-neg':''}" style="width:${barW}%"></div></div>`;
     grid.append(btn);
   }
   if(bestRes.bestNet){
@@ -347,34 +557,135 @@ function casino(){
   if(slotState.zoomFrom>slotState.zoomTo) slotState.zoomFrom=1;
   renderSlotView();
 }
+
+function fmtCountdown(sec){
+  if(sec<=0) return '—';
+  const h=Math.floor(sec/3600),m=Math.floor(sec/60)%60,s=sec%60;
+  return h+'时 '+m+'分 '+s+'秒';
+}
+function tradeStatusInfo(o,now){
+  const refused=Boolean(o.no||o.ready===0),when=refused?o.expires:o.ready;
+  const left=when?Math.ceil((when-now)/1000):0;
+  let state,cls;
+  if(o.expires<=now){state='已到期';cls='is-exp'}
+  else if(o.no){state='拒绝';cls='is-no'}
+  else if(o.ready===0){state='期限内无接受计划';cls='is-no'}
+  else if(!when){state='无本地日程';cls='is-exp'}
+  else if(left>0){state='预计接受';cls='is-ok'}
+  else{state='待游戏结算';cls='is-wait'}
+  let prog=0;
+  if(cls==='is-wait'||cls==='is-exp') prog=100;
+  else if(when&&o.createdAt&&when>o.createdAt) prog=Math.max(4,Math.min(100,Math.round(((now-o.createdAt)/(when-o.createdAt))*100)));
+  else if(left>0) prog=Math.max(6,Math.min(96,Math.round((1-Math.min(1,left/86400))*100)));
+  const timeText=when?(refused?'到期 ':'预计 ')+new Date(when).toLocaleString():'—';
+  const cdText=left>0?'剩余 '+fmtCountdown(left):(cls==='is-wait'?'已到达结算时间':'—');
+  return {state,cls,prog,timeText,cdText};
+}
 function trades(){
   const offers=[save.tradeOut,...(save.worldOuts||[])].filter(Boolean);
   put('tradeCount','挂单 '+offers.length+' 条 · 闪光交易受每日额度限制，最终以游戏结算为准');
-  table('tradeTable',['送出','希望获得','状态','计划时间','剩余时间'],offers.map(o=>{
-    const refused=o.no||o.ready===0,when=refused?o.expires:o.ready;
-    const left=Math.ceil((when-Date.now())/1000);
-    const state=o.expires<=Date.now()?'已到期':o.no?'拒绝':o.ready===0?'期限内无接受计划':!when?'无本地日程':left>0?'预计接受':'待游戏结算';
-    return [(o.mon?.shiny?'★ ':'')+name(o.mon?.id),name(o.anyId||o.want),state,
-      when?(refused?'到期 ':'')+new Date(when).toLocaleString():'—',left>0?Math.floor(left/3600)+'时 '+Math.floor(left/60)%60+'分 '+left%60+'秒':'—'];
-  }));
+  const root=$('tradeTable');
+  root.classList.add('v-visual-wrap');
+  if(!offers.length){
+    root.replaceChildren();
+    el(root,'div','v-empty','当前存档暂无交易挂单');
+    return;
+  }
+  const sig=JSON.stringify(offers.map(o=>[o.mon?.id??null,Boolean(o.mon?.shiny),o.anyId||o.want||null,Boolean(o.no),o.ready??null,o.expires??null]));
+  const now=Date.now();
+  const existingList=root.firstElementChild;
+  if(existingList&&existingList.classList.contains('v-trade-list')&&existingList.dataset.sig===sig){
+    const cards=existingList.querySelectorAll('.v-trade-card');
+    offers.forEach((o,i)=>{
+      const card=cards[i];
+      if(!card) return;
+      const st=tradeStatusInfo(o,now);
+      const pill=card.querySelector('.v-trade-status');
+      if(pill){pill.className='v-trade-status '+st.cls;pill.textContent=st.state}
+      const tm=card.querySelector('.v-trade-time');
+      if(tm) tm.textContent=st.timeText;
+      const cd=card.querySelector('.v-trade-cd');
+      if(cd) cd.textContent=st.cdText;
+      const fill=card.querySelector('.v-trade-bar-fill');
+      if(fill){fill.className='v-trade-bar-fill '+st.cls;fill.style.width=st.prog+'%'}
+    });
+    return;
+  }
+  root.replaceChildren();
+  const list=el(root,'div','v-trade-list');
+  list.dataset.sig=sig;
+  for(const o of offers){
+    const st=tradeStatusInfo(o,now);
+    const sentId=o.mon?.id;
+    const sentShiny=Boolean(o.mon?.shiny);
+    const sentName=sentId?name(sentId):'未知宝可梦';
+    const wantId=o.anyId||o.want;
+    const wantName=wantId?name(wantId):'任意宝可梦';
+    const card=el(list,'div','v-trade-card');
+
+    const left=el(card,'div','v-trade-mon');
+    left.append(makeSpriteImg(sentId,sentName,sentShiny,52));
+    const leftInfo=el(left,'div','v-trade-mon-info');
+    el(leftInfo,'span','v-trade-mon-label','送出');
+    el(leftInfo,'div','v-trade-mon-name',sentName);
+    if(sentShiny) el(leftInfo,'span','v-shiny-tag','★ 闪光');
+
+    const mid=el(card,'div','v-trade-mid');
+    el(mid,'span','v-trade-arrow','⇄');
+    el(mid,'span','v-trade-status '+st.cls,st.state);
+    el(mid,'div','v-trade-cd',st.cdText);
+    el(mid,'div','v-trade-time',st.timeText);
+    const bar=el(mid,'div','v-trade-bar');
+    const fill=el(bar,'div','v-trade-bar-fill '+st.cls);
+    fill.style.width=st.prog+'%';
+
+    const right=el(card,'div','v-trade-mon');
+    const rightInfo=el(right,'div','v-trade-mon-info');
+    el(rightInfo,'span','v-trade-mon-label','希望获得');
+    el(rightInfo,'div','v-trade-mon-name',wantName);
+    right.append(makeSpriteImg(wantId,wantName,false,52));
+  }
 }
+
 function taste(){
   const q=$('search').value.trim().toLowerCase();
   const mons=save.mons.filter(m=>m.shiny&&matches([m.id,name(m.id),species[m.id-1]?.[2]||''],q));
   const stock=save.bag?.['mystery-candy']??save.items?.['mystery-candy'];
   put('stock',stock==null?'':'彩虹糖果库存 '+stock);
   put('matchInfo','匹配 '+mons.length+' 只闪光个体');
-  $('cards').replaceChildren();
+  const container=$('cards');
+  container.replaceChildren();
+  if(!mons.length){
+    el(container,'div','v-empty','没有匹配的闪光个体');
+    return;
+  }
   let offset=0;
   function more(){
     for(const m of mons.slice(offset,offset+10)){
-      const card=node($('cards'),'article');
-      node(card,'strong',name(m.id)+' · Lv.'+m.level+' · '+(m.uid??'缺少个体编号'));
-      if(m.uid!=null) table(node(card,'div'),['糖果','喜欢','讨厌'],candy(roll,m));
+      const monName=name(m.id);
+      const card=el(container,'article','v-taste-card');
+      const head=el(card,'div','v-taste-head');
+      head.append(makeSpriteImg(m.id,monName,true,56));
+      const title=el(head,'div','v-taste-title');
+      el(title,'strong','',monName);
+      const meta=el(title,'div','v-taste-meta');
+      el(meta,'span','','Lv.'+(m.level??'?'));
+      el(meta,'span','',m.uid!=null?'#'+m.uid+(m.td?' · 已喂 '+m.td+' 颗':''):'缺少个体编号');
+      el(meta,'span','v-shiny-tag','✦ 闪光');
+      if(m.uid!=null){
+        const grid=el(card,'div','v-candy-grid');
+        for(const [idx,like,hate] of candy(roll,m)){
+          const chip=el(grid,'div','v-candy-chip');
+          el(chip,'div','v-candy-idx','#'+idx);
+          el(chip,'div','v-fl-pill is-like '+flavorClass(like),'♥ '+like);
+          el(chip,'div','v-fl-pill is-hate '+flavorClass(hate),'✕ '+hate);
+        }
+      }
     }
     offset+=10;
     if(offset<mons.length){
-      const btn=node($('cards'),'button','继续显示');
+      const btn=el(container,'button','v-more-btn','继续显示（已显示 '+offset+' / '+mons.length+'）');
+      btn.type='button';
       btn.onclick=()=>{btn.remove();more()};
     }
   }
@@ -454,7 +765,7 @@ if(isEmbedded){
   const style=document.createElement('style');
   style.id='pokecatch-embedded-style';
   style.textContent=[
-    'html.is-embedded{--line:#e1e7f0;--ink:#161e2e;--muted:#4a586e;--soft:#6c7a90;--border-strong:#cdd6e3;--surface:#f1f4f8;--card:#ffffff;--accent:#d94834;--accent-hover:#b93624;--focus:#2563eb;color:var(--ink);background:transparent;font-family:"Plus Jakarta Sans","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif}',
+    'html.is-embedded{--line:#dce3ec;--ink:#111c2d;--muted:#475569;--soft:#64748b;--border-strong:#cbd5e1;--surface:#f1f4f8;--card:#ffffff;--accent:#0051d5;--accent-hover:#003fa8;--focus:#0051d5;color:var(--ink);background:transparent;font-family:"Plus Jakarta Sans","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif}',
     'html.is-embedded body{background:transparent;color:var(--ink);margin:0}',
     'html.is-embedded main{width:100%;max-width:100%;margin:0;padding:18px 20px 24px}',
     'html.is-embedded main>a[href="../index.html"],html.is-embedded main>nav.page-nav{display:none!important}',
@@ -464,29 +775,29 @@ if(isEmbedded){
     'html.is-embedded p,html.is-embedded small,html.is-embedded footer{color:var(--muted);font-size:.9rem;line-height:1.6}',
     'html.is-embedded small{color:var(--soft)}',
     'html.is-embedded a{color:var(--focus);font-weight:600}',
-    'html.is-embedded a:hover{color:var(--accent)}',
-    'html.is-embedded .card,html.is-embedded .feature-link,html.is-embedded .upload,html.is-embedded #cards article,html.is-embedded .meta{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(22,30,46,.04);padding:18px 20px;margin:14px 0}',
+    'html.is-embedded a:hover{color:var(--accent-hover)}',
+    'html.is-embedded .card,html.is-embedded .feature-link,html.is-embedded .upload,html.is-embedded #cards article:not(.v-taste-card),html.is-embedded .meta{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(17,28,45,.04);padding:18px 20px;margin:14px 0}',
     'html.is-embedded .upload.upload-compact{padding:10px 14px;margin:0 0 12px}',
     'html.is-embedded .feature-link{border-top:3px solid var(--accent);transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease}',
-    'html.is-embedded .feature-link:hover{border-color:var(--border-strong);border-top-color:var(--accent-hover);box-shadow:0 4px 12px rgba(22,30,46,.07);transform:translateY(-1px);text-decoration:none}',
-    'html.is-embedded strong,html.is-embedded .hero{color:var(--accent);font-variant-numeric:tabular-nums}',
-    'html.is-embedded .hero{font-size:1.18rem;font-weight:750;letter-spacing:-0.015em}',
+    'html.is-embedded .feature-link:hover{border-color:var(--border-strong);border-top-color:var(--accent-hover);box-shadow:0 4px 12px rgba(17,28,45,.07);transform:translateY(-1px);text-decoration:none}',
+    'html.is-embedded .hero{color:var(--accent);font-size:1.18rem;font-weight:750;letter-spacing:-0.015em;font-variant-numeric:tabular-nums}',
     'html.is-embedded .meta strong{color:var(--ink);font-size:1rem}',
     'html.is-embedded .meta span{color:var(--soft);font-variant-numeric:tabular-nums}',
-    'html.is-embedded button{background:var(--surface);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 14px;font-weight:600;transition:background-color .15s ease,border-color .15s ease,color .15s ease}',
-    'html.is-embedded button:hover{background:#e7ecf3;border-color:var(--ink);color:var(--ink)}',
+    'html.is-embedded button:not(.v-mile-card):not(.v-more-btn):not(.slot-pill):not(.slot-best-card):not(.slot-apply-btn):not(.slot-zbtn):not(.import-js-btn){background:var(--surface);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 14px;font-weight:600;transition:background-color .15s ease,border-color .15s ease,color .15s ease}',
+    'html.is-embedded button:not(.v-mile-card):not(.v-more-btn):not(.slot-pill):not(.slot-best-card):not(.slot-apply-btn):not(.slot-zbtn):not(.import-js-btn):hover{background:#e7ecf3;border-color:var(--ink);color:var(--ink)}',
     'html.is-embedded input,html.is-embedded select{background:var(--card);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 10px;transition:border-color .15s ease,box-shadow .15s ease}',
     'html.is-embedded input:hover,html.is-embedded select:hover{border-color:#9aa8bc}',
     'html.is-embedded button:focus-visible,html.is-embedded input:focus-visible,html.is-embedded select:focus-visible,html.is-embedded a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}',
     'html.is-embedded .table-wrap{border:1px solid var(--line);border-radius:10px;background:var(--card)}',
+    'html.is-embedded .table-wrap.v-visual-wrap{border:none;border-radius:0;background:transparent;max-height:none;overflow:visible}',
     'html.is-embedded table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}',
     'html.is-embedded th{background:var(--surface);color:var(--ink);font-weight:680;font-size:.86rem;border-bottom:1px solid var(--border-strong);padding:9px 12px;position:sticky;top:0}',
     'html.is-embedded td{color:var(--ink);border-bottom:1px solid var(--line);padding:8px 12px;font-size:.9rem}',
     'html.is-embedded tr:nth-child(even){background:#fafbfd}',
     'html.is-embedded tr:last-child td{border-bottom:none}',
-    'html.is-embedded #error{color:var(--accent-hover);background:#fef2f0;border:1px solid #f7c7c0;border-radius:10px;padding:10px 14px}',
+    'html.is-embedded #error{color:#b70011;background:#fef2f0;border:1px solid #f7c7c0;border-radius:10px;padding:10px 14px}',
     'html.is-embedded footer{margin:16px 0 4px;color:var(--soft);font-size:.84rem}',
-    '@media(max-width:600px){html.is-embedded main{padding:12px 10px 18px}html.is-embedded .card,html.is-embedded .upload,html.is-embedded #cards article,html.is-embedded .meta{padding:13px 14px}html.is-embedded th,html.is-embedded td{padding:7px 8px;font-size:.84rem}}'
+    '@media(max-width:600px){html.is-embedded main{padding:12px 10px 18px}html.is-embedded .card,html.is-embedded .upload,html.is-embedded #cards article:not(.v-taste-card),html.is-embedded .meta{padding:13px 14px}html.is-embedded th,html.is-embedded td{padding:7px 8px;font-size:.84rem}}'
   ].join('\n');
   document.head.append(style);
   window.addEventListener('message',event=>{

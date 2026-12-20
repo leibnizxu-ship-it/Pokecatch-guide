@@ -865,7 +865,7 @@
         { name: "越橘", type: "dark", champion: false, power: 1.00, team: [560, 510, 553, 625] },
         { name: "嘉德丽雅", type: "psychic", champion: false, power: 0.86, team: [579, 518, 561, 576] },
         { name: "连武", type: "fighting", champion: false, power: 0.86, team: [538, 539, 534, 620] },
-        { name: "N", type: "dragon", champion: false, power: 0.78, team: [565, 584, 567, 571, 601, 643] },
+        { name: "N", type: "dragon", champion: false, power: 0.78, team: [565, 584, 567, 571, 601, 643], nightTeam: [565, 584, 567, 571, 601, 644] },
         { name: "冠军·魁奇思", type: "dark", champion: true, power: 0.83, team: [563, 626, 537, 625, 604, 635] }
       ]
     },
@@ -881,68 +881,107 @@
     }
   };
 
+  const LEAGUE_TEAM_APART = [[643, 64602], [644, 64601]];
+
+  // Live v0.6.28 Oa(a, b): strips status, uses maxHp, 0.925 roll, no crit, unscaled enemy dmg
   function matchupScore2v2(a, b) {
-    const mvA = bestMoveSingle(a, b);
-    const effA = mvA.typeless ? 1 : typeEff(mvA.t, b.types);
-    const dA = effA > 0 ? calcHit(a, b, mvA, mvA.p, effA, false, 0.925) * (mvA.a / 100) : 0;
-    const tKill = dA > 0 ? Math.max(1, b.st.hp / dA) : 1000;
-    const mvB = bestMoveSingle(b, a);
-    const effB = mvB.typeless ? 1 : typeEff(mvB.t, a.types);
-    const dB = effB > 0 ? calcHit(b, a, mvB, mvB.p, effB, false, 0.925) * (mvB.a / 100) : 0;
-    const tDie = dB > 0 ? Math.max(1, a.st.hp / dB) : 1000;
+    const ca = a.status ? { ...a, status: null } : a;
+    const cb = b.status ? { ...b, status: null } : b;
+    const mvA = bestMoveSingle(ca, cb);
+    const effA = mvA.typeless ? 1 : typeEff(mvA.t, cb.types);
+    const dA = effA > 0 ? calcHit(ca, cb, mvA, mvA.p, effA, false, 0.925) * (mvA.a / 100) : 0;
+    const tKill = dA > 0 ? Math.max(1, cb.st.hp / dA) : 1000;
+    const mvB = bestMoveSingle(cb, ca);
+    const effB = mvB.typeless ? 1 : typeEff(mvB.t, ca.types);
+    const dB = effB > 0 ? calcHit(cb, ca, mvB, mvB.p, effB, false, 0.925) * (mvB.a / 100) : 0;
+    const tDie = dB > 0 ? Math.max(1, ca.st.hp / dB) : 1000;
     return Math.log2(tDie / tKill);
   }
 
-  function simulateLeagueSquad(regionKey, eliteTier, squadSpecs, runs) {
+  // Optimizer heuristic score: accounts for enemy gym damage multiplier and speed edge
+  function leagueEvalScore(a, b, foeDmgScale) {
+    const ca = a.status ? { ...a, status: null } : a;
+    const cb = b.status ? { ...b, status: null } : b;
+    const mvA = bestMoveSingle(ca, cb);
+    const effA = mvA.typeless ? 1 : typeEff(mvA.t, cb.types);
+    const dA = effA > 0 ? calcHit(ca, cb, mvA, mvA.p, effA, false, 0.925) * (mvA.a / 100) : 0;
+    const tKill = dA > 0 ? Math.max(1, cb.st.hp / dA) : 1000;
+    const mvB = bestMoveSingle(cb, ca);
+    const effB = mvB.typeless ? 1 : typeEff(mvB.t, ca.types);
+    const rawDB = effB > 0 ? calcHit(cb, ca, mvB, mvB.p, effB, false, 0.925) : 0;
+    const dB = rawDB > 0 ? Math.max(1, Math.round(rawDB * (foeDmgScale || 1))) * (mvB.a / 100) : 0;
+    const tDie = dB > 0 ? Math.max(1, ca.st.hp / dB) : 1000;
+    const speEdge = ca.st.spe > cb.st.spe ? 0.15 : (ca.st.spe < cb.st.spe ? -0.15 : 0);
+    return Math.log2(tDie / tKill) + speEdge;
+  }
+
+  function simulateLeagueSquad(regionKey, eliteTier, squadSpecs, runs, opts) {
     const league = LEAGUES[regionKey];
     const nRuns = Math.max(1, runs || 50);
     const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
+    const autoSwitch = !(opts && opts.autoSwitch === false);
+    const isNight = Boolean(opts && opts.night);
     const validSquad = (squadSpecs || []).filter(sp => sp && TABLES.dex[sp.id]);
     if (!league || !validSquad.length) {
-      return { winRate: 0, avgTurns: 0, avgKOs: 0, trainerWinRates: [], runs: nRuns, valid: false };
+      return {
+        winRate: 0, exactWinRate: 0, avgTurns: 0, avgKOs: 0, avgKOsPerTrainer: 0, totalKOs: 0,
+        avgTrainersCleared: 0, avgSeqCleared: 0, avgFoeHpLeft: 1,
+        trainerWinRates: [], runs: nRuns, valid: false
+      };
     }
 
     const resistBase = ELITE_RESIST[tier] || 1;
+    const hpBoost = settings.combat?.HP_BOOST ?? 1.1;
     const allyTemplates = validSquad.map((sp, i) => {
       const lv = Math.min(100, Math.max(1, sp.level || 100));
       return {
         uid: i, id: sp.id, level: lv, types: TABLES.dex[sp.id].t,
-        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, eliteCap: tier, shiny: Boolean(sp.shiny), shinyBonus: sp.shinyBonus, hpMult: settings.combat?.HP_BOOST ?? 1.1, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
-        pool: buildMovePool(sp.id, lv, null, false)
+        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, eliteCap: tier, shiny: Boolean(sp.shiny), shinyBonus: sp.shinyBonus, hpMult: hpBoost, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
+        pool: buildMovePool(sp.id, lv, null, isNight)
       };
     });
 
     const trainerTemplates = league.trainers.map((tr, ti) => {
-      const gymHpMult = (settings.combat?.HP_BOOST ?? 1.1) * 1.3 * (tr.power || 1) * Math.pow(Math.max(1, 6 / tr.team.length), 0.7);
+      const teamIds = (isNight && tr.nightTeam) ? tr.nightTeam : tr.team;
+      const gymHpMult = hpBoost * 1.3 * (tr.power || 1) * Math.pow(Math.max(1, 6 / teamIds.length), 0.7);
       const dmgScale = 1.3 * (tr.power || 1);
-      const foes = tr.team.map((id, fi) => ({
-        uid: 100 + ti * 10 + fi, id, level: 100, types: TABLES.dex[id].t,
+      const foes = teamIds.map((id, fi) => ({
+        uid: 100 + ti * 10 + fi, fidx: fi, id, level: 100, types: TABLES.dex[id].t,
         st: computeStats({ id, level: 100, rank: tier, shiny: false, hpMult: gymHpMult }),
-        pool: buildMovePool(id, 100, null, false)
+        pool: buildMovePool(id, 100, null, isNight)
       }));
-      return { tr, dmgScale, foes };
+      // Precompute exact live Oa(ally, foe) matrix (status-stripped, maxHp, unscaled foe dmg)
+      const oaMatrix = allyTemplates.map(a => foes.map(f => matchupScore2v2(a, f)));
+      return { tr, dmgScale, foes, oaMatrix };
     });
 
-    let seed = (regionKey.charCodeAt(0) * 9301 + tier * 49297 + nRuns * 233 + validSquad.reduce((a, s) => a + s.id * 17 + (s.rank || 0) * 31, 0)) >>> 0;
+    let regHash = 17;
+    for (let i = 0; i < regionKey.length; i++) regHash = (regHash * 31 + regionKey.charCodeAt(i)) >>> 0;
+    let seed = (regHash * 9301 + tier * 49297 + nRuns * 233 + (autoSwitch ? 7 : 13) + (isNight ? 29 : 0) + validSquad.reduce((a, s) => a + s.id * 17 + (s.rank || 0) * 31, 0)) >>> 0;
     const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
-    let fullWins = 0, sumTurns = 0, sumKOs = 0;
-    const trainerWins = new Array(trainerTemplates.length).fill(0);
+    const numTrainers = trainerTemplates.length;
+    let fullWins = 0, sumTurns = 0, sumKOs = 0, totalTrainersWon = 0, sumSeqCleared = 0, sumFoeHpLeft = 0;
+    const trainerWins = new Array(numTrainers).fill(0);
+    const trainerCumWins = new Array(numTrainers).fill(0);
+    const trainerReached = new Array(numTrainers).fill(0);
+    const trainerKOs = new Array(numTrainers).fill(0);
+    const trainerTurns = new Array(numTrainers).fill(0);
 
     for (let r = 0; r < nRuns; r++) {
       let clearedAll = true;
-      let runTurns = 0;
-      let runKOs = 0;
+      let seqCleared = 0;
 
-      for (let ti = 0; ti < trainerTemplates.length; ti++) {
-        const { dmgScale, foes: foeTpls } = trainerTemplates[ti];
-        // Heal team before each trainer
+      for (let ti = 0; ti < numTrainers; ti++) {
+        if (clearedAll) trainerReached[ti]++;
+        const { dmgScale, foes: foeTpls, oaMatrix } = trainerTemplates[ti];
+        // Heal team & clear all statuses before every trainer (live heal node before every gym)
         const allies = allyTemplates.map(t => ({
           uid: t.uid, id: t.id, level: t.level, types: t.types, st: t.st, pool: t.pool, hp: t.st.hp,
           isFoe: false, status: null, confused: 0, sleep: 0, bit: 0, sr: 0, missedPrev: false
         }));
         const foes = foeTpls.map(t => ({
-          uid: t.uid, id: t.id, level: t.level, types: t.types, st: t.st, pool: t.pool, hp: t.st.hp,
+          uid: t.uid, fidx: t.fidx, id: t.id, level: t.level, types: t.types, st: t.st, pool: t.pool, hp: t.st.hp,
           isFoe: true, status: null, confused: 0, sleep: 0, bit: 0, sr: 0, missedPrev: false
         }));
 
@@ -982,6 +1021,7 @@
           }
           const dealt = Math.min(tgt.hp, dmg);
           tgt.hp -= dealt;
+          if (mv.dr && dealt > 0 && att.hp > 0) att.hp = Math.min(att.st.hp, att.hp + Math.max(1, Math.ceil(att.st.hp * mv.dr)));
           if (dealt > 0 && tgt.hp > 0) {
             if (tgt.status === "freeze" && mv.t === "fire") tgt.status = null;
             if (mv.st) {
@@ -1014,87 +1054,160 @@
           }
         };
 
-        let activeAllies = [];
-        let activeFoes = [];
-        const refill = () => {
-          const aliveF = foes.filter(f => f.hp > 0);
-          activeFoes = activeFoes.filter(f => f.hp > 0);
-          if (activeFoes.length < 1 && aliveF.length) activeFoes.push(aliveF[0]);
+        let activeAlly = null;
+        let activeFoe = null;
+        let foeCursor = 0;
 
-          const aliveA = allies.filter(a => a.hp > 0);
-          activeAllies = activeAllies.filter(a => a.hp > 0);
-          if (activeAllies.length < 1 && activeFoes.length) {
-            const bench = aliveA.slice();
-            bench.sort((a, b) => matchupScore2v2(b, activeFoes[0]) - matchupScore2v2(a, activeFoes[0]));
-            if (bench.length) activeAllies.push(bench[0]);
+        // Live Xn() switching: runs on battle start AND whenever an ally OR enemy faints
+        const syncActive = () => {
+          if (!activeFoe || activeFoe.hp <= 0) {
+            activeFoe = null;
+            while (foeCursor < foes.length && foes[foeCursor].hp <= 0) foeCursor++;
+            if (foeCursor < foes.length) activeFoe = foes[foeCursor];
           }
+          if (activeAlly && activeAlly.hp <= 0) activeAlly = null;
+          if (!activeFoe) return false;
+
+          let hasAliveAlly = false;
+          for (let i = 0; i < allies.length; i++) {
+            if (allies[i].hp > 0) { hasAliveAlly = true; break; }
+          }
+          if (!hasAliveAlly) return false;
+
+          if (!autoSwitch) {
+            if (!activeAlly) {
+              for (let i = 0; i < allies.length; i++) {
+                if (allies[i].hp > 0) { activeAlly = allies[i]; break; }
+              }
+            }
+            return Boolean(activeAlly && activeFoe);
+          }
+
+          // autoSwitch === true: re-evaluate every alive ally via live Oa + 0.1 stay-in hysteresis
+          let bestA = null;
+          let bestSc = -Infinity;
+          const fi = activeFoe.fidx;
+          for (let i = 0; i < allies.length; i++) {
+            const a = allies[i];
+            if (a.hp <= 0) continue;
+            const sc = oaMatrix[a.uid][fi] + (a === activeAlly ? 0.1 : 0);
+            if (sc > bestSc) { bestSc = sc; bestA = a; }
+          }
+          if (activeAlly && bestA !== activeAlly) {
+            // Live switch-out clears confusion only; HP and primary status persist
+            activeAlly.confused = 0;
+          }
+          activeAlly = bestA;
+          return Boolean(activeAlly && activeFoe);
         };
 
         let turn = 0;
-        while (turn < 100) {
-          refill();
-          if (!activeAllies.length || !activeFoes.length) break;
+        let calmRounds = 0;
+        let needSync = true;
+        while (turn < 200) {
+          if (needSync) {
+            if (!syncActive()) break;
+            needSync = false;
+          }
           turn++;
-          const queue = [
-            ...activeAllies.map(a => ({ u: a, side: 1, spe: a.st.spe * (a.status === "paralysis" ? 0.25 : 1) })),
-            ...activeFoes.map(f => ({ u: f, side: 0, spe: f.st.spe * (f.status === "paralysis" ? 0.25 : 1) }))
-          ];
-          queue.sort((a, b) => (b.spe - a.spe) || (rand() - 0.5));
-          for (let qi = 0; qi < queue.length; qi++) {
-            const item = queue[qi];
-            const u = item.u;
-            if (u.hp <= 0) continue;
-            const targets = item.side === 1 ? activeFoes.filter(f => f.hp > 0) : activeAllies.filter(a => a.hp > 0);
-            if (!targets.length) break;
+          const hpBefore = activeAlly.hp + activeFoe.hp;
+          const aSpe = activeAlly.st.spe * (activeAlly.status === "paralysis" ? 0.25 : 1);
+          const fSpe = activeFoe.st.spe * (activeFoe.status === "paralysis" ? 0.25 : 1);
+          const allyFirst = aSpe > fSpe || (aSpe === fSpe && rand() < 0.5);
+          const first = allyFirst ? activeAlly : activeFoe;
+          const second = allyFirst ? activeFoe : activeAlly;
+
+          const runAction = (u, tgt) => {
+            if (u.hp <= 0 || tgt.hp <= 0) return;
             const skip = preStatus(u);
-            if (!skip) {
-              let tgt = targets[0];
-              if (item.side === 1 && targets.length > 1) {
-                let bestP = -1;
-                for (const f of targets) {
-                  const mv = bestMoveSingle(u, f);
-                  const e = mv.typeless ? 1 : typeEff(mv.t, f.types);
-                  const p = Math.max(0, mv.p) * e / Math.max(1, f.hp) * (0.95 + rand() * 0.1);
-                  if (p > bestP) { bestP = p; tgt = f; }
-                }
-              } else if (item.side === 0 && targets.length > 1) {
-                tgt = targets[Math.floor(rand() * targets.length)];
-              }
-              const scale = item.side === 1 ? 1 : dmgScale;
+            if (!skip && u.hp > 0) {
+              const scale = u.isFoe ? dmgScale : 1;
               const leth = lethalMove(u, tgt, scale);
               const stMv = !leth ? pickStatusMove(u, tgt) : null;
-              if (stMv && rand() < 0.30) {
+              if (stMv && (bestMoveSingle(u, tgt).typeless || rand() < 0.30)) {
                 if (rand() * 100 < stMv.chance * resistMult(tgt, stMv.status)) inflict(tgt, stMv.status);
               } else {
                 doHit(u, tgt, leth, scale);
               }
             }
             postStatus(u);
+          };
+
+          runAction(first, second);
+          if (first.hp <= 0 || second.hp <= 0) {
+            needSync = true;
+            calmRounds = 0;
+            continue;
+          }
+          runAction(second, first);
+          if (first.hp <= 0 || second.hp <= 0) {
+            needSync = true;
+            calmRounds = 0;
+            continue;
+          }
+          if (activeAlly.hp + activeFoe.hp >= hpBefore) {
+            if (++calmRounds > 8) break; // Live STALL_ROUNDS=8 => always player defeat in Elite League
+          } else {
+            calmRounds = 0;
           }
         }
-        runTurns += turn;
-        runKOs += allies.filter(a => a.hp <= 0).length;
+
+        const kos = allies.filter(a => a.hp <= 0).length;
         const wonTrainer = foes.every(f => f.hp <= 0);
-        if (wonTrainer) trainerWins[ti]++;
-        else { clearedAll = false; break; }
+        let foeHpFrac = 0;
+        for (let fi = 0; fi < foes.length; fi++) foeHpFrac += Math.max(0, foes[fi].hp) / Math.max(1, foes[fi].st.hp);
+        sumFoeHpLeft += foeHpFrac / foes.length;
+
+        trainerTurns[ti] += turn;
+        trainerKOs[ti] += kos;
+        sumTurns += turn;
+        sumKOs += kos;
+
+        if (wonTrainer) {
+          trainerWins[ti]++;
+          totalTrainersWon++;
+          if (clearedAll) {
+            trainerCumWins[ti]++;
+            seqCleared++;
+          }
+        } else {
+          clearedAll = false;
+        }
       }
 
       if (clearedAll) fullWins++;
-      sumTurns += runTurns;
-      sumKOs += runKOs;
+      sumSeqCleared += seqCleared;
     }
+
+    const totalKOs = Number((sumKOs / nRuns).toFixed(1));
+    const avgKOsPerTrainer = Number((sumKOs / (nRuns * numTrainers)).toFixed(1));
 
     return {
       winRate: Math.round((fullWins / nRuns) * 100),
+      exactWinRate: Number(((fullWins / nRuns) * 100).toFixed(2)),
       avgTurns: Number((sumTurns / nRuns).toFixed(1)),
-      avgKOs: Number((sumKOs / nRuns).toFixed(1)),
-      trainerWinRates: trainerWins.map((w, i) => ({
-        name: league.trainers[i].name,
-        type: league.trainers[i].type,
-        champion: league.trainers[i].champion,
-        power: league.trainers[i].power,
-        winRate: Math.round((w / nRuns) * 100)
-      })),
+      avgKOs: totalKOs,
+      avgKOsPerTrainer,
+      totalKOs,
+      avgTrainersCleared: Number((totalTrainersWon / nRuns).toFixed(2)),
+      avgSeqCleared: Number((sumSeqCleared / nRuns).toFixed(2)),
+      avgFoeHpLeft: Number((sumFoeHpLeft / (nRuns * numTrainers)).toFixed(4)),
+      trainerWinRates: trainerWins.map((w, i) => {
+        const indepRate = Math.round((w / nRuns) * 100);
+        return {
+          name: league.trainers[i].name,
+          type: league.trainers[i].type,
+          champion: league.trainers[i].champion,
+          power: league.trainers[i].power,
+          winRate: indepRate,
+          condWinRate: indepRate,
+          cumulativeWinRate: Math.round((trainerCumWins[i] / nRuns) * 100),
+          avgKOs: Number((trainerKOs[i] / nRuns).toFixed(1)),
+          avgTurns: Number((trainerTurns[i] / nRuns).toFixed(1)),
+          reached: trainerReached[i],
+          won: w
+        };
+      }),
       runs: nRuns,
       valid: true
     };
@@ -1103,31 +1216,53 @@
   function optimizeLeagueSquad(regionKey, eliteTier, candidateSpecs, opts) {
     const league = LEAGUES[regionKey];
     const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
+    const isNight = Boolean(opts && opts.night);
+    const simOpts = { autoSwitch: !(opts && opts.autoSwitch === false), night: isNight };
+    const finalRuns = Math.max(20, Number(opts?.runs) || 50);
     const isMegaId = (id) => !!settings.megaStats[id];
     const baseOf = (id) => {
       if (id >= 90000) return 25;
       if (isMegaId(id)) return Math.floor((id - 70000) / 10);
       return id > 1000 ? Math.floor(id / 100) : id;
     };
+    const conflictsApart = (team, id) => {
+      for (let i = 0; i < LEAGUE_TEAM_APART.length; i++) {
+        const [a, b] = LEAGUE_TEAM_APART[i];
+        if (id === a && team.some(x => x.id === b)) return true;
+        if (id === b && team.some(x => x.id === a)) return true;
+      }
+      return false;
+    };
     const oneSpecies = !(opts && opts.oneSpecies === false);
     const baseLegal = opts && typeof opts.isLegal === "function" ? opts.isLegal : () => true;
     const isLegal = (team, cand) =>
       (!isMegaId(cand.id) || !team.some(x => isMegaId(x.id))) &&
       (!oneSpecies || !team.some(x => baseOf(x.id) === baseOf(cand.id))) &&
+      !conflictsApart(team, cand.id) &&
       baseLegal(team, cand);
     const maxLeg = opts && opts.maxLeg !== undefined ? opts.maxLeg : (settings.ELITE?.LEGENDS ?? 1);
     if (!league || !candidateSpecs?.length) return { squad: [], sim: null };
 
-    // Build all enemy templates weighted by trainer.power^1.5
+    // Build all enemy templates with live HP & damage multipliers
+    const hpBoost = settings.combat?.HP_BOOST ?? 1.1;
     const enemyUnits = [];
+    let maxTrPower = 0;
     for (const tr of league.trainers) {
-      const w = Math.pow(tr.power || 1, 1.5) * (tr.champion ? 1.5 : 1);
-      const gymHpMult = (settings.combat?.HP_BOOST ?? 1.1) * 1.3 * (tr.power || 1) * Math.pow(Math.max(1, 6 / tr.team.length), 0.7);
-      for (const id of tr.team) {
+      if ((tr.power || 1) > maxTrPower) maxTrPower = tr.power || 1;
+    }
+    for (let ti = 0; ti < league.trainers.length; ti++) {
+      const tr = league.trainers[ti];
+      const teamIds = (isNight && tr.nightTeam) ? tr.nightTeam : tr.team;
+      const effPow = tr.power || 1;
+      const dmgScale = 1.3 * effPow;
+      const gymHpMult = hpBoost * 1.3 * effPow * Math.pow(Math.max(1, 6 / teamIds.length), 0.7);
+      const isHard = tr.champion || effPow >= maxTrPower * 0.85;
+      const w = Math.pow(effPow, 2) * (tr.champion ? 2.0 : (isHard ? 1.35 : 1));
+      for (const id of teamIds) {
         if (!TABLES.dex[id]) continue;
         enemyUnits.push({
-          w, champ: tr.champion,
-          u: { id, level: 100, types: TABLES.dex[id].t, st: computeStats({ id, level: 100, rank: tier, shiny: false, hpMult: gymHpMult }), pool: buildMovePool(id, 100, null, false), status: null }
+          w, champ: tr.champion, isHard, ti, dmgScale,
+          u: { id, level: 100, types: TABLES.dex[id].t, st: computeStats({ id, level: 100, rank: tier, shiny: false, hpMult: gymHpMult }), pool: buildMovePool(id, 100, null, isNight), status: null }
         });
       }
     }
@@ -1138,82 +1273,237 @@
       const lv = Math.min(100, Math.max(1, sp.level || 100));
       const a = {
         id: sp.id, level: lv, types: TABLES.dex[sp.id].t,
-        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, eliteCap: tier, shiny: Boolean(sp.shiny), shinyBonus: sp.shinyBonus, hpMult: settings.combat?.HP_BOOST ?? 1.1, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
-        pool: buildMovePool(sp.id, lv, null, false), status: null
+        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, eliteCap: tier, shiny: Boolean(sp.shiny), shinyBonus: sp.shinyBonus, hpMult: hpBoost, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
+        pool: buildMovePool(sp.id, lv, null, isNight), status: null
       };
-      let total = 0, champTotal = 0;
-      for (const eu of enemyUnits) {
-        const sc = matchupScore2v2(a, eu.u);
+      let total = 0, champTotal = 0, hardTotal = 0;
+      const vsEnemy = new Float64Array(enemyUnits.length);
+      for (let ei = 0; ei < enemyUnits.length; ei++) {
+        const eu = enemyUnits[ei];
+        const sc = leagueEvalScore(a, eu.u, eu.dmgScale);
+        vsEnemy[ei] = sc;
         total += sc * eu.w;
         if (eu.champ) champTotal += sc * eu.w;
+        if (eu.isHard) hardTotal += sc * eu.w;
       }
-      scored.push({ spec: sp, total, champTotal, isLeg: Boolean(TABLES.dex[sp.id]?.l) });
+      scored.push({
+        spec: sp,
+        total,
+        champTotal,
+        hardTotal,
+        vsEnemy,
+        types: a.types,
+        isLeg: Boolean(TABLES.dex[sp.id]?.l),
+        isMega: isMegaId(sp.id)
+      });
     }
     if (!scored.length) return { squad: [], sim: null };
 
-    const fillLegal = (ordered) => {
-      const chosen = [];
-      let legCnt = 0;
+    const canAdd = (chosen, legCnt, item) => {
+      if (item.isLeg && legCnt >= maxLeg) return false;
+      return isLegal(chosen.map(x => x.spec), item.spec);
+    };
+
+    const fillLegal = (ordered, initTeam) => {
+      const chosen = initTeam ? initTeam.slice() : [];
+      let legCnt = chosen.filter(x => x.isLeg).length;
       for (const item of ordered) {
         if (chosen.length >= 6) break;
-        if (item.isLeg && legCnt >= maxLeg) continue;
-        if (!isLegal(chosen.map(x => x.spec), item.spec)) continue;
+        if (chosen.includes(item)) continue;
+        if (!canAdd(chosen, legCnt, item)) continue;
         chosen.push(item);
         if (item.isLeg) legCnt++;
       }
       return chosen;
     };
 
-    const byTotal = scored.slice().sort((a, b) => b.total - a.total);
-    const byChamp = scored.slice().sort((a, b) => (b.total * 0.5 + b.champTotal * 1.5) - (a.total * 0.5 + a.champTotal * 1.5));
+    // Greedy submodular team-coverage builder: models autoSwitch picking best counter per enemy
+    const buildCoverageTeam = (pool, initTeam, hardOnly) => {
+      const chosen = initTeam ? initTeam.slice() : [];
+      let legCnt = chosen.filter(x => x.isLeg).length;
+      const curBest = new Float64Array(enemyUnits.length);
+      curBest.fill(-6);
+      for (const m of chosen) {
+        for (let ei = 0; ei < enemyUnits.length; ei++) {
+          if (m.vsEnemy[ei] > curBest[ei]) curBest[ei] = m.vsEnemy[ei];
+        }
+      }
+      while (chosen.length < 6) {
+        let bestItem = null;
+        let bestGain = -Infinity;
+        for (let i = 0; i < pool.length; i++) {
+          const item = pool[i];
+          if (chosen.includes(item)) continue;
+          if (!canAdd(chosen, legCnt, item)) continue;
+          let gain = 0;
+          for (let ei = 0; ei < enemyUnits.length; ei++) {
+            const eu = enemyUnits[ei];
+            const w = hardOnly ? (eu.isHard ? eu.w * 2 : eu.w * 0.2) : eu.w;
+            const v = item.vsEnemy[ei];
+            if (v > curBest[ei]) {
+              // Prioritize flipping losing/close matchups (< 1.5) over overkilling already-won matchups
+              const before = Math.min(2.2, curBest[ei]);
+              const after = Math.min(2.2, v);
+              gain += w * ((after - before) * 1.4 + (v - curBest[ei]) * 0.25);
+            } else {
+              // Small backup value so team isn't fragile to crits/misses
+              gain += w * Math.max(0, v + 0.5) * 0.04;
+            }
+          }
+          if (gain > bestGain) { bestGain = gain; bestItem = item; }
+        }
+        if (!bestItem) break;
+        chosen.push(bestItem);
+        if (bestItem.isLeg) legCnt++;
+        for (let ei = 0; ei < enemyUnits.length; ei++) {
+          if (bestItem.vsEnemy[ei] > curBest[ei]) curBest[ei] = bestItem.vsEnemy[ei];
+        }
+      }
+      return chosen;
+    };
 
-    const s1 = fillLegal(byTotal);
-    const s2 = fillLegal(byChamp);
-    let bestTeam = s1;
-    let bestSim = simulateLeagueSquad(regionKey, tier, s1.map(x => x.spec), 20);
-    if (s2.map(x => x.spec.id).sort().join(",") !== s1.map(x => x.spec.id).sort().join(",")) {
-      const sim2 = simulateLeagueSquad(regionKey, tier, s2.map(x => x.spec), 20);
-      if (sim2.winRate > bestSim.winRate || (sim2.winRate === bestSim.winRate && sim2.avgTurns < bestSim.avgTurns)) {
-        bestTeam = s2; bestSim = sim2;
+    const byTotal = scored.slice().sort((a, b) => b.total - a.total);
+    const byChamp = scored.slice().sort((a, b) => (b.total * 0.35 + b.hardTotal * 0.65 + b.champTotal * 1.5) - (a.total * 0.35 + a.hardTotal * 0.65 + a.champTotal * 1.5));
+    const noLegMegaPool = byChamp.filter(x => !(x.isMega && x.isLeg));
+    const nonLegMegas = byChamp.filter(x => x.isMega && !x.isLeg);
+    const nonMegaLegs = byChamp.filter(x => !x.isMega && x.isLeg);
+
+    // Smooth tie-breaking objective: full winRate > avgTrainersCleared > -avgFoeHpLeft > -avgKOsPerTrainer > -avgTurns
+    const leagueObj = (s) => {
+      if (!s) return -1e12;
+      return s.exactWinRate * 100000 + s.avgTrainersCleared * 1000 + (1 - s.avgFoeHpLeft) * 100 - s.avgKOsPerTrainer * 2 - s.avgTurns * 0.01;
+    };
+
+    const seedMap = new Map();
+    const addSeed = (team) => {
+      if (!team || !team.length) return;
+      const key = team.map(x => x.spec.id).slice().sort((a, b) => a - b).join(",");
+      if (!seedMap.has(key)) seedMap.set(key, team);
+    };
+
+    // 1) Unrestricted seeds (can include Primal/Leg-Mega if it truly wins)
+    addSeed(fillLegal(byTotal));
+    addSeed(fillLegal(byChamp));
+    addSeed(buildCoverageTeam(byChamp, null, true));
+
+    // 2) Explicit (non-legend Mega + non-Mega Legend) seeds to prevent Primal double-slot lock-in
+    addSeed(fillLegal(noLegMegaPool));
+    addSeed(buildCoverageTeam(noLegMegaPool, null, true));
+    if (maxLeg >= 1 && nonLegMegas.length && nonMegaLegs.length) {
+      const topM = nonLegMegas.slice(0, 3);
+      const topL = nonMegaLegs.slice(0, 3);
+      const pairCands = [];
+      for (const m of topM) {
+        for (const l of topL) {
+          if (!isLegal([m.spec], l.spec)) continue;
+          const team = buildCoverageTeam(noLegMegaPool, [m, l], true);
+          // Score team coverage quickly to pick top 3 distinct (non-leg Mega + non-Mega Leg) pairs
+          let cov = 0;
+          for (let ei = 0; ei < enemyUnits.length; ei++) {
+            let bestV = -6;
+            for (const x of team) if (x.vsEnemy[ei] > bestV) bestV = x.vsEnemy[ei];
+            cov += enemyUnits[ei].w * Math.min(2.5, bestV);
+          }
+          pairCands.push({ team, cov });
+        }
+      }
+      pairCands.sort((a, b) => b.cov - a.cov);
+      for (let i = 0; i < Math.min(3, pairCands.length); i++) addSeed(pairCands[i].team);
+    }
+
+    const seeds = Array.from(seedMap.values());
+    let bestTeam = seeds[0];
+    let bestSim = simulateLeagueSquad(regionKey, tier, bestTeam.map(x => x.spec), 20, simOpts);
+    let bestObj = leagueObj(bestSim);
+
+    for (let i = 1; i < seeds.length; i++) {
+      const sim = simulateLeagueSquad(regionKey, tier, seeds[i].map(x => x.spec), 20, simOpts);
+      const obj = leagueObj(sim);
+      if (obj > bestObj) {
+        bestTeam = seeds[i];
+        bestSim = sim;
+        bestObj = obj;
       }
     }
 
-    // 1 fast swap pass if not yet 100% win rate
-    if (bestTeam.length === 6 && scored.length > 6 && bestSim.winRate < 98) {
-      const inTeam = new Set(bestTeam.map(x => x.spec));
+    // Expanded diverse swap bench (~26-30 candidates: top overall, top champ, per-enemy counters, Megas, Legs, diverse types)
+    if (bestTeam.length === 6 && scored.length > 6 && (bestSim.winRate < 100 || bestSim.avgKOsPerTrainer > 1.2)) {
+      const benchSet = new Set();
       const bench = [];
-      for (const list of [byTotal, byChamp]) {
-        let added = 0;
-        for (const it of list) {
-          if (added >= 3) break;
-          if (!inTeam.has(it.spec) && !bench.includes(it)) { bench.push(it); added++; }
+      const pushBench = (item) => {
+        if (!item || benchSet.has(item.spec)) return;
+        benchSet.add(item.spec);
+        bench.push(item);
+      };
+
+      for (let i = 0; i < Math.min(8, byTotal.length); i++) pushBench(byTotal[i]);
+      for (let i = 0; i < Math.min(8, byChamp.length); i++) pushBench(byChamp[i]);
+      for (let i = 0; i < Math.min(4, nonLegMegas.length); i++) pushBench(nonLegMegas[i]);
+      for (let i = 0; i < Math.min(4, nonMegaLegs.length); i++) pushBench(nonMegaLegs[i]);
+
+      // Add top 2 direct counters for every enemy on Champion / hardest trainers
+      for (let ei = 0; ei < enemyUnits.length; ei++) {
+        if (!enemyUnits[ei].isHard) continue;
+        let b1 = null, b2 = null, s1 = -Infinity, s2 = -Infinity;
+        for (let ci = 0; ci < scored.length; ci++) {
+          const item = scored[ci];
+          if (item.isMega && item.isLeg) continue;
+          const v = item.vsEnemy[ei];
+          if (v > s1) { s2 = s1; b2 = b1; s1 = v; b1 = item; }
+          else if (v > s2) { s2 = v; b2 = item; }
+        }
+        pushBench(b1);
+        if (bench.length < 30) pushBench(b2);
+      }
+
+      // Fill diverse primary types up to 30 bench candidates
+      const typeSeen = new Set(bench.map(x => x.types[0]));
+      for (let i = 0; i < byChamp.length && bench.length < 30; i++) {
+        const it = byChamp[i];
+        if (!typeSeen.has(it.types[0])) {
+          typeSeen.add(it.types[0]);
+          pushBench(it);
         }
       }
-      for (let slot = 0; slot < 6; slot++) {
-        const cur = bestTeam[slot];
-        const others = bestTeam.filter((_, j) => j !== slot);
-        const otherLegs = others.filter(x => x.isLeg).length;
-        let swapItem = null;
-        for (const cand of bench) {
-          if (inTeam.has(cand.spec)) continue;
-          if (cand.isLeg && otherLegs >= maxLeg) continue;
-          if (!isLegal(others.map(x => x.spec), cand.spec)) continue;
-          const trial = others.concat([cand]);
-          const res = simulateLeagueSquad(regionKey, tier, trial.map(x => x.spec), 15);
-          if (res.winRate > bestSim.winRate + 5) {
-            const conf = simulateLeagueSquad(regionKey, tier, trial.map(x => x.spec), 30);
-            if (conf.winRate > bestSim.winRate + 3) { bestSim = conf; swapItem = cand; }
+
+      const inTeam = new Set(bestTeam.map(x => x.spec));
+      const maxPasses = bestSim.winRate < 98 ? 2 : 1;
+      for (let pass = 0; pass < maxPasses; pass++) {
+        let improved = false;
+        for (let slot = 0; slot < 6; slot++) {
+          const cur = bestTeam[slot];
+          const others = bestTeam.filter((_, j) => j !== slot);
+          const otherLegs = others.filter(x => x.isLeg).length;
+          let swapItem = null;
+          for (let bi = 0; bi < bench.length; bi++) {
+            const cand = bench[bi];
+            if (inTeam.has(cand.spec)) continue;
+            if (cand.isLeg && otherLegs >= maxLeg) continue;
+            if (!isLegal(others.map(x => x.spec), cand.spec)) continue;
+            const trial = others.concat([cand]);
+            const probe = simulateLeagueSquad(regionKey, tier, trial.map(x => x.spec), 15, simOpts);
+            if (leagueObj(probe) > bestObj + 0.5) {
+              const conf = simulateLeagueSquad(regionKey, tier, trial.map(x => x.spec), 40, simOpts);
+              const confObj = leagueObj(conf);
+              if (confObj > bestObj + 0.5) {
+                bestSim = conf;
+                bestObj = confObj;
+                swapItem = cand;
+              }
+            }
+          }
+          if (swapItem) {
+            inTeam.delete(cur.spec);
+            bestTeam[slot] = swapItem;
+            inTeam.add(swapItem.spec);
+            improved = true;
           }
         }
-        if (swapItem) {
-          inTeam.delete(cur.spec);
-          bestTeam[slot] = swapItem;
-          inTeam.add(swapItem.spec);
-        }
+        if (!improved || (bestSim.winRate >= 100 && bestSim.avgKOsPerTrainer <= 0.8)) break;
       }
     }
 
-    const finalSim = simulateLeagueSquad(regionKey, tier, bestTeam.map(x => x.spec), 50);
+    const finalSim = simulateLeagueSquad(regionKey, tier, bestTeam.map(x => x.spec), finalRuns, simOpts);
     return { squad: bestTeam.map(x => x.spec), sim: finalSim };
   }
 

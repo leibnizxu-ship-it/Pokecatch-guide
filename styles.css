@@ -1900,6 +1900,21 @@ details.collapsible[open] summary {
   color: var(--ink-soft);
 }
 
+.tier-step-meta.is-pass {
+  color: var(--teal);
+  font-weight: 700;
+}
+
+.tier-step-meta.is-mid {
+  color: var(--gold, #b45309);
+  font-weight: 700;
+}
+
+.tier-step-meta.is-low {
+  color: var(--red, #dc2626);
+  font-weight: 700;
+}
+
 .variant-compare-panel {
   background: var(--bg-subtle);
   border: 1px solid var(--border);
@@ -3166,6 +3181,19 @@ body.sidebar-collapsed .sidebar-nav .ws-tab:is(.is-active, [aria-selected="true"
   font-size: 0.7rem;
   opacity: 0.8;
   font-variant-numeric: tabular-nums;
+}
+
+.boss-pool-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.boss-region-tabs .boss-pool-pill.is-active {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
 }
 
 .boss-sprite-grid {
