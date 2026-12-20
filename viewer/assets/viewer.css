@@ -1532,12 +1532,6 @@ details.v-lookup .control {
   letter-spacing: -0.01em;
 }
 
-.slot-wallet-tag {
-  font-size: 0.82rem;
-  color: var(--v-muted);
-  font-weight: 600;
-}
-
 .slot-ctrl-rows {
   display: flex;
   flex-direction: column;
@@ -1781,6 +1775,7 @@ details.v-lookup .control {
 }
 
 .slot-kpi strong {
+  overflow-wrap: anywhere;
   font-size: 1rem !important;
   font-weight: 800 !important;
   color: var(--v-ink) !important;

@@ -255,9 +255,9 @@ function eggs(){
   });
   put('eggStoredNote','共 '+existing.length+' 枚已有蛋 · 预计闪光 '+shinyTotal+' 枚');
 }
-const slotState={mult:50,budget:'inf',spins:500,zoomFrom:1,zoomTo:500,trace:null,wired:false};
+const slotState={mult:50,budget:'wallet',spins:500,zoomFrom:1,zoomTo:500,trace:null,wired:false};
 function fmtWan(n){
-  if(!Number.isFinite(n)) return '无限';
+  if(!Number.isFinite(n)) return '—';
   const abs=Math.abs(n),sign=n<0?'-':'';
   if(abs>=1e8) return sign+(abs/1e8).toFixed(abs%1e8===0?0:2)+' 亿';
   if(abs>=1e4) return sign+(abs/1e4).toFixed(abs%1e4===0?0:1)+' 万';
@@ -290,14 +290,16 @@ function wireSlotControls(){
   };
   $('slotBudgetPills').onclick=e=>{
     const b=e.target.closest('[data-budget]');if(!b) return;
-    slotState.budget=b.dataset.budget==='inf'?'inf':Number(b.dataset.budget);
+    slotState.budget=b.dataset.budget==='wallet'?'wallet':Number(b.dataset.budget);
     $('slotCustomBudget').value='';
     slotState.zoomFrom=1;slotState.zoomTo=0;
     casino();
   };
   $('slotCustomBudget').oninput=()=>{
     const v=Number($('slotCustomBudget').value);
-    if(v>0){slotState.budget=Math.round(v*1e4);slotState.zoomFrom=1;slotState.zoomTo=0;casino()}
+    slotState.budget=v>0 && Number.isFinite(v*1e4) ? Math.round(v*1e4) : 'wallet';
+    slotState.zoomFrom=1;slotState.zoomTo=0;
+    casino();
   };
   $('slotSpinsPills').onclick=e=>{
     const b=e.target.closest('[data-spins]');if(!b) return;
@@ -340,7 +342,10 @@ function renderSlotChart(trace,fromSpin,toSpin){
   const W=960,H=320,padL=58,padR=24,padT=58,padB=44;
   const plotW=W-padL-padR,plotH=H-padT-padB;
   const pts=trace.points.slice(fromSpin-1,toSpin);
-  if(!pts.length){svg.innerHTML='<text x="480" y="160" text-anchor="middle" fill="#64748b" font-size="14">当前本金不足以进行该倍率的单局下注</text>';return}
+  tip.hidden=true;
+  if(!pts.length){
+    svg.onmousedown=svg.onmousemove=svg.onmouseup=svg.onmouseleave=null;
+    svg.innerHTML='<text x="480" y="160" text-anchor="middle" fill="#64748b" font-size="14">当前本金不足以进行该倍率的单局下注</text>';return}
   let minY=0,maxY=0;
   for(const p of pts){if(p.netCoins<minY)minY=p.netCoins;if(p.netCoins>maxY)maxY=p.netCoins}
   if(maxY-minY<10){maxY+=5;minY-=5}
@@ -472,11 +477,9 @@ function renderSlotView(){
   const segPika=segPts.filter(p=>p.tag==='pika').length;
   const segExpected=segSpins*trace.mult*SLOT_EV;
   const segRoi=segExpected>0?(segNet/segExpected)*100:0;
-  const isInf=slotState.budget==='inf';
-  put('kpiBudget',isInf?'无限':fmtWan(slotState.budget)+' 宝可梦币');
+  put('kpiBudget',trace.principal.toLocaleString('zh-CN')+' 宝可梦币');
   put('kpiBet',trace.betPerSpin.toLocaleString()+' 宝可梦币');
-  const aff=isInf?Infinity:Math.floor(slotState.budget/trace.betPerSpin);
-  put('kpiAffordable',isInf?'不限':aff.toLocaleString()+' 局');
+  put('kpiAffordable',trace.affordable.toLocaleString()+' 局');
   put('kpiPlayed',segSpins+' 局');
   put('kpiMode',slotState.spins==='max'?'满局':'固定');
   put('kpiSpent',fmtWan(segSpent)+' 宝可梦币');
@@ -500,28 +503,20 @@ function casino(){
   if(!$('slotDash')) return;
   wireSlotControls();
   const sq=save.casino?.n?.sq;
-  const wallet=save.money??0;
-  put('slotWallet',save.money!=null?'存档金钱 '+fmtWan(wallet)+' 宝可梦币':'');
+  const {wallet,principal,bet,affordable,actualSpins}=slotPlan(save.money,slotState);
+  const usingWallet=slotState.budget==='wallet';
+  const amount=principal.toLocaleString('zh-CN');
+  put('slotWallet',wallet===null?'未读取到余额':'存档余额 '+wallet.toLocaleString('zh-CN'));
   for(const b of $('slotMultPills').querySelectorAll('[data-mult]')) b.classList.toggle('is-active',Number(b.dataset.mult)===slotState.mult);
   for(const b of $('slotBudgetPills').querySelectorAll('[data-budget]')){
-    const match=b.dataset.budget==='inf'?slotState.budget==='inf':Number(b.dataset.budget)===slotState.budget&&!$('slotCustomBudget').value;
+    const match=b.dataset.budget===String(slotState.budget) && (usingWallet || !$('slotCustomBudget').value);
     b.classList.toggle('is-active',match);
   }
   for(const b of $('slotSpinsPills').querySelectorAll('[data-spins]')){
     const match=b.dataset.spins==='max'?slotState.spins==='max':Number(b.dataset.spins)===slotState.spins&&!$('slotCustomSpins').value;
     b.classList.toggle('is-active',match);
   }
-  const isInf=slotState.budget==='inf';
-  const bet=2500*slotState.mult;
-  const affordable=isInf?2000:Math.floor(slotState.budget/bet);
-  let actualSpins;
-  if(slotState.spins==='max'){
-    actualSpins=Math.min(2000,isInf?500:affordable);
-  }else{
-    actualSpins=Math.min(2000,isInf?slotState.spins:Math.min(slotState.spins,affordable));
-  }
-  const evalBudget=isInf?(wallet>=2500?wallet:50000000):slotState.budget;
-  const bestRes=slotBestByBudget(roll,sq,evalBudget,50000);
+  const bestRes=slotBestByBudget(roll,sq,principal,50000);
   const grid=$('slotBestGrid');
   grid.replaceChildren();
   const maxCoins=Math.max(1,...bestRes.rows.filter(r=>r.spins>0).map(r=>r.coins));
@@ -539,7 +534,7 @@ function casino(){
   }
   if(bestPick){
     const bn=bestPick;
-    const budgetTag=isInf?(wallet>=2500?`按存档金钱 ${fmtWan(evalBudget)}`:`按参考本金 5000 万`):`按投入 ${fmtWan(evalBudget)}`;
+    const budgetTag=usingWallet?`按存档余额 ${amount}`:`按投入 ${amount}`;
     put('slotBest',`${budgetTag}：推荐 ×${bn.mult}（${bn.spins.toLocaleString()} 局，共获得 ${bn.coins.toLocaleString()} 代币，净收益 ${fmtSignedCoins(bn.netCoins)} / ${fmtSignedMoney(bn.netMoney)}，777 ×${bn.seven}）`);
     $('slotApplyBest').dataset.mult=String(bn.mult);
     $('slotApplyBest').hidden=bn.mult===slotState.mult;
@@ -547,14 +542,14 @@ function casino(){
     put('slotBest','当前投入金额不足单局最低下注（2,500 宝可梦币）');
     $('slotApplyBest').hidden=true;
   }
-  if(isInf){
-    put('slotBanner',`已选择无限本金：本次按 ${actualSpins} 局绘制（单次最多 2000 局）。`);
+  if(usingWallet && wallet===null){
+    put('slotBanner','未读取到存档余额，请重新导入存档或选择其他本金。');
   }else if(affordable<=0){
-    put('slotBanner',`当前本金 ${fmtWan(slotState.budget)} 宝可梦币不足 ×${slotState.mult} 单局下注（${bet.toLocaleString()} 宝可梦币），请降低倍率或提高本金。`);
+    put('slotBanner',`当前本金 ${amount} 宝可梦币不足 ×${slotState.mult} 单局下注（${bet.toLocaleString()} 宝可梦币），请降低倍率或提高本金。`);
   }else{
-    put('slotBanner',`投入 ${fmtWan(slotState.budget)} 宝可梦币：×${slotState.mult} 可玩 ${affordable.toLocaleString()} 局，本次绘制前 ${actualSpins} 局（单次最多 2000 局）。`);
+    put('slotBanner',`投入 ${amount} 宝可梦币：×${slotState.mult} 可玩 ${affordable.toLocaleString()} 局，本次绘制前 ${actualSpins} 局（单次最多 2000 局）。`);
   }
-  slotState.trace=slotTrace(roll,sq,slotState.mult,actualSpins);
+  slotState.trace={...slotTrace(roll,sq,slotState.mult,actualSpins),principal,affordable};
   if(!slotState.zoomTo||slotState.zoomTo>actualSpins) slotState.zoomTo=Math.max(1,actualSpins);
   if(slotState.zoomFrom>slotState.zoomTo) slotState.zoomFrom=1;
   renderSlotView();
@@ -701,6 +696,10 @@ function load(text,label){
   if(raw.fmt===2&&raw.mz?.m) raw.mons=raw.mz.m.map(row=>Array.isArray(row)?{uid:row[0],id:row[1],level:row[2],...row[7]}:row);
   if(!raw.trainer||!Array.isArray(raw.mons)) throw Error('请导入完整游戏存档');
   if(!['home','trades'].includes(page)&&raw.trainer.id==null&&raw.trainer.since==null) throw Error('缺少训练家标识，无法计算固定序列');
+  if(page==='slots'){
+    slotState.zoomFrom=1;
+    slotState.zoomTo=0;
+  }
   save=raw;
   roll=rolls(raw.trainer);
   clearInterval(timer);

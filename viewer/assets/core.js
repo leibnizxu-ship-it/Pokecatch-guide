@@ -60,6 +60,16 @@ function slots(roll,sq,budget,mult){
   }
   return [mult,spins,spins*2500*mult,pay*mult];
 }
+// A saved balance of zero is a real limit. Manual budgets are independent scenarios.
+function slotPlan(money,{budget,mult,spins}){
+  const amount=typeof money==='string' && money.trim()!=='' ? Number(money) : money;
+  const wallet=Number.isFinite(amount) && amount>=0 ? Math.floor(amount) : null;
+  const principal=budget==='wallet' ? (wallet??0) : budget;
+  const bet=2500*mult;
+  const affordable=Math.floor(principal/bet);
+  const actualSpins=Math.min(2000,affordable,spins==='max'?affordable:spins);
+  return {wallet,principal,bet,affordable,actualSpins};
+}
 function slotTrace(roll,sq,mult,spins){
   const key=mult+'x3',start=Math.max(0,Math.floor(+sq?.[key]||0));
   const count=Math.max(0,Math.min(50000,Math.floor(spins||0)));
@@ -121,4 +131,4 @@ function slotBestByBudget(roll,sq,budget,maxSpins=50000){
   const bestCoins=playable.length?playable.reduce((a,b)=>b.coins>a.coins?b:a):null;
   return {budget,rows,bestNet,bestCoins};
 }
-if(typeof module!=='undefined') module.exports={rolls,candy,threshold,slots,upcoming,slotTrace,slotBestByBudget,SLOT_MULTS,SLOT_EV,SLOT_COIN_VAL};
+if(typeof module!=='undefined') module.exports={rolls,candy,threshold,slots,upcoming,slotPlan,slotTrace,slotBestByBudget,SLOT_MULTS,SLOT_EV,SLOT_COIN_VAL};

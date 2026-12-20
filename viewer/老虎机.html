@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>游戏城老虎机 · Pokecatch 查看器</title>
-  <link rel="stylesheet" href="assets/viewer.css">
+  <link rel="stylesheet" href="assets/viewer.css?v=wallet1">
 </head>
 <body data-page="slots">
   <main>
@@ -30,7 +30,6 @@
       <section class="slot-dash" id="slotDash">
         <div class="slot-dash-head">
           <h2>游戏城老虎机</h2>
-          <span class="slot-wallet-tag" id="slotWallet"></span>
         </div>
 
         <div class="slot-ctrl-rows">
@@ -49,7 +48,7 @@
           <div class="slot-ctrl-row">
             <span class="slot-ctrl-label">本金</span>
             <div class="slot-pills" id="slotBudgetPills">
-              <button type="button" class="slot-pill is-active" data-budget="inf">无限</button>
+              <button type="button" class="slot-pill is-active" data-budget="wallet" id="slotWallet">存档余额</button>
               <button type="button" class="slot-pill" data-budget="10000000">1000 万</button>
               <button type="button" class="slot-pill" data-budget="20000000">2000 万</button>
               <button type="button" class="slot-pill" data-budget="50000000">5000 万</button>
@@ -87,9 +86,9 @@
         </div>
 
         <div class="slot-kpis" id="slotKpis">
-          <div class="slot-kpi"><span>投入本金</span><strong id="kpiBudget">无限</strong></div>
+          <div class="slot-kpi"><span>投入本金</span><strong id="kpiBudget">-</strong></div>
           <div class="slot-kpi"><span>每局下注</span><strong id="kpiBet">-</strong></div>
-          <div class="slot-kpi"><span>本金可玩</span><strong id="kpiAffordable">不限</strong></div>
+          <div class="slot-kpi"><span>本金可玩</span><strong id="kpiAffordable">-</strong></div>
           <div class="slot-kpi"><span>本次游玩</span><strong id="kpiPlayed">-</strong></div>
           <div class="slot-kpi"><span>局数模式</span><strong id="kpiMode">固定</strong></div>
           <div class="slot-kpi"><span>本次总投入</span><strong id="kpiSpent">-</strong></div>
@@ -126,7 +125,7 @@
   </main>
   <script src="../model-data.js"></script>
   <script src="assets/pokemon.js"></script>
-  <script src="assets/core.js"></script>
-  <script src="assets/common.js"></script>
+  <script src="assets/core.js?v=wallet1"></script>
+  <script src="assets/common.js?v=wallet1"></script>
 </body>
 </html>
