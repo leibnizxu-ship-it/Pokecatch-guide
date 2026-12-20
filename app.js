@@ -828,11 +828,25 @@
 
   let lastAppliedSig = "";
 
-  function applySaveText(text, meta, rerenderLists, notifyUser) {
+  let userscriptReady = false;
+  let savedFileHandle = null;
+  let refreshInFlight = false;
+  const headerRefreshBtnEl = document.getElementById("header-refresh-save-btn");
+  const pasteBtnEl = document.getElementById("save-paste-btn");
+
+  function setRefreshBtnLoading(loading) {
+    refreshInFlight = loading;
+    if (!headerRefreshBtnEl) return;
+    headerRefreshBtnEl.classList.toggle("is-loading", loading);
+    headerRefreshBtnEl.textContent = loading ? "⏳ 读取中…" : (importedSave ? "🔄 刷新存档" : "🔄 读取存档");
+  }
+
+  function applySaveText(text, meta, rerenderLists, notifyUser, force) {
     const raw = JSON.parse(text);
     const saveObj = extractGameSave(raw);
     const sanitizedJson = raw?.localStorage?.["gachamon-save-v1"] ?? text;
-    if (sanitizedJson === lastAppliedSig && importedSave) return;
+    const unchanged = sanitizedJson === lastAppliedSig && Boolean(importedSave);
+    if (unchanged && !force) return;
 
     const finalMeta = { source: meta?.source || "file", at: meta?.at || new Date().toISOString() };
     importedSave = buildSaveState(saveObj, finalMeta);
@@ -857,6 +871,7 @@
 
     renderSaveSummary();
     syncAllViewerFrames();
+    setRefreshBtnLoading(false);
     if (rerenderLists) {
       renderStatsTable();
       renderOptimizer();
@@ -865,32 +880,121 @@
       renderDexPlanner();
       renderSecrets();
     }
-    if (notifyUser) showToast(`已同步 ${importedSave.trainerName} 的最新存档`);
+    if (notifyUser) {
+      const tag = meta?.live ? "实时拉取" : (meta?.source === "userscript" ? "油猴同步" : "读取成功");
+      showToast(unchanged ? `存档已是最新，已刷新全站数据（${importedSave.trainerName}）` : `${tag}：${importedSave.trainerName} 的最新存档`);
+    }
   }
 
-  function handleSaveFile(file) {
+  function handleSaveFile(file, force) {
     if (!file) return;
     errorEl.hidden = true;
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        applySaveText(String(reader.result), { source: "file" }, true, true);
+        applySaveText(String(reader.result), { source: "file" }, true, true, Boolean(force));
       } catch (err) {
         errorEl.hidden = false;
         errorEl.textContent = `导入失败：${err.message || "JSON 格式无效"}`;
+        showToast(`读取失败：${err.message || "JSON 格式无效"}`);
       }
     };
     reader.readAsText(file, "utf-8");
   }
 
-  pickBtnEl.addEventListener("click", () => fileInputEl.click());
+  async function pickSaveFileWithHandle() {
+    if (typeof window.showOpenFilePicker === "function") {
+      try {
+        const [handle] = await window.showOpenFilePicker({
+          types: [{ description: "Poke'Catch 存档 JSON", accept: { "application/json": [".json"] } }],
+          multiple: false
+        });
+        if (!handle) return;
+        savedFileHandle = handle;
+        const file = await handle.getFile();
+        handleSaveFile(file, true);
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+    fileInputEl.click();
+  }
+
+  async function triggerOneClickSaveRefresh() {
+    if (refreshInFlight) return;
+    // 1) If Tampermonkey v1.1+ userscript is active, pull live from open game tab immediately!
+    if (userscriptReady) {
+      setRefreshBtnLoading(true);
+      const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      window.postMessage({ type: "pokecatch-request-sync", reqId }, "*");
+      setTimeout(() => {
+        if (refreshInFlight) {
+          setRefreshBtnLoading(false);
+          showToast("拉取超时：请确认油猴脚本已更新至 v1.1 且游戏页曾打开过");
+        }
+      }, 1800);
+      return;
+    }
+    // 2) If user previously picked a local JSON file via File System Access API, re-read it in 1 click!
+    if (savedFileHandle) {
+      try {
+        setRefreshBtnLoading(true);
+        const file = await savedFileHandle.getFile();
+        handleSaveFile(file, true);
+        setRefreshBtnLoading(false);
+        return;
+      } catch (_) {
+        savedFileHandle = null;
+        setRefreshBtnLoading(false);
+      }
+    }
+    // 3) Fallback without userscript: open file picker directly without leaving current view!
+    await pickSaveFileWithHandle();
+  }
+
+  if (headerRefreshBtnEl) {
+    headerRefreshBtnEl.addEventListener("click", triggerOneClickSaveRefresh);
+  }
+  pickBtnEl.addEventListener("click", pickSaveFileWithHandle);
   fileInputEl.addEventListener("change", (e) => {
-    handleSaveFile(e.target.files?.[0]);
+    handleSaveFile(e.target.files?.[0], true);
     e.target.value = "";
   });
+
+  if (pasteBtnEl) {
+    pasteBtnEl.addEventListener("click", async () => {
+      try {
+        if (!navigator.clipboard?.readText) {
+          showToast("当前浏览器不支持直接读剪贴板，请直接按 Ctrl+V 粘贴");
+          return;
+        }
+        const txt = await navigator.clipboard.readText();
+        if (!txt || !txt.trim()) {
+          showToast("剪贴板为空，请先复制存档 JSON");
+          return;
+        }
+        applySaveText(txt, { source: "clipboard" }, true, true, true);
+      } catch (err) {
+        showToast(`剪贴板读取失败：${err.message || "请检查剪贴板权限或直接按 Ctrl+V"}`);
+      }
+    });
+  }
+
+  document.addEventListener("paste", (e) => {
+    const tag = (document.activeElement?.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea") return;
+    const txt = e.clipboardData?.getData("text");
+    if (!txt || txt.length < 40 || (!txt.includes("gachamon-save-v1") && !txt.includes('"mons"'))) return;
+    try {
+      applySaveText(txt, { source: "clipboard" }, true, true, true);
+    } catch (_) {}
+  });
+
   clearBtnEl.addEventListener("click", () => {
     importedSave = null;
     lastAppliedSig = "";
+    savedFileHandle = null;
     window._bossOptCache?.clear();
     window._bossSaveTierCache?.clear();
     window._leagueOptCache?.clear();
@@ -905,6 +1009,7 @@
     } catch (_) {}
     renderSaveSummary();
     syncAllViewerFrames();
+    setRefreshBtnLoading(false);
     renderStatsTable();
     renderOptimizer();
     renderGemRankUp();
@@ -921,11 +1026,12 @@
   dropzoneEl.addEventListener("drop", (e) => {
     e.preventDefault();
     dropzoneEl.classList.remove("is-dragover");
-    handleSaveFile(e.dataTransfer?.files?.[0]);
+    handleSaveFile(e.dataTransfer?.files?.[0], true);
   });
 
   window.addEventListener("message", (e) => {
-    if (e.data && e.data.type === "pokecatch-viewer-ready") {
+    if (!e.data || typeof e.data !== "object") return;
+    if (e.data.type === "pokecatch-viewer-ready") {
       const sameOriginOk = window.location.origin === "null" || e.origin === window.location.origin;
       if (!sameOriginOk) return;
       if (shinyFrameEl && e.source === shinyFrameEl.contentWindow) {
@@ -938,18 +1044,40 @@
       return;
     }
     if (e.origin !== "https://pokecatch-online.app" && e.origin !== location.origin) return;
-    if (!e.data || e.data.type !== "pokecatch-save-sync" || typeof e.data.saveJson !== "string") return;
+    if (e.data.type === "pokecatch-userscript-ready") {
+      userscriptReady = true;
+      if (headerRefreshBtnEl) {
+        headerRefreshBtnEl.title = `已连接油猴脚本 v${e.data.version || "1.1"}：点击立即实时拉取游戏最新存档`;
+      }
+      return;
+    }
+    if (e.data.type === "pokecatch-sync-empty") {
+      setRefreshBtnLoading(false);
+      showToast("未检测到游戏存档：请先打开一次 pokecatch-online.app 游戏页");
+      return;
+    }
+    if (e.data.type !== "pokecatch-save-sync" || typeof e.data.saveJson !== "string") return;
     try {
       errorEl.hidden = true;
-      applySaveText(e.data.saveJson, { source: e.data.source || "bookmarklet", at: e.data.syncedAt }, true, true);
-      if (e.source && typeof e.source.postMessage === "function") {
+      setRefreshBtnLoading(false);
+      applySaveText(
+        e.data.saveJson,
+        { source: e.data.source || "bookmarklet", at: e.data.syncedAt, live: Boolean(e.data.live) },
+        true,
+        true,
+        Boolean(e.data.force)
+      );
+      if (e.source && e.source !== window && typeof e.source.postMessage === "function") {
         e.source.postMessage({ type: "pokecatch-guide-ack" }, "*");
       }
     } catch (err) {
+      setRefreshBtnLoading(false);
       errorEl.hidden = false;
       errorEl.textContent = `同步失败：${err.message || "数据格式无效"}`;
     }
   });
+  // Probe if userscript already loaded before app.js
+  window.postMessage({ type: "pokecatch-userscript-ping" }, "*");
 
   // =========================================================
   // 3. Type Chart & Dual-Type Effectiveness Calculator

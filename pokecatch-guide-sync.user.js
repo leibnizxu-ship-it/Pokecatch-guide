@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         Poke'Catch 攻略百科自动同步存档
 // @namespace    https://github.com/leibnizxu-ship-it/Pokecatch-guide
-// @version      1.0.0
-// @description  自动将 pokecatch-online.app 的最新游戏存档（仅 gachamon-save-v1，不含登录凭证）同步到 Pokecatch-guide 网页攻略
+// @version      1.1.0
+// @description  支持在攻略站顶栏一键点击「读取存档」实时拉取 pokecatch-online.app 最新存档（仅 gachamon-save-v1，不含登录凭证），并每 5 秒后台自动同步
 // @match        https://pokecatch-online.app/*
 // @match        https://leibnizxu-ship-it.github.io/Pokecatch-guide/*
 // @match        http://localhost:8090/*
+// @match        http://127.0.0.1:8090/*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_addValueChangeListener
@@ -17,29 +18,43 @@
 
   const STORAGE_KEY = "pokecatch_guide_synced_save_v1";
   const TIME_KEY = "pokecatch_guide_synced_at_v1";
+  const PULL_REQ_KEY = "pokecatch_guide_pull_req_v1";
+  const PULL_ACK_KEY = "pokecatch_guide_pull_ack_v1";
   const DEFAULT_GUIDE_URL = "https://leibnizxu-ship-it.github.io/Pokecatch-guide/";
   const host = location.hostname;
 
   if (host === "pokecatch-online.app") {
     let lastHash = "";
 
-    function syncFromGame() {
+    function syncFromGame(force, reqId) {
       try {
         const raw = localStorage.getItem("gachamon-save-v1");
-        if (!raw) return;
+        if (!raw) {
+          if (reqId) GM_setValue(PULL_ACK_KEY, `${reqId}:empty`);
+          return;
+        }
         const quickSig = `${raw.length}:${raw.slice(0, 80)}:${raw.slice(-80)}`;
-        if (quickSig === lastHash) return;
-        lastHash = quickSig;
-        GM_setValue(STORAGE_KEY, raw);
-        GM_setValue(TIME_KEY, new Date().toISOString());
+        if (force || quickSig !== lastHash) {
+          lastHash = quickSig;
+          GM_setValue(STORAGE_KEY, raw);
+          GM_setValue(TIME_KEY, new Date().toISOString());
+        }
+        if (reqId) GM_setValue(PULL_ACK_KEY, `${reqId}:ok`);
       } catch (_) {}
     }
 
-    syncFromGame();
-    setInterval(syncFromGame, 5000);
+    syncFromGame(false);
+    setInterval(() => syncFromGame(false), 5000);
     window.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden") syncFromGame();
+      if (document.visibilityState === "hidden") syncFromGame(false);
     });
+
+    // Listen for instant on-demand pull requests triggered from the guide page!
+    if (typeof GM_addValueChangeListener === "function") {
+      GM_addValueChangeListener(PULL_REQ_KEY, (_name, _oldVal, newVal) => {
+        if (newVal) syncFromGame(true, String(newVal));
+      });
+    }
 
     // Add a discreet floating button to jump to the guide
     const btn = document.createElement("button");
@@ -64,34 +79,90 @@
     btn.addEventListener("mouseenter", () => (btn.style.opacity = "1"));
     btn.addEventListener("mouseleave", () => (btn.style.opacity = "0.86"));
     btn.addEventListener("click", () => {
-      syncFromGame();
+      syncFromGame(true);
       window.open(DEFAULT_GUIDE_URL, "pokecatch_guide");
     });
     document.body.appendChild(btn);
   } else {
-    // Guide page side: inject latest save whenever loaded, focused, or updated
-    function pushToGuide() {
+    // Guide page side: announce userscript availability & support instant 1-click pull
+    let pendingReqId = "";
+    let pendingTimer = null;
+
+    function announceReady() {
+      window.postMessage({ type: "pokecatch-userscript-ready", version: "1.1.0" }, "*");
+    }
+
+    function pushToGuide(opts) {
       const saveJson = GM_getValue(STORAGE_KEY, "");
-      if (!saveJson) return;
+      if (!saveJson) {
+        if (opts?.reqId) {
+          window.postMessage({ type: "pokecatch-sync-empty", reqId: opts.reqId }, "*");
+        }
+        return;
+      }
       const syncedAt = GM_getValue(TIME_KEY, "");
       window.postMessage(
         {
           type: "pokecatch-save-sync",
           saveJson,
           syncedAt,
-          source: "userscript"
+          source: "userscript",
+          force: Boolean(opts?.force),
+          live: Boolean(opts?.live),
+          reqId: opts?.reqId || ""
         },
         "*"
       );
     }
 
-    setTimeout(pushToGuide, 250);
-    window.addEventListener("focus", pushToGuide);
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") pushToGuide();
-    });
-    if (typeof GM_addValueChangeListener === "function") {
-      GM_addValueChangeListener(STORAGE_KEY, () => pushToGuide());
+    function finishPending(live) {
+      if (!pendingReqId) return;
+      const reqId = pendingReqId;
+      pendingReqId = "";
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        pendingTimer = null;
+      }
+      pushToGuide({ force: true, live, reqId });
     }
+
+    window.addEventListener("message", (e) => {
+      if (e.source !== window || !e.data) return;
+      if (e.data.type === "pokecatch-userscript-ping") {
+        announceReady();
+        return;
+      }
+      if (e.data.type === "pokecatch-request-sync") {
+        const reqId = String(e.data.reqId || Date.now());
+        pendingReqId = reqId;
+        if (pendingTimer) clearTimeout(pendingTimer);
+        // Broadcast pull request to any open pokecatch-online.app tab
+        GM_setValue(PULL_REQ_KEY, reqId);
+        // If game tab is closed or slow, fall back to latest cached GM save after 650ms
+        pendingTimer = setTimeout(() => finishPending(false), 650);
+      }
+    });
+
+    if (typeof GM_addValueChangeListener === "function") {
+      GM_addValueChangeListener(PULL_ACK_KEY, (_name, _oldVal, newVal) => {
+        if (pendingReqId && typeof newVal === "string" && newVal.startsWith(pendingReqId + ":")) {
+          finishPending(true);
+        }
+      });
+      GM_addValueChangeListener(STORAGE_KEY, () => {
+        if (pendingReqId) finishPending(true);
+        else pushToGuide({ force: false, live: true });
+      });
+    }
+
+    announceReady();
+    setTimeout(() => {
+      announceReady();
+      pushToGuide({ force: false, live: false });
+    }, 250);
+    window.addEventListener("focus", () => pushToGuide({ force: false, live: false }));
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") pushToGuide({ force: false, live: false });
+    });
   }
 })();

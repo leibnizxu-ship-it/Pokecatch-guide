@@ -201,6 +201,39 @@ select {
 }
 
 /* Header Save Pill */
+.header-save-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.header-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--cobalt);
+  background: var(--cobalt);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.header-refresh-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.header-refresh-btn.is-loading {
+  opacity: 0.72;
+  cursor: wait;
+}
+
 .header-save-pill {
   display: inline-flex;
   align-items: center;
