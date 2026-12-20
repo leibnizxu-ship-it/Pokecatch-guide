@@ -2135,7 +2135,7 @@
     const saveFallback = rawPoolMode === "save" && !importedSave;
     const poolMode = saveFallback ? "live" : rawPoolMode;
     const live = poolMode === "live";
-    optTasteEl.disabled = shield || (poolMode === "save" && ["candy","world","bloc","league","cave"].includes(activeOptMode));
+    if (optTasteEl) optTasteEl.disabled = shield || (poolMode === "save" && ["candy","world","bloc","league","cave"].includes(activeOptMode));
     if (document.getElementById("mode-note")) window.GuideModels.modeNote(activeOptMode, importedSave);
     setOptBottomNotes("");
     if (optFilterStripEl) optFilterStripEl.hidden = activeOptMode === "boss";
@@ -2149,7 +2149,7 @@
     }
     const poolLabel = poolMode === "save" ? "我的存档最优解" : "全图鉴最优解（含 Mega）";
     const night = optNightEl.checked;
-    const tasteMult = optTasteEl.disabled ? 1 : Number(optTasteEl?.value || 1);
+    const tasteMult = !optTasteEl || optTasteEl.disabled ? 1 : Number(optTasteEl.value || 1);
     const tasteTagLabel = tasteMult > 1 ? ` · 口味 ×${tasteMult.toFixed(1)}` : "";
     if (optDetailsDrawerEl) optDetailsDrawerEl.open = poolMode === "save";
     if (optTestedTiersEl) optTestedTiersEl.innerHTML = "";
