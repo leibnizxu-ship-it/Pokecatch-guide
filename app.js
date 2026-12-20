@@ -1046,9 +1046,11 @@
     if (e.origin !== "https://pokecatch-online.app" && e.origin !== location.origin) return;
     if (e.data.type === "pokecatch-userscript-ready") {
       userscriptReady = true;
+      userscriptVersion = String(e.data.version || "1.1");
       if (headerRefreshBtnEl) {
-        headerRefreshBtnEl.title = `已连接油猴脚本 v${e.data.version || "1.1"}：点击立即实时拉取游戏最新存档`;
+        headerRefreshBtnEl.title = `已连接油猴脚本 v${userscriptVersion}：点击立即实时拉取游戏最新存档`;
       }
+      syncUserscriptGuideStatus();
       return;
     }
     if (e.data.type === "pokecatch-sync-empty") {
@@ -1076,6 +1078,66 @@
       errorEl.textContent = `同步失败：${err.message || "数据格式无效"}`;
     }
   });
+
+  // Tampermonkey Installation Guide Modal
+  let userscriptVersion = "";
+  const usGuideModalEl = document.getElementById("userscript-guide-modal");
+  const usGuideCloseBtnEl = document.getElementById("us-guide-close-btn");
+  const usGuideStatusEl = document.getElementById("us-guide-status");
+  const usGuideStatusTextEl = document.getElementById("us-guide-status-text");
+  const usCopyUrlBtnEl = document.getElementById("us-copy-url-btn");
+
+  function syncUserscriptGuideStatus() {
+    if (!usGuideStatusEl || !usGuideStatusTextEl) return;
+    if (userscriptReady) {
+      usGuideStatusEl.classList.add("is-ready");
+      usGuideStatusTextEl.textContent = `已检测到油猴脚本 v${userscriptVersion || "1.1"} · 现在可直接点顶栏「🔄 读取/刷新存档」零跳转拉取`;
+    } else {
+      usGuideStatusEl.classList.remove("is-ready");
+      usGuideStatusTextEl.textContent = "尚未检测到油猴脚本 · 请按下方 3 步完成安装（装好后刷新本页即可生效）";
+    }
+  }
+
+  function openUserscriptGuideModal() {
+    if (!usGuideModalEl) return;
+    syncUserscriptGuideStatus();
+    window.postMessage({ type: "pokecatch-userscript-ping" }, "*");
+    usGuideModalEl.hidden = false;
+  }
+
+  function closeUserscriptGuideModal() {
+    if (usGuideModalEl) usGuideModalEl.hidden = true;
+  }
+
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-open-us-guide]")) {
+      openUserscriptGuideModal();
+      return;
+    }
+    if (usGuideModalEl && !usGuideModalEl.hidden && e.target === usGuideModalEl) {
+      closeUserscriptGuideModal();
+    }
+  });
+  if (usGuideCloseBtnEl) {
+    usGuideCloseBtnEl.addEventListener("click", closeUserscriptGuideModal);
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && usGuideModalEl && !usGuideModalEl.hidden) {
+      closeUserscriptGuideModal();
+    }
+  });
+  if (usCopyUrlBtnEl) {
+    usCopyUrlBtnEl.addEventListener("click", async () => {
+      const scriptUrl = new URL("pokecatch-guide-sync.user.js", window.location.href).href;
+      try {
+        await navigator.clipboard.writeText(scriptUrl);
+        showToast("已复制油猴脚本安装链接，粘贴到新标签页即可触发安装");
+      } catch (_) {
+        showToast(`脚本链接：${scriptUrl}`);
+      }
+    });
+  }
+
   // Probe if userscript already loaded before app.js
   window.postMessage({ type: "pokecatch-userscript-ping" }, "*");
 
