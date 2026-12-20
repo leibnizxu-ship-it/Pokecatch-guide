@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poke'Catch 攻略百科自动同步存档
 // @namespace    https://github.com/leibnizxu-ship-it/Pokecatch-guide
-// @version      1.1.1
+// @version      1.1.2
 // @description  支持在攻略站顶栏一键点击「读取存档」实时拉取 pokecatch-online.app 最新存档（仅 gachamon-save-v1，不含登录凭证），并每 5 秒后台自动同步
 // @match        https://pokecatch-online.app/*
 // @match        https://leibnizxu-ship-it.github.io/Pokecatch-guide/*
@@ -89,7 +89,7 @@
     let pendingTimer = null;
 
     function announceReady() {
-      window.postMessage({ type: "pokecatch-userscript-ready", version: "1.1.1" }, "*");
+      window.postMessage({ type: "pokecatch-userscript-ready", version: "1.1.2" }, "*");
     }
 
     function pushToGuide(opts) {
@@ -115,13 +115,17 @@
       );
     }
 
-    function finishPending(live) {
+    function finishPending(live, isEmpty) {
       if (!pendingReqId) return;
       const reqId = pendingReqId;
       pendingReqId = "";
       if (pendingTimer) {
         clearTimeout(pendingTimer);
         pendingTimer = null;
+      }
+      if (isEmpty) {
+        window.postMessage({ type: "pokecatch-sync-empty", reqId }, "*");
+        return;
       }
       pushToGuide({ force: true, live, reqId });
     }
@@ -141,14 +145,15 @@
         // Broadcast pull request to any open pokecatch-online.app tab
         GM_setValue(PULL_REQ_KEY, reqId);
         // If game tab is closed or slow, fall back to latest cached GM save after 650ms
-        pendingTimer = setTimeout(() => finishPending(false), 650);
+        pendingTimer = setTimeout(() => finishPending(false, false), 650);
       }
     });
 
     if (typeof GM_addValueChangeListener === "function") {
       GM_addValueChangeListener(PULL_ACK_KEY, (_name, _oldVal, newVal) => {
         if (pendingReqId && typeof newVal === "string" && newVal.startsWith(pendingReqId + ":")) {
-          finishPending(true);
+          const isEmpty = newVal.endsWith(":empty");
+          finishPending(true, isEmpty);
         }
       });
       GM_addValueChangeListener(STORAGE_KEY, () => {

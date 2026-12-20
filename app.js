@@ -793,9 +793,10 @@
     clearBtnEl.hidden = false;
     summaryEl.hidden = false;
 
-    const foeText = importedSave.currentFoeId ? `${getMonName(importedSave.currentFoeId)} (#${importedSave.currentFoeId})` : "主线推进中";
-    const syncTime = importedSave.syncMeta?.at
-      ? new Date(importedSave.syncMeta.at).toLocaleString("zh-CN", { hour12: false })
+    const foeText = importedSave.currentFoeId ? `${esc(getMonName(importedSave.currentFoeId))} (#${importedSave.currentFoeId})` : "主线推进中";
+    const parsedSyncDate = importedSave.syncMeta?.at ? new Date(importedSave.syncMeta.at) : null;
+    const syncTime = parsedSyncDate && !Number.isNaN(parsedSyncDate.getTime())
+      ? parsedSyncDate.toLocaleString("zh-CN", { hour12: false })
       : "刚刚";
 
     summaryEl.innerHTML = `
@@ -3313,7 +3314,7 @@
             <div class="opt-kpi-box">
               <div class="opt-kpi-label">100局胜率 / 养成成本</div>
               <div class="opt-kpi-val">${verdictHtml}</div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">养成成本分：<strong>${teamCost.toLocaleString("zh-CN")}</strong>${teamCost === 0 ? "（裸R0零成本）" : ""}</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">养成成本分：<strong>${teamCost.toLocaleString("zh-CN")}</strong>${teamCost === 0 ? (eliteTier >= 1 ? "（无额外养成）" : "（裸R0零成本）") : ""}</div>
             </div>
             <div class="opt-kpi-box">
               <div class="opt-kpi-label">逐回合均耗时 / 白嫖</div>
@@ -3721,7 +3722,7 @@
           top3.push(item);
           if (top3.length >= 3) break;
         }
-        const fromFloor = 150;
+        const fromFloor = 100;
         const ugOpt = SIM?.optimizeUndergroundSquad && candidates.length
           ? SIM.optimizeUndergroundSquad(theme.id, candidates.map((m) => toUgSpec(m)), { fromFloor, runs: 20, megaUnlocked: true })
           : null;
@@ -5447,7 +5448,7 @@
               <th>种族值（增幅）</th>
               <th>六维 (HP/攻/防/特攻/特防/速)</th>
               <th>主力高威技能</th>
-              <th>来源分类</th>
+              <th>获取分类</th>
               <th>Mega 石 / 精确获取方式</th>
             </tr>
           </thead>

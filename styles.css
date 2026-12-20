@@ -3180,6 +3180,30 @@ body.sidebar-collapsed .sidebar-nav .ws-tab:is(.is-active, [aria-selected="true"
   body.layout-sidebar .app-body .container {
     width: min(1160px, calc(100% - 24px));
   }
+  .header-top {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .header-save-actions {
+    flex-wrap: wrap;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .header-save-pill {
+    max-width: 100%;
+    min-width: 0;
+  }
+  #header-save-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ed-pill {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .ed-pill strong {
+    white-space: nowrap;
+  }
 }
 
 /* =====================================================================

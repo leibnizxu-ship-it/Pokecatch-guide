@@ -59,13 +59,22 @@
       shinyProgress[r.id] = { n, total, bonus: step * (MAX / STEPS),
         next: step === STEPS ? 0 : Math.ceil((step+1)*total/STEPS) - n };
     }
-    const seenUid = new Set();
+    const seenUid = new Map();
     const rawPool = [];
     const pushMon = (raw, activityMeta) => {
       if (!raw || !Number.isInteger(Number(raw.id))) return;
       if (raw.uid) {
-        if (seenUid.has(raw.uid)) return;
-        seenUid.add(raw.uid);
+        if (seenUid.has(raw.uid)) {
+          if (activityMeta) {
+            const existing = seenUid.get(raw.uid);
+            if (!existing.activityMeta) existing.activityMeta = activityMeta;
+          }
+          return;
+        }
+        const entry = { raw, activityMeta };
+        seenUid.set(raw.uid, entry);
+        rawPool.push(entry);
+        return;
       }
       rawPool.push({ raw, activityMeta });
     };
@@ -83,7 +92,7 @@
           activityEnd: Number(slot.end) || 0,
           activityFrom: Number(slot.from) || 1,
           activityBay: slot.bay ?? null,
-          activityRecalled: slot.recalled != null
+          activityRecalled: Boolean(slot.recalled)
         };
         pushMon(raw, meta);
         slotMons.push({
@@ -102,7 +111,7 @@
           end: Number(slot.end) || 0,
           from: Number(slot.from) || 1,
           bay: slot.bay ?? null,
-          recalled: slot.recalled != null,
+          recalled: Boolean(slot.recalled),
           mons: slotMons
         });
       }
