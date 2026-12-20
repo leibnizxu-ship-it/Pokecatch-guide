@@ -3811,3 +3811,42 @@ body.sidebar-collapsed .sidebar-nav .ws-tab:is(.is-active, [aria-selected="true"
   }
 }
 
+/* Active Underground Mining / Pension Activity Section */
+.save-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.save-activity-row {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.save-activity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.save-activity-meta {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.poke-chip.is-away {
+  border-style: dashed;
+  border-color: rgba(217, 119, 6, 0.45);
+  background: var(--bg-elevated);
+}
+
+

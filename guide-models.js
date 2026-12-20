@@ -59,23 +59,97 @@
       shinyProgress[r.id] = { n, total, bonus: step * (MAX / STEPS),
         next: step === STEPS ? 0 : Math.ceil((step+1)*total/STEPS) - n };
     }
-    const mons = save.mons.map(raw => {
+    const seenUid = new Set();
+    const rawPool = [];
+    const pushMon = (raw, activityMeta) => {
+      if (!raw || !Number.isInteger(Number(raw.id))) return;
+      if (raw.uid) {
+        if (seenUid.has(raw.uid)) return;
+        seenUid.add(raw.uid);
+      }
+      rawPool.push({ raw, activityMeta });
+    };
+    for (const raw of save.mons || []) pushMon(raw, null);
+    const underActiveSlots = [];
+    for (const slot of save.under?.slots || []) {
+      if (!slot || !Array.isArray(slot.mons) || !slot.mons.length) continue;
+      const slotMons = [];
+      for (const raw of slot.mons) {
+        if (!raw || !Number.isInteger(Number(raw.id))) continue;
+        const meta = {
+          activity: "underground",
+          activityTheme: slot.theme || "",
+          activityStart: Number(slot.start) || 0,
+          activityEnd: Number(slot.end) || 0,
+          activityFrom: Number(slot.from) || 1,
+          activityBay: slot.bay ?? null,
+          activityRecalled: slot.recalled != null
+        };
+        pushMon(raw, meta);
+        slotMons.push({
+          ...raw,
+          id: Number(raw.id),
+          level: Math.max(1, Math.min(100, Math.floor(+raw.level || 1))),
+          rank: Math.max(0, Math.min(5, Math.floor(+raw.rank || 0))),
+          ...meta
+        });
+      }
+      if (slotMons.length) {
+        underActiveSlots.push({
+          id: slot.id || "",
+          theme: slot.theme || "",
+          start: Number(slot.start) || 0,
+          end: Number(slot.end) || 0,
+          from: Number(slot.from) || 1,
+          bay: slot.bay ?? null,
+          recalled: slot.recalled != null,
+          mons: slotMons
+        });
+      }
+    }
+    const pensionMons = [];
+    for (const entry of save.pension?.mons || []) {
+      const raw = entry?.mon || (entry && Number.isInteger(Number(entry.id)) ? entry : null);
+      if (!raw || !Number.isInteger(Number(raw.id))) continue;
+      const meta = { activity: "pension", activityCandy: Number(entry?.candy) || 0 };
+      pushMon(raw, meta);
+      pensionMons.push({
+        ...raw,
+        id: Number(raw.id),
+        level: Math.max(1, Math.min(100, Math.floor(+raw.level || 1))),
+        rank: Math.max(0, Math.min(5, Math.floor(+raw.rank || 0))),
+        ...meta
+      });
+    }
+
+    const mons = rawPool.map(({ raw, activityMeta }) => {
       const id = Number(raw.id), base = baseOf(id);
       const region = regions.find(r => base >= r.start && base <= r.end);
       const shinyBonus = raw.shiny ? (region && raw.uid ? shinyProgress[region.id].bonus : M.combat.SHINY_STAT_BONUS) : 0;
       const level = Math.max(1, Math.min(100, Math.floor(+raw.level || 1)));
       const rank = Math.max(0, Math.min(5, Math.floor(+raw.rank || 0)));
-      const mon = { ...raw, id, level, rank, shinyBonus };
+      const mon = activityMeta ? { ...raw, ...activityMeta, id, level, rank, shinyBonus } : { ...raw, id, level, rank, shinyBonus };
       const prev = ownedById.get(id);
       // Rank copies by effective level, keeping every field from one individual.
       const score = (level + 2.5) * (1 + shinyBonus) * M.UNDERGROUND.RANK_STAT ** rank;
       const best = prev && prev.score >= score ? prev.best : mon;
-      ownedById.set(id, { best, score: Math.max(prev?.score || 0, score), count: (prev?.count || 0)+1,
-        maxLevel: Math.max(prev?.maxLevel || 0, level), maxRank: Math.max(prev?.maxRank || 0, rank),
-        hasShiny: !!(raw.shiny || prev?.hasShiny), bestTaste: best.taste || null });
+      const isUg = activityMeta?.activity === "underground";
+      const isPen = activityMeta?.activity === "pension";
+      ownedById.set(id, {
+        best,
+        score: Math.max(prev?.score || 0, score),
+        count: (prev?.count || 0) + 1,
+        maxLevel: Math.max(prev?.maxLevel || 0, level),
+        maxRank: Math.max(prev?.maxRank || 0, rank),
+        hasShiny: !!(raw.shiny || prev?.hasShiny),
+        bestTaste: best.taste || null,
+        inUnderground: !!(isUg || prev?.inUnderground),
+        undergroundTheme: (isUg ? activityMeta.activityTheme : prev?.undergroundTheme) || "",
+        inPension: !!(isPen || prev?.inPension)
+      });
       return mon;
     });
-    return { dexOwnedSet, shinyProgress, mons, ownedById };
+    return { dexOwnedSet, shinyProgress, mons, ownedById, underActiveSlots, pensionMons };
   }
 
   function acquisition(id, name) {

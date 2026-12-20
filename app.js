@@ -476,12 +476,42 @@
     return 1 + upBonus - hatePen;
   }
 
+  const UNDERGROUND_THEME_CN = {
+    flooded: "淹水溶洞",
+    volcanic: "火山溶洞",
+    crystal: "水晶溶洞",
+    dark: "幽暗溶洞",
+    shadowy: "幽暗溶洞",
+    ancient: "远古遗迹",
+    galleries: "幽邃矿道",
+    tunnels: "幽邃矿道"
+  };
+
+  function getUndergroundThemeCn(themeKey) {
+    return UNDERGROUND_THEME_CN[themeKey] || themeKey || "地下洞窟";
+  }
+
+  function formatActivityBadge(monOrInfo, compact) {
+    if (!monOrInfo) return "";
+    const act = monOrInfo.activity || monOrInfo.best?.activity || (monOrInfo.inUnderground ? "underground" : monOrInfo.inPension ? "pension" : "");
+    if (act === "underground") {
+      const themeKey = monOrInfo.activityTheme || monOrInfo.best?.activityTheme || monOrInfo.undergroundTheme || "";
+      const themeCn = getUndergroundThemeCn(themeKey);
+      const label = compact ? "⛏️ 挖矿中" : `⛏️ 挖矿中·${themeCn}`;
+      return `<span class="tag tag-gold" title="正在地下洞窟（${esc(themeCn)}）挖矿，已自动计入仓库与配队">${esc(label)}</span>`;
+    }
+    if (act === "pension") {
+      return `<span class="tag tag-purple" title="正在培育屋寄养，已自动计入仓库与配队">${compact ? "🥚 培育中" : "🥚 培育屋寄养中"}</span>`;
+    }
+    return "";
+  }
+
   function buildSaveState(saveObj, meta) {
-    const { dexOwnedSet, shinyProgress, mons, ownedById } = window.GuideModels.collection(saveObj, dexData.regions);
+    const { dexOwnedSet, shinyProgress, mons, ownedById, underActiveSlots, pensionMons } = window.GuideModels.collection(saveObj, dexData.regions);
     const monsByUid = new Map(mons.map(m => [m.uid, m]));
     const teamMons = (saveObj.team || []).map(uid => monsByUid.get(uid)).filter(Boolean);
     const dexCount = [...dexOwnedSet].filter(id => id >= 1 && id <= 721).length;
-    const lv100Count = (saveObj.mons || []).filter((m) => (m.level || 0) >= 100).length;
+    const lv100Count = mons.filter((m) => (m.level || 0) >= 100).length;
 
     return {
       trainerName: `${saveObj.trainer?.name || "训练师"}#${saveObj.trainer?.tag || "0000"}`,
@@ -491,6 +521,8 @@
       candyBadges: saveObj.adv?.badges || [],
       towerRecord: saveObj.tower?.best,
       underExtra: saveObj.under?.extra || 0,
+      underActiveSlots: underActiveSlots || [],
+      pensionMons: pensionMons || [],
       lv100Count,
       badgesCount: Object.keys(saveObj.badgeShine || {}).length,
       currentFoeId: saveObj.adv?.zone?.foe || null,
@@ -799,14 +831,64 @@
           .map(
             (m) => `
           <div class="poke-chip">
-            <span>${getMonName(m.id)}${m.shiny ? " ★闪" : ""}</span>
-            <span class="tag tag-cobalt">Lv.${m.level}</span>
+            <button type="button" class="pk-name-link" data-qdex-id="${m.id}">${esc(getMonName(m.id))}${m.shiny ? " ★闪" : ""}</button>
+            <span class="tag tag-cobalt">Lv.${m.level}${m.rank ? ` R${m.rank}` : ""}</span>
           </div>`
           )
           .join("")}
       </div>
+      ${(() => {
+        const ugSlots = importedSave.underActiveSlots || [];
+        const penMons = importedSave.pensionMons || [];
+        if (!ugSlots.length && !penMons.length) return "";
+        const nowMs = Date.now();
+        const ugCount = ugSlots.reduce((s, sl) => s + (sl.mons?.length || 0), 0);
+        const ugHtml = ugSlots.map((sl, idx) => {
+          const themeCn = getUndergroundThemeCn(sl.theme);
+          const remMs = (sl.end || 0) - nowMs;
+          const timeLbl = sl.recalled
+            ? "已召回 · 待结算"
+            : remMs > 0
+              ? `进行中 · 约剩 ${Math.max(1, Math.ceil(remMs / 60000))} 分钟`
+              : "已到达 · 待领奖";
+          return `
+            <div class="save-activity-row">
+              <div class="save-activity-head">
+                <span class="tag tag-gold">⛏️ 洞窟挖矿 #${idx + 1} · ${esc(themeCn)}</span>
+                <span class="save-activity-meta">起点 ${sl.from || 1}F · ${timeLbl}</span>
+              </div>
+              <div class="save-team-grid">
+                ${(sl.mons || []).map((m) => `
+                  <div class="poke-chip is-away">
+                    <button type="button" class="pk-name-link" data-qdex-id="${m.id}">${esc(getMonName(m.id))}${m.shiny ? " ★闪" : ""}</button>
+                    <span class="tag tag-cobalt">Lv.${m.level}${m.rank ? ` R${m.rank}` : ""}</span>
+                  </div>`).join("")}
+              </div>
+            </div>`;
+        }).join("");
+        const penHtml = penMons.length
+          ? `
+            <div class="save-activity-row">
+              <div class="save-activity-head">
+                <span class="tag tag-purple">🥚 培育屋寄养（${penMons.length} 只）</span>
+                <span class="save-activity-meta">已计入仓库与配队</span>
+              </div>
+              <div class="save-team-grid">
+                ${penMons.map((m) => `
+                  <div class="poke-chip is-away">
+                    <button type="button" class="pk-name-link" data-qdex-id="${m.id}">${esc(getMonName(m.id))}${m.shiny ? " ★闪" : ""}</button>
+                    <span class="tag tag-cobalt">Lv.${m.level}${m.rank ? ` R${m.rank}` : ""}</span>
+                  </div>`).join("")}
+              </div>
+            </div>`
+          : "";
+        return `
+          <div class="subhead">当前外出活动（${ugCount ? `挖矿 ${ugCount} 只` : ""}${ugCount && penMons.length ? " · " : ""}${penMons.length ? `培育 ${penMons.length} 只` : ""} · 均已计入仓库与配队）</div>
+          <div class="save-activity-list">${ugHtml}${penHtml}</div>
+        `;
+      })()}
       <div class="save-note">
-        已自动将「公式配队」切换为你的仓库模式，并在「宝石升阶」和「神兽表」中标出已有等级。
+        已自动将「公式配队」切换为你的仓库模式（含地下洞窟挖矿与培育屋精灵），并在「宝石升阶」和「神兽表」中标出已有等级与活动状态。
         <button type="button" class="btn btn-primary" style="margin-left: 10px; min-height: 32px; padding: 4px 12px;" data-ws-jump="optimizer">立即查看我的最优配队</button>
       </div>
     `;
@@ -1410,7 +1492,7 @@
         if (importedSave) {
           const info = importedSave.ownedById.get(p.id);
           ownBadge = info
-            ? `<span class="tag tag-teal">已有 Lv.${info.best.level}${info.best.shiny ? " ★" : ""}</span>`
+            ? `<span class="tag tag-teal">已有 Lv.${info.best.level}${info.best.shiny ? " ★" : ""}</span>${formatActivityBadge(info, true)}`
             : `<span class="tag tag-muted">未拥有</span>`;
         }
         const tierCls = p.tier === "传说" ? "tag-red" : p.tier === "准神" ? "tag-gold" : "tag-cobalt";
@@ -1783,6 +1865,8 @@
       ${jobCounts.length ? `<button type="button" class="pk-name-link" style="font-size:0.71rem;color:var(--cobalt);margin-left:auto;" data-qdex-id="${id}">排班：${jobCounts.join("/")} ↗</button>` : `<button type="button" class="pk-name-link" style="font-size:0.71rem;color:var(--cobalt);margin-left:auto;" data-qdex-id="${id}">深度解析 ↗</button>`}
     </div>`;
 
+    const ownActBadge = importedSave ? formatActivityBadge(importedSave.ownedById.get(id), true) : "";
+
     return `
       <div class="opt-squad-card">
         <div class="pk-card-top">
@@ -1794,7 +1878,7 @@
           <div class="pk-title-col">
             <div class="pk-name-row">
               <button type="button" class="pk-name-link" data-qdex-id="${id}">${esc(dispName)}</button>
-              <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">${badgeHtml}</div>
+              <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">${badgeHtml}${ownActBadge}</div>
             </div>
             <div class="pk-id-genus">#${String(dexNum).padStart(3, "0")}${pm.g ? ` · ${esc(pm.g)}` : ""}${rarityLbl ? ` · ${rarityLbl}` : ""}</div>
             <div class="pk-badges-row">${typesHtml}</div>
@@ -1870,6 +1954,7 @@
 
     const regular = window.GuideModels.capture(id);
     const captureNote = regular ? `<p class="region-summary">普通野外单球 · 无树果 ${(regular*100).toFixed(2)}% · 蔓莓果 ${(100*window.GuideModels.capture(id,"razz-berry")).toFixed(2)}% · 金色蔓莓果 ${(100*window.GuideModels.capture(id,"golden-razz-berry")).toFixed(2)}%。仅在该物种可正常野生遭遇时适用。</p>` : "";
+    const qdexActBadge = own ? formatActivityBadge(own, false) : "";
     dlg.innerHTML = `
       <div class="qdex-head">
         <div class="qdex-sprite-lg"><img src="${getPokeSpriteUrl(id)}" alt="${esc(pm.n)}" onerror="this.style.opacity='0.2'" /></div>
@@ -1878,7 +1963,7 @@
             <strong style="font-size:1.15rem;">${esc(pm.n)} <span style="font-size:0.84rem;color:var(--ink-soft);font-weight:600;">#${String(dexNum).padStart(3, "0")}</span></strong>
             <button type="button" class="btn btn-secondary" id="qdex-close-btn" style="padding:4px 12px;font-size:0.78rem;">关闭</button>
           </div>
-          <div style="font-size:0.8rem;color:var(--ink-soft);margin:3px 0 6px;">${pm.g ? `${esc(pm.g)} · ` : ""}${RARITY_ZH[pm.c] || "宝可梦"}${pm.b ? ` · 总种族值 <strong>${pm.b}</strong>` : ""}${own ? ` · <span style="color:var(--teal);font-weight:700;">存档已有 Lv.${own.maxLevel}</span>` : ""}</div>
+          <div style="font-size:0.8rem;color:var(--ink-soft);margin:3px 0 6px;display:flex;align-items:center;flex-wrap:wrap;gap:5px;"><span>${pm.g ? `${esc(pm.g)} · ` : ""}${RARITY_ZH[pm.c] || "宝可梦"}${pm.b ? ` · 总种族值 <strong>${pm.b}</strong>` : ""}${own ? ` · <span style="color:var(--teal);font-weight:700;">存档已有 Lv.${own.maxLevel}${own.maxRank ? ` R${own.maxRank}` : ""}</span>` : ""}</span>${qdexActBadge}</div>
           <div class="pk-badges-row">${(pm.t || []).map((t) => typePillHtml(t)).join(" ")}</div>
         </div>
       </div>
@@ -4966,7 +5051,7 @@
             let ownTag = "";
             if (importedSave) {
               const info = importedSave.ownedById.get(item.id);
-              ownTag = info ? `<span class="tag tag-teal">Lv.${info.best.level}${info.best.shiny ? "★" : ""}</span>` : `<span class="tag tag-muted">未有</span>`;
+              ownTag = info ? `<span class="tag tag-teal">Lv.${info.best.level}${info.best.shiny ? "★" : ""}</span>${formatActivityBadge(info, true)}` : `<span class="tag tag-muted">未有</span>`;
             }
             const hasScores = typeof item.avg === "number";
             const scoreCls = hasScores ? (item.avg >= 85 ? "tag-red" : item.avg >= 65 ? "tag-gold" : "tag-cobalt") : "tag-muted";
