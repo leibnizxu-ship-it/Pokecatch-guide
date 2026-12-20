@@ -2104,7 +2104,12 @@
     const baseMon = rosterMon
       ? rosterMon
       : dexMon
-        ? { id, name: dexMon.n, tier: dexMon.r, types: dexMon.t, base: dexMon.b, moves: dexMon.m }
+        ? {
+            id, name: dexMon.n || dexMon.name, tier: dexMon.r || "常规",
+            types: dexMon.t || dexMon.types, base: dexMon.b || dexMon.base,
+            moves: dexMon.m || window.POKECATCH_SIM_ENGINE.buildMovePool(id, 100).dmg.map(m =>
+              [m.t, m.c === "p" ? "atk" : "spa", m.bp, model.moveNames[m.key] || m.key])
+          }
         : { id, name: fallbackName || `#${id}`, tier: "常规", types: ["normal"], base: [90, 100, 90, 100, 90, 85], moves: [["normal", "atk", 90, "主攻招式"]] };
     const { rank, shiny, tasteMult } = parseEdisonBuild(buildLbl, baseMon.tier === "传说");
     return { ...baseMon, level: 100, rank, shiny, buildTasteMult: tasteMult, buildLbl: buildLbl || "裸R0", fromSave: false };

@@ -1937,11 +1937,14 @@ details.collapsible[open] summary {
 
 .variant-compare-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.125rem), 1fr));
   gap: 8px;
 }
 
 .variant-card {
+  min-width: 0;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 9px;
@@ -1961,11 +1964,36 @@ details.collapsible[open] summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
+.variant-card-head .tag {
+  max-width: 100%;
+  white-space: normal;
+  word-break: keep-all;
+}
+
+.variant-card-head .tag:first-child:not(:last-child) {
+  padding: 0;
+  background: transparent;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+/* Keep metrics aligned across cards when the title and result need separate rows. */
+@container (max-width: 19rem) {
+  .variant-card-head:has(> .tag + .tag) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 .variant-card-sum {
-  font-size: 0.74rem;
+  margin-top: 2px;
+  word-break: keep-all;
+  text-wrap: balance;
+  font-size: 0.76rem;
   color: var(--ink-muted);
   line-height: 1.4;
 }
