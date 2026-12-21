@@ -232,7 +232,7 @@ function createMiniDom(htmlSource) {
       if (sel === "[data-guide-sub]") return allElements.filter((e) => "guideSub" in e.dataset);
       if (sel === ".guide-sub-view") return allElements.filter((e) => e.classList.contains("guide-sub-view"));
       if (sel === "[data-gems-sub]") return allElements.filter((e) => "gemsSub" in e.dataset);
-      if (sel === "[data-gems-panel]") return allElements.filter((e) => "gemsPanel" in e.dataset);
+      if (sel === "[data-gems-panel]" || sel === ".gems-subpanel") return allElements.filter((e) => "gemsPanel" in e.dataset || e.classList.contains("gems-subpanel"));
       if (sel === "[data-shiny-sub]") return allElements.filter((e) => "shinySub" in e.dataset);
       if (sel === "[data-predict-sub]") return allElements.filter((e) => "predictSub" in e.dataset);
       if (sel === "iframe[data-viewer-frame]" || sel === ".viewer-frame") return allElements.filter((e) => e.tagName === "IFRAME");
@@ -326,19 +326,19 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261222c cache-busting", () => {
+test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261222e cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34d9d7d808/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222c"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222e"/);
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222c"), `Expected ?v=20261222c on ${src}`);
+    assert.ok(src.endsWith("?v=20261222e"), `Expected ?v=20261222e on ${src}`);
   }
 });
 
@@ -451,10 +451,14 @@ test("save import supports fmt:2, object-wrapped localStorage, Ctrl+V paste, and
 });
 
 test("hash routes activate sub-modes, canonical caves dedup, Mega Boss clamps tier>=1, and Bloc taste syncs", () => {
-  const { window, byId } = bootAppSandbox("#cave");
+  const { window, byId } = bootAppSandbox("#optimizer/cave");
   const api = window.__POKECATCH_UI_API;
 
   assert.equal(api.getState().activeOptMode, "cave");
+  assert.equal(byId.get("view-optimizer").hidden, false, "#optimizer/cave must activate #view-optimizer");
+  for (const mode of ["boss", "cave", "candy", "world", "bloc", "league"]) {
+    assert.deepEqual([...api.hashAliases[`optimizer/${mode}`]], ["optimizer", mode]);
+  }
 
   // Deduplicated underground themes in search (even if legacy dark/galleries keys exist)
   window.POKECATCH_EDISON_DATA.underground.dark = { key: "dark", zh: "幽暗洞窟（旧别名）", typesZh: ["幽灵"] };
@@ -809,4 +813,424 @@ test("shiny legendary in pension does not leak 培育中 badge onto PC normal le
   const liveTeamHtml = byId.get("opt-best-team").innerHTML;
   assert.ok(liveTeamHtml.includes("★ 闪光"), "Full-dex shiny cards must display ★ 闪光 badge");
   assert.ok(liveTeamHtml.includes("/sprites/pokemon/shiny/"), "Full-dex shiny cards must use shiny sprite URL");
+});
+
+test("#view-gems Tab 1 (18系宝石升阶表): 5 pools, multi-batch lineups, filters, save Box progress & normal/shiny isolation", () => {
+  const { window, byId } = bootAppSandbox("#gems");
+  const api = window.__POKECATCH_UI_API;
+
+  // Verify hash routing preserves #gems/priority and #gems/taste
+  window.location.hash = "#gems/priority";
+  api.applyHashRoute();
+  assert.equal(byId.get("gems-sub-priority").hidden, false);
+  assert.equal(byId.get("gems-sub-rankup").hidden, true);
+  assert.match(HTML, /data-gems-sub="priority">多批次 Box 养成梯队<\/button>/);
+
+  window.location.hash = "#gems/taste";
+  api.applyHashRoute();
+  assert.equal(byId.get("gems-sub-taste").hidden, false);
+
+  window.location.hash = "#gems/rankup";
+  api.applyHashRoute();
+  assert.equal(byId.get("gems-sub-rankup").hidden, false);
+
+  // Pool tabs: 5 pools including Mega & 18系总览矩阵
+  const tabsHtml = byId.get("gem-rankup-tabs").innerHTML;
+  for (const pool of ["rare", "legendary", "mega", "common", "byType"]) {
+    assert.ok(tabsHtml.includes(`data-gem-rank-tab="${pool}"`), `Missing gem rank pool tab ${pool}`);
+  }
+  assert.match(tabsHtml, /Mega 超级进化池/);
+  assert.match(tabsHtml, /18系总览矩阵/);
+
+  // Default Rare pool: rich multi-batch lineup with clickable data-qdex-id candidate cards & no duplicate mode-count badges
+  const rareHtml = byId.get("gem-rankup-content").innerHTML;
+  const rareQdexCount = (rareHtml.match(/class="gr-cand-card /g) || []).length;
+  assert.ok(rareQdexCount >= 120, `Expected deep multi-batch rare candidate cards (>=120 across 18 types), got ${rareQdexCount}`);
+  assert.match(rareHtml, /T0 核心主力/);
+  assert.match(rareHtml, /T1 多队扩充/);
+  assert.match(rareHtml, /T2 深度轮换/);
+  const slakingCard = rareHtml.match(/<button[^>]*data-qdex-id="289"[\s\S]*?<\/button>/);
+  assert.ok(slakingCard, "Slaking (#289) card should render in Rare pool");
+  assert.doesNotMatch(slakingCard[0], /洞窟\d+ · 联盟\d+/, "Mode count fallback must NOT duplicate c.modes tags");
+  assert.doesNotMatch(slakingCard[0], /宝石:一般/, "Single-type card must not repeat redundant gem type label");
+
+  // Batch filter to Batch 1 only
+  const fakeBatch1 = { dataset: { gemBatchFilter: "1" }, closest: (s) => (s === "[data-gem-batch-filter]" ? fakeBatch1 : null) };
+  byId.get("gem-rankup-content").dispatchEvent({ type: "click", target: fakeBatch1 });
+  assert.equal(api.getState().activeGemBatchFilter, "1");
+  const b1Html = byId.get("gem-rankup-content").innerHTML;
+  assert.match(b1Html, /T0 核心主力/);
+  assert.doesNotMatch(b1Html, /T1 多队扩充/);
+  assert.doesNotMatch(b1Html, /T2 深度轮换/);
+
+  // Switch to Mega pool
+  const fakeMegaTab = { dataset: { gemRankTab: "mega" }, closest: (s) => (s === "[data-gem-rank-tab]" ? fakeMegaTab : null) };
+  byId.get("gem-rankup-tabs").dispatchEvent({ type: "click", target: fakeMegaTab });
+  assert.equal(api.getState().activeGemRankTab, "mega");
+  assert.equal(api.getState().activeGemBatchFilter, "all");
+  const megaHtml = byId.get("gem-rankup-content").innerHTML;
+  assert.ok(megaHtml.includes('data-qdex-id="71502"') || megaHtml.includes('data-qdex-id="73821"'), "Mega pool must render Mega/Primal mons");
+
+  // Switch to 18系总览矩阵 (byType)
+  const fakeByTypeTab = { dataset: { gemRankTab: "byType" }, closest: (s) => (s === "[data-gem-rank-tab]" ? fakeByTypeTab : null) };
+  byId.get("gem-rankup-tabs").dispatchEvent({ type: "click", target: fakeByTypeTab });
+  const matrixHtml = byId.get("gem-rankup-content").innerHTML;
+  assert.match(matrixHtml, /Mega 超级进化池/);
+  assert.match(matrixHtml, /gr-matrix-chip/);
+
+  // Import save with PC Normal Zekrom (#644 R4 idle) & Pension Shiny Zekrom (#644 R5 pension) + R5 Primal Kyogre (#73821)
+  const fakeLegTab = { dataset: { gemRankTab: "legendary" }, closest: (s) => (s === "[data-gem-rank-tab]" ? fakeLegTab : null) };
+  byId.get("gem-rankup-tabs").dispatchEvent({ type: "click", target: fakeLegTab });
+
+  const save = {
+    trainer: { name: "GemsTester", tag: "2026" },
+    money: 500000,
+    stats: { playMs: 3600000 },
+    dex: { 644: { caught: 2, shiny: 1 }, 73821: { caught: 1 }, 483: { caught: 1 } },
+    mons: [
+      { id: 644, uid: "z_norm", level: 100, rank: 4, shiny: false, reg: "unova", taste: { up: { atk: 10 } } },
+      { id: 73821, uid: "pk_1", level: 100, rank: 5, shiny: false, reg: "hoenn", taste: { up: { spa: 25 } } },
+      { id: 483, uid: "dia_1", level: 100, rank: 2, shiny: false, reg: "sinnoh", taste: { up: { spa: 5 }, h: "spa" } }
+    ],
+    pension: {
+      mons: [
+        { mon: { id: 644, uid: "z_shiny", level: 100, rank: 5, shiny: true, reg: "unova", taste: { up: { atk: 25 } } }, candy: 5 }
+      ]
+    },
+    under: { gems: { "electric:3": 12, "water:4": 6 } },
+    team: ["z_norm", "pk_1"],
+    adv: { badges: ["Maître", "Maître Kalos"] }
+  };
+  api.applySaveText(JSON.stringify(save), { source: "file" }, true, false, true);
+
+  // Filter legendary pool to electric so Zekrom #644 card is easy to inspect
+  const fakeElecFilter = { dataset: { gemTypeFilter: "electric" }, closest: (s) => (s === "[data-gem-type-filter]" ? fakeElecFilter : null) };
+  byId.get("gem-rankup-content").dispatchEvent({ type: "click", target: fakeElecFilter });
+  const legElecHtml = byId.get("gem-rankup-content").innerHTML;
+  assert.match(legElecHtml, /存档 Box 扩充进度/, "Save mode must render Box expansion progress strip");
+  assert.match(legElecHtml, /下一推荐升阶/, "Save mode must highlight next rank-up targets");
+  assert.match(legElecHtml, /传说石 12/, "Type card header should surface gem inventory");
+
+  // Extract Zekrom (#644) button snippet and verify strict normal vs shiny isolation
+  const zMatch = legElecHtml.match(/<button[^>]*data-qdex-id="644"[\s\S]*?<\/button>/);
+  assert.ok(zMatch, "Zekrom (#644) card must appear in legendary electric lineup");
+  const zNormalSpan = zMatch[0].match(/<span class="gems-var-group is-normal"[^>]*>[\s\S]*?<\/span><\/span>/);
+  const zShinySpan = zMatch[0].match(/<span class="gems-var-group is-shiny"[^>]*>[\s\S]*?<\/span><\/span>/);
+  assert.ok(zNormalSpan && zShinySpan, "Zekrom card must separate normal and shiny variant groups");
+  assert.match(zNormalSpan[0], /普通 Lv\.100 R4/);
+  assert.doesNotMatch(zNormalSpan[0], /培育中/, "Normal PC Zekrom must NOT inherit shiny pension 培育中 badge");
+  assert.match(zShinySpan[0], /★ Lv\.100 R5/);
+  assert.match(zShinySpan[0], /培育中/, "Shiny Pension Zekrom MUST show 培育中 badge in its own variant group");
+
+  // Mega pool next-targets must label owned base species (e.g. #383 Groudon R1) as 本体R1·待Mega, NOT 待获取
+  save.mons.push({ id: 383, uid: "grd_base", level: 100, rank: 1, shiny: false, reg: "hoenn" });
+  api.applySaveText(JSON.stringify(save), { source: "file" }, true, false, true);
+  byId.get("gem-rankup-tabs").dispatchEvent({ type: "click", target: fakeMegaTab });
+  const megaSaveHtml = byId.get("gem-rankup-content").innerHTML;
+  const primalGrdNext = megaSaveHtml.match(/<button[^>]*class="gr-next-chip"[^>]*data-qdex-id="73831"[\s\S]*?<\/button>/);
+  assert.ok(primalGrdNext, "Owned base Groudon should surface Primal Groudon (#73831) in Mega next-targets");
+  assert.match(primalGrdNext[0], /本体R1·待Mega/, "Owned base mon in Mega next-targets must show 本体R#·待Mega instead of 待获取");
+});
+
+test("#view-gems Tab 2 (多批次 Box 养成梯队) & Tab 3 (口味与能量方块): scenarios, pools, batches, unmaxed filters & shiny isolation", () => {
+  const { window, byId } = bootAppSandbox("#gems/priority");
+  const api = window.__POKECATCH_UI_API;
+
+  // Tab 2: default overall + all renders 3 batch sections with 18 cards
+  const p2dEl = byId.get("gems-priority-2d");
+  const initHtml = p2dEl.innerHTML;
+  assert.match(initHtml, /多批次 Box 养成梯队/);
+  assert.match(initHtml, /第 1 批 · 核心开荒 \(#1–#5\)/);
+  assert.match(initHtml, /第 2 批 · 多队扩充 \(#6–#10\)/);
+  assert.match(initHtml, /第 3 批 · 深度补强 \(#11–#18\)/);
+  assert.equal((initHtml.match(/class="p2d-tier-card"/g) || []).length, 18);
+
+  // Switch scenario -> cave, pool -> mega
+  const fakeCave = { dataset: { p2dScenario: "cave" }, closest: (s) => (s === "[data-p2d-scenario]" ? fakeCave : null) };
+  p2dEl.dispatchEvent({ type: "click", target: fakeCave });
+  assert.equal(api.getState().activeP2dScenario, "cave");
+  assert.match(p2dEl.innerHTML, /地下洞窟/);
+
+  const fakePoolMega = { dataset: { p2dPool: "mega" }, closest: (s) => (s === "[data-p2d-pool]" ? fakePoolMega : null) };
+  p2dEl.dispatchEvent({ type: "click", target: fakePoolMega });
+  assert.equal(api.getState().activeP2dPool, "mega");
+  assert.equal((p2dEl.innerHTML.match(/class="p2d-tier-card"/g) || []).length, 18);
+
+  // Import save: Primal Kyogre (#73821) is R5 + maxed spa(25), Dialga (#483) is R2 + hated spa, Zekrom (#644) has PC normal R4 + Pension shiny R5
+  const save = {
+    trainer: { name: "TierTasteTester", tag: "7777" },
+    money: 500000,
+    stats: { playMs: 3600000 },
+    dex: { 73821: { caught: 1 }, 483: { caught: 1 }, 644: { caught: 2, shiny: 1 } },
+    mons: [
+      { id: 73821, uid: "pk1", level: 100, rank: 5, shiny: false, reg: "hoenn", taste: { up: { spa: 25 } } },
+      { id: 483, uid: "dia1", level: 100, rank: 2, shiny: false, reg: "sinnoh", taste: { up: { spa: 8 }, h: "spa" } },
+      { id: 644, uid: "zn1", level: 100, rank: 4, shiny: false, reg: "unova", taste: { up: { atk: 12 } } }
+    ],
+    pension: {
+      mons: [
+        { mon: { id: 644, uid: "zs1", level: 100, rank: 5, shiny: true, reg: "unova", taste: { up: { atk: 25 } } }, candy: 3 }
+      ]
+    },
+    team: ["pk1", "dia1"],
+    adv: { badges: ["Maître", "Maître Kalos"] }
+  };
+  api.applySaveText(JSON.stringify(save), { source: "file" }, true, false, true);
+
+  // Back to overall + all, toggle unmaxed only -> #73821 (R5) must be hidden while #483 (R2) stays
+  const fakeOverall = { dataset: { p2dScenario: "overall" }, closest: (s) => (s === "[data-p2d-scenario]" ? fakeOverall : null) };
+  const fakePoolAll = { dataset: { p2dPool: "all" }, closest: (s) => (s === "[data-p2d-pool]" ? fakePoolAll : null) };
+  const fakeUnmaxed = { dataset: { p2dShow: "unmaxed" }, closest: (s) => (s === "[data-p2d-show]" ? fakeUnmaxed : null) };
+  p2dEl.dispatchEvent({ type: "click", target: fakeOverall });
+  p2dEl.dispatchEvent({ type: "click", target: fakePoolAll });
+  assert.ok(p2dEl.innerHTML.includes('data-qdex-id="73821"'));
+  p2dEl.dispatchEvent({ type: "click", target: fakeUnmaxed });
+  assert.equal(api.getState().activeP2dShowMode, "unmaxed");
+  const unmaxedTopHtml = p2dEl.innerHTML.split("p2d-bench-section")[0];
+  assert.ok(!unmaxedTopHtml.includes('data-qdex-id="73821"'), "R5 Primal Kyogre must be hidden under 仅看未满阶待养成");
+  assert.ok(unmaxedTopHtml.includes('data-qdex-id="483"'), "R2 Dialga must remain visible under 仅看未满阶待养成");
+
+  // Tab 3: Taste Priority V2 (legend 28, mega 28, nonleg 30) including v2 sub & hate overrides
+  const tasteEl = byId.get("gems-taste-section");
+  const tLegHtml = tasteEl.innerHTML;
+  assert.match(tLegHtml, /传说\/至尊 Top 28/);
+  assert.match(tLegHtml, /Mega Top 28/);
+  assert.match(tLegHtml, /非传说 Top 30/);
+  assert.equal((tLegHtml.match(/class="opt-squad-card/g) || []).length, 28);
+  assert.match(tLegHtml, /⚠嫌主攻/, "Dialga hating recommended spa must display ⚠嫌主攻");
+  const dialgaTasteCard = tLegHtml.split('<div class="opt-squad-card').find((chunk) => chunk.includes('data-qdex-id="483"'));
+  assert.ok(dialgaTasteCard, "Dialga (#483) should appear in Taste legend Top 28");
+  assert.match(dialgaTasteCard, /备选：酸（物防 \+10%~20%）/, "Tab 3 must render tastePriorityV2 item.sub instead of legacy pm.tr[2]");
+  const yveltalTasteCard = tLegHtml.split('<div class="opt-squad-card').find((chunk) => chunk.includes('data-qdex-id="717"'));
+  if (yveltalTasteCard) {
+    assert.match(yveltalTasteCard, /备选：苦（特防 \+10%~20%）/, "Yveltal must render tastePriorityV2 sub flavor");
+    assert.match(yveltalTasteCard, /避开：涩（特攻 -20%）/, "Yveltal must render tastePriorityV2 hate flavor");
+  }
+
+  // Verify Zekrom (#644) in Tab 3 legend list separates normal (主味 12/25, NO 培育中) vs shiny (满味✓ + 培育中)
+  const zekTasteCard = tLegHtml.split('<div class="opt-squad-card').find((chunk) => chunk.includes('data-qdex-id="644"'));
+  assert.ok(zekTasteCard, "Zekrom (#644) should appear in Taste legend Top 28");
+  const ztNorm = zekTasteCard.match(/<span class="gems-var-group is-normal"[^>]*>[\s\S]*?<\/span><\/span>/);
+  const ztShiny = zekTasteCard.match(/<span class="gems-var-group is-shiny"[^>]*>[\s\S]*?<\/span><\/span>/);
+  assert.ok(ztNorm && ztShiny, "Tab 3 Zekrom card must separate normal and shiny variant groups");
+  assert.match(ztNorm[0], /主味 12\/25/);
+  assert.doesNotMatch(ztNorm[0], /培育中/, "Tab 3 normal PC Zekrom must NOT leak shiny pension 培育中 badge");
+  assert.match(ztShiny[0], /满味✓/);
+  assert.match(ztShiny[0], /培育中/);
+
+  // Tab 3 batch filter -> Batch 1 (S+)
+  const fakeTB1 = { dataset: { tasteBatch: "1" }, closest: (s) => (s === "[data-taste-batch]" ? fakeTB1 : null) };
+  tasteEl.dispatchEvent({ type: "click", target: fakeTB1 });
+  assert.equal(api.getState().activeTasteBatch, "1");
+  assert.doesNotMatch(tasteEl.innerHTML, /第2批 S ·/);
+
+  // Reset batch to all, switch to Mega pool, then enable 仅看存档已有未满味/待培养
+  const fakeTMega = { dataset: { tastePool: "mega" }, closest: (s) => (s === "[data-taste-pool]" ? fakeTMega : null) };
+  tasteEl.dispatchEvent({ type: "click", target: fakeTMega });
+  assert.equal(api.getState().activeTastePool, "mega");
+  assert.equal((tasteEl.innerHTML.match(/class="opt-squad-card/g) || []).length, 28);
+
+  // Primal Kyogre (#73821) is maxed (25/25 spa) -> unmaxed filter in mega pool should hide it
+  const fakeUnmaxCb = { checked: true, closest: (s) => (s === "[data-taste-unmaxed]" ? fakeUnmaxCb : null) };
+  tasteEl.dispatchEvent({ type: "change", target: fakeUnmaxCb });
+  assert.equal(api.getState().tasteOnlyUnmaxed, true);
+  assert.ok(!tasteEl.innerHTML.includes('data-qdex-id="73821"'), "Maxed-taste Primal Kyogre (25/25) must be filtered out by 仅看存档已有未满味");
+
+  // Switch back to legend with unmaxed filter enabled: Dialga (#483 hated spa) & Zekrom (#644 normal 12/25) remain!
+  const fakeTLeg = { dataset: { tastePool: "legend" }, closest: (s) => (s === "[data-taste-pool]" ? fakeTLeg : null) };
+  tasteEl.dispatchEvent({ type: "click", target: fakeTLeg });
+  assert.ok(tasteEl.innerHTML.includes('data-qdex-id="483"'), "Unmaxed/hated Dialga must stay under unmaxed filter");
+  assert.ok(tasteEl.innerHTML.includes('data-qdex-id="644"'), "Zekrom with unmaxed normal copy (12/25) must stay under unmaxed filter");
+});
+
+test("Underground Cave global multi-squad coordinator (auto_batch): save mode, controls, theme exclusion, combined loot & shiny isolation", () => {
+  const { window, byId } = bootAppSandbox();
+  const api = window.__POKECATCH_UI_API;
+
+  const todayParis = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Paris",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(Date.now());
+
+  // Realistic 18-mon Lv.100 save:
+  // - Normal Zekrom (#644, idle in PC) + Shiny Zekrom (#644, in pension!) for normal-vs-shiny activity isolation
+  // - 1 active mining bay (dark -> shadowy) + 1 today-cooldown mon (#149) + extra: 2 (3 unlocked bays, 10/day)
+  const save = {
+    trainer: { name: "CaveCoordTester", tag: "2026" },
+    money: 800000,
+    stats: { playMs: 7200000 },
+    dex: { 644: { caught: 2, shiny: 1 }, 483: { caught: 1 }, 484: { caught: 1 }, 382: { caught: 1 }, 383: { caught: 1 } },
+    mons: [
+      { id: 644, uid: "pc_zek_norm", level: 100, rank: 4, shiny: false, reg: "unova" },
+      { id: 483, uid: "pc_dia", level: 100, rank: 4, shiny: false, reg: "sinnoh" },
+      { id: 484, uid: "pc_pal", level: 100, rank: 4, shiny: false, reg: "sinnoh" },
+      { id: 382, uid: "pc_kyo", level: 100, rank: 4, shiny: true, reg: "hoenn" },
+      { id: 383, uid: "pc_grd", level: 100, rank: 4, shiny: false, reg: "hoenn" },
+      { id: 384, uid: "pc_ray", level: 100, rank: 4, shiny: false, reg: "hoenn" },
+      { id: 150, uid: "pc_m2", level: 100, rank: 4, shiny: true, reg: "kanto" },
+      { id: 248, uid: "pc_ttar", level: 100, rank: 4, shiny: false, reg: "johto" },
+      { id: 376, uid: "pc_meta", level: 100, rank: 4, shiny: false, reg: "hoenn" },
+      { id: 445, uid: "pc_garch", level: 100, rank: 4, shiny: false, reg: "sinnoh" },
+      { id: 635, uid: "pc_hyd", level: 100, rank: 4, shiny: false, reg: "unova" },
+      { id: 637, uid: "pc_volc", level: 100, rank: 4, shiny: false, reg: "unova" },
+      { id: 130, uid: "pc_gyara", level: 100, rank: 3, shiny: false, reg: "kanto" },
+      { id: 212, uid: "pc_sciz", level: 100, rank: 3, shiny: false, reg: "johto" },
+      { id: 373, uid: "pc_sala", level: 100, rank: 3, shiny: false, reg: "hoenn" },
+      { id: 464, uid: "pc_rhy", level: 100, rank: 3, shiny: false, reg: "sinnoh" },
+      { id: 149, uid: "pc_cool_dnite", level: 100, rank: 5, shiny: true, reg: "kanto" }
+    ],
+    pension: {
+      mons: [
+        { mon: { id: 644, uid: "pen_zek_shiny", level: 100, rank: 5, shiny: true, reg: "unova" }, candy: 10 }
+      ]
+    },
+    team: ["pc_zek_norm", "pc_dia"],
+    adv: { badges: ["Maître", "Maître Johto", "Maître Hoenn", "Maître Sinnoh", "Maître Unys"] },
+    under: {
+      best: 120,
+      extra: 2,
+      day: todayParis,
+      sent: 3,
+      used: { pc_cool_dnite: 1 },
+      next: { "0": "galleries", "1": "dark", "2": "volcanic" },
+      plates: { fire: 1 },
+      slots: [
+        {
+          theme: "dark",
+          bay: 0,
+          from: 100,
+          end: Date.now() + 900000,
+          mons: [
+            { id: 249, uid: "mine_lugia", level: 100, rank: 4, shiny: false },
+            { id: 250, uid: "mine_hooh", level: 100, rank: 4, shiny: false },
+            { id: 381, uid: "mine_latios", level: 100, rank: 4, shiny: false }
+          ]
+        }
+      ]
+    }
+  };
+
+  api.applySaveText(JSON.stringify(save), { source: "file" }, true, false, true);
+  assert.equal(api.getState().importedSave.maxWildDex, 649, "Maître Unys without Kalos should cap wild dex at 649");
+  assert.equal(api.getState().importedSave.underNext["0"], "tunnels", "under.next galleries must normalize to tunnels");
+  assert.equal(api.getState().importedSave.underNext["1"], "shadowy", "under.next dark must normalize to shadowy");
+
+  // Switch to Cave -> defaults to auto_batch (全局多队统筹分配)
+  api.switchWorkspace("optimizer", "cave", false);
+  const targetEl = byId.get("opt-target");
+  assert.equal(targetEl.value, "auto_batch", "Cave mode should default to auto_batch");
+  assert.equal(api.getState().caveBatchAllowDupThemes, false, "Must default to v0.6.292 distinct-theme rule");
+
+  // Controls panel shows live save status strip (3 bays, 2 idle, 1 active mining, 7/10 runs, 1 cooldown, normalized next)
+  const ctrlEl = byId.get("opt-cave-controls");
+  assert.equal(ctrlEl.hidden, false);
+  assert.match(ctrlEl.innerHTML, /解锁槽位 <strong>3 槽<\/strong>（空闲 2 · 挖矿中 1）/);
+  assert.match(ctrlEl.innerHTML, /今日剩余趟数 <strong>7\/10<\/strong>/);
+  assert.match(ctrlEl.innerHTML, /已排除今日冷却 \(1 只\)/);
+  assert.match(ctrlEl.innerHTML, /⛏️ 正在挖矿 · 槽#1 幽暗/);
+  assert.match(ctrlEl.innerHTML, /槽1:隧道 · 槽2:幽暗 · 槽3:火山/);
+
+  // Auto squad mode uses 2 idle bays -> 2 distinct-theme squad cards
+  const multiEl = byId.get("opt-cave-multisquad");
+  const lootEl = byId.get("opt-cave-loot");
+  assert.equal(multiEl.hidden, false);
+  assert.equal((multiEl.innerHTML.match(/class="cave-squad-card /g) || []).length, 2, "Auto mode should match 2 idle bays");
+  assert.match(lootEl.innerHTML, /整批 2 队/);
+  assert.match(lootEl.innerHTML, /整批总碎片等值/);
+
+  // Switch to 4 squads -> 4 distinct-theme squads with 12 unique UIDs and zero cooldown/mining/pension leaks
+  const fakeSq4 = { dataset: { caveSquads: "4" }, closest: (s) => (s === "[data-cave-squads]" ? fakeSq4 : null) };
+  ctrlEl.dispatchEvent({ type: "click", target: fakeSq4 });
+  assert.equal(api.getState().caveBatchSquadMode, 4);
+  assert.equal((multiEl.innerHTML.match(/class="cave-squad-card /g) || []).length, 4);
+
+  const cachedEntries = [...window._caveBatchCache.values()];
+  const latestBatch = cachedEntries[cachedEntries.length - 1].batchRes;
+  assert.equal(latestBatch.squads.length, 4);
+  const allUids = latestBatch.squads.flatMap((sq) => sq.squad.map((sp) => sp.uid));
+  assert.equal(new Set(allUids).size, 12, "All 4 squads (12 mons) must have strictly unique UIDs");
+  assert.ok(!allUids.includes("pc_cool_dnite"), "Today's cooldown mon must be excluded by default");
+  assert.ok(!allUids.includes("pen_zek_shiny"), "Pension shiny mon must be excluded");
+  assert.ok(!allUids.includes("mine_lugia"), "Active mining mon must be excluded");
+  const pickedThemes = latestBatch.squads.map((sq) => sq.theme);
+  assert.equal(new Set(pickedThemes).size, 4, "Distinct-theme rule must assign 4 different themes");
+
+  // Normal Zekrom (#644) if present in any squad MUST NOT leak shiny pension 培育中 badge or shiny sprite
+  const zekSquadIdx = latestBatch.squads.findIndex((sq) => sq.squad.some((sp) => sp.uid === "pc_zek_norm"));
+  if (zekSquadIdx >= 0) {
+    const fakeCard = { dataset: { caveSquadIdx: String(zekSquadIdx) }, closest: (s) => (s === "[data-cave-squad-idx]" ? fakeCard : null) };
+    multiEl.dispatchEvent({ type: "click", target: fakeCard });
+    const teamHtml = byId.get("opt-best-team").innerHTML;
+    assert.ok(teamHtml.includes('data-qdex-id="644"'));
+    assert.ok(!teamHtml.includes("培育中"), "PC Normal Zekrom must NOT leak shiny pension 培育中 badge in Cave batch view");
+    assert.ok(!teamHtml.includes("/sprites/pokemon/shiny/644.png"), "PC Normal Zekrom must use normal sprite");
+  }
+
+  // Preset: 一键跳过幽暗+远古 -> drops shadowy & ancient, assigns only flooded/volcanic/crystal/tunnels
+  const fakeNoHard = { dataset: { cavePreset: "no_hard" }, closest: (s) => (s === "[data-cave-preset]" ? fakeNoHard : null) };
+  ctrlEl.dispatchEvent({ type: "click", target: fakeNoHard });
+  assert.deepEqual([...api.getState().caveBatchAllowedThemes], ["flooded", "volcanic", "crystal", "tunnels"]);
+  const noHardBatch = [...window._caveBatchCache.values()].at(-1).batchRes;
+  for (const sq of noHardBatch.squads) {
+    assert.ok(sq.theme !== "shadowy" && sq.theme !== "ancient", `Excluded theme ${sq.theme} must not be selected`);
+  }
+  assert.match(byId.get("opt-summary").innerHTML, /幽暗（手动排除）/);
+  assert.match(byId.get("opt-summary").innerHTML, /古迹（手动排除）/);
+
+  // Objective switching (floor -> loot -> sph -> balanced)
+  for (const obj of ["floor", "loot", "sph", "balanced"]) {
+    const fakeObj = { dataset: { caveObjective: obj }, closest: (s) => (s === "[data-cave-objective]" ? fakeObj : null) };
+    ctrlEl.dispatchEvent({ type: "click", target: fakeObj });
+    assert.equal(api.getState().caveBatchObjective, obj);
+    assert.doesNotMatch(byId.get("opt-summary").innerHTML, /\bNaN\b|\bundefined\b/);
+  }
+
+  // Toggle loot view between batch combined and individual squad
+  const fakeSquadLoot = { dataset: { caveLootView: "squad" }, closest: (s) => (s === "[data-cave-loot-view]" ? fakeSquadLoot : null) };
+  lootEl.dispatchEvent({ type: "click", target: fakeSquadLoot });
+  assert.equal(api.getState().caveBatchLootView, "squad");
+  assert.match(lootEl.innerHTML, /单趟总碎片等值/);
+
+  const fakeBatchLoot = { dataset: { caveLootView: "batch" }, closest: (s) => (s === "[data-cave-loot-view]" ? fakeBatchLoot : null) };
+  lootEl.dispatchEvent({ type: "click", target: fakeBatchLoot });
+  assert.equal(api.getState().caveBatchLootView, "batch");
+  assert.match(lootEl.innerHTML, /整批总碎片等值/);
+
+  // Toggle duplicate themes rule on -> off
+  const fakeDupOn = { dataset: { caveDupThemes: "1" }, closest: (s) => (s === "[data-cave-dup-themes]" ? fakeDupOn : null) };
+  ctrlEl.dispatchEvent({ type: "click", target: fakeDupOn });
+  assert.equal(api.getState().caveBatchAllowDupThemes, true);
+  assert.match(byId.get("opt-summary").innerHTML, /允许同主题多队/);
+
+  const fakeDupOff = { dataset: { caveDupThemes: "0" }, closest: (s) => (s === "[data-cave-dup-themes]" ? fakeDupOff : null) };
+  ctrlEl.dispatchEvent({ type: "click", target: fakeDupOff });
+  assert.equal(api.getState().caveBatchAllowDupThemes, false);
+
+  // Toggle cooldown inclusion (tomorrow planning) -> Dragonite (#149 R5★) enters pool
+  const fakeUsedToggle = { dataset: { caveToggleUsed: "1" }, closest: (s) => (s === "[data-cave-toggle-used]" ? fakeUsedToggle : null) };
+  ctrlEl.dispatchEvent({ type: "click", target: fakeUsedToggle });
+  assert.equal(api.getState().caveBatchExcludeUsedToday, false);
+  const tomorrowBatch = [...window._caveBatchCache.values()].at(-1).batchRes;
+  const tomorrowUids = tomorrowBatch.squads.flatMap((sq) => sq.squad.map((sp) => sp.uid));
+  assert.ok(tomorrowUids.includes("pc_cool_dnite"), "R5★ Dragonite should enter squad once cooldown exclusion is toggled off");
+
+  // Switch to live 全图鉴 R5★ mode under auto_batch -> 4 full-dex squads, zero duplicate species, combined batch loot
+  byId.get("opt-pool").value = "live";
+  api.renderOptimizer();
+  assert.equal(multiEl.hidden, false, "Live auto_batch must display 4-squad full-dex grid");
+  assert.equal((multiEl.innerHTML.match(/class="cave-squad-card /g) || []).length, 4);
+  assert.match(byId.get("opt-best-team").innerHTML, /Lv\.100 R5 ★/);
+  assert.match(lootEl.innerHTML, /整批 4 队/);
+  const liveBatch = [...window._caveBatchCache.values()].at(-1).batchRes;
+  const liveIds = liveBatch.squads.flatMap((sq) => sq.squad.map((sp) => sp.id));
+  assert.equal(new Set(liveIds).size, 12, "Live full-dex 4 squads must have 12 distinct species");
+
+  // Clicking a single-theme pill switches cleanly back to single-theme mode
+  const fakeSingleVolc = { dataset: { caveTarget: "volcanic" }, closest: (s) => (s === "[data-cave-target]" ? fakeSingleVolc : null) };
+  ctrlEl.dispatchEvent({ type: "click", target: fakeSingleVolc });
+  assert.equal(targetEl.value, "volcanic");
+  assert.equal(multiEl.hidden, true, "Single-theme live mode should hide multi-squad grid");
+  assert.match(byId.get("opt-summary").innerHTML, /熔岩洞窟|火山/);
 });

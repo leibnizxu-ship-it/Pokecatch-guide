@@ -295,3 +295,98 @@ test("Shiny Legendaries & Shiny Mega Legendaries get regional shinyProgress (+20
   assert.equal(illuBudget.tier, 3);
   assert.equal(illuBudget.missing, 0);
 });
+
+test("v0.6.292 deep gems rankings (generalRankUp, gemTypeOverview, priority2D, tastePriorityV2) uphold schema, rarity & type invariants", () => {
+  require("../data.js");
+  const gd = global.POKECATCH_GUIDE_DATA;
+  const megaSet = new Set(model.mega);
+  const baseOf = (id) => (megaSet.has(id) ? Math.floor((id - 70000) / 10) : id >= 90000 ? 25 : id > 1000 ? Math.floor(id / 100) : id);
+  const tierOf = (id) => (id >= 90000 ? 3 : (model.tiers[id] ?? model.tiers[baseOf(id)]));
+  const allTypes = gd.types.map((t) => t.id);
+
+  // 1. generalRankUp pools: rare, legendary, common, mega, byType
+  for (const poolKey of ["rare", "legendary", "common", "mega"]) {
+    const rows = gd.generalRankUp[poolKey];
+    assert.equal(rows.length, 18, `generalRankUp.${poolKey} must cover all 18 types`);
+    assert.deepEqual(rows.map((r) => r.typeId), allTypes);
+    let deepTypeCnt = 0;
+    for (const row of rows) {
+      assert.ok(Array.isArray(row.candidates) && row.candidates.length >= 1, `${poolKey}.${row.typeId} needs candidates`);
+      if (row.candidates.length >= 6) deepTypeCnt++;
+      assert.ok(engine.hasMon(row.id), `Invalid primary id ${row.id} in ${poolKey}.${row.typeId}`);
+      assert.ok(engine.monInfo(row.id).t.includes(row.typeId), `Primary type mismatch ${row.id} in ${poolKey}.${row.typeId}`);
+      for (let i = 0; i < row.candidates.length; i++) {
+        const c = row.candidates[i];
+        assert.notEqual(c.id, 90225);
+        assert.ok(engine.hasMon(c.id), `Invalid candidate id ${c.id} in ${poolKey}.${row.typeId}`);
+        const info = engine.monInfo(c.id);
+        assert.ok(info.t.includes(row.typeId), `Type mismatch for ${c.id} in ${poolKey}.${row.typeId}`);
+        const realTier = tierOf(c.id);
+        assert.equal(c.rarity, realTier, `Rarity mismatch for ${c.id}: got ${c.rarity}, expected ${realTier}`);
+        assert.ok([1, 2, 3].includes(c.batch));
+        assert.ok(typeof c.score === "number" && c.score >= 0 && c.score <= 100);
+        if (i > 0) assert.ok(c.score <= row.candidates[i - 1].score + 1e-6, `Scores must be non-increasing in ${poolKey}.${row.typeId}`);
+        if (poolKey === "mega") assert.ok(Boolean(model.megaStats[c.id]), `Non-mega ${c.id} in mega pool`);
+        if (poolKey === "rare") assert.ok(realTier === 2 && !model.megaStats[c.id], `Bad rare entry ${c.id}`);
+        if (poolKey === "common") assert.ok((realTier === 0 || realTier === 1) && !model.megaStats[c.id], `Bad common entry ${c.id}`);
+        if (poolKey === "legendary") assert.ok(realTier === 3 || realTier === 4, `Bad legendary entry ${c.id}`);
+      }
+    }
+    if (poolKey === "common") assert.ok(deepTypeCnt >= 17, `Expected >=17 deep types in common, got ${deepTypeCnt}`);
+    if (poolKey === "rare") assert.ok(deepTypeCnt >= 15, `Expected >=15 deep types in rare, got ${deepTypeCnt}`);
+  }
+  assert.equal(gd.generalRankUp.byType.length, 18);
+  assert.equal(gd.gemTypeOverview.length, 18);
+  for (const row of gd.gemTypeOverview) {
+    for (const key of ["legendary", "mega", "rare", "common"]) {
+      assert.ok(Array.isArray(row[key]) && row[key].length >= 1, `gemTypeOverview.${row.typeId}.${key} empty`);
+      for (const item of row[key]) assert.ok(engine.hasMon(item.id));
+    }
+  }
+
+  // 2. priority2D multi-batch box expansion scenarios
+  assert.equal(gd.priority2D.shinyTop5.length, 5);
+  assert.equal(gd.priority2D.tasteTop5.length, 5);
+  assert.equal(gd.priority2D.rankTop5.length, 5);
+  const expectedScenarios = ["overall", "boss", "cave", "league", "candy", "world", "bloc"];
+  assert.deepEqual(Object.keys(gd.priority2D.scenarios), expectedScenarios);
+  for (const sk of expectedScenarios) {
+    const sc = gd.priority2D.scenarios[sk];
+    for (const pk of ["all", "mega", "legend", "nonLegend"]) {
+      const list = sc.pools[pk];
+      assert.ok(Array.isArray(list) && list.length >= 15 && list.length <= 18, `${sk}.${pk} length ${list?.length}`);
+      assert.ok(list.some((x) => x.batch === 1) && list.some((x) => x.batch === 2) && list.some((x) => x.batch === 3));
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        assert.notEqual(item.id, 90225);
+        assert.ok(engine.hasMon(item.id), `Invalid priority2D id ${item.id}`);
+        assert.equal(item.rank, i + 1, `Rank mismatch in ${sk}.${pk}`);
+        assert.equal(item.rarity, tierOf(item.id), `Rarity mismatch for ${item.id} in ${sk}.${pk}`);
+        if (i > 0) assert.ok(item.score <= list[i - 1].score + 1e-6, `Non-monotonic score in ${sk}.${pk} at #${item.rank}: ${list[i - 1].score} -> ${item.score}`);
+        if (pk === "mega") assert.ok(Boolean(model.megaStats[item.id]));
+        if (pk === "legend") assert.ok(Boolean(engine.monInfo(item.id).l));
+        if (pk === "nonLegend") assert.ok(!engine.monInfo(item.id).l && !model.megaStats[item.id]);
+      }
+    }
+  }
+  // World Shield 18-mon all pool respects 1 Mega per team (max 3 Megas across 3 teams)
+  assert.equal(gd.priority2D.scenarios.world.pools.all.filter((x) => model.megaStats[x.id]).length, 3);
+
+  // 3. tastePriorityV2
+  const tp = gd.tastePriorityV2;
+  assert.ok(tp && tp.summary && tp.stepsNote);
+  for (const [pk, minLen] of [["legend", 24], ["mega", 24], ["nonLegend", 24]]) {
+    const list = tp[pk];
+    assert.ok(Array.isArray(list) && list.length >= minLen, `tastePriorityV2.${pk} length ${list?.length}`);
+    assert.ok(list.some((x) => x.tier === "S+") && list.some((x) => x.tier === "S") && list.some((x) => x.tier === "A"));
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      assert.notEqual(item.id, 90225);
+      assert.ok(engine.hasMon(item.id));
+      assert.equal(item.rank, i + 1, `Rank mismatch in tastePriorityV2.${pk}`);
+      assert.equal(item.rarity, tierOf(item.id));
+      if (i > 0) assert.ok(item.score <= list[i - 1].score + 1e-6, `Non-monotonic score in tastePriorityV2.${pk} at #${item.rank}`);
+      assert.ok(item.main && item.sub && item.hate && item.target && Array.isArray(item.scenes) && item.scenes.length >= 1);
+    }
+  }
+});

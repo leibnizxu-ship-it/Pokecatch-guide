@@ -336,3 +336,364 @@ test("Full-dex combatDexIds, NO_SHINY_IDS (90225), and R5 Shiny Legendary stats 
   assert.ok(caveRes.sim.avgFloor >= 280, `Expected R5 Shiny cave squad to push >=280F, got ${caveRes.sim.avgFloor}F`);
   assert.ok(caveRes.squad.some((m) => engine.monInfo(m.id).l && m.shiny), "R5 Shiny cave squad should include Shiny Legendary / Shiny Mega Legendary");
 });
+
+test("Underground v0.6.292 theme constants, live aliases (dark/galleries), and scoreUndergroundMon", () => {
+  assert.deepEqual(engine.UG_THEMES, ["flooded", "volcanic", "crystal", "shadowy", "ancient", "tunnels"]);
+  assert.equal(engine.UG_ALLOW_DUP_THEMES, false);
+  assert.equal(engine.normalizeUndergroundTheme("dark"), "shadowy");
+  assert.equal(engine.normalizeUndergroundTheme("galleries"), "tunnels");
+  assert.equal(engine.normalizeUndergroundTheme("volcanic"), "volcanic");
+  assert.equal(engine.normalizeUndergroundTheme("unknown_theme"), null);
+
+  // ugThemePool and simulateUndergroundSquad accept live aliases seamlessly
+  assert.deepEqual(engine.ugThemePool("dark", { maxWildDex: 721 }).types, ["ghost", "dark", "poison"]);
+  assert.deepEqual(engine.ugThemePool("galleries", { maxWildDex: 721 }).types, ["normal", "bug", "flying"]);
+
+  // Water specialist Kyogre scores strongly higher in volcanic than flooded
+  const kyogre = { id: 382, uid: "ky1", level: 100, rank: 2 };
+  const scVolc = engine.scoreUndergroundMon(kyogre, "volcanic", { fromFloor: 150 });
+  const scFlood = engine.scoreUndergroundMon(kyogre, "flooded", { fromFloor: 150 });
+  assert.ok(scVolc && scFlood);
+  assert.ok(scVolc.score > scFlood.score, `Expected Kyogre volcanic (${scVolc.score}) > flooded (${scFlood.score})`);
+  assert.ok(scVolc.vsFoe.length >= 10);
+});
+
+test("optimizeUndergroundBatch enforces zero-UID-overlap, reference preservation, and per-squad legality across 4 squads", () => {
+  // 16 distinct individuals incl. multi-Mega + normal/shiny same-species pair + Arceus forms
+  const roster = [
+    { id: 73841, uid: "u_mray", _instanceKey: "uid:u_mray", _item: { tag: "mray" }, level: 100, rank: 2, shiny: true, shinyBonus: 0.2 },
+    { id: 71502, uid: "u_mmy", _instanceKey: "uid:u_mmy", _item: { tag: "mmy" }, level: 100, rank: 2, shiny: false },
+    { id: 73821, uid: "u_pkyogre", _instanceKey: "uid:u_pkyogre", _item: { tag: "pkyo" }, level: 100, rank: 2, shiny: false },
+    { id: 73831, uid: "u_pgroudon", _instanceKey: "uid:u_pgroudon", _item: { tag: "pgro" }, level: 100, rank: 2, shiny: false },
+    { id: 644, uid: "u_zek_norm", _instanceKey: "uid:u_zek_norm", _item: { tag: "zek_norm" }, level: 100, rank: 2, shiny: false },
+    { id: 644, uid: "u_zek_shiny", _instanceKey: "uid:u_zek_shiny", _item: { tag: "zek_shiny" }, level: 100, rank: 2, shiny: true, shinyBonus: 0.2 },
+    { id: 643, uid: "u_resh", _instanceKey: "uid:u_resh", _item: { tag: "resh" }, level: 100, rank: 2, shiny: false },
+    { id: 250, uid: "u_hooh", _instanceKey: "uid:u_hooh", _item: { tag: "hooh" }, level: 100, rank: 2, shiny: false },
+    { id: 483, uid: "u_dialga", _instanceKey: "uid:u_dialga", _item: { tag: "dialga" }, level: 100, rank: 2, shiny: false },
+    { id: 484, uid: "u_palkia", _instanceKey: "uid:u_palkia", _item: { tag: "palkia" }, level: 100, rank: 2, shiny: false },
+    { id: 445, uid: "u_gar", _instanceKey: "uid:u_gar", _item: { tag: "gar" }, level: 100, rank: 2, shiny: false },
+    { id: 376, uid: "u_meta", _instanceKey: "uid:u_meta", _item: { tag: "meta" }, level: 100, rank: 2, shiny: false },
+    { id: 248, uid: "u_ttar", _instanceKey: "uid:u_ttar", _item: { tag: "ttar" }, level: 100, rank: 2, shiny: false },
+    { id: 149, uid: "u_dnite", _instanceKey: "uid:u_dnite", _item: { tag: "dnite" }, level: 100, rank: 2, shiny: false },
+    { id: 493, uid: "u_arc_norm", _instanceKey: "uid:u_arc_norm", _item: { tag: "arc_n" }, level: 100, rank: 2, shiny: false },
+    { id: 49317, uid: "u_arc_fairy", _instanceKey: "uid:u_arc_fairy", _item: { tag: "arc_f" }, level: 100, rank: 2, shiny: false }
+  ];
+  const rosterByUid = new Map(roster.map((m) => [m.uid, m]));
+
+  const res = engine.optimizeUndergroundBatch(roster, {
+    squadCount: 4,
+    fromFloor: 150,
+    runs: 8,
+    allowMultiMega: true,
+    allowDupSpecies: true
+  });
+  assert.equal(res.squads.length, 4);
+  assert.equal(res.allowDuplicateThemes, false);
+  assert.equal(new Set(res.squads.map((s) => s.theme)).size, 4, "Default v0.6.292 rule requires 4 distinct themes");
+
+  const allUids = [];
+  for (const sq of res.squads) {
+    assert.equal(sq.squad.length, 3);
+    assert.ok(sq.sim && sq.sim.valid);
+    assert.ok(typeof sq.reason === "string" && sq.reason.length > 0);
+    const built = [];
+    for (const sp of sq.squad) {
+      assert.ok(engine.isLegalAddition(built, sp, { elite: true, allowMultiMega: true, allowDupSpecies: true, ignoreTeamApart: true, maxLeg: Infinity }));
+      built.push(sp);
+      allUids.push(sp.uid);
+      // Exact input reference + shiny/normal isolation preserved
+      assert.strictEqual(sp, rosterByUid.get(sp.uid));
+      assert.equal(sp._item.tag, rosterByUid.get(sp.uid)._item.tag);
+    }
+  }
+  assert.equal(new Set(allUids).size, 12, "Zero reused individual UIDs across all 4 squads");
+  assert.equal(res.summary.totalMons, 12);
+  assert.equal(res.bench.length, 4);
+
+  // Determinism check: identical call yields identical themes & UIDs
+  const res2 = engine.optimizeUndergroundBatch(roster, {
+    squadCount: 4,
+    fromFloor: 150,
+    runs: 8,
+    allowMultiMega: true,
+    allowDupSpecies: true
+  });
+  assert.deepEqual(
+    res2.squads.map((s) => [s.theme, s.squad.map((m) => m.uid)]),
+    res.squads.map((s) => [s.theme, s.squad.map((m) => m.uid)])
+  );
+
+  // Per-squad legality when allowDupSpecies: false & allowMultiMega: false (4 Megas + 8 non-Megas + 2 Arceus forms)
+  const strictRes = engine.optimizeUndergroundBatch(roster, {
+    squadCount: 4,
+    fromFloor: 150,
+    runs: 6,
+    allowMultiMega: false,
+    allowDupSpecies: false
+  });
+  assert.equal(strictRes.squads.length, 4);
+  const strictUids = [];
+  for (const sq of strictRes.squads) {
+    assert.equal(sq.squad.length, 3);
+    const megaCnt = sq.squad.filter((m) => engine.isMegaId(m.id)).length;
+    assert.ok(megaCnt <= 1, `Expected <=1 Mega when allowMultiMega:false, got ${megaCnt}`);
+    const built = [];
+    for (const sp of sq.squad) {
+      assert.ok(engine.isLegalAddition(built, sp, { elite: true, allowMultiMega: false, allowDupSpecies: false, ignoreTeamApart: true, maxLeg: Infinity }));
+      built.push(sp);
+      strictUids.push(sp.uid);
+    }
+  }
+  assert.equal(new Set(strictUids).size, 12);
+});
+
+test("optimizeUndergroundBatch true cross-squad coordination beats naive sequential greedy on specialist roster", () => {
+  // 3 Water volcanic specialists + 3 Dragon all-rounders (naive volcanic-first steals Dragons into volcanic, dumping Water into flooded)
+  const specialistRoster = [
+    { id: 382, uid: "kyogre", level: 100, rank: 2 },
+    { id: 260, uid: "swampert", level: 100, rank: 2 },
+    { id: 350, uid: "milotic", level: 100, rank: 2 },
+    { id: 384, uid: "rayquaza", level: 100, rank: 3 },
+    { id: 644, uid: "zekrom", level: 100, rank: 3 },
+    { id: 381, uid: "latios", level: 100, rank: 3 }
+  ];
+  const res = engine.optimizeUndergroundBatch(specialistRoster, {
+    squadCount: 2,
+    allowedThemes: ["volcanic", "flooded"],
+    fromFloor: 150,
+    objective: "balanced",
+    runs: 12
+  });
+  assert.equal(res.squads.length, 2);
+  assert.ok(res.baselineComparison);
+  assert.ok(
+    res.baselineComparison.shardEqDelta > 0 && res.baselineComparison.avgFloorDelta > 0,
+    `Expected joint coordinator to strictly beat naive sequential greedy, got delta=${JSON.stringify(res.baselineComparison)}`
+  );
+  const volcSquad = res.squads.find((s) => s.theme === "volcanic");
+  const floodSquad = res.squads.find((s) => s.theme === "flooded");
+  assert.ok(volcSquad && floodSquad);
+  assert.ok(volcSquad.squad.some((m) => m.uid === "kyogre"), "Water specialist Kyogre should be coordinated into volcanic");
+  assert.ok(floodSquad.squad.some((m) => m.uid === "zekrom" || m.uid === "rayquaza"), "Dragons should anchor flooded");
+});
+
+test("optimizeUndergroundBatch theme exclusion, auto-drop diagnostics, live aliases, and allowDuplicateThemes toggle", () => {
+  const roster = [73841, 71502, 73821, 73831, 644, 643, 250, 483, 484, 445, 376, 248, 149, 130].map((id, i) => ({
+    id,
+    uid: `t${i}`,
+    level: 100,
+    rank: 2
+  }));
+
+  // 1. Explicitly exclude shadowy + ancient
+  const noHard = engine.optimizeUndergroundBatch(roster, {
+    squadCount: 4,
+    allowedThemes: ["flooded", "volcanic", "crystal", "tunnels"],
+    fromFloor: 150,
+    runs: 6
+  });
+  assert.equal(noHard.squads.length, 4);
+  const pickedNoHard = new Set(noHard.squads.map((s) => s.theme));
+  assert.ok(!pickedNoHard.has("shadowy") && !pickedNoHard.has("ancient"));
+  const exclMap = new Map(noHard.skippedThemes.map((x) => [x.theme, x]));
+  assert.equal(exclMap.get("shadowy")?.reason, "user_excluded");
+  assert.equal(exclMap.get("ancient")?.reason, "user_excluded");
+  assert.equal(noHard.skippedThemes.length, 2);
+
+  // 2. Auto best-4 out of all 6 themes marks the 2 unchosen themes as auto_dropped with simulated diagnostics
+  const autoAll6 = engine.optimizeUndergroundBatch(roster, {
+    squadCount: 4,
+    fromFloor: 150,
+    runs: 6
+  });
+  assert.equal(autoAll6.squads.length, 4);
+  assert.equal(autoAll6.skippedThemes.length, 2);
+  for (const sk of autoAll6.skippedThemes) {
+    assert.equal(sk.reason, "auto_dropped");
+    assert.ok(sk.estAvgFloor > 0);
+  }
+  assert.equal(autoAll6.themeEvaluations.length, 6);
+
+  // 3. Live aliases ["dark", "galleries"] clamp squadCount 4 -> 2 when allowDuplicateThemes: false
+  const aliasClamp = engine.optimizeUndergroundBatch(roster, {
+    squadCount: 4,
+    allowedThemes: ["dark", "galleries"],
+    allowDuplicateThemes: false,
+    fromFloor: 150,
+    runs: 6
+  });
+  assert.equal(aliasClamp.squads.length, 2);
+  assert.equal(aliasClamp.summary.clampedReason, "insufficient_themes");
+  assert.deepEqual(aliasClamp.squads.map((s) => s.theme).sort(), ["shadowy", "tunnels"]);
+
+  // 4. allowDuplicateThemes: true allows 4 squads across only 2 themes
+  const dupAllowed = engine.optimizeUndergroundBatch(roster, {
+    squadCount: 4,
+    allowedThemes: ["volcanic", "crystal"],
+    allowDuplicateThemes: true,
+    fromFloor: 150,
+    runs: 6
+  });
+  assert.equal(dupAllowed.allowDuplicateThemes, true);
+  assert.equal(dupAllowed.squads.length, 4);
+  assert.ok(dupAllowed.squads.every((s) => s.theme === "volcanic" || s.theme === "crystal"));
+  assert.equal(new Set(dupAllowed.squads.flatMap((s) => s.squad.map((m) => m.uid))).size, 12);
+});
+
+test("optimizeUndergroundBatch supports all 4 objectives, exact combined totalLoot summation, and edge cases", () => {
+  const roster = [73841, 71502, 73821, 73831, 644, 643, 250, 483, 484, 445, 376, 248].map((id, i) => ({
+    id,
+    uid: `o${i}`,
+    level: 100,
+    rank: 2
+  }));
+
+  for (const objective of ["balanced", "loot", "floor", "sph"]) {
+    const res = engine.optimizeUndergroundBatch(roster, {
+      squadCount: 4,
+      fromFloor: 150,
+      objective,
+      kalosDone: true,
+      megaUnlocked: true,
+      arceusUnlocked: true,
+      remainingPlates: 2,
+      remainingMegaStones: 6,
+      runs: 8
+    });
+    assert.equal(res.objective, objective);
+    assert.equal(res.squads.length, 4);
+    assert.ok(res.totalLoot && res.summary);
+
+    // Verify exact combined batch loot summation against individual squad sims
+    const expMoney = res.squads.reduce((a, s) => a + s.sim.loot.money, 0);
+    const expFight = res.squads.reduce((a, s) => a + s.sim.loot.fightMoney, 0);
+    const expWall = res.squads.reduce((a, s) => a + s.sim.loot.wallMoney, 0);
+    const expShardEq = res.squads.reduce((a, s) => a + s.sim.loot.shardEq, 0);
+    const expGeodeEq = res.squads.reduce((a, s) => a + s.sim.loot.geodeShardEq, 0);
+    const expDirect = Math.round(res.squads.reduce((a, s) => a + s.sim.loot.directShards, 0) * 10) / 10;
+    const expSph = res.squads.reduce((a, s) => a + s.sim.sph, 0);
+    assert.equal(res.totalLoot.money, expMoney);
+    assert.equal(res.totalLoot.fightMoney, expFight);
+    assert.equal(res.totalLoot.wallMoney, expWall);
+    assert.equal(res.totalLoot.shardEq, expShardEq);
+    assert.equal(res.totalLoot.geodeShardEq, expGeodeEq);
+    assert.equal(res.totalLoot.directShards, expDirect);
+    assert.equal(res.totalLoot.shards, expDirect);
+    assert.equal(res.totalLoot.totalSph, expSph);
+    for (let t = 0; t < 5; t++) {
+      const expGt = Math.round(res.squads.reduce((a, s) => a + s.sim.loot.geodes[t], 0) * 100) / 100;
+      assert.equal(res.totalLoot.geodes[t], expGt);
+    }
+    const expNoMega = res.squads.reduce((p, s) => p * (1 - s.sim.loot.megaStoneChance), 1);
+    assert.equal(res.totalLoot.megaStoneChance, Math.round((1 - expNoMega) * 1000) / 1000);
+    assert.ok(res.totalLoot.plates <= 2, "Combined batch plates must cap at remainingPlates");
+    assert.equal(res.summary.totalShardEq, expShardEq);
+    assert.equal(res.summary.totalSph, expSph);
+  }
+
+  // Edge cases: empty roster, empty allowedThemes, 2-mon partial roster, 5-mon clamped roster
+  const emptyRes = engine.optimizeUndergroundBatch([], { squadCount: 4 });
+  assert.equal(emptyRes.squads.length, 0);
+  assert.equal(emptyRes.totalLoot, null);
+  assert.equal(emptyRes.summary.clampedReason, "no_candidates");
+
+  const noThemeRes = engine.optimizeUndergroundBatch(roster, { allowedThemes: [] });
+  assert.equal(noThemeRes.squads.length, 0);
+  assert.equal(noThemeRes.summary.clampedReason, "no_allowed_themes");
+  assert.equal(noThemeRes.skippedThemes.length, 6);
+
+  const twoMonRes = engine.optimizeUndergroundBatch(roster.slice(0, 2), { squadCount: 4, fromFloor: 150, runs: 4 });
+  assert.equal(twoMonRes.squads.length, 1);
+  assert.equal(twoMonRes.squads[0].squad.length, 2);
+
+  const fiveMonRes = engine.optimizeUndergroundBatch(roster.slice(0, 5), { squadCount: 4, fromFloor: 150, runs: 4 });
+  assert.equal(fiveMonRes.squads.length, 1);
+  assert.equal(fiveMonRes.squads[0].squad.length, 3);
+  assert.equal(fiveMonRes.summary.clampedReason, "insufficient_roster");
+
+  // Explicit remainingMegaStones: null falls back to default 6 (not 0)
+  const nullMsRes = engine.optimizeUndergroundBatch(roster.slice(0, 6), {
+    squadCount: 2,
+    fromFloor: 150,
+    megaUnlocked: true,
+    kalosDone: true,
+    remainingMegaStones: null,
+    runs: 6
+  });
+  assert.ok(nullMsRes.totalLoot.megaStoneChance > 0, "remainingMegaStones: null should default to 6");
+});
+
+test("optimizeUndergroundBatch completes in <500ms on real 90-mon save with zero duplicate UIDs and no regression when excluding shadowy+ancient", () => {
+  const fs = require("node:fs");
+  const savePath = "C:\\Users\\12626\\Downloads\\pokecatch-save-2026-12-03.json";
+  let specs;
+  let fromFloor = 100;
+  let maxWildDex = 649;
+  if (fs.existsSync(savePath)) {
+    const raw = JSON.parse(fs.readFileSync(savePath, "utf8"));
+    const save = JSON.parse(raw.localStorage["gachamon-save-v1"]);
+    const used = save.under?.used || {};
+    specs = save.mons
+      .filter((m) => !used[m.uid] && engine.hasMon(m.id) && (m.level || 1) >= 90)
+      .map((m) => ({
+        id: m.id,
+        uid: m.uid,
+        level: m.level || 1,
+        rank: m.rank || 0,
+        shiny: Boolean(m.shiny),
+        taste: m.taste || null,
+        ban: m.ban || null
+      }));
+  } else {
+    // Portable fallback 90-mon R0 roster when external save file is absent
+    const ids = engine.combatDexIds({ viableOnly: true }).slice(0, 90);
+    specs = ids.map((id, i) => ({ id, uid: `syn_${i}`, level: 100, rank: 0, shiny: false }));
+  }
+
+  const t0 = performance.now();
+  const res = engine.optimizeUndergroundBatch(specs, {
+    squadCount: 4,
+    fromFloor,
+    maxWildDex,
+    kalosDone: false,
+    arceusUnlocked: true,
+    remainingPlates: 16,
+    objective: "balanced",
+    runs: 16
+  });
+  const elapsedMs = performance.now() - t0;
+
+  assert.equal(res.squads.length, 4);
+  assert.ok(elapsedMs < 500, `Expected optimizeUndergroundBatch on 90+ mon save < 500ms, took ${elapsedMs.toFixed(1)}ms`);
+  const uids = res.squads.flatMap((s) => s.squad.map((m) => m.uid));
+  assert.equal(new Set(uids).size, 12, "Zero duplicate UIDs across all 4 squads");
+  assert.equal(new Set(res.squads.map((s) => s.theme)).size, 4, "4 distinct themes by default");
+  assert.ok(res.totalLoot.shardEq > 0);
+  assert.ok(res.baselineComparison);
+
+  // Regression guard: excluding shadowy+ancient must not regress below all-6-theme performance when all-6 selects those 4 themes
+  const noHard = engine.optimizeUndergroundBatch(specs, {
+    squadCount: 4,
+    allowedThemes: ["flooded", "volcanic", "crystal", "tunnels"],
+    fromFloor,
+    maxWildDex,
+    kalosDone: false,
+    arceusUnlocked: true,
+    remainingPlates: 16,
+    objective: "balanced",
+    runs: 16
+  });
+  assert.equal(noHard.squads.length, 4);
+  assert.equal(new Set(noHard.squads.flatMap((s) => s.squad.map((m) => m.uid))).size, 12);
+  assert.ok(
+    noHard.baselineComparison.shardEqDelta >= 0 && noHard.baselineComparison.avgFloorDelta >= 0,
+    `Expected noHard joint coordination >= naive baseline, got ${JSON.stringify(noHard.baselineComparison)}`
+  );
+  const all6Skipped = new Set(res.skippedThemes.map((s) => s.theme));
+  if (all6Skipped.has("shadowy") && all6Skipped.has("ancient")) {
+    assert.ok(
+      noHard.totalLoot.shardEq >= res.totalLoot.shardEq,
+      `Expected noHard shardEq (${noHard.totalLoot.shardEq}) >= all6 (${res.totalLoot.shardEq}) on identical 4 themes`
+    );
+  }
+});

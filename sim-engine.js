@@ -1842,9 +1842,22 @@
     return 721;
   }
 
+  const UG_THEMES = ["flooded", "volcanic", "crystal", "shadowy", "ancient", "tunnels"];
+  const UG_THEME_ALIASES = { dark: "shadowy", galleries: "tunnels" };
+  // Verified against live v0.6.292 underground_live.js R(bay)/za(): concurrent bays strictly require distinct themes.
+  const UG_ALLOW_DUP_THEMES = false;
+
+  function normalizeUndergroundTheme(themeKey) {
+    if (!themeKey || typeof themeKey !== "string") return null;
+    const raw = themeKey.trim().toLowerCase();
+    const mapped = UG_THEME_ALIASES[raw] || raw;
+    return (TABLES.underground && TABLES.underground.themes && TABLES.underground.themes[mapped]) ? mapped : null;
+  }
+
   function ugThemePool(themeKey, opts) {
     const ug = TABLES.underground;
-    const th = ug && ug.themes && ug.themes[themeKey];
+    const canon = normalizeUndergroundTheme(themeKey);
+    const th = canon && ug && ug.themes && ug.themes[canon];
     if (!th) return null;
     const cap = ugMaxWildDex(opts);
     let wild = th.wild;
@@ -1932,7 +1945,7 @@
     const maxF = Math.min(1000, Math.floor(Number(floors) || 0));
     const megaUnlocked = opts?.megaUnlocked !== false;
     const kalosDone = opts?.kalosDone !== undefined ? Boolean(opts.kalosDone) : megaUnlocked;
-    const remainingMegaStones = opts?.remainingMegaStones !== undefined
+    const remainingMegaStones = (opts?.remainingMegaStones !== undefined && opts?.remainingMegaStones !== null)
       ? Math.max(0, Math.floor(Number(opts.remainingMegaStones) || 0))
       : 6;
     const stoneDry = Math.max(0, Math.floor(Number(opts?.stoneDry) || 0));
@@ -2302,7 +2315,8 @@
   }
 
   function simulateUndergroundSquad(themeKey, squadSpecs, runs, opts) {
-    const th = ugThemePool(themeKey, opts);
+    const canonTheme = normalizeUndergroundTheme(themeKey);
+    const th = canonTheme ? ugThemePool(canonTheme, opts) : null;
     const validSquad = (squadSpecs || []).filter(sp => sp && TABLES.dex[sp.id]).slice(0, 3);
     if (!th || !validSquad.length) {
       return { avgFloor: 0, maxFloor: 0, minFloor: 0, shardEq: 0, durationMin: 0, sph: 0, runs: 0, valid: false, loot: null };
@@ -2320,11 +2334,18 @@
     const wallBase = UG_WALL_FROM[fromFloor] ?? 45000;
     const wallSlow = UG_WALL_SLOW;
     const hpBoost = settings.combat?.HP_BOOST ?? 1.1;
+    const allyTplCache = opts?._allyTplCache || null;
 
     const allyTemplates = validSquad.map((sp, i) => {
+      const cacheKey = allyTplCache && sp._batchCacheKey !== undefined ? sp._batchCacheKey : null;
+      if (cacheKey !== null && allyTplCache.has(cacheKey)) {
+        const cached = allyTplCache.get(cacheKey);
+        return { ...cached, uid: i, _oaKey: cacheKey };
+      }
       const lv = Math.min(100, Math.max(1, sp.level || 100));
-      return {
+      const tpl = {
         uid: i,
+        _oaKey: cacheKey !== null ? cacheKey : i,
         id: sp.id,
         level: lv,
         rank: sp.rank || 0,
@@ -2339,11 +2360,13 @@
         st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, shiny: Boolean(sp.shiny), shinyBonus: sp.shinyBonus, hpMult: hpBoost, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
         pool: buildMovePool(sp.id, lv, null, false, sp.ban)
       };
+      if (cacheKey !== null) allyTplCache.set(cacheKey, tpl);
+      return tpl;
     });
 
     const baseSeed = opts?.seed !== undefined
       ? (opts.seed >>> 0)
-      : (themeKey.charCodeAt(0) * 7919 + fromFloor * 101 + nRuns * 37 + validSquad.reduce((a, s) => a + s.id * 19 + (s.rank || 0) * 41, 0)) >>> 0;
+      : (canonTheme.charCodeAt(0) * 7919 + fromFloor * 101 + nRuns * 37 + validSquad.reduce((a, s) => a + s.id * 19 + (s.rank || 0) * 41, 0)) >>> 0;
     const rand = mulberry32(baseSeed);
 
     let sumFloor = 0, maxFloor = 0, minFloor = 1000, sumSteps = 0;
@@ -2363,9 +2386,9 @@
       }
       return tpl;
     };
-    const oaCache = new Map();
+    const oaCache = opts?._oaCache || new Map();
     const cachedMatchup = (ally, foe) => {
-      const k = `${ally.uid}|${foe._fk}`;
+      const k = `${ally._oaKey}|${foe._fk}`;
       let sc = oaCache.get(k);
       if (sc === undefined) {
         sc = matchupScore2v2(ally, foe);
@@ -2376,7 +2399,7 @@
 
     for (let r = 0; r < nRuns; r++) {
       const allies = allyTemplates.map(t => ({
-        uid: t.uid, id: t.id, level: t.level, rank: t.rank, shiny: t.shiny, shinyBonus: t.shinyBonus,
+        uid: t.uid, _oaKey: t._oaKey, id: t.id, level: t.level, rank: t.rank, shiny: t.shiny, shinyBonus: t.shinyBonus,
         hpMult: t.hpMult, taste: t.taste, tastePct: t.tastePct, tasteStat: t.tasteStat, ban: t.ban,
         types: t.types, st: t.st, pool: t.pool,
         hp: t.st.hp, status: null, bit: 0, confused: 0, sleep: 0, missedPrev: false, battleSr: 0
@@ -2559,8 +2582,10 @@
   }
 
   function optimizeUndergroundSquad(themeKey, candidateSpecs, opts) {
-    const th = ugThemePool(themeKey, opts);
+    const canonTheme = normalizeUndergroundTheme(themeKey);
+    const th = canonTheme ? ugThemePool(canonTheme, opts) : null;
     if (!th || !candidateSpecs || !candidateSpecs.length) return { squad: [], sim: null, ranked: [] };
+    themeKey = canonTheme;
     const fromFloor = Math.max(1, Number(opts?.fromFloor) || 150);
     const megaUnlocked = opts?.megaUnlocked !== false;
     const kalosDone = opts?.kalosDone !== undefined ? Boolean(opts.kalosDone) : megaUnlocked;
@@ -2748,11 +2773,1527 @@
     return { squad: bestSquad, sim, ranked: scored.slice(0, 12) };
   }
 
+  // =========================================================
+  // v0.6.292 Underground Global Multi-Squad x Multi-Theme Joint Coordinator
+  // =========================================================
+  function ugBuildThemeRefFoes(themeKey, fromFloor, opts) {
+    const th = ugThemePool(themeKey, opts);
+    if (!th) return null;
+    const hpBoost = settings.combat?.HP_BOOST ?? 1.1;
+    const refFloor = Math.max(fromFloor + 20, Math.min(200, fromFloor + 50));
+    const refLv = ugFoeLevel(refFloor);
+    const refMult = ugStatMult(refFloor);
+    const refRank = ugFoeRank(refFloor, true, () => 0.5);
+    const guardMult = settings.UNDERGROUND?.GUARD_MULT ?? 2;
+    const wildSample = th.wild.filter((_, i) => i % Math.max(1, Math.floor(th.wild.length / 10)) === 0).slice(0, 10);
+    const foes = [
+      ...th.guard.slice(0, 6).map((id) => ({
+        u: {
+          id,
+          level: refLv,
+          rank: refRank,
+          hpMult: hpBoost,
+          statMult: refMult * guardMult,
+          types: TABLES.dex[id].t,
+          st: computeStats({ id, level: refLv, rank: refRank, shiny: false, hpMult: hpBoost, statMult: refMult * guardMult }),
+          pool: buildMovePool(id, refLv, null, false),
+          status: null
+        },
+        w: 2.2
+      })),
+      ...wildSample.map((id) => ({
+        u: {
+          id,
+          level: refLv,
+          rank: Math.max(0, refRank - 1),
+          hpMult: hpBoost,
+          statMult: refMult,
+          types: TABLES.dex[id].t,
+          st: computeStats({ id, level: refLv, rank: Math.max(0, refRank - 1), shiny: false, hpMult: hpBoost, statMult: refMult }),
+          pool: buildMovePool(id, refLv, null, false),
+          status: null
+        },
+        w: 1.0
+      }))
+    ];
+    let weightSum = 0;
+    for (let i = 0; i < foes.length; i++) weightSum += foes[i].w;
+    return { th, foes, weightSum };
+  }
+
+  function scoreUndergroundMon(spec, themeKey, opts) {
+    if (!spec || !TABLES.dex[spec.id]) return null;
+    const canon = normalizeUndergroundTheme(themeKey);
+    if (!canon) return null;
+    const fromFloor = Math.max(1, Number(opts?.fromFloor) || 150);
+    const ref = opts?._themeRef || ugBuildThemeRefFoes(canon, fromFloor, opts);
+    if (!ref) return null;
+    const hpBoost = settings.combat?.HP_BOOST ?? 1.1;
+    const lv = Math.min(100, Math.max(1, spec.level || 100));
+    const unit = opts?._unit || {
+      id: spec.id,
+      level: lv,
+      rank: spec.rank || 0,
+      shiny: Boolean(spec.shiny),
+      shinyBonus: spec.shinyBonus,
+      hpMult: hpBoost,
+      taste: spec.taste || null,
+      tastePct: spec.tastePct || 0,
+      tasteStat: spec.tasteStat || null,
+      ban: spec.ban || null,
+      types: TABLES.dex[spec.id].t,
+      st: computeStats({
+        id: spec.id,
+        level: lv,
+        rank: spec.rank || 0,
+        shiny: Boolean(spec.shiny),
+        shinyBonus: spec.shinyBonus,
+        hpMult: hpBoost,
+        taste: spec.taste || null,
+        tastePct: spec.tastePct || 0,
+        tasteStat: spec.tasteStat || null
+      }),
+      pool: buildMovePool(spec.id, lv, null, false, spec.ban),
+      status: null
+    };
+    const foes = ref.foes;
+    const vsFoe = new Float64Array(foes.length);
+    let score = 0;
+    for (let fi = 0; fi < foes.length; fi++) {
+      const sc = matchupScore2v2(unit, foes[fi].u);
+      vsFoe[fi] = sc;
+      score += sc * foes[fi].w;
+    }
+    return { theme: canon, spec, score, avgScore: ref.weightSum ? score / ref.weightSum : 0, vsFoe };
+  }
+
+  function ugCoverageScore(memberIndices, themeIdx, vsFoeMat, themeRefs) {
+    const len = memberIndices.length;
+    if (!len) return -1e9;
+    const foes = themeRefs[themeIdx].foes;
+    const nFoes = foes.length;
+    let cov = 0;
+    if (len === 3) {
+      const v0 = vsFoeMat[memberIndices[0]][themeIdx];
+      const v1 = vsFoeMat[memberIndices[1]][themeIdx];
+      const v2 = vsFoeMat[memberIndices[2]][themeIdx];
+      for (let fi = 0; fi < nFoes; fi++) {
+        const a = v0[fi], b = v1[fi], c = v2[fi];
+        const bestV = a > b ? (a > c ? a : c) : (b > c ? b : c);
+        cov += (bestV * 0.78 + ((a + b + c) / 3) * 0.22) * foes[fi].w;
+      }
+      return cov;
+    }
+    for (let fi = 0; fi < nFoes; fi++) {
+      let bestV = -1e9;
+      let sumV = 0;
+      for (let m = 0; m < len; m++) {
+        const v = vsFoeMat[memberIndices[m]][themeIdx][fi];
+        if (v > bestV) bestV = v;
+        sumV += v;
+      }
+      cov += (bestV * 0.78 + (sumV / len) * 0.22) * foes[fi].w;
+    }
+    return cov;
+  }
+
+  // Exact Min-Cost Max-Flow (SPFA) for globally optimal disjoint K-squad x squadSize assignment
+  function ugSolveMinCostAssignment(squadThemeIndices, squadSize, poolIndices, rawScoreMat, specs, ugLegalOpts) {
+    const K = squadThemeIndices.length;
+    const N = poolIndices.length;
+    const SRC = 0;
+    const CAND_OFF = 1;
+    const SQ_OFF = 1 + N;
+    const SNK = SQ_OFF + K;
+    const V = SNK + 1;
+    const adj = Array.from({ length: V }, () => []);
+    const addEdge = (u, v, cap, cost) => {
+      const fwd = { to: v, rev: adj[v].length, cap, cost };
+      const bwd = { to: u, rev: adj[u].length, cap: 0, cost: -cost };
+      adj[u].push(fwd);
+      adj[v].push(bwd);
+    };
+
+    for (let i = 0; i < N; i++) {
+      addEdge(SRC, CAND_OFF + i, 1, 0);
+      const ci = poolIndices[i];
+      for (let q = 0; q < K; q++) {
+        const ti = squadThemeIndices[q];
+        // Integer scaled cost avoids floating-point SPFA rounding drift
+        const cost = -Math.round((rawScoreMat[ci][ti] || 0) * 1000);
+        addEdge(CAND_OFF + i, SQ_OFF + q, 1, cost);
+      }
+    }
+    for (let q = 0; q < K; q++) {
+      addEdge(SQ_OFF + q, SNK, squadSize, 0);
+    }
+
+    const totalNeed = Math.min(N, K * squadSize);
+    const dist = new Int32Array(V);
+    const parentV = new Int32Array(V);
+    const parentE = new Int32Array(V);
+    const inQ = new Uint8Array(V);
+    const INF = 0x3fffffff;
+    const queue = [];
+
+    let pushed = 0;
+    while (pushed < totalNeed) {
+      dist.fill(INF);
+      inQ.fill(0);
+      dist[SRC] = 0;
+      queue.length = 0;
+      queue.push(SRC);
+      inQ[SRC] = 1;
+      for (let head = 0; head < queue.length; head++) {
+        const u = queue[head];
+        inQ[u] = 0;
+        const du = dist[u];
+        const edges = adj[u];
+        for (let ei = 0; ei < edges.length; ei++) {
+          const e = edges[ei];
+          if (e.cap <= 0) continue;
+          const nd = du + e.cost;
+          if (nd < dist[e.to]) {
+            dist[e.to] = nd;
+            parentV[e.to] = u;
+            parentE[e.to] = ei;
+            if (!inQ[e.to]) {
+              inQ[e.to] = 1;
+              queue.push(e.to);
+            }
+          }
+        }
+      }
+      if (dist[SNK] >= INF) break;
+      let v = SNK;
+      while (v !== SRC) {
+        const u = parentV[v];
+        const e = adj[u][parentE[v]];
+        e.cap -= 1;
+        adj[v][e.rev].cap += 1;
+        v = u;
+      }
+      pushed += 1;
+    }
+
+    const squads = Array.from({ length: K }, () => []);
+    for (let i = 0; i < N; i++) {
+      const edges = adj[CAND_OFF + i];
+      for (let ei = 0; ei < edges.length; ei++) {
+        const e = edges[ei];
+        if (e.to >= SQ_OFF && e.to < SNK && e.cap === 0) {
+          squads[e.to - SQ_OFF].push(poolIndices[i]);
+          break;
+        }
+      }
+    }
+
+    // Repair any rare intra-squad legality conflict (e.g. singleFormOf when allowDupSpecies === false)
+    const usedSet = new Set();
+    for (let q = 0; q < K; q++) {
+      const clean = [];
+      for (let i = 0; i < squads[q].length; i++) {
+        const ci = squads[q][i];
+        if (!usedSet.has(ci) && isLegalAddition(clean.map((x) => specs[x]), specs[ci], ugLegalOpts)) {
+          clean.push(ci);
+          usedSet.add(ci);
+        }
+      }
+      squads[q] = clean;
+    }
+    for (let q = 0; q < K; q++) {
+      const ti = squadThemeIndices[q];
+      while (squads[q].length < squadSize) {
+        let bestCi = -1;
+        let bestSc = -1e18;
+        const curSpecs = squads[q].map((x) => specs[x]);
+        for (let i = 0; i < N; i++) {
+          const ci = poolIndices[i];
+          if (usedSet.has(ci)) continue;
+          if (!isLegalAddition(curSpecs, specs[ci], ugLegalOpts)) continue;
+          const sc = rawScoreMat[ci][ti];
+          if (sc > bestSc) {
+            bestSc = sc;
+            bestCi = ci;
+          }
+        }
+        if (bestCi !== -1) {
+          squads[q].push(bestCi);
+          usedSet.add(bestCi);
+          continue;
+        }
+        // Fallback: borrow a legal member from another squad and replace it with an unused candidate
+        let repaired = false;
+        for (let i = 0; i < N && !repaired; i++) {
+          const unusedCi = poolIndices[i];
+          if (usedSet.has(unusedCi)) continue;
+          for (let q2 = 0; q2 < K && !repaired; q2++) {
+            if (q2 === q) continue;
+            for (let j = 0; j < squads[q2].length && !repaired; j++) {
+              const donorCi = squads[q2][j];
+              if (!isLegalAddition(curSpecs, specs[donorCi], ugLegalOpts)) continue;
+              const otherWithout = squads[q2].filter((_, idx) => idx !== j).map((x) => specs[x]);
+              if (!isLegalAddition(otherWithout, specs[unusedCi], ugLegalOpts)) continue;
+              squads[q2][j] = unusedCi;
+              squads[q].push(donorCi);
+              usedSet.add(unusedCi);
+              repaired = true;
+            }
+          }
+        }
+        if (!repaired) break;
+      }
+    }
+    return squads;
+  }
+
+  // Fast analytical Oa autoSwitch coverage 2-opt (cross-squad swaps + bench replacements)
+  function ugRefineAnalytical(squads, squadThemeIndices, poolIndices, vsFoeMat, themeRefs, specs, ugLegalOpts) {
+    const K = squads.length;
+    const isLegalIdxSquad = (arr) => {
+      const built = [];
+      for (let i = 0; i < arr.length; i++) {
+        const sp = specs[arr[i]];
+        if (!isLegalAddition(built, sp, ugLegalOpts)) return false;
+        built.push(sp);
+      }
+      return true;
+    };
+    const usedSet = new Set();
+    const covs = new Float64Array(K);
+    for (let q = 0; q < K; q++) {
+      for (let i = 0; i < squads[q].length; i++) usedSet.add(squads[q][i]);
+      covs[q] = ugCoverageScore(squads[q], squadThemeIndices[q], vsFoeMat, themeRefs);
+    }
+
+    for (let iter = 0; iter < 5; iter++) {
+      let improved = false;
+      // 1. Cross-squad 1-for-1 swaps
+      for (let q1 = 0; q1 < K; q1++) {
+        for (let q2 = q1 + 1; q2 < K; q2++) {
+          const s1 = squads[q1];
+          const s2 = squads[q2];
+          const t1 = squadThemeIndices[q1];
+          const t2 = squadThemeIndices[q2];
+          for (let i = 0; i < s1.length; i++) {
+            for (let j = 0; j < s2.length; j++) {
+              const a = s1[i], b = s2[j];
+              s1[i] = b;
+              s2[j] = a;
+              if (isLegalIdxSquad(s1) && isLegalIdxSquad(s2)) {
+                const nc1 = ugCoverageScore(s1, t1, vsFoeMat, themeRefs);
+                const nc2 = ugCoverageScore(s2, t2, vsFoeMat, themeRefs);
+                if (nc1 + nc2 > covs[q1] + covs[q2] + 1e-6) {
+                  covs[q1] = nc1;
+                  covs[q2] = nc2;
+                  improved = true;
+                  continue;
+                }
+              }
+              s1[i] = a;
+              s2[j] = b;
+            }
+          }
+        }
+      }
+      // 2. Bench-to-squad replacements
+      for (let q = 0; q < K; q++) {
+        const s = squads[q];
+        const ti = squadThemeIndices[q];
+        for (let i = 0; i < s.length; i++) {
+          const orig = s[i];
+          let bestB = -1;
+          let bestCov = covs[q] + 1e-6;
+          for (let p = 0; p < poolIndices.length; p++) {
+            const ci = poolIndices[p];
+            if (usedSet.has(ci)) continue;
+            s[i] = ci;
+            if (isLegalIdxSquad(s)) {
+              const nc = ugCoverageScore(s, ti, vsFoeMat, themeRefs);
+              if (nc > bestCov) {
+                bestCov = nc;
+                bestB = ci;
+              }
+            }
+          }
+          if (bestB !== -1) {
+            s[i] = bestB;
+            usedSet.delete(orig);
+            usedSet.add(bestB);
+            covs[q] = bestCov;
+            improved = true;
+          } else {
+            s[i] = orig;
+          }
+        }
+      }
+      if (!improved) break;
+    }
+    return { squads, covs };
+  }
+
+  function optimizeUndergroundBatch(candidateSpecs, opts) {
+    const validObj = new Set(["balanced", "loot", "floor", "sph"]);
+    const objective = validObj.has(opts?.objective) ? opts.objective : "balanced";
+    const fromFloor = Math.max(1, Number(opts?.fromFloor) || 150);
+    const megaUnlocked = opts?.megaUnlocked !== false;
+    const kalosDone = opts?.kalosDone !== undefined ? Boolean(opts.kalosDone) : megaUnlocked;
+    const remainingMegaStones = (opts?.remainingMegaStones !== undefined && opts?.remainingMegaStones !== null)
+      ? Math.max(0, Math.floor(Number(opts.remainingMegaStones) || 0))
+      : 6;
+    const stoneDry = Math.max(0, Math.floor(Number(opts?.stoneDry) || 0));
+    const arceusUnlocked = opts?.arceusUnlocked !== false;
+    const remainingPlates = (opts?.remainingPlates !== undefined && opts?.remainingPlates !== null)
+      ? Math.max(0, Math.min(17, Math.floor(Number(opts.remainingPlates) || 0)))
+      : 17;
+    const maxWildDex = ugMaxWildDex(opts);
+    const allowMultiMega = opts?.allowMultiMega !== false;
+    const allowDuplicateThemes = opts?.allowDuplicateThemes !== undefined
+      ? Boolean(opts.allowDuplicateThemes)
+      : UG_ALLOW_DUP_THEMES;
+    const requestedSquadCount = Math.min(4, Math.max(1, Math.floor(Number(opts?.squadCount ?? 4) || 4)));
+    const finalRuns = Math.max(4, Math.min(40, Math.floor(Number(opts?.runs || 16))));
+
+    // Parse & normalize allowedThemes (preserve order, deduplicate)
+    let allowedThemes;
+    if (Array.isArray(opts?.allowedThemes)) {
+      const seenT = new Set();
+      allowedThemes = [];
+      for (let i = 0; i < opts.allowedThemes.length; i++) {
+        const canon = normalizeUndergroundTheme(opts.allowedThemes[i]);
+        if (canon && !seenT.has(canon)) {
+          seenT.add(canon);
+          allowedThemes.push(canon);
+        }
+      }
+    } else {
+      allowedThemes = [...UG_THEMES];
+    }
+    const allowedSet = new Set(allowedThemes);
+    const userExcludedThemes = UG_THEMES.filter((t) => !allowedSet.has(t));
+
+    // Deduplicate candidate individuals while preserving original spec references
+    const uniqueSpecs = [];
+    const instKeys = [];
+    const seenInst = new Set();
+    const rawList = Array.isArray(candidateSpecs) ? candidateSpecs : [];
+    for (let i = 0; i < rawList.length; i++) {
+      const sp = rawList[i];
+      if (!sp || !TABLES.dex[sp.id]) continue;
+      const ik = sp.uid != null
+        ? `u:${sp.uid}`
+        : (sp._instanceKey != null ? `k:${sp._instanceKey}` : `idx:${i}`);
+      if (seenInst.has(ik)) continue;
+      seenInst.add(ik);
+      uniqueSpecs.push(sp);
+      instKeys.push(ik);
+    }
+
+    // Auto-detect allowDupSpecies: true for save instances with real UIDs, false for full-dex live mode
+    const hasSaveUid = uniqueSpecs.some((sp) =>
+      sp.uid != null || (sp._instanceKey != null && !String(sp._instanceKey).startsWith("id:"))
+    );
+    const allowDupSpecies = opts?.allowDupSpecies !== undefined ? Boolean(opts.allowDupSpecies) : hasSaveUid;
+
+    const emptyReturn = (clampedReason) => ({
+      squads: [],
+      totalLoot: null,
+      summary: {
+        squadCount: 0,
+        requestedSquadCount,
+        clampedReason,
+        totalMons: 0,
+        avgFloor: 0,
+        avgFloorExact: 0,
+        minFloor: 0,
+        maxFloor: 0,
+        totalShardEq: 0,
+        totalSph: 0,
+        avgDurationMin: 0,
+        maxDurationMin: 0,
+        fromFloor,
+        maxWildDex,
+        objective,
+        allowDuplicateThemes,
+        selectedThemes: [],
+        uniqueThemes: []
+      },
+      skippedThemes: UG_THEMES.map((theme) => ({
+        theme,
+        reason: allowedSet.has(theme) ? "auto_dropped" : "user_excluded",
+        detail: allowedSet.has(theme) ? "可用宝可梦不足，未分配队伍" : "已由用户手动排除"
+      })),
+      themeEvaluations: UG_THEMES.map((theme) => ({
+        theme,
+        selected: false,
+        excluded: !allowedSet.has(theme),
+        estAvgFloor: 0,
+        estShardEq: 0,
+        estSph: 0
+      })),
+      baselineComparison: null,
+      bench: [],
+      allowDuplicateThemes,
+      objective
+    });
+
+    if (!allowedThemes.length) return emptyReturn("no_allowed_themes");
+    if (!uniqueSpecs.length) return emptyReturn("no_candidates");
+
+    const squadSize = uniqueSpecs.length >= 3 ? 3 : uniqueSpecs.length;
+    const maxByRoster = uniqueSpecs.length >= 3 ? Math.floor(uniqueSpecs.length / 3) : 1;
+    const maxByThemes = allowDuplicateThemes ? 4 : allowedThemes.length;
+    const K = Math.min(requestedSquadCount, maxByRoster, maxByThemes);
+    let clampedReason = null;
+    if (K < requestedSquadCount) {
+      if (!allowDuplicateThemes && maxByThemes < requestedSquadCount && maxByThemes <= maxByRoster) {
+        clampedReason = "insufficient_themes";
+      } else {
+        clampedReason = "insufficient_roster";
+      }
+    }
+
+    const ugLegalOpts = {
+      elite: true,
+      allowMultiMega,
+      allowDupSpecies,
+      ignoreTeamApart: true,
+      maxLeg: Infinity
+    };
+    const isLegalSpecs = (arr) => {
+      const built = [];
+      for (let i = 0; i < arr.length; i++) {
+        if (!isLegalAddition(built, arr[i], ugLegalOpts)) return false;
+        built.push(arr[i]);
+      }
+      return true;
+    };
+
+    const hpBoost = settings.combat?.HP_BOOST ?? 1.1;
+
+    // Fast pre-filter for huge rosters (> 110 mons, e.g. 568-mon save or 550-mon full-dex):
+    // Keep top power mons + top 5 specialists per type so no theme specialist is ever lost.
+    let workingIdxList;
+    if (uniqueSpecs.length > 110) {
+      const quickPower = uniqueSpecs.map((sp, ci) => {
+        const lv = Math.min(100, Math.max(1, sp.level || 100));
+        const st = computeStats({
+          id: sp.id,
+          level: lv,
+          rank: sp.rank || 0,
+          shiny: Boolean(sp.shiny),
+          shinyBonus: sp.shinyBonus,
+          hpMult: hpBoost,
+          taste: sp.taste || null,
+          tastePct: sp.tastePct || 0,
+          tasteStat: sp.tasteStat || null
+        });
+        const off = Math.max(st.atk, st.spa);
+        const bulk = Math.sqrt(st.hp * ((st.def + st.spd) * 0.5));
+        const pwr = off * 1.15 + bulk * 0.95 + st.spe * 0.35;
+        return { ci, pwr, types: TABLES.dex[sp.id].t };
+      });
+      quickPower.sort((a, b) => b.pwr - a.pwr);
+      const keepSet = new Set();
+      const topLimit = Math.max(72, K * 22);
+      for (let i = 0; i < quickPower.length && keepSet.size < topLimit; i++) {
+        keepSet.add(quickPower[i].ci);
+      }
+      const perTypeCount = {};
+      for (let i = 0; i < quickPower.length; i++) {
+        const item = quickPower[i];
+        for (let ti = 0; ti < item.types.length; ti++) {
+          const tp = item.types[ti];
+          const cnt = perTypeCount[tp] || 0;
+          if (cnt < 5) {
+            perTypeCount[tp] = cnt + 1;
+            keepSet.add(item.ci);
+          }
+        }
+      }
+      workingIdxList = Array.from(keepSet);
+    } else {
+      workingIdxList = uniqueSpecs.map((_, ci) => ci);
+    }
+
+    // Step A: Build mon x theme synergy matrix once (shared ally templates!)
+    const nThemes = allowedThemes.length;
+    const themeRefs = allowedThemes.map((tk) => ugBuildThemeRefFoes(tk, fromFloor, { maxWildDex }));
+    const allyTplCache = new Map();
+    const sharedFoeCache = new Map();
+    const sharedOaCache = new Map();
+
+    // Build ally templates & proxy wrappers carrying unique _batchCacheKey without mutating user specs
+    const proxySpecs = new Array(uniqueSpecs.length);
+    const workingUnits = new Array(uniqueSpecs.length);
+    for (let w = 0; w < workingIdxList.length; w++) {
+      const ci = workingIdxList[w];
+      const sp = uniqueSpecs[ci];
+      const lv = Math.min(100, Math.max(1, sp.level || 100));
+      const tpl = {
+        uid: 0,
+        _oaKey: ci,
+        id: sp.id,
+        level: lv,
+        rank: sp.rank || 0,
+        shiny: Boolean(sp.shiny),
+        shinyBonus: sp.shinyBonus,
+        hpMult: hpBoost,
+        taste: sp.taste || null,
+        tastePct: sp.tastePct || 0,
+        tasteStat: sp.tasteStat || null,
+        ban: sp.ban || null,
+        types: TABLES.dex[sp.id].t,
+        st: computeStats({
+          id: sp.id,
+          level: lv,
+          rank: sp.rank || 0,
+          shiny: Boolean(sp.shiny),
+          shinyBonus: sp.shinyBonus,
+          hpMult: hpBoost,
+          taste: sp.taste || null,
+          tastePct: sp.tastePct || 0,
+          tasteStat: sp.tasteStat || null
+        }),
+        pool: buildMovePool(sp.id, lv, null, false, sp.ban),
+        status: null
+      };
+      allyTplCache.set(ci, tpl);
+      workingUnits[ci] = tpl;
+      proxySpecs[ci] = { ...sp, _batchCacheKey: ci };
+    }
+
+    const rawScoreMat = new Array(uniqueSpecs.length);
+    const vsFoeMat = new Array(uniqueSpecs.length);
+    const bestThemeIdx = new Int8Array(uniqueSpecs.length).fill(-1);
+    const themeMargin = new Float64Array(uniqueSpecs.length);
+
+    for (let w = 0; w < workingIdxList.length; w++) {
+      const ci = workingIdxList[w];
+      const unit = workingUnits[ci];
+      const scores = new Float64Array(nThemes);
+      const vsArr = new Array(nThemes);
+      let b1 = -1e18, b2 = -1e18, b1Idx = 0;
+      for (let ti = 0; ti < nThemes; ti++) {
+        const foes = themeRefs[ti].foes;
+        const vf = new Float64Array(foes.length);
+        let sc = 0;
+        for (let fi = 0; fi < foes.length; fi++) {
+          const m = matchupScore2v2(unit, foes[fi].u);
+          vf[fi] = m;
+          sc += m * foes[fi].w;
+        }
+        scores[ti] = sc;
+        vsArr[ti] = vf;
+        if (sc > b1) {
+          b2 = b1;
+          b1 = sc;
+          b1Idx = ti;
+        } else if (sc > b2) {
+          b2 = sc;
+        }
+      }
+      rawScoreMat[ci] = scores;
+      vsFoeMat[ci] = vsArr;
+      bestThemeIdx[ci] = b1Idx;
+      themeMargin[ci] = nThemes > 1 ? (b1 - b2) : 0;
+    }
+
+    // Build per-theme sorted candidate rankings + diverse activePool for joint optimization
+    const perThemeRanked = new Array(nThemes);
+    const activePoolSet = new Set();
+    const perThemeTake = Math.max(8, K * 3 + 4);
+    const speciesKeyOf = (id) => {
+      const sf = singleFormOf(id);
+      return sf !== null ? `sf:${sf}` : `sp:${id}`;
+    };
+
+    for (let ti = 0; ti < nThemes; ti++) {
+      const ranked = workingIdxList.slice().sort((a, b) => rawScoreMat[b][ti] - rawScoreMat[a][ti]);
+      perThemeRanked[ti] = ranked;
+      const spCounts = new Map();
+      let added = 0;
+      for (let r = 0; r < ranked.length && added < perThemeTake; r++) {
+        const ci = ranked[r];
+        const sk = speciesKeyOf(uniqueSpecs[ci].id);
+        const cap = allowDupSpecies ? 3 : 1;
+        const cnt = spCounts.get(sk) || 0;
+        if (cnt >= cap) continue;
+        spCounts.set(sk, cnt + 1);
+        activePoolSet.add(ci);
+        added++;
+      }
+      // Also include top-2 guard-counter specialists per guard foe (crucial for Oa autoSwitch coverage!)
+      const nGuards = Math.min(6, themeRefs[ti].foes.length);
+      for (let gi = 0; gi < nGuards; gi++) {
+        let b1 = -1, b2 = -1, s1 = -1e18, s2 = -1e18;
+        for (let w = 0; w < workingIdxList.length; w++) {
+          const ci = workingIdxList[w];
+          const sc = vsFoeMat[ci][ti][gi];
+          if (sc > s1) {
+            s2 = s1; b2 = b1;
+            s1 = sc; b1 = ci;
+          } else if (sc > s2) {
+            s2 = sc; b2 = ci;
+          }
+        }
+        if (b1 !== -1) activePoolSet.add(b1);
+        if (b2 !== -1) activePoolSet.add(b2);
+      }
+    }
+    // Backfill activePool up to at least K*3 + 10 if needed
+    const minPoolTarget = Math.min(workingIdxList.length, K * squadSize + 10);
+    if (activePoolSet.size < minPoolTarget) {
+      const overallRanked = workingIdxList.slice().sort((a, b) => {
+        let sa = 0, sb = 0;
+        for (let ti = 0; ti < nThemes; ti++) {
+          sa += rawScoreMat[a][ti];
+          sb += rawScoreMat[b][ti];
+        }
+        return sb - sa;
+      });
+      for (let r = 0; r < overallRanked.length && activePoolSet.size < minPoolTarget; r++) {
+        activePoolSet.add(overallRanked[r]);
+      }
+    }
+    const activePool = Array.from(activePoolSet);
+
+    // Common Random Numbers (CRN) per-theme deterministic seeds + memoized sim evaluator
+    const userSeed = opts?.seed !== undefined ? (opts.seed >>> 0) : 0;
+    const themeSeed = (themeKey, phaseSalt) => {
+      let h = (2166136261 ^ userSeed ^ (phaseSalt * 2654435761)) >>> 0;
+      for (let i = 0; i < themeKey.length; i++) {
+        h ^= themeKey.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      h ^= fromFloor * 131;
+      return h >>> 0;
+    };
+
+    const simCommonBase = {
+      fromFloor,
+      maxWildDex,
+      megaUnlocked,
+      kalosDone,
+      remainingMegaStones,
+      stoneDry,
+      arceusUnlocked,
+      remainingPlates,
+      _foeTplCache: sharedFoeCache,
+      _allyTplCache: allyTplCache,
+      _oaCache: sharedOaCache
+    };
+
+    const simCache = new Map();
+    const evalSquadSim = (themeKey, memberIndices, nRuns, phaseSalt) => {
+      const sortedKey = memberIndices.slice().sort((a, b) => a - b).join(",");
+      const ck = `${phaseSalt}|${nRuns}|${themeKey}|${sortedKey}`;
+      let res = simCache.get(ck);
+      if (!res) {
+        const sqProxies = memberIndices.map((ci) => proxySpecs[ci]);
+        res = simulateUndergroundSquad(themeKey, sqProxies, nRuns, {
+          ...simCommonBase,
+          seed: themeSeed(themeKey, phaseSalt)
+        });
+        simCache.set(ck, res);
+      }
+      return res;
+    };
+
+    // Determine adaptive searchRuns: deeper floors (e.g. R5 pushing 350F+) use crisp CRN runs=4, shallower saves use runs=6
+    // Probe theme 0 top analytical squad first to gauge floor depth & calibrate per-theme real difficulty!
+    const pickTopLegalSquadForTheme = (ti, excludeSet) => {
+      const ranked = perThemeRanked[ti];
+      const topPool = [];
+      for (let r = 0; r < ranked.length && topPool.length < 8; r++) {
+        const ci = ranked[r];
+        if (excludeSet && excludeSet.has(ci)) continue;
+        topPool.push(ci);
+      }
+      if (topPool.length <= squadSize) {
+        const built = [];
+        for (let i = 0; i < topPool.length; i++) {
+          if (isLegalAddition(built.map((x) => uniqueSpecs[x]), uniqueSpecs[topPool[i]], ugLegalOpts)) {
+            built.push(topPool[i]);
+          }
+        }
+        return built;
+      }
+      let bestCombo = null;
+      let bestCov = -1e18;
+      for (let i = 0; i < topPool.length; i++) {
+        for (let j = i + 1; j < topPool.length; j++) {
+          for (let k = j + 1; k < topPool.length; k++) {
+            const c = [topPool[i], topPool[j], topPool[k]];
+            if (!isLegalSpecs(c.map((x) => uniqueSpecs[x]))) continue;
+            const cov = ugCoverageScore(c, ti, vsFoeMat, themeRefs);
+            if (cov > bestCov) {
+              bestCov = cov;
+              bestCombo = c;
+            }
+          }
+        }
+      }
+      if (bestCombo) return bestCombo;
+      const fallback = [];
+      for (let i = 0; i < ranked.length && fallback.length < squadSize; i++) {
+        const ci = ranked[i];
+        if (excludeSet && excludeSet.has(ci)) continue;
+        if (isLegalAddition(fallback.map((x) => uniqueSpecs[x]), uniqueSpecs[ci], ugLegalOpts)) {
+          fallback.push(ci);
+        }
+      }
+      return fallback;
+    };
+
+    // Stage 1: Real-sim profile every allowed theme (at most 6 sims!)
+    const probeSquad0 = pickTopLegalSquadForTheme(0, null);
+    const probeSim0 = evalSquadSim(allowedThemes[0], probeSquad0, 2, 1);
+    const estFloorsDepth = Math.max(1, probeSim0.avgFloor - (fromFloor - 1));
+    const searchRuns = opts?.searchRuns
+      ? Math.max(2, Math.min(12, Math.floor(Number(opts.searchRuns))))
+      : (estFloorsDepth > 140 ? 2 : (estFloorsDepth > 60 ? 5 : 8));
+
+    const themeProfiles = new Array(nThemes);
+    for (let ti = 0; ti < nThemes; ti++) {
+      const sq = ti === 0 ? probeSquad0 : pickTopLegalSquadForTheme(ti, null);
+      const sim = (ti === 0 && searchRuns === 2) ? probeSim0 : evalSquadSim(allowedThemes[ti], sq, searchRuns, 1);
+      const cov = ugCoverageScore(sq, ti, vsFoeMat, themeRefs);
+      themeProfiles[ti] = {
+        theme: allowedThemes[ti],
+        themeIdx: ti,
+        topSquad: sq,
+        sim,
+        cov
+      };
+    }
+
+    // Build fixed reference scale for balanced objective (invariant across all comparisons in this call)
+    const meanFloorGain = themeProfiles.reduce((a, p) => a + Math.max(1, p.sim.avgFloor - (fromFloor - 1)), 0) / nThemes;
+    const meanShardEq = themeProfiles.reduce((a, p) => a + Math.max(1, p.sim.shardEq), 0) / nThemes;
+    const meanSph = themeProfiles.reduce((a, p) => a + Math.max(1, p.sim.sph), 0) / nThemes;
+    const refScale = {
+      floorGain: Math.max(5, meanFloorGain),
+      shardEq: Math.max(50, meanShardEq * K),
+      sph: Math.max(100, meanSph * K)
+    };
+
+    const singleSimObjVal = (sim) => {
+      if (!sim || !sim.valid) return -1e9;
+      if (objective === "loot") return sim.shardEq + sim.avgFloor * 0.5 + sim.sph * 0.001;
+      if (objective === "floor") return sim.avgFloor * 1000 + sim.shardEq * 0.01 + sim.sph * 0.001;
+      if (objective === "sph") return sim.sph + sim.shardEq * 0.05 + sim.avgFloor * 0.5;
+      const nShard = sim.shardEq / Math.max(1, refScale.shardEq / K);
+      const nFloor = Math.max(0, sim.avgFloor - (fromFloor - 1)) / refScale.floorGain;
+      const nSph = sim.sph / Math.max(1, refScale.sph / K);
+      return 0.45 * nShard + 0.35 * nFloor + 0.20 * nSph + sim.avgFloor * 1e-4;
+    };
+
+    const batchMetric = (sims) => {
+      const k = sims.length;
+      if (!k) return -1e18;
+      let sumShard = 0, sumFloor = 0, sumSph = 0;
+      for (let i = 0; i < k; i++) {
+        const s = sims[i];
+        sumShard += s.shardEq || 0;
+        sumFloor += s.avgFloor || 0;
+        sumSph += s.sph || 0;
+      }
+      const avgF = sumFloor / k;
+      if (objective === "loot") return sumShard + avgF * 0.5 + sumSph * 0.001;
+      if (objective === "floor") return avgF * 1000 + sumShard * 0.01 + sumSph * 0.001;
+      if (objective === "sph") return sumSph + sumShard * 0.05 + avgF * 0.5;
+      const nShard = sumShard / refScale.shardEq;
+      const nFloor = Math.max(0, avgF - (fromFloor - 1)) / refScale.floorGain;
+      const nSph = sumSph / refScale.sph;
+      return 0.45 * nShard + 0.35 * nFloor + 0.20 * nSph + avgF * 1e-4;
+    };
+
+    // Calibrated per-theme real-sim objective weight for ranking theme tuples before real-sim evaluation
+    const themeObjWeight = themeProfiles.map((p) => {
+      const v = singleSimObjVal(p.sim);
+      return Number.isFinite(v) ? v : 0;
+    });
+    const themeOrderByObj = themeProfiles
+      .map((p) => p.themeIdx)
+      .sort((a, b) => themeObjWeight[b] - themeObjWeight[a]);
+
+    // Step B: Generate candidate theme combinations / multisets of size K
+    const themeTuples = [];
+    const seenTuples = new Set();
+    const pushTuple = (arr) => {
+      if (arr.length !== K) return;
+      const sorted = arr.slice().sort((a, b) => a - b);
+      const key = sorted.join(",");
+      if (!seenTuples.has(key)) {
+        seenTuples.add(key);
+        themeTuples.push(sorted);
+      }
+    };
+
+    if (!allowDuplicateThemes) {
+      // Exact enumeration: at most C(6,3)=20 or C(6,4)=15 combinations
+      const comb = [];
+      const dfs = (start) => {
+        if (comb.length === K) {
+          pushTuple(comb);
+          return;
+        }
+        for (let i = start; i <= nThemes - (K - comb.length); i++) {
+          comb.push(i);
+          dfs(i + 1);
+          comb.pop();
+        }
+      };
+      dfs(0);
+    } else {
+      // Pure single-theme multisets for top themes
+      for (let i = 0; i < Math.min(nThemes, 6); i++) {
+        pushTuple(new Array(K).fill(themeOrderByObj[i]));
+      }
+      // Top-2 & Top-3 mixed splits
+      const t0 = themeOrderByObj[0];
+      const t1 = themeOrderByObj[Math.min(1, nThemes - 1)];
+      const t2 = themeOrderByObj[Math.min(2, nThemes - 1)];
+      const t3 = themeOrderByObj[Math.min(3, nThemes - 1)];
+      if (K >= 2 && nThemes >= 2) {
+        for (let c0 = 1; c0 < K; c0++) {
+          const arr = [];
+          for (let j = 0; j < c0; j++) arr.push(t0);
+          for (let j = c0; j < K; j++) arr.push(t1);
+          pushTuple(arr);
+        }
+      }
+      if (K >= 3 && nThemes >= 3) {
+        const arr3 = [t0, t0, t1, t2].slice(0, K);
+        pushTuple(arr3);
+        if (K === 4) {
+          pushTuple([t0, t1, t1, t2]);
+          pushTuple([t0, t0, t2, t2]);
+          pushTuple([t0, t1, t2, t3]);
+        }
+      }
+      // Also include top distinct combinations if nThemes >= K
+      if (nThemes >= K) {
+        pushTuple(themeOrderByObj.slice(0, K));
+        if (nThemes > K) {
+          for (let drop = K - 1; drop >= 0; drop--) {
+            const alt = themeOrderByObj.slice(0, K);
+            alt[drop] = themeOrderByObj[K];
+            pushTuple(alt);
+          }
+        }
+      }
+    }
+
+    // Step C: Build globally-optimal initial disjoint allocation for EVERY candidate theme tuple
+    const tupleCandidates = [];
+    for (let t = 0; t < themeTuples.length; t++) {
+      const tuple = themeTuples[t];
+      const initSquads = ugSolveMinCostAssignment(tuple, squadSize, activePool, rawScoreMat, uniqueSpecs, ugLegalOpts);
+      const { squads: refinedSquads, covs } = ugRefineAnalytical(
+        initSquads, tuple, activePool, vsFoeMat, themeRefs, uniqueSpecs, ugLegalOpts
+      );
+      // Proxy score combines real-sim per-theme objective weight with coverage ratio relative to theme's solo ceiling
+      let proxyScore = 0;
+      for (let q = 0; q < K; q++) {
+        const ti = tuple[q];
+        const baseCov = themeProfiles[ti].cov;
+        const covDelta = covs[q] - baseCov;
+        // Scale coverage shortfall/surplus smoothly into real-sim theme weight
+        const weight = themeObjWeight[ti];
+        const scale = Math.max(1, Math.abs(weight));
+        proxyScore += weight + covDelta * scale * 0.04;
+      }
+      tupleCandidates.push({ tuple, squads: refinedSquads, proxyScore });
+
+      // When tuple has duplicate themes, also test a tiered-stacking partition (top-3 together, next-3 together...)
+      // because Underground loot is super-linear in floors cleared!
+      const hasDupInTuple = new Set(tuple).size < tuple.length;
+      if (hasDupInTuple) {
+        const usedTier = new Set();
+        const tieredSquads = [];
+        for (let q = 0; q < K; q++) {
+          const sq = pickTopLegalSquadForTheme(tuple[q], usedTier);
+          for (let m = 0; m < sq.length; m++) usedTier.add(sq[m]);
+          tieredSquads.push(sq);
+        }
+        if (tieredSquads.every((sq) => sq.length === squadSize)) {
+          tupleCandidates.push({ tuple, squads: tieredSquads, proxyScore: proxyScore - 1e-6 });
+        }
+      }
+    }
+
+    // Build Naive Sequential Greedy baseline (canonical allowedThemes order, each squad greedily picking top 3 remaining)
+    const baselineThemesIdx = [];
+    for (let q = 0; q < K; q++) {
+      baselineThemesIdx.push(allowDuplicateThemes ? (q % nThemes) : q);
+    }
+    const baselineUsed = new Set();
+    const baselineSquads = [];
+    for (let q = 0; q < K; q++) {
+      const ti = baselineThemesIdx[q];
+      const sq = pickTopLegalSquadForTheme(ti, baselineUsed);
+      for (let m = 0; m < sq.length; m++) baselineUsed.add(sq[m]);
+      baselineSquads.push(sq);
+    }
+
+    tupleCandidates.sort((a, b) => b.proxyScore - a.proxyScore);
+
+    // Select top distinct theme tuples to evaluate with real simulateUndergroundSquad
+    // Note: Step E unconditionally compares against baselineFinalSims at finalRuns, so naive baselineSquads
+    // is kept out of evalPool to avoid displacing coordinated candidates on lower-run search variance.
+    const maxEvalTuples = estFloorsDepth > 140 ? 3 : (estFloorsDepth > 60 ? 5 : 6);
+    const evalPool = [];
+    const evalKeys = new Set();
+    const allocKeyOf = (tuple, squads) =>
+      tuple.map((ti, q) => `${ti}:${squads[q].slice().sort((a, b) => a - b).join(".")}`).join("|");
+    const addEvalCandidate = (cand) => {
+      const key = allocKeyOf(cand.tuple, cand.squads);
+      if (evalKeys.has(key)) return;
+      evalKeys.add(key);
+      evalPool.push({ ...cand, allocKey: key });
+    };
+    for (let i = 0; i < tupleCandidates.length && evalPool.length < maxEvalTuples; i++) {
+      addEvalCandidate(tupleCandidates[i]);
+    }
+    // Always ensure top-K-by-Stage-1-real-sim tuple & best distinct tuple (when allowDuplicateThemes) enter the tournament
+    const topObjTuple = allowDuplicateThemes
+      ? new Array(K).fill(themeOrderByObj[0])
+      : themeOrderByObj.slice(0, K).sort((a, b) => a - b);
+    const topObjCand = tupleCandidates.find((c) => c.tuple.join(",") === topObjTuple.join(","));
+    if (topObjCand) addEvalCandidate(topObjCand);
+    if (allowDuplicateThemes && nThemes >= K) {
+      const topDistinctKey = themeOrderByObj.slice(0, K).sort((a, b) => a - b).join(",");
+      const topDistinctCand = tupleCandidates.find((c) => c.tuple.join(",") === topDistinctKey);
+      if (topDistinctCand) addEvalCandidate(topDistinctCand);
+    }
+    // When few theme tuples exist (e.g. allowedThemes.length === K), add diverse coordinated seeds
+    // (best-theme-first AND highest-specialist-scarcity-first + analytical 2-opt) so Step D/E explore rich starts.
+    if (evalPool.length < 3 && K >= 2 && evalPool.length >= 1) {
+      const baseTuple = evalPool[0].tuple;
+      const buildOrderSeed = (orderedTuple) => {
+        const usedSeed = new Set();
+        const altSquads = [];
+        for (let q = 0; q < K; q++) {
+          const sq = pickTopLegalSquadForTheme(orderedTuple[q], usedSeed);
+          for (let m = 0; m < sq.length; m++) usedSeed.add(sq[m]);
+          altSquads.push(sq);
+        }
+        if (altSquads.every((sq) => sq.length === squadSize)) {
+          const { squads: refinedAlt } = ugRefineAnalytical(
+            altSquads, orderedTuple, activePool, vsFoeMat, themeRefs, uniqueSpecs, ugLegalOpts
+          );
+          addEvalCandidate({ tuple: orderedTuple, squads: refinedAlt, proxyScore: evalPool[0].proxyScore - 1e-6 });
+        }
+      };
+      // Seed A: highest real-sim theme objective first
+      buildOrderSeed(baseTuple.slice().sort((a, b) => themeObjWeight[b] - themeObjWeight[a]));
+      // Seed B: highest specialist scarcity first (largest drop from #1 mon to #5 mon in that theme)
+      const themeScarcity = (ti) => {
+        const rk = perThemeRanked[ti];
+        if (!rk || rk.length < 2) return 0;
+        const top = rawScoreMat[rk[0]][ti];
+        const ref = rawScoreMat[rk[Math.min(4, rk.length - 1)]][ti];
+        return top - ref;
+      };
+      buildOrderSeed(baseTuple.slice().sort((a, b) => themeScarcity(b) - themeScarcity(a)));
+    }
+
+    let bestState = null;
+    let runnerUpState = null;
+    for (let i = 0; i < evalPool.length; i++) {
+      const cand = evalPool[i];
+      const sims = cand.squads.map((sq, q) => evalSquadSim(allowedThemes[cand.tuple[q]], sq, searchRuns, 1));
+      const metric = batchMetric(sims);
+      const stateObj = {
+        allocKey: cand.allocKey,
+        tuple: cand.tuple.slice(),
+        squads: cand.squads.map((sq) => sq.slice()),
+        sims,
+        metric
+      };
+      if (!bestState || metric > bestState.metric) {
+        if (bestState && bestState.allocKey !== stateObj.allocKey) {
+          runnerUpState = bestState;
+        }
+        bestState = stateObj;
+      } else if (
+        bestState.allocKey !== stateObj.allocKey &&
+        (!runnerUpState || metric > runnerUpState.metric)
+      ) {
+        runnerUpState = stateObj;
+      }
+    }
+
+    // Snapshot pre-local-search best coordinated state so Step E's held-out finalRuns validation
+    // protects against low-run Monte Carlo overfitting during Step D hill-climbing.
+    const preLocalSearchState = bestState
+      ? {
+          allocKey: bestState.allocKey,
+          tuple: bestState.tuple.slice(),
+          squads: bestState.squads.map((sq) => sq.slice())
+        }
+      : null;
+
+    // Step D: Joint Cross-Squad Local Search Refinement (evaluated by real simulateUndergroundSquad!)
+    const isLegalIdxArr = (arr) => isLegalSpecs(arr.map((ci) => uniqueSpecs[ci]));
+    const maxRounds = estFloorsDepth > 140 ? 1 : 2;
+    const maxThemeSwaps = estFloorsDepth > 140 ? 2 : 4;
+    const maxCrossMoves = estFloorsDepth > 140 ? 3 : (estFloorsDepth > 60 ? 8 : 14);
+    const maxBenchMovesPerSquad = estFloorsDepth > 140 ? 1 : (estFloorsDepth > 60 ? 2 : 3);
+
+    for (let round = 0; round < maxRounds; round++) {
+      let roundImproved = false;
+
+      // D1: Theme-swap between two squads (Squad A.theme <-> Squad B.theme), pre-ranked by analytical coverage delta
+      if (K >= 2) {
+        const themeSwapCands = [];
+        for (let q1 = 0; q1 < K; q1++) {
+          for (let q2 = q1 + 1; q2 < K; q2++) {
+            const t1 = bestState.tuple[q1];
+            const t2 = bestState.tuple[q2];
+            if (t1 === t2) continue;
+            const curCov = ugCoverageScore(bestState.squads[q1], t1, vsFoeMat, themeRefs)
+              + ugCoverageScore(bestState.squads[q2], t2, vsFoeMat, themeRefs);
+            const swapCov = ugCoverageScore(bestState.squads[q1], t2, vsFoeMat, themeRefs)
+              + ugCoverageScore(bestState.squads[q2], t1, vsFoeMat, themeRefs);
+            themeSwapCands.push({ q1, q2, deltaCov: swapCov - curCov });
+          }
+        }
+        themeSwapCands.sort((a, b) => b.deltaCov - a.deltaCov);
+        const minThemeDelta = estFloorsDepth > 130 ? -1.5 : -3.5;
+        let testedSwaps = 0;
+        for (let m = 0; m < themeSwapCands.length && testedSwaps < maxThemeSwaps; m++) {
+          const mv = themeSwapCands[m];
+          if (mv.deltaCov < minThemeDelta && testedSwaps > 0) break;
+          testedSwaps++;
+          const t1 = bestState.tuple[mv.q1];
+          const t2 = bestState.tuple[mv.q2];
+          if (t1 === t2) continue;
+          const s1New = evalSquadSim(allowedThemes[t2], bestState.squads[mv.q1], searchRuns, 1);
+          const s2New = evalSquadSim(allowedThemes[t1], bestState.squads[mv.q2], searchRuns, 1);
+          const trialSims = bestState.sims.slice();
+          trialSims[mv.q1] = s1New;
+          trialSims[mv.q2] = s2New;
+          const trialMetric = batchMetric(trialSims);
+          if (trialMetric > bestState.metric + 1e-9) {
+            bestState.tuple[mv.q1] = t2;
+            bestState.tuple[mv.q2] = t1;
+            bestState.sims = trialSims;
+            bestState.metric = trialMetric;
+            roundImproved = true;
+          }
+        }
+      }
+
+      // D2: Cross-squad 1-for-1 member swaps (Squad A[i] <-> Squad B[j])
+      if (K >= 2) {
+        const crossCandidates = [];
+        for (let q1 = 0; q1 < K; q1++) {
+          for (let q2 = q1 + 1; q2 < K; q2++) {
+            const s1 = bestState.squads[q1];
+            const s2 = bestState.squads[q2];
+            const t1 = bestState.tuple[q1];
+            const t2 = bestState.tuple[q2];
+            const baseCov = ugCoverageScore(s1, t1, vsFoeMat, themeRefs) + ugCoverageScore(s2, t2, vsFoeMat, themeRefs);
+            for (let i = 0; i < s1.length; i++) {
+              for (let j = 0; j < s2.length; j++) {
+                const n1 = s1.slice();
+                const n2 = s2.slice();
+                n1[i] = s2[j];
+                n2[j] = s1[i];
+                if (!isLegalIdxArr(n1) || !isLegalIdxArr(n2)) continue;
+                const newCov = ugCoverageScore(n1, t1, vsFoeMat, themeRefs) + ugCoverageScore(n2, t2, vsFoeMat, themeRefs);
+                crossCandidates.push({ q1, q2, i, j, deltaCov: newCov - baseCov });
+              }
+            }
+          }
+        }
+        crossCandidates.sort((a, b) => b.deltaCov - a.deltaCov);
+        const toTest = crossCandidates.slice(0, maxCrossMoves);
+        for (let m = 0; m < toTest.length; m++) {
+          const mv = toTest[m];
+          const n1 = bestState.squads[mv.q1].slice();
+          const n2 = bestState.squads[mv.q2].slice();
+          const tmp = n1[mv.i];
+          n1[mv.i] = n2[mv.j];
+          n2[mv.j] = tmp;
+          if (!isLegalIdxArr(n1) || !isLegalIdxArr(n2)) continue;
+          const sim1 = evalSquadSim(allowedThemes[bestState.tuple[mv.q1]], n1, searchRuns, 1);
+          const sim2 = evalSquadSim(allowedThemes[bestState.tuple[mv.q2]], n2, searchRuns, 1);
+          const trialSims = bestState.sims.slice();
+          trialSims[mv.q1] = sim1;
+          trialSims[mv.q2] = sim2;
+          const trialMetric = batchMetric(trialSims);
+          if (trialMetric > bestState.metric + 1e-9) {
+            bestState.squads[mv.q1] = n1;
+            bestState.squads[mv.q2] = n2;
+            bestState.sims = trialSims;
+            bestState.metric = trialMetric;
+            roundImproved = true;
+          }
+        }
+      }
+
+      // D3: Bench-to-squad replacements (Squad A[i] <-> unused bench candidate)
+      const assignedNow = new Set();
+      for (let q = 0; q < K; q++) {
+        for (let i = 0; i < bestState.squads[q].length; i++) assignedNow.add(bestState.squads[q][i]);
+      }
+      const benchPool = activePool.filter((ci) => !assignedNow.has(ci));
+      if (benchPool.length) {
+        for (let q = 0; q < K; q++) {
+          const sq = bestState.squads[q];
+          const ti = bestState.tuple[q];
+          const baseCov = ugCoverageScore(sq, ti, vsFoeMat, themeRefs);
+          const benchMoves = [];
+          for (let i = 0; i < sq.length; i++) {
+            for (let b = 0; b < benchPool.length; b++) {
+              const candCi = benchPool[b];
+              if (assignedNow.has(candCi)) continue;
+              const nSq = sq.slice();
+              nSq[i] = candCi;
+              if (!isLegalIdxArr(nSq)) continue;
+              const newCov = ugCoverageScore(nSq, ti, vsFoeMat, themeRefs);
+              benchMoves.push({ i, candCi, deltaCov: newCov - baseCov });
+            }
+          }
+          benchMoves.sort((a, b) => b.deltaCov - a.deltaCov);
+          const testBench = benchMoves.slice(0, maxBenchMovesPerSquad);
+          for (let m = 0; m < testBench.length; m++) {
+            const mv = testBench[m];
+            if (assignedNow.has(mv.candCi)) continue;
+            const origCi = bestState.squads[q][mv.i];
+            const nSq = bestState.squads[q].slice();
+            nSq[mv.i] = mv.candCi;
+            if (!isLegalIdxArr(nSq)) continue;
+            const newSim = evalSquadSim(allowedThemes[ti], nSq, searchRuns, 1);
+            const trialSims = bestState.sims.slice();
+            trialSims[q] = newSim;
+            const trialMetric = batchMetric(trialSims);
+            if (trialMetric > bestState.metric + 1e-9) {
+              bestState.squads[q] = nSq;
+              bestState.sims = trialSims;
+              bestState.metric = trialMetric;
+              assignedNow.delete(origCi);
+              assignedNow.add(mv.candCi);
+              roundImproved = true;
+            }
+          }
+        }
+      }
+
+      if (!roundImproved) break;
+    }
+
+    // Step E: Final deterministic evaluation (higher runs) for winning squads, runner-up (shallow/medium), & naive sequential baseline
+    const evalFinalState = (tuple, squads) => squads.map((sq, q) => {
+      const ti = tuple[q];
+      const theme = allowedThemes[ti];
+      const sim = evalSquadSim(theme, sq, finalRuns, 2);
+      return { ti, theme, memberIndices: sq, sim };
+    });
+
+    const finalSquadsRaw = evalFinalState(bestState.tuple, bestState.squads);
+    const baselineFinalSims = baselineSquads.map((sq, q) =>
+      evalSquadSim(allowedThemes[baselineThemesIdx[q]], sq, finalRuns, 2)
+    );
+
+    // Pick best among [post-Step-D bestState, pre-Step-D coordinated state, runnerUpState, naive baseline]
+    // on held-out finalRuns (deduped by allocKey; identical squads hit simCache in 0ms).
+    let winningRaw = finalSquadsRaw;
+    let winningMetric = batchMetric(finalSquadsRaw.map((x) => x.sim));
+    const testedFinalKeys = new Set([allocKeyOf(bestState.tuple, bestState.squads)]);
+    const extraFinalists = estFloorsDepth <= 130
+      ? [preLocalSearchState, runnerUpState]
+      : [preLocalSearchState];
+    for (let fi = 0; fi < extraFinalists.length; fi++) {
+      const cand = extraFinalists[fi];
+      if (!cand) continue;
+      const ck = allocKeyOf(cand.tuple, cand.squads);
+      if (testedFinalKeys.has(ck)) continue;
+      testedFinalKeys.add(ck);
+      const candRaw = evalFinalState(cand.tuple, cand.squads);
+      const candMetric = batchMetric(candRaw.map((x) => x.sim));
+      if (candMetric > winningMetric + 1e-9) {
+        winningRaw = candRaw;
+        winningMetric = candMetric;
+      }
+    }
+    const finalBaselineMetric = batchMetric(baselineFinalSims);
+    if (finalBaselineMetric > winningMetric + 1e-9) {
+      winningRaw = baselineSquads.map((sq, q) => ({
+        ti: baselineThemesIdx[q],
+        theme: allowedThemes[baselineThemesIdx[q]],
+        memberIndices: sq,
+        sim: baselineFinalSims[q]
+      }));
+    }
+
+    // Order winning squads cleanly by objective value descending
+    winningRaw.sort((a, b) => {
+      const diff = singleSimObjVal(b.sim) - singleSimObjVal(a.sim);
+      if (Math.abs(diff) > 1e-9) return diff;
+      return (b.sim.avgFloor - a.sim.avgFloor) || (b.sim.shardEq - a.sim.shardEq);
+    });
+
+    // Build human-readable per-squad coordination reason
+    const finalAssignedSet = new Set();
+    const squadsOut = winningRaw.map((entry) => {
+      const { ti, theme, memberIndices, sim } = entry;
+      for (let i = 0; i < memberIndices.length; i++) finalAssignedSet.add(memberIndices[i]);
+      const squadSpecs = memberIndices.map((ci) => uniqueSpecs[ci]);
+      const avgSelfScore = memberIndices.reduce((acc, ci) => acc + rawScoreMat[ci][ti], 0) / Math.max(1, memberIndices.length);
+      let avgOtherScore = avgSelfScore;
+      if (nThemes > 1) {
+        let sumOther = 0;
+        let cntOther = 0;
+        for (let i = 0; i < memberIndices.length; i++) {
+          const ci = memberIndices[i];
+          for (let ot = 0; ot < nThemes; ot++) {
+            if (ot === ti) continue;
+            sumOther += rawScoreMat[ci][ot];
+            cntOther++;
+          }
+        }
+        avgOtherScore = cntOther ? sumOther / cntOther : avgSelfScore;
+      }
+      const edgeDelta = avgSelfScore - avgOtherScore;
+      const specBestCount = memberIndices.filter((ci) => bestThemeIdx[ci] === ti).length;
+      let reason;
+      if (specBestCount >= 2 && edgeDelta > 0.5) {
+        reason = `主题专精匹配（${specBestCount}/${memberIndices.length} 只为最佳主题）· 均推 ${sim.avgFloor}F · 预计 ${sim.shardEq} 碎`;
+      } else if (edgeDelta > 0.25) {
+        reason = `跨队互补最优（属性克制优势）· 均推 ${sim.avgFloor}F · ${sim.sph}/时`;
+      } else if (objective === "floor") {
+        reason = `推层深度统筹分配 · 均推 ${sim.avgFloor}F（最高 ${sim.maxFloor}F）`;
+      } else if (objective === "sph") {
+        reason = `高效率刷碎片统筹 · ${sim.sph} 碎/时 · 约 ${sim.durationMin} 分钟`;
+      } else if (objective === "loot") {
+        reason = `单批总掉落统筹最大化 · 预计 ${sim.shardEq} 等效碎`;
+      } else {
+        reason = `全局多队统筹分配（避免主力冲突）· 均推 ${sim.avgFloor}F · ${sim.shardEq} 碎`;
+      }
+      return {
+        theme,
+        squad: squadSpecs,
+        sim,
+        reason,
+        synergyScore: Math.round(avgSelfScore * 100) / 100,
+        synergyEdge: Math.round(edgeDelta * 100) / 100
+      };
+    });
+
+    // Aggregate exact combined batch loot across all K squads
+    const firstLoot = squadsOut[0]?.sim?.loot || ugExpectedLoot(fromFloor - 1, fromFloor, {
+      megaUnlocked, kalosDone, remainingMegaStones, stoneDry, arceusUnlocked, remainingPlates
+    });
+    const totalGeodes = [0, 0, 0, 0, 0];
+    const totalItems = {};
+    for (const k of Object.keys(firstLoot.items || {})) totalItems[k] = 0;
+    let sumMoney = 0, sumFightMoney = 0, sumWallMoney = 0;
+    let sumDirectShards = 0, sumGeodeShardEq = 0, sumShardEq = 0;
+    let sumFossils = 0, sumPlates = 0, sumGuards = 0, sumFloorsCleared = 0;
+    let sumFloor = 0, minAvgFloor = Infinity, maxPeakFloor = 0;
+    let sumSph = 0, sumDur = 0, maxDur = 0;
+    let noMegaProb = 1, sumMegaExpected = 0;
+    const plateBoostTypesSet = new Set();
+
+    for (let q = 0; q < squadsOut.length; q++) {
+      const sq = squadsOut[q];
+      const s = sq.sim;
+      const lt = s.loot;
+      sumFloor += s.avgFloor;
+      if (s.avgFloor < minAvgFloor) minAvgFloor = s.avgFloor;
+      if (s.maxFloor > maxPeakFloor) maxPeakFloor = s.maxFloor;
+      sumSph += s.sph;
+      sumDur += s.durationMin;
+      if (s.durationMin > maxDur) maxDur = s.durationMin;
+      const thObj = TABLES.underground?.themes?.[sq.theme];
+      if (thObj && Array.isArray(thObj.types)) {
+        for (const tp of thObj.types) {
+          if (tp !== "normal") plateBoostTypesSet.add(tp);
+        }
+      }
+      if (!lt) continue;
+      sumMoney += lt.money || 0;
+      sumFightMoney += lt.fightMoney || 0;
+      sumWallMoney += lt.wallMoney || 0;
+      sumDirectShards += lt.directShards || 0;
+      sumGeodeShardEq += lt.geodeShardEq || 0;
+      sumShardEq += lt.shardEq || 0;
+      sumFossils += lt.fossils || 0;
+      sumPlates += lt.plates || 0;
+      sumGuards += lt.guards || 0;
+      sumFloorsCleared += lt.floorsCleared || 0;
+      for (let t = 0; t < 5; t++) totalGeodes[t] += lt.geodes?.[t] || 0;
+      for (const k of Object.keys(totalItems)) totalItems[k] += lt.items?.[k] || 0;
+      const pMega = lt.megaStoneChance || 0;
+      noMegaProb *= Math.max(0, 1 - pMega);
+      sumMegaExpected += pMega;
+    }
+
+    const nOut = squadsOut.length;
+    const avgFloorExact = nOut ? Math.round((sumFloor / nOut) * 10) / 10 : 0;
+    const avgFloor = nOut ? Math.round(sumFloor / nOut) : 0;
+    const avgDurationMin = nOut ? Math.round(sumDur / nOut) : 0;
+    const roundedGeodes = totalGeodes.map((v) => Math.round(v * 100) / 100);
+    const totalGems = Math.round((totalGeodes[0] + totalGeodes[1] + totalGeodes[2] + totalGeodes[3] + totalGeodes[4]) * 100) / 100;
+    const totalNonSupremeGems = Math.round((totalGeodes[0] + totalGeodes[1] + totalGeodes[2] + totalGeodes[3]) * 100) / 100;
+    const cappedPlates = arceusUnlocked ? Math.round(Math.min(remainingPlates, sumPlates) * 100) / 100 : 0;
+    const batchMegaStoneChance = (megaUnlocked && kalosDone && remainingMegaStones > 0)
+      ? Math.round((1 - noMegaProb) * 1000) / 1000
+      : 0;
+    const batchMegaStones = (megaUnlocked && kalosDone && remainingMegaStones > 0)
+      ? Math.round(Math.min(remainingMegaStones, sumMegaExpected) * 1000) / 1000
+      : 0;
+    const roundedDirectShards = Math.round(sumDirectShards * 10) / 10;
+    const selectedThemes = squadsOut.map((sq) => sq.theme);
+    const uniqueThemes = Array.from(new Set(selectedThemes));
+    const selectedThemeSet = new Set(uniqueThemes);
+
+    const totalLoot = {
+      fromFloor,
+      toFloor: avgFloor,
+      avgFloor,
+      floorsCleared: Math.round(sumFloorsCleared * 10) / 10,
+      guards: Math.round(sumGuards * 10) / 10,
+      mult: firstLoot.mult,
+      rollMult: firstLoot.rollMult,
+      startBonus: firstLoot.startBonus,
+      money: Math.round(sumMoney),
+      fightMoney: Math.round(sumFightMoney),
+      wallMoney: Math.round(sumWallMoney),
+      shards: roundedDirectShards,
+      directShards: roundedDirectShards,
+      geodeShardEq: Math.round(sumGeodeShardEq),
+      shardEq: Math.round(sumShardEq),
+      geodes: roundedGeodes,
+      gems: totalGems,
+      gemsNonSupreme: totalNonSupremeGems,
+      fossils: Math.round(sumFossils * 100) / 100,
+      plates: cappedPlates,
+      plateBoostTypes: Array.from(plateBoostTypesSet),
+      megaStoneChance: batchMegaStoneChance,
+      megaStones: batchMegaStones,
+      totalSph: Math.round(sumSph),
+      avgDurationMin,
+      maxDurationMin: maxDur,
+      items: Object.fromEntries(Object.entries(totalItems).map(([k, v]) => [k, Math.round(v * 100) / 100]))
+    };
+
+    const summary = {
+      squadCount: nOut,
+      requestedSquadCount,
+      clampedReason,
+      totalMons: squadsOut.reduce((a, sq) => a + sq.squad.length, 0),
+      avgFloor,
+      avgFloorExact,
+      minFloor: Number.isFinite(minAvgFloor) ? minAvgFloor : 0,
+      maxFloor: maxPeakFloor,
+      totalShardEq: totalLoot.shardEq,
+      totalSph: totalLoot.totalSph,
+      avgDurationMin,
+      maxDurationMin: maxDur,
+      fromFloor,
+      maxWildDex,
+      objective,
+      allowDuplicateThemes,
+      selectedThemes,
+      uniqueThemes
+    };
+
+    // Theme diagnostics: skippedThemes + themeEvaluations across all 6 canonical themes
+    const profileByTheme = new Map(themeProfiles.map((p) => [p.theme, p]));
+    const skippedThemes = [];
+    const themeEvaluations = UG_THEMES.map((theme) => {
+      const selected = selectedThemeSet.has(theme);
+      const excluded = !allowedSet.has(theme);
+      const prof = profileByTheme.get(theme);
+      const estAvgFloor = prof?.sim?.avgFloor || 0;
+      const estShardEq = prof?.sim?.shardEq || 0;
+      const estSph = prof?.sim?.sph || 0;
+      if (!selected) {
+        if (excluded) {
+          skippedThemes.push({
+            theme,
+            reason: "user_excluded",
+            detail: "已由用户手动排除"
+          });
+        } else {
+          skippedThemes.push({
+            theme,
+            reason: "auto_dropped",
+            detail: `自动择优未入选（单队参考均 ${estAvgFloor}F / ${estShardEq} 碎，综合收益低于入选主题）`,
+            estAvgFloor,
+            estShardEq,
+            estSph
+          });
+        }
+      }
+      return { theme, selected, excluded, estAvgFloor, estShardEq, estSph };
+    });
+
+    // Baseline comparison against naive sequential greedy
+    const baseAvgFloorExact = baselineFinalSims.length
+      ? Math.round((baselineFinalSims.reduce((a, s) => a + s.avgFloor, 0) / baselineFinalSims.length) * 10) / 10
+      : 0;
+    const baseAvgFloor = Math.round(baseAvgFloorExact);
+    const baseShardEq = Math.round(baselineFinalSims.reduce((a, s) => a + s.shardEq, 0));
+    const baseSph = Math.round(baselineFinalSims.reduce((a, s) => a + s.sph, 0));
+    const baselineComparison = {
+      baselineThemes: baselineThemesIdx.map((ti) => allowedThemes[ti]),
+      baselineAvgFloor: baseAvgFloor,
+      baselineAvgFloorExact: baseAvgFloorExact,
+      baselineShardEq: baseShardEq,
+      baselineSph: baseSph,
+      avgFloorDelta: Math.round((avgFloorExact - baseAvgFloorExact) * 10) / 10,
+      shardEqDelta: totalLoot.shardEq - baseShardEq,
+      sphDelta: totalLoot.totalSph - baseSph
+    };
+
+    // Bench candidates (unassigned from activePool, sorted by best score across allowedThemes)
+    const bench = activePool
+      .filter((ci) => !finalAssignedSet.has(ci))
+      .map((ci) => {
+        const bTi = bestThemeIdx[ci] >= 0 ? bestThemeIdx[ci] : 0;
+        const themeScores = {};
+        for (let ti = 0; ti < nThemes; ti++) {
+          themeScores[allowedThemes[ti]] = Math.round(rawScoreMat[ci][ti] * 100) / 100;
+        }
+        return {
+          spec: uniqueSpecs[ci],
+          bestTheme: allowedThemes[bTi],
+          bestScore: Math.round(rawScoreMat[ci][bTi] * 100) / 100,
+          margin: Math.round(themeMargin[ci] * 100) / 100,
+          themeScores
+        };
+      })
+      .sort((a, b) => b.bestScore - a.bestScore)
+      .slice(0, 18);
+
+    return {
+      squads: squadsOut,
+      totalLoot,
+      summary,
+      skippedThemes,
+      themeEvaluations,
+      baselineComparison,
+      bench,
+      allowDuplicateThemes,
+      objective
+    };
+  }
+
   const api = {
     LEAGUES,
     UG_LOOT,
     UG_START_BONUS,
     UG_WALL_FROM,
+    UG_THEMES,
+    UG_THEME_ALIASES,
+    UG_ALLOW_DUP_THEMES,
     SINGLE_FORMS,
     TEAM_APART,
     NO_SHINY_IDS,
@@ -2778,11 +4319,14 @@
     simulateLeagueSquad,
     optimizeLeagueSquad,
     ugThemePool,
+    normalizeUndergroundTheme,
+    scoreUndergroundMon,
     ugFight1v1,
     ugExpectedLoot,
     ugExpectedShards,
     simulateUndergroundSquad,
     optimizeUndergroundSquad,
+    optimizeUndergroundBatch,
     hasUndergroundTheme: (k) => Boolean(TABLES.underground && TABLES.underground.themes && TABLES.underground.themes[k]),
     hasBoss: (id) => Boolean(TABLES.dex[id] && TABLES.zones[id]),
     hasMon: (id) => Boolean(TABLES.dex[id])
