@@ -153,6 +153,8 @@
     });
   }
 
+  const CANONICAL_CAVE_IDS = new Set(["flooded", "volcanic", "crystal", "shadowy", "ancient", "tunnels"]);
+  const OPT_MODES = new Set(["boss", "cave", "candy", "world", "bloc", "league"]);
   const hashAliases = {
     overview: ["overview"],
     "save-importer": ["overview"],
@@ -164,22 +166,23 @@
     taste: ["gems", "taste"],
     guides: ["guides", "main"],
     kalos: ["guides", "main"],
-    mega: ["guides", "systems"],
+    mega: ["guides", "systems", "mega"],
     "main-story": ["guides", "main"],
-    cave: ["optimizer"],
-    legendary: ["optimizer"],
-    elite: ["optimizer"],
-    "elite-teams": ["optimizer"],
+    cave: ["optimizer", "cave"],
+    legendary: ["optimizer", "boss"],
+    candy: ["optimizer", "candy"],
+    elite: ["optimizer", "league"],
+    "elite-teams": ["optimizer", "league"],
     secrets: ["guides", "secrets"],
     snowball: ["guides", "snowball"],
     growth: ["guides", "growth"],
     farming: ["guides", "farming"],
     casino: ["guides", "farming"],
-    "world-boss": ["optimizer"],
-    "bloc-boss": ["optimizer"],
-    calc: ["optimizer"],
-    "type-chart": ["optimizer"],
-    "stats-mechanics": ["optimizer"],
+    "world-boss": ["optimizer", "world"],
+    "bloc-boss": ["optimizer", "bloc"],
+    calc: ["guides", "systems"],
+    "type-chart": ["guides", "systems"],
+    "stats-mechanics": ["guides", "systems"],
     systems: ["guides", "systems"],
     "other-systems": ["guides", "systems"],
     shiny: ["shiny", "wild"],
@@ -211,7 +214,7 @@
     }
   }
 
-  function switchWorkspace(wsId, subId, updateHash = true) {
+  function switchWorkspace(wsId, subId, updateHash = true, extraSub = null) {
     if (wsId === "systems") {
       wsId = "guides";
       subId = subId || "systems";
@@ -225,8 +228,20 @@
     for (const view of wsViews) {
       view.hidden = view.dataset.view !== targetWs;
     }
+    if (targetWs === "optimizer" && subId && OPT_MODES.has(subId) && typeof syncOptModeButtons === "function" && typeof populateOptTargets === "function") {
+      activeOptMode = subId;
+      window._bossVariantSel = null;
+      syncOptModeButtons();
+      populateOptTargets();
+      renderOptimizer();
+    }
     if (targetWs === "guides" && subId) {
       switchGuideSub(subId);
+      if (subId === "systems" && extraSub && typeof renderSysTabs === "function" && data.otherSystems.some((s) => s.id === extraSub)) {
+        activeSysId = extraSub;
+        renderSysTabs();
+        renderSysDetail();
+      }
     }
     if (targetWs === "gems" && subId) {
       switchGemsSub(subId);
@@ -272,7 +287,7 @@
     const rawHash = location.hash.replace(/^#/, "").trim();
     if (!rawHash) return;
     const mapped = hashAliases[rawHash];
-    if (mapped) switchWorkspace(mapped[0], mapped[1], false);
+    if (mapped) switchWorkspace(mapped[0], mapped[1], false, mapped[2] || null);
   }
   window.addEventListener("hashchange", applyHashRoute);
 
@@ -324,12 +339,19 @@
       }
     }
 
-    const ugThemes = Object.values(window.POKECATCH_EDISON_DATA?.underground || {});
+    const ugThemes = Object.entries(window.POKECATCH_EDISON_DATA?.underground || {})
+      .filter(([ck]) => CANONICAL_CAVE_IDS.has(ck))
+      .map(([, cv]) => cv);
     for (const c of ugThemes) {
-      if (c.zh.toLowerCase().includes(q) || c.key.toLowerCase().includes(q)) {
+      const dispZh = formatCaveThemeZh(c.key, c.zh);
+      const themeObj = caveThemeTargets.find((t) => t.id === c.key);
+      const typesLabel = themeObj
+        ? themeObj.enemyTypes.map((t) => typeNameMap[t] || t).join(" / ")
+        : (c.typesZh || []).join(" / ");
+      if (dispZh.toLowerCase().includes(q) || c.key.toLowerCase().includes(q)) {
         results.push({
-          title: `地下洞窟主题：${c.zh}`,
-          sub: `敌方属性：${(c.typesZh || []).join(" / ")} · 跳转至公式配队全局 36 人排班`,
+          title: `地下洞窟主题：${dispZh}`,
+          sub: `敌方属性：${typesLabel} · 跳转至公式配队全局 36 人排班`,
           badge: "地下洞窟",
           action: () => {
             activeOptMode = "cave";
@@ -398,10 +420,10 @@
         (m, idx) => `
         <button type="button" class="gs-item" data-gs-idx="${idx}">
           <div>
-            <div class="gs-title">${m.title}</div>
-            <div class="gs-sub">${m.sub}</div>
+            <div class="gs-title">${esc(m.title)}</div>
+            <div class="gs-sub">${esc(m.sub)}</div>
           </div>
-          <span class="tag tag-cobalt">${m.badge}</span>
+          <span class="tag tag-cobalt">${esc(m.badge)}</span>
         </button>`
       )
       .join("");
@@ -470,8 +492,9 @@
 
   function extractGameSave(parsed) {
     const wrapped = parsed?.localStorage?.["gachamon-save-v1"];
-    const raw = window.GuideModels.unpack(typeof wrapped === "string" ? JSON.parse(wrapped) : parsed);
-    if (raw?.trainer && Array.isArray(raw.mons) && raw.mons.every(m=>m && Number.isInteger(m.id))) return raw;
+    const unwrapped = wrapped != null ? (typeof wrapped === "string" ? JSON.parse(wrapped) : wrapped) : parsed;
+    const raw = window.GuideModels.unpack(unwrapped);
+    if (raw?.trainer && Array.isArray(raw.mons) && raw.mons.every(m => m && Number.isInteger(m.id))) return raw;
     throw new Error("未找到有效的 Poke'Catch 存档字段（gachamon-save-v1）。");
   }
 
@@ -520,23 +543,55 @@
     const teamMons = (saveObj.team || []).map(uid => monsByUid.get(uid)).filter(Boolean);
     const dexCount = [...dexOwnedSet].filter(id => id >= 1 && id <= 721).length;
     const lv100Count = mons.filter((m) => (m.level || 0) >= 100).length;
+    const badges = Array.isArray(saveObj.adv?.badges) ? saveObj.adv.badges : [];
+    const foeNum = Number(saveObj.adv?.zone?.foe);
+    const currentFoeId = Number.isFinite(foeNum) && foeNum > 0 ? Math.trunc(foeNum) : null;
+    const playMs = Number(saveObj.stats?.playMs);
+    const moneyNum = Number(saveObj.money);
+    const underFoundStones = ["aerodactylite", "steelixite", "sablenite"].reduce(
+      (acc, k) => acc + (saveObj.mega?.g?.[k] ? 1 : 0) + (saveObj.mega?.s?.[k] ? 1 : 0),
+      0
+    );
+    const kalosDone = badges.includes("Maître Kalos");
+    const maxWildDex = badges.includes("Maître Unys") || kalosDone
+      ? 721
+      : badges.includes("Maître Sinnoh")
+        ? 649
+        : badges.includes("Maître Hoenn")
+          ? 493
+          : badges.includes("Maître Johto")
+            ? 386
+            : badges.includes("Maître")
+              ? 251
+              : 151;
 
     return {
       trainerName: `${saveObj.trainer?.name || "训练师"}#${saveObj.trainer?.tag || "0000"}`,
-      playHours: ((saveObj.stats?.playMs || 0) / 3600000).toFixed(1),
-      money: Number(saveObj.money || 0).toLocaleString("zh-CN"),
+      playHours: ((Number.isFinite(playMs) ? playMs : 0) / 3600000).toFixed(1),
+      money: (Number.isFinite(moneyNum) ? moneyNum : 0).toLocaleString("zh-CN"),
       dexCount, mons, shinyProgress, link: saveObj.link,
-      candyBadges: saveObj.adv?.badges || [],
+      candyBadges: badges,
+      kalosDone,
+      maxWildDex,
       towerRecord: saveObj.tower?.best,
-      underExtra: saveObj.under?.extra || 0,
+      underExtra: Math.max(0, Math.trunc(Number(saveObj.under?.extra) || 0)),
       underActiveSlots: underActiveSlots || [],
       pensionMons: pensionMons || [],
       lv100Count,
       badgesCount: Object.keys(saveObj.badgeShine || {}).length,
-      currentFoeId: saveObj.adv?.zone?.foe || null,
-      towerBest: saveObj.tower?.top || saveObj.tower?.best?.floor || 0,
-      towerBp: saveObj.tower?.bp || 0,
-      underBest: saveObj.under?.best || 0,
+      currentFoeId,
+      towerBest: Math.max(0, Math.trunc(Number(saveObj.tower?.top || saveObj.tower?.best?.floor) || 0)),
+      towerBp: Math.max(0, Math.trunc(Number(saveObj.tower?.bp) || 0)),
+      underBest: Math.max(0, Math.trunc(Number(saveObj.under?.best) || 0)),
+      underDay: typeof saveObj.under?.day === "string" ? saveObj.under.day : null,
+      underSent: Math.max(0, Math.trunc(Number(saveObj.under?.sent) || 0)),
+      underUsed: saveObj.under?.used && typeof saveObj.under.used === "object" ? Object.keys(saveObj.under.used) : [],
+      underGeodes: Array.isArray(saveObj.under?.geodes) ? saveObj.under.geodes : [0, 0, 0, 0, 0],
+      underStoneDry: Math.max(0, Math.trunc(Number(saveObj.under?.stoneDry) || 0)),
+      underFoundStones,
+      wbUsed: saveObj.wb?.used && typeof saveObj.wb.used === "object" ? Object.keys(saveObj.wb.used) : [],
+      candyRunSrcUids: Array.isArray(saveObj.candy?.run?.mons) ? saveObj.candy.run.mons.map((m) => m?.src).filter(Boolean) : [],
+      arceusUnlocked: Boolean(saveObj.wb?.live || saveObj.seen?.[493] || saveObj.dex?.[493] || (saveObj.under?.plates && Object.keys(saveObj.under.plates).length)),
       underGems: saveObj.under?.gems || {},
       underPlates: Object.keys(saveObj.under?.plates || {}),
       raidsInfo: {
@@ -801,7 +856,7 @@
     clearBtnEl.hidden = false;
     summaryEl.hidden = false;
 
-    const foeText = importedSave.currentFoeId ? `${esc(getMonName(importedSave.currentFoeId))} (#${importedSave.currentFoeId})` : "主线推进中";
+    const foeText = importedSave.currentFoeId ? `${esc(getMonName(importedSave.currentFoeId))} (#${Number(importedSave.currentFoeId)})` : "主线推进中";
     const parsedSyncDate = importedSave.syncMeta?.at ? new Date(importedSave.syncMeta.at) : null;
     const syncTime = parsedSyncDate && !Number.isNaN(parsedSyncDate.getTime())
       ? parsedSyncDate.toLocaleString("zh-CN", { hour12: false })
@@ -810,7 +865,7 @@
     summaryEl.innerHTML = `
       <div class="sync-status-bar">
         <span><span class="tag tag-teal">${formatSyncSource(importedSave.syncMeta?.source)}</span> 全站 6 个模块已联动你的真实仓库</span>
-        <span>更新时间：${syncTime}</span>
+        <span>更新时间：${esc(syncTime)}</span>
       </div>
       <div class="kpi-strip">
         <div class="kpi-box">
@@ -819,19 +874,19 @@
         </div>
         <div class="kpi-box">
           <div class="kpi-label">游玩时长 / 金币</div>
-          <div class="kpi-val">${importedSave.playHours}h · ${importedSave.money} ₽</div>
+          <div class="kpi-val">${esc(importedSave.playHours)}h · ${esc(importedSave.money)} ₽</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-label">图鉴 / 仓库满级</div>
-          <div class="kpi-val">${importedSave.dexCount} 种 · ${importedSave.lv100Count} 只 Lv.100</div>
+          <div class="kpi-val">${Number(importedSave.dexCount) || 0} 种 · ${Number(importedSave.lv100Count) || 0} 只 Lv.100</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-label">徽章 / 当前卡点</div>
-          <div class="kpi-val">${importedSave.badgesCount} 枚 · ${foeText}</div>
+          <div class="kpi-val">${Number(importedSave.badgesCount) || 0} 枚 · ${foeText}</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-label">战斗塔 / 地下洞窟</div>
-          <div class="kpi-val">塔 ${importedSave.towerBest} 层 (${importedSave.towerBp} BP) · 洞窟 ${importedSave.underBest} 层</div>
+          <div class="kpi-val">塔 ${Number(importedSave.towerBest) || 0} 层 (${Number(importedSave.towerBp) || 0} BP) · 洞窟 ${Number(importedSave.underBest) || 0} 层</div>
         </div>
       </div>
       <div class="subhead">当前出战队伍</div>
@@ -864,7 +919,7 @@
             <div class="save-activity-row">
               <div class="save-activity-head">
                 <span class="tag tag-gold">⛏️ 洞窟挖矿 #${idx + 1} · ${esc(themeCn)}</span>
-                <span class="save-activity-meta">起点 ${sl.from || 1}F · ${timeLbl}</span>
+                <span class="save-activity-meta">起点 ${Math.max(1, Math.trunc(Number(sl.from) || 1))}F · ${timeLbl}</span>
               </div>
               <div class="save-team-grid">
                 ${(sl.mons || []).map((m) => `
@@ -908,7 +963,7 @@
     gemInventoryEl.hidden = false;
     gemInventoryEl.innerHTML = `
       <strong>你的存档宝石/石板库存：</strong>
-      石板：${importedSave.underPlates.length ? esc(importedSave.underPlates.join("、")) : "暂无"} ｜
+      石板：${importedSave.underPlates.length ? esc(importedSave.underPlates.map((p) => typeNameMap[p] || p).join("、")) : "暂无"} ｜
       宝石总计 ${gemEntries.reduce((acc, [, n]) => acc + Number(n), 0)} 颗
       （${gemEntries.slice(0, 8).map(([key,n]) => {
         const [type, tier] = key.split(":");
@@ -935,7 +990,10 @@
   function applySaveText(text, meta, rerenderLists, notifyUser, force) {
     const raw = JSON.parse(text);
     const saveObj = extractGameSave(raw);
-    const sanitizedJson = raw?.localStorage?.["gachamon-save-v1"] ?? text;
+    const wrappedRaw = raw?.localStorage?.["gachamon-save-v1"];
+    const sanitizedJson = typeof wrappedRaw === "string"
+      ? wrappedRaw
+      : (wrappedRaw && typeof wrappedRaw === "object" ? JSON.stringify(wrappedRaw) : text);
     const unchanged = sanitizedJson === lastAppliedSig && Boolean(importedSave);
     if (unchanged && !force) return;
 
@@ -946,6 +1004,7 @@
     window._bossSaveTierCache?.clear();
     window._leagueOptCache?.clear();
     window._leagueSaveTierCache?.clear();
+    window._worldCaptureCache?.clear();
 
     try {
       localStorage.setItem(CACHE_SAVE_KEY, sanitizedJson);
@@ -964,7 +1023,6 @@
     syncAllViewerFrames();
     setRefreshBtnLoading(false);
     if (rerenderLists) {
-      renderStatsTable();
       renderOptimizer();
       renderGemRankUp();
       if (typeof renderPriority2D === "function") renderPriority2D();
@@ -1014,7 +1072,7 @@
 
   async function triggerOneClickSaveRefresh() {
     if (refreshInFlight) return;
-    // 1) If Tampermonkey v1.1+ userscript is active, pull live from open game tab immediately!
+    // 1) If Tampermonkey v1.2+ userscript is active, pull live from open game tab immediately!
     if (userscriptReady) {
       setRefreshBtnLoading(true);
       const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -1022,7 +1080,7 @@
       setTimeout(() => {
         if (refreshInFlight) {
           setRefreshBtnLoading(false);
-          showToast("拉取超时：请确认油猴脚本已更新至 v1.1 且游戏页曾打开过");
+          showToast("拉取超时：请确认油猴脚本已更新至 v1.2 且游戏页曾打开过");
         }
       }, 1800);
       return;
@@ -1076,7 +1134,7 @@
     const tag = (document.activeElement?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea") return;
     const txt = e.clipboardData?.getData("text");
-    if (!txt || txt.length < 40 || (!txt.includes("gachamon-save-v1") && !txt.includes('"mons"'))) return;
+    if (!txt || txt.length < 40 || (!txt.includes("gachamon-save-v1") && !txt.includes('"mons"') && !txt.includes('"mz"'))) return;
     try {
       applySaveText(txt, { source: "clipboard" }, true, true, true);
     } catch (_) {}
@@ -1090,6 +1148,7 @@
     window._bossSaveTierCache?.clear();
     window._leagueOptCache?.clear();
     window._leagueSaveTierCache?.clear();
+    window._worldCaptureCache?.clear();
     window._caveMultiCache?.clear();
     window._activeCaveSquadIdx = 0;
     errorEl.hidden = true;
@@ -1101,7 +1160,6 @@
     renderSaveSummary();
     syncAllViewerFrames();
     setRefreshBtnLoading(false);
-    renderStatsTable();
     renderOptimizer();
     renderGemRankUp();
     if (typeof renderPriority2D === "function") renderPriority2D();
@@ -1233,13 +1291,8 @@
   window.postMessage({ type: "pokecatch-userscript-ping" }, "*");
 
   // =========================================================
-  // 3. Type Chart & Dual-Type Effectiveness Calculator
+  // 3. Type Effectiveness Helpers & Boss OptGroup Builder
   // =========================================================
-  const defType1El = document.getElementById("def-type-1");
-  const defType2El = document.getElementById("def-type-2");
-  const calcResultEl = document.getElementById("type-calc-result");
-  const matrixWrapEl = document.getElementById("type-matrix-wrap");
-
   function getMult(atkId, defId) {
     const row = data.typeChart[atkId];
     if (!row || row[defId] === undefined) return 1;
@@ -1249,90 +1302,6 @@
   function typeMultVs(atkType, defTypes) {
     return defTypes.reduce((acc, dt) => acc * getMult(atkType, dt), 1);
   }
-
-  function populateTypeSelects() {
-    const opts = data.types.map((t) => `<option value="${t.id}">${t.name}</option>`).join("");
-    defType1El.innerHTML = opts;
-    defType2El.innerHTML = `<option value="">（无副属性）</option>${opts}`;
-    defType1El.value = "dragon";
-    defType2El.value = "flying";
-  }
-
-  function renderTypeCalculator() {
-    const d1 = defType1El.value;
-    const d2 = defType2El.value;
-    const groups = { 4: [], 2: [], 0.5: [], 0.25: [], 0: [] };
-
-    for (const atk of data.types) {
-      let mult = getMult(atk.id, d1);
-      if (d2 && d2 !== d1) mult *= getMult(atk.id, d2);
-      if (groups[mult]) groups[mult].push(atk.id);
-    }
-
-    const lines = [
-      { key: 4, label: "×4 极度弱点", cls: "eff-mult-4" },
-      { key: 2, label: "×2 克制弱点", cls: "eff-mult-2" },
-      { key: 0.5, label: "×½ 抗性减半", cls: "eff-mult-half" },
-      { key: 0.25, label: "×¼ 强力抗性", cls: "eff-mult-half" },
-      { key: 0, label: "×0 完全免疫", cls: "eff-mult-0" }
-    ];
-
-    calcResultEl.innerHTML = lines
-      .map((item) => {
-        const list = groups[item.key];
-        const badges = list.length
-          ? list.map((tid) => typePillHtml(tid)).join(" ")
-          : `<span class="tag tag-muted">无</span>`;
-        return `
-          <div class="eff-group">
-            <span class="eff-mult ${item.cls}">${item.label}</span>
-            <div class="lineup-cell">${badges}</div>
-          </div>`;
-      })
-      .join("");
-  }
-
-  function renderTypeMatrix() {
-    const headers = data.types.map((t) => `<th>${t.name}</th>`).join("");
-    const rows = data.types
-      .map((atk) => {
-        const cells = data.types
-          .map((def) => {
-            const m = getMult(atk.id, def.id);
-            if (m === 2) return `<td class="m-2">×2</td>`;
-            if (m === 0.5) return `<td class="m-half">½</td>`;
-            if (m === 0) return `<td class="m-0">0</td>`;
-            return `<td class="m-1">·</td>`;
-          })
-          .join("");
-        return `<tr><td class="atk-col">${atk.name}</td>${cells}</tr>`;
-      })
-      .join("");
-
-    matrixWrapEl.innerHTML = `
-      <table class="matrix-table">
-        <thead>
-          <tr><th>攻 \\ 防</th>${headers}</tr>
-        </thead>
-        <tbody>${rows}</tbody>
-      </table>`;
-  }
-
-  if (defType1El && defType2El && calcResultEl && matrixWrapEl) {
-    populateTypeSelects();
-    renderTypeCalculator();
-    renderTypeMatrix();
-    defType1El.addEventListener("change", renderTypeCalculator);
-    defType2El.addEventListener("change", renderTypeCalculator);
-  }
-
-  // =========================================================
-  // 4. Preset-Powered Stat & Damage Calculator + Base Stats Table
-  // =========================================================
-  const dcPresetAtkEl = document.getElementById("dc-preset-atk");
-  const dcPresetDefEl = document.getElementById("dc-preset-def");
-  const dcIds = ["dc-atk-base", "dc-atk-lv", "dc-hp-base", "dc-power", "dc-def-base", "dc-def-lv", "dc-rank", "dc-taste", "dc-eff", "dc-shiny", "dc-bonus", "dc-stab", "dc-night", "dc-leg-zone"];
-  const dcOutputEl = document.getElementById("dc-output");
 
   const BOSS_GEN_LABELS = {
     1: "第一世代 · 关都 (5)",
@@ -1361,177 +1330,13 @@
       .join("");
   }
 
-  const moveSelect = document.getElementById("dc-move");
-  const megaOptions = megaRoster.map(m => `<option value="mega-${m.id}">${m.name}</option>`).join("");
-  const megaGroup = `<optgroup label="Mega / 原始回归 · 50 种">${megaOptions}</optgroup>`;
-  if (dcPresetAtkEl && dcPresetDefEl) {
-    dcPresetAtkEl.innerHTML = '<option value="">快速填充攻方宝可梦…</option>' + megaGroup +
-      data.optimizerRoster.map((m, i) => model.megaStats[m.id] ? "" : `<option value="${i}">攻方：${m.name} (${m.tier})</option>`).join("");
-    dcPresetDefEl.innerHTML = '<option value="">快速填充守方神兽或 Mega…</option>' + megaGroup + renderBossOptGroups("index");
-  }
-
-  function preset(value, list) {
-    if (value.startsWith("mega-")) return megaRoster.find(m => m.id === Number(value.slice(5)));
-    return value === "" ? null : list[Number(value)];
-  }
-
-  function applyDamagePresets(event) {
-    const attacker = preset(dcPresetAtkEl.value, data.optimizerRoster);
-    const defender = preset(dcPresetDefEl.value, data.bossProfiles);
-    const set = (key,value) => { document.getElementById("dc-"+key).value = value; };
-    moveSelect.hidden = !attacker;
-    if (attacker) {
-      const { moves, types, base } = attacker;
-      if (!event || event.target === dcPresetAtkEl) {
-        moveSelect.innerHTML = '<option value="">自动选择最高单击伤害招式</option>' +
-          moves.map(([type,stat,power,name],i) =>
-            `<option value="${i}">${esc(name)} · ${typeNameMap[type]} / ${stat==="atk"?"物理":"特殊"} / ${power}</option>`).join("");
-      }
-      const score = ([type,stat,power]) => {
-        const phys = stat === "atk";
-        const mult = defender ? typeMultVs(type, defender.types) / defender.base[phys ? 2 : 4] : 1;
-        return base[phys ? 1 : 3] * power * mult * (types.includes(type) ? 1.5 : 1);
-      };
-      const move = moveSelect.value === "" ? moves.reduce((a,b) => score(b)>score(a)?b:a) : moves[Number(moveSelect.value)];
-      const [type,stat,power] = move;
-      set("hp-base",base[0]);
-      set("atk-base",base[stat === "atk" ? 1 : 3]);
-      set("power",power);
-      document.getElementById("dc-stab").checked = types.includes(type);
-      set("eff",defender ? typeMultVs(type,defender.types) : 1);
-      if (defender) set("def-base",defender.base[stat === "atk" ? 2 : 4]);
-      moveSelect.options[0].textContent = "自动推荐 · " + move[3] + "（单次命中）";
-    } else if (defender) set("def-base",defender.base[2]);
-    renderDamageCalculator();
-  }
-
-  for (const select of [dcPresetAtkEl,dcPresetDefEl,moveSelect]) if (select) select.addEventListener("change",applyDamagePresets);
-
-  function renderDamageCalculator() {
-    if (!dcOutputEl || !document.getElementById("dc-atk-base")) return;
-    const atkBase = Math.max(1, Number(document.getElementById("dc-atk-base").value) || 100);
-    const atkLv = Math.min(100, Math.max(1, Number(document.getElementById("dc-atk-lv").value) || 100));
-    const hpBase = Math.max(1, Number(document.getElementById("dc-hp-base").value) || 100);
-    const power = Math.max(1, Number(document.getElementById("dc-power").value) || 80);
-    const defBase = Math.max(1, Number(document.getElementById("dc-def-base").value) || 100);
-    const defLv = Math.min(100, Math.max(1, Number(document.getElementById("dc-def-lv").value) || 100));
-    const rank = Number(document.getElementById("dc-rank").value) || 0;
-    const taste = Number(document.getElementById("dc-taste").value) || 1;
-    const eff = Number(document.getElementById("dc-eff").value);
-    const isShiny = document.getElementById("dc-shiny").checked;
-    const isStab = document.getElementById("dc-stab").checked;
-    const isNight = document.getElementById("dc-night").checked;
-    const isLegZone = document.getElementById("dc-leg-zone").checked;
-
-    const shinyBonus = isShiny ? Number(document.getElementById("dc-bonus").value) / 100 : 0;
-    const { calcHp, effAtkStat, defStat, lvDiffMult, minDmg, maxDmg, critMin, critMax } =
-      window.GuideModels.damage({ atkLv, atkBase, hpBase, defLv, defBase, rank, shinyBonus,
-        taste, power, isStab, isNight, isLegZone, eff });
-    const attacker = preset(dcPresetAtkEl.value, data.optimizerRoster);
-    const comparison = document.getElementById("dc-form-stats");
-    comparison.hidden = !model.megaStats[attacker?.id];
-    if (!comparison.hidden) {
-      const baseId = baseSpeciesId(attacker.id);
-      const ids = [baseId, ...model.mega.filter(id => baseSpeciesId(id) === baseId)];
-      const rows = ids.map(id => {
-        const stats = window.POKECATCH_SIM_ENGINE.computeStats({id,level:atkLv,rank,shiny:isShiny,
-          shinyBonus,hpMult:isLegZone ? 1 : model.combat.HP_BOOST});
-        const cells = ["hp","atk","def","spa","spd","spe"].map(k => `<td>${stats[k]}</td>`).join("");
-        return `<tr><th scope="row">${id===attacker.id?"✓ ":""}${esc(getMonName(id))}</th>${cells}</tr>`;
-      }).join("");
-      comparison.innerHTML = `<div class="subhead">形态对比 · Lv.${atkLv} R${rank} · 异色 +${Math.round(shinyBonus*100)}%</div>
-        <div style="overflow-x:auto"><table><thead><tr><th>形态</th><th>HP</th><th>物攻</th><th>物防</th><th>特攻</th><th>特防</th><th>速度</th></tr></thead>
-        <tbody>${rows}</tbody></table></div>`;
-    }
-    dcOutputEl.innerHTML = `
-      <div>
-        <div class="kpi-label">单次命中 · 不含暴击</div>
-        <div class="dmg-big">${minDmg} ～ ${maxDmg}</div><div>暴击（1/24）　${critMin} ～ ${critMax}</div>
-      </div>
-      <div class="kpi-box">
-        <div class="kpi-label">攻方实机面板</div>
-        <div class="kpi-val">HP ${calcHp} ｜ 攻端 ${effAtkStat}</div>
-      </div>
-      <div class="kpi-box">
-        <div class="kpi-label">守方防御 / 等级压制</div>
-        <div class="kpi-val">防端 ${defStat} ｜ ×${lvDiffMult.toFixed(2)}</div>
-      </div>
-    `;
-  }
-
-  for (const id of dcIds) {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener("input", renderDamageCalculator);
-    if (el) el.addEventListener("change", renderDamageCalculator);
-  }
-  renderDamageCalculator();
-
-  const statsTierEl = document.getElementById("stats-tier-filter");
-  const statsSortEl = document.getElementById("stats-sort");
-  const statsSearchEl = document.getElementById("stats-search");
-  const statsBodyEl = document.getElementById("stats-table-body");
-
-  function renderStatsTable() {
-    if (!statsTierEl || !statsSortEl || !statsSearchEl || !statsBodyEl) return;
-    const tier = statsTierEl.value;
-    const sortBy = statsSortEl.value;
-    const q = statsSearchEl.value.trim().toLowerCase();
-
-    const rows = data.baseStatsList
-      .filter((p) => {
-        if (tier === "mega" ? !model.megaStats[p.id] : tier !== "all" && p.tier !== tier) return false;
-        if (!q) return true;
-        return (
-          p.name.toLowerCase().includes(q) ||
-          p.types.join("/").toLowerCase().includes(q) ||
-          p.role.toLowerCase().includes(q)
-        );
-      })
-      .slice()
-      .sort((a, b) => (b[sortBy] || 0) - (a[sortBy] || 0));
-
-    if (!rows.length) {
-      statsBodyEl.innerHTML = `<tr><td colspan="7" class="empty-state">未匹配到宝可梦</td></tr>`;
-      return;
-    }
-
-    statsBodyEl.innerHTML = rows
-      .map((p) => {
-        let ownBadge = "";
-        if (importedSave) {
-          const info = importedSave.ownedById.get(p.id);
-          ownBadge = info
-            ? `<span class="tag tag-teal">已有 Lv.${info.best.level}${info.best.shiny ? " ★" : ""}</span>${formatActivityBadge(info, true)}`
-            : `<span class="tag tag-muted">未拥有</span>`;
-        }
-        const tierCls = p.tier === "传说" ? "tag-red" : p.tier === "准神" ? "tag-gold" : "tag-cobalt";
-        return `
-          <tr>
-            <td class="boss-name">${p.name} ${ownBadge}</td>
-            <td><span class="tag ${tierCls}">${p.tier}</span></td>
-            <td>${p.types.join(" / ")}</td>
-            <td><strong>${p.bst}</strong></td>
-            <td class="stat-bar-inline">${p.hp}/${p.atk}/${p.def}/${p.spa}/${p.spd}/${p.spe}</td>
-            <td><span class="tag tag-muted">${p.taste}</span></td>
-            <td>${p.role}</td>
-          </tr>`;
-      })
-      .join("");
-  }
-
-  if (statsTierEl && statsSortEl && statsSearchEl && statsBodyEl) {
-    statsTierEl.addEventListener("change", renderStatsTable);
-    statsSortEl.addEventListener("change", renderStatsTable);
-    statsSearchEl.addEventListener("input", renderStatsTable);
-    renderStatsTable();
-  }
-
   // =========================================================
   // 5. Formula-Driven Optimal Team Solver
   // =========================================================
   const optModeTabsEl = document.getElementById("opt-mode-tabs");
   const optTargetEl = document.getElementById("opt-target") || document.getElementById("opt-boss-select");
   const optBossTierEl = document.getElementById("opt-boss-tier");
+  const optCaveFromEl = document.getElementById("opt-cave-from");
   const optPoolEl = document.getElementById("opt-pool") || document.getElementById("opt-pool-select");
   const optTasteEl = document.getElementById("opt-taste");
   const optNightEl = document.getElementById("opt-night");
@@ -1539,6 +1344,7 @@
   const optSummaryEl = document.getElementById("opt-summary");
   const optTestedTiersEl = document.getElementById("opt-tested-tiers");
   const optCaveMultiSquadEl = document.getElementById("opt-cave-multisquad");
+  const optCaveLootEl = document.getElementById("opt-cave-loot");
   const optBestTeamEl = document.getElementById("opt-best-team");
   const optTableHeadEl = document.getElementById("opt-table-head");
   const optTableBodyEl = document.getElementById("opt-table-body");
@@ -1606,7 +1412,7 @@
     const curPool = importedSave && normalizePoolMode(optPoolEl?.value) === "save" ? "save" : "live";
     const poolToggleHtml = `<span class="boss-pool-toggle" role="group" aria-label="候选池切换">
       <button type="button" class="boss-pool-pill ${curPool === "save" ? "is-active" : ""}" data-boss-pool="save" aria-pressed="${curPool === "save"}" title="使用我的存档最优解">存档最优</button>
-      <button type="button" class="boss-pool-pill ${curPool === "live" ? "is-active" : ""}" data-boss-pool="live" aria-pressed="${curPool === "live"}" title="使用全图鉴最优解（含 Mega）">全图鉴</button>
+      <button type="button" class="boss-pool-pill ${curPool === "live" ? "is-active" : ""}" data-boss-pool="live" aria-pressed="${curPool === "live"}" title="使用全图鉴满配最优解（Lv.100 R5 全异色 · 含闪光神兽 & Mega）">全图鉴 R5★</button>
     </span>`;
 
     bossRegionTabsEl.innerHTML = BOSS_PICKER_REGIONS
@@ -1673,17 +1479,22 @@
     }
     const md = window.POKECATCH_EDISON_DATA?.monDex?.[id];
     const poolM = data.bossOptimizerPool?.find((m) => m.id === id);
-    const stats = md?.b || poolM?.base || null;
-    const types = md?.t || poolM?.types || [];
+    const simInfo = window.POKECATCH_SIM_ENGINE?.monInfo?.(id);
+    const stats = md?.b || poolM?.base || simInfo?.b || null;
+    const types = md?.t || poolM?.types || simInfo?.t || [];
     const tr = stats ? getTasteRec(stats) : null;
+    const tierIdx = model.tiers?.[id] ?? model.tiers?.[baseSpeciesId(id)];
+    const rarFromTier = ["regular", "uncommon", "rare", "legendary", "supreme"][tierIdx];
+    const simMoves = !poolM?.moves && simInfo ? buildSimMoves(id, 100) : null;
+    const repMoves = poolM?.moves || simMoves || [];
     return {
-      n: md?.n || poolM?.name || fallbackName || `#${id}`,
+      n: md?.n || poolM?.name || getMonName(id) || fallbackName || `#${id}`,
       g: "",
       t: types,
       s: stats,
       b: stats ? stats.reduce((a, c) => a + c, 0) : 0,
-      c: md?.r || (poolM?.tier === "传说" ? "legendary" : "regular"),
-      m: poolM?.moves ? poolM.moves.slice(0, 2).map((mv) => [mv[3], mv[0], mv[2], 0]) : [],
+      c: simInfo?.l ? "legendary" : (rarFromTier || md?.r || (poolM?.tier === "传说" ? "legendary" : "regular")),
+      m: repMoves.slice(0, 2).map((mv) => [mv[3], mv[0], mv[2], 0]),
       tr: tr ? ["主力", tr.primary, tr.secondary, tr.shortPrimary === "辣" ? "涩（特攻 -20%）" : "辣（物攻 -20%）"] : null
     };
   }
@@ -1761,6 +1572,7 @@
     // 2. 地下洞窟
     const caves = [];
     for (const [ck, cv] of Object.entries(ED.underground || {})) {
+      if (!CANONICAL_CAVE_IDS.has(ck)) continue;
       const legList = Array.isArray(cv.withLegend) ? cv.withLegend : [];
       const nonList = Array.isArray(cv.nonLegend) ? cv.nonLegend : [];
       const hitLeg = legList.findIndex((sq) => sq.ids?.includes(numId));
@@ -1768,7 +1580,7 @@
       if (hitLeg >= 0 || hitNon >= 0) {
         const sq = hitLeg >= 0 ? legList[hitLeg] : nonList[hitNon];
         const sqLabel = (hitLeg >= 0 ? hitLeg : hitNon) === 0 ? "一队" : "二队";
-        caves.push({ key: ck, name: cv.zh || ck, sqLabel, floor: sq.floor });
+        caves.push({ key: ck, name: formatCaveThemeZh(ck, cv.zh), sqLabel, floor: sq.floor });
       }
     }
 
@@ -1877,7 +1689,7 @@
     const ownActBadge = importedSave ? formatActivityBadge(importedSave.ownedById.get(id), true) : "";
 
     return `
-      <div class="opt-squad-card">
+      <div class="opt-squad-card${shiny ? " is-shiny" : ""}">
         <div class="pk-card-top">
           <button type="button" class="pk-sprite-btn" data-qdex-id="${id}" title="点击查看 ${esc(dispName)} 种族值 / 技能 / 克制 / 就业深度解析">
             <span class="pk-slot-num ${slotTone}">${esc(slotLabel)}</span>
@@ -2018,7 +1830,11 @@
       populateOptTargets();
       if (target && optTargetEl) {
         if (mode === "cave") {
-          const caveKeyToId = { molten: "molten", flooded: "flooded", stormy: "stormy", frozen: "frozen", shadowed: "shadowed", ancient: "ancient" };
+          const caveKeyToId = {
+            dark: "shadowy", shadowed: "shadowy", galleries: "tunnels", molten: "volcanic",
+            flooded: "flooded", volcanic: "volcanic", crystal: "crystal",
+            shadowy: "shadowy", ancient: "ancient", tunnels: "tunnels"
+          };
           optTargetEl.value = caveKeyToId[target] || target;
         } else {
           optTargetEl.value = target;
@@ -2071,7 +1887,17 @@
     if (stMon) return getTasteRec([stMon.hp, stMon.atk, stMon.def, stMon.spa, stMon.spd, stMon.spe]);
     const bossMon = (data.bossProfiles || []).find((m) => m.id === monId);
     if (bossMon) return getTasteRec(bossMon.base, bossMon.moves?.[0]?.[1]);
+    const simInfo = window.POKECATCH_SIM_ENGINE?.monInfo?.(monId);
+    if (simInfo?.b) return getTasteRec(simInfo.b);
     return null;
+  }
+
+  function formatCaveThemeZh(themeKey, rawZh) {
+    const base = String(rawZh || "");
+    if (themeKey === "ancient" && base && !base.includes("妖精")) {
+      return base.includes("）") ? base.replace("）", " / 妖精）") : `${base}（龙 / 格斗 / 妖精）`;
+    }
+    return base || (caveThemeTargets.find((c) => c.id === themeKey)?.name.split(" (")[0] || themeKey);
   }
 
   const caveThemeTargets = [
@@ -2079,7 +1905,7 @@
     { id: "volcanic", name: "火山 Volcanic (敌方: 火/岩/地)", enemyTypes: ["fire", "rock", "ground"] },
     { id: "crystal", name: "水晶 Crystal (敌方: 冰/超/钢)", enemyTypes: ["ice", "psychic", "steel"] },
     { id: "shadowy", name: "幽暗 Shadowy (敌方: 幽/恶/毒)", enemyTypes: ["ghost", "dark", "poison"] },
-    { id: "ancient", name: "古迹 Ancient (敌方: 龙/格斗)", enemyTypes: ["dragon", "fighting"] },
+    { id: "ancient", name: "古迹 Ancient (敌方: 龙/格斗/妖精)", enemyTypes: ["dragon", "fighting", "fairy"] },
     { id: "tunnels", name: "隧道 Tunnels (敌方: 一般/虫/飞)", enemyTypes: ["normal", "bug", "flying"] }
   ];
 
@@ -2109,7 +1935,7 @@
     return { dmg: base * stab * eff * lvMult * nightMult * 0.925, eff, stab };
   }
 
-  // v0.6.28 实机核心规则常量（与 model-data.js 对齐，统一驱动全站 UI 与计算逻辑）
+  // v0.6.292 实机核心规则常量（与 model-data.js 对齐，统一驱动全站 UI 与计算逻辑）
   const GAME_RULES_V61 = {
     UNDERGROUND_DAILY_RUNS: 10, // 基础 8 + 槽位加赠 [1,1,0] = 10 趟/天
     UNDERGROUND_SLOTS: 4,
@@ -2141,6 +1967,9 @@
         if (curV !== "") optBossTierEl.value = curV;
       }
     }
+    if (optCaveFromEl) {
+      optCaveFromEl.hidden = activeOptMode !== "cave";
+    }
     const EXTRA = window.POKECATCH_EDISON_EXTRA || null;
     if (activeOptMode === "boss") {
       optTargetEl.innerHTML = renderBossOptGroups("id");
@@ -2149,11 +1978,11 @@
     } else if (activeOptMode === "world") {
       optTargetEl.innerHTML = [
         `<option value="shield_r0">护盾破盾 · 18人3队（裸 R0）</option>`,
-        `<option value="shield_r1">护盾破盾 · 18人3队（闪·R1）</option>`,
-        `<option value="shield_r2" selected>护盾破盾 · 18人3队（闪·R2）</option>`,
-        `<option value="shield_r5">护盾破盾 · 18人3队（闪·R5 终局）</option>`,
-        `<option value="capture_speed">捕获战 · 格斗速攻参考队</option>`,
-        `<option value="capture_budget">捕获战 · 零宝石参考队</option>`
+        `<option value="shield_r1">护盾破盾 · 18人3队（全异色·R1）</option>`,
+        `<option value="shield_r2">护盾破盾 · 18人3队（全异色·R2）</option>`,
+        `<option value="shield_r5" selected>护盾破盾 · 18人3队（全异色·R5 终局）</option>`,
+        `<option value="capture_speed">捕获战 · Lv.100 R5 全异色速攻队</option>`,
+        `<option value="capture_budget">捕获战 · 零宝石 R0 参考队</option>`
       ].join("");
     } else if (activeOptMode === "bloc") {
       const bosses = EXTRA?.blocBoss?.bosses || [];
@@ -2182,7 +2011,11 @@
     }
   }
 
-  // 跨模块通用底层规则：同族/单形态/官方互斥、统一成本公式（v0.6.0 起异色关可捕获异色传说）
+  // 跨模块通用底层规则：实机 v0.6.292 合法配队校验、区域链接分组与统一成本公式
+  function groupOfReg(reg) {
+    return reg === "kanto2" ? "johto" : (reg || "");
+  }
+
   function baseSpeciesId(id) {
     const n = Number(id) || 0;
     if (n >= 90000) return 25; // 特别个体 / 插画家皮卡丘
@@ -2191,38 +2024,40 @@
     }
     return n > 1000 ? Math.floor(n / 100) : n;
   }
+  const SINGLE_FORM_SPECIES = new Set([386, 479, 487, 492, 493, 641, 642, 645, 646, 648, 649, 720]);
   const TEAM_APART_PAIRS = [
     [64601, 644], // 暗黑酋雷姆 <-> 捷克罗姆
     [64602, 643]  // 焰白酋雷姆 <-> 莱希拉姆
   ];
-  const CANDY_FAMILY_GROUPS = [
-    [282, 475], // 拉鲁拉丝线（沙奈朵 / 艾路雷朵）
-    [112, 464], // 独角犀牛线（钻角犀兽 / 超甲狂犀）
-    [221, 473], // 小山猪线（长毛猪 / 象牙猪）
-    [356, 477], // 夜巡灵线（彷徨夜灵 / 黑夜魔灵）
-    [134, 135, 136, 196, 197, 470, 471], // 伊布家族
-    [106, 107, 237], // 巴尔郎家族
-    [80, 199] // 呆呆兽家族
-  ];
-  const CANDY_FAMILY_MAP = new Map();
-  CANDY_FAMILY_GROUPS.forEach((grp, idx) => grp.forEach((id) => CANDY_FAMILY_MAP.set(id, `fam_${idx}`)));
 
-  function getCandyFamily(id) {
-    const base = baseSpeciesId(id);
-    return CANDY_FAMILY_MAP.get(base) || `base_${base}`;
-  }
+  function isLegalTeamMember(currentMons, candMon, optsOrIsElite) {
+    if (!candMon) return false;
+    const opts = typeof optsOrIsElite === "object" && optsOrIsElite !== null
+      ? optsOrIsElite
+      : { isElite: Boolean(optsOrIsElite) };
+    const isElite = Boolean(opts.isElite);
+    const allowMultiMega = Boolean(opts.allowMultiMega);
+    const cId = Number(candMon.id);
+    const cIsMega = Boolean(model.megaStats[cId]);
+    if (cIsMega && !allowMultiMega && currentMons.some((m) => model.megaStats[Number(m.id)])) return false;
 
-  function isLegalTeamMember(currentMons, candMon, excludeBossBaseId) {
-    if (model.megaStats[candMon.id] && currentMons.some(m => model.megaStats[m.id])) return false;
-    const cBase = baseSpeciesId(candMon.id);
-    if (excludeBossBaseId && cBase === excludeBossBaseId) return false;
-    const cFam = getCandyFamily(candMon.id);
+    const slotKey = (mon) => {
+      const id = Number(mon.id);
+      if (model.megaStats[id]) return allowMultiMega ? `sp:${id}` : "mega";
+      const base = baseSpeciesId(id);
+      if (SINGLE_FORM_SPECIES.has(base)) return `single:${base}`;
+      if (isElite) return `sp:${id}`;
+      return `${mon.shiny ? "s" : "n"}:${id}`;
+    };
+
+    const cKey = slotKey(candMon);
     for (const m of currentMons) {
-      if (baseSpeciesId(m.id) === cBase) return false; // 同单形态组 (FORMS.single)
-      if (getCandyFamily(m.id) === cFam) return false; // 同糖果家族 (candyFamily)
+      if (m.uid && candMon.uid && m.uid === candMon.uid) return false;
+      const mId = Number(m.id);
       for (const [a, b] of TEAM_APART_PAIRS) {
-        if ((m.id === a && candMon.id === b) || (m.id === b && candMon.id === a)) return false; // 官方互斥 (TEAM_APART)
+        if ((mId === a && cId === b) || (mId === b && cId === a)) return false;
       }
+      if (slotKey(m) === cKey) return false;
     }
     return true;
   }
@@ -2240,48 +2075,186 @@
     return gemsUsed * gemCost + 1200 * s + (t === 0 ? 0 : 20 + 6 * (t - 1));
   }
 
+  const _fullLiveRosterCache = new Map();
+  const TIER_LABEL_MAP = ["普通", "罕见", "稀有", "传说", "至尊"];
+
+  function canMonBeShiny(id) {
+    const SIM = window.POKECATCH_SIM_ENGINE;
+    if (SIM && typeof SIM.canBeShiny === "function") return Boolean(SIM.canBeShiny(id));
+    return Number(id) !== 90225;
+  }
+
+  function buildSimMoves(id, level) {
+    const SIM = window.POKECATCH_SIM_ENGINE;
+    if (!SIM?.buildMovePool || !SIM.hasMon?.(id)) return null;
+    const pool = SIM.buildMovePool(id, level);
+    const dmg = pool?.dmg || [];
+    if (!dmg.length) return [];
+    const bestByKey = new Map();
+    for (let i = 0; i < dmg.length; i++) {
+      const mv = dmg[i];
+      const bp = mv.bp || mv.p || 0;
+      const score = bp * (mv.isStab ? 1.5 : 1) * ((mv.a || 100) / 100);
+      const k = `${mv.t}:${mv.c}`;
+      const prev = bestByKey.get(k);
+      if (!prev || score > prev.score) bestByKey.set(k, { mv, bp, score });
+    }
+    return [...bestByKey.values()]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 6)
+      .map(({ mv, bp }) => [
+        mv.t,
+        mv.c === "p" ? "atk" : "spa",
+        bp,
+        model.moveNames?.[mv.key] || mv.key,
+        mv.key
+      ]);
+  }
+
+  function computeSaveSig() {
+    if (!importedSave) return "nosave";
+    const mons = importedSave.mons || [];
+    let rankSum = 0;
+    let shinyCnt = 0;
+    for (let i = 0; i < mons.length; i++) {
+      const m = mons[i];
+      if (!m) continue;
+      rankSum += Number(m.rank || 0);
+      if (m.shiny) shinyCnt++;
+    }
+    const sp = importedSave.shinyProgress || {};
+    const spHash = Object.keys(sp)
+      .sort()
+      .map((k) => `${k}:${sp[k]?.n || 0}:${Math.round((sp[k]?.bonus || 0) * 100)}`)
+      .join(",");
+    return `${mons.length}:${importedSave.lv100Count || 0}:${rankSum}:${shinyCnt}:${importedSave.dexCount || 0}:${spHash}:${lastAppliedSig.length}`;
+  }
+
+  function getFullLiveRoster(opts) {
+    const viableOnly = opts?.viableOnly !== false;
+    const cacheKey = viableOnly ? "viable" : "all";
+    if (_fullLiveRosterCache.has(cacheKey)) return _fullLiveRosterCache.get(cacheKey);
+    const SIM = window.POKECATCH_SIM_ENGINE;
+    const monDex = window.POKECATCH_EDISON_DATA?.monDex || {};
+    const rosterById = new Map();
+    for (const m of data.optimizerRoster || []) {
+      if (!rosterById.has(m.id)) rosterById.set(m.id, m);
+    }
+    let ids;
+    if (SIM && typeof SIM.combatDexIds === "function") {
+      ids = SIM.combatDexIds({ viableOnly });
+    } else {
+      const idSet = new Set([
+        ...(data.optimizerRoster || []).map((m) => m.id),
+        ...Object.keys(model.tiers || {}).map(Number),
+        ...(model.mega || [])
+      ]);
+      ids = [...idSet].filter((id) => (SIM?.hasMon ? SIM.hasMon(id) : Boolean(rosterById.get(id))));
+    }
+
+    const list = [];
+    for (let i = 0; i < ids.length; i++) {
+      const id = Number(ids[i]);
+      const simInfo = SIM?.monInfo?.(id);
+      const rMon = rosterById.get(id);
+      const dm = monDex[id];
+      const base = simInfo?.b || rMon?.base || dm?.b || dm?.base;
+      const types = simInfo?.t || rMon?.types || dm?.t || dm?.types || ["normal"];
+      if (!base) continue;
+      let moves = buildSimMoves(id, 100);
+      if (!moves || !moves.length) moves = rMon?.moves || dm?.m || [];
+      if (!moves.length && viableOnly) continue;
+      const isLeg = Boolean(simInfo?.l || dm?.legend || rMon?.tier === "传说");
+      const isMega = Boolean(model.megaStats[id]);
+      const tierIdx = model.tiers?.[id];
+      const tier = isLeg
+        ? "传说"
+        : isMega
+          ? "Mega"
+          : (tierIdx != null && TIER_LABEL_MAP[tierIdx]) || rMon?.tier || dm?.r || "常规";
+      const shiny = canMonBeShiny(id);
+      list.push({
+        id,
+        name: getMonName(id),
+        tier,
+        types,
+        base,
+        moves: moves.length ? moves : [["normal", "atk", 50, "撞击", "tackle"]],
+        level: 100,
+        rank: 5,
+        shiny,
+        shinyBonus: shiny ? 0.20 : 0,
+        fromSave: false
+      });
+    }
+    _fullLiveRosterCache.set(cacheKey, list);
+    return list;
+  }
+
   function getCandidateRoster(poolMode) {
     const mode = normalizePoolMode(poolMode);
-    const seenIds = new Set();
-    const list = [];
-    for (const mon of data.optimizerRoster) {
-      if (mode === "save") {
-        if (!importedSave) continue;
-        const info = importedSave.ownedById.get(mon.id);
-        if (!info) continue;
-        if (seenIds.has(mon.id)) continue;
-        seenIds.add(mon.id);
-        const effShiny = Boolean(info.best.shiny);
-        const moves = model.megaStats[mon.id] ? mon.moves.filter(mv =>
-          window.POKECATCH_SIM_ENGINE.monInfo(mon.id).m.some(([lv,key]) => key === mv[4] && lv <= info.best.level)) : mon.moves;
-        if (!moves.length) continue;
-        list.push({ ...mon, moves, level: info.best.level, shinyBonus: info.best.shinyBonus, shiny: effShiny, rank: info.best.rank || 0, saveTaste: info.bestTaste || null, fromSave: true });
-      } else {
-        list.push({ ...mon, level: 100, shiny: false, rank: 0, fromSave: false });
-      }
+    if (mode !== "save") {
+      return getFullLiveRoster({ viableOnly: true });
     }
-    if (mode === "save" && importedSave && window.POKECATCH_EDISON_DATA?.monDex) {
-      const monDex = window.POKECATCH_EDISON_DATA.monDex;
-      for (const [id, info] of importedSave.ownedById.entries()) {
-        if (seenIds.has(id)) continue;
-        const dm = monDex[id];
-        if (!dm || !dm.b || !dm.m || !dm.m.length) continue;
-        seenIds.add(id);
-        const effShiny = Boolean(info.best.shiny);
-        list.push({
-          id,
-          name: dm.n,
-          tier: dm.r || "常规",
-          types: dm.t || ["normal"],
-          base: dm.b,
-          moves: dm.m,
-          level: info.best.level, shinyBonus: info.best.shinyBonus,
-          shiny: effShiny,
-          rank: info.best.rank || 0,
-          saveTaste: info.bestTaste || null,
-          fromSave: true
-        });
+    if (!importedSave || !Array.isArray(importedSave.mons)) return [];
+    const SIM = window.POKECATCH_SIM_ENGINE || null;
+    const rosterById = new Map();
+    for (const mon of data.optimizerRoster) {
+      if (!rosterById.has(mon.id)) rosterById.set(mon.id, mon);
+    }
+    const monDex = window.POKECATCH_EDISON_DATA?.monDex || {};
+    const scoreRaw = (m) => (m.rank || 0) * 1e6 + (m.level || 0) * 1e3 + (m.shiny ? 500 : 0) + (m.shinyBonus || 0) * 100;
+    // Keep best PC-available normal copy AND best PC-available shiny copy per exact species id
+    const bestByVariant = new Map();
+    for (const rawMon of importedSave.mons) {
+      if (!rawMon || !rawMon.id || rawMon.activity) continue;
+      const id = Number(rawMon.id);
+      const isShiny = Boolean(rawMon.shiny) && canMonBeShiny(id);
+      const key = `${id}:${isShiny ? 1 : 0}`;
+      const prev = bestByVariant.get(key);
+      if (!prev || scoreRaw(rawMon) > scoreRaw(prev)) bestByVariant.set(key, rawMon);
+    }
+    const list = [];
+    for (const rawMon of bestByVariant.values()) {
+      const id = Number(rawMon.id);
+      const level = Math.max(1, Math.min(100, Number(rawMon.level || 1)));
+      const rank = Math.max(0, Math.min(5, Number(rawMon.rank || 0)));
+      const shiny = Boolean(rawMon.shiny) && canMonBeShiny(id);
+      const shinyBonus = shiny ? Number(rawMon.shinyBonus || 0) : 0;
+      const saveTaste = rawMon.taste || null;
+      const rMon = rosterById.get(id);
+      const dm = monDex[id];
+      const simInfo = SIM?.monInfo?.(id);
+      const simMoves = buildSimMoves(id, level);
+      if (rMon) {
+        const moves = simMoves !== null ? simMoves : rMon.moves;
+        if (!moves || !moves.length) continue;
+        const tier = simInfo?.l ? "传说" : rMon.tier;
+        list.push({ ...rMon, tier, moves, level, shinyBonus, shiny, rank, saveTaste, uid: rawMon.uid, reg: rawMon.reg, fromSave: true });
+        continue;
       }
+      const base = simInfo?.b || dm?.b || dm?.base;
+      const types = simInfo?.t || dm?.t || dm?.types || ["normal"];
+      const moves = simMoves !== null ? simMoves : dm?.m;
+      if (!base || !moves || !moves.length) continue;
+      const isMega = Boolean(model.megaStats[id]);
+      const tierIdx = model.tiers?.[id];
+      list.push({
+        id,
+        name: dm?.n || dm?.name || getMonName(id),
+        tier: (simInfo?.l || dm?.legend) ? "传说" : isMega ? "Mega" : ((tierIdx != null && TIER_LABEL_MAP[tierIdx]) || dm?.r || "常规"),
+        types,
+        base,
+        moves,
+        level,
+        shinyBonus,
+        shiny,
+        rank,
+        saveTaste,
+        uid: rawMon.uid,
+        reg: rawMon.reg,
+        fromSave: true
+      });
     }
     return list;
   }
@@ -2294,109 +2267,104 @@
       if (!rosterById.has(m.id)) rosterById.set(m.id, m);
     }
     const monDex = window.POKECATCH_EDISON_DATA?.monDex || {};
+    const linkTo = importedSave.link?.to || null;
     const instances = [];
     importedSave.mons.forEach((rawMon, idx) => {
-      if (!rawMon || !rawMon.id) return;
+      if (!rawMon || !rawMon.id || rawMon.activity) return;
+      if (linkTo && ((linkTo === "sinnoh") !== (groupOfReg(rawMon.reg) === linkTo))) return;
       const id = Number(rawMon.id);
       const level = Math.max(1, Math.min(100, Number(rawMon.level || 1)));
       const rank = Math.max(0, Math.min(5, Number(rawMon.rank || 0)));
-      const shiny = Boolean(rawMon.shiny);
-      const shinyBonus = Number(rawMon.shinyBonus || 0);
+      const shiny = Boolean(rawMon.shiny) && canMonBeShiny(id);
+      const shinyBonus = shiny ? Number(rawMon.shinyBonus || 0) : 0;
       const saveTaste = rawMon.taste || null;
       const instanceKey = rawMon.uid ? `uid:${rawMon.uid}` : `idx:${idx}`;
       const rMon = rosterById.get(id);
+      const dm = monDex[id];
+      const simInfo = SIM?.monInfo?.(id);
+      const simMoves = buildSimMoves(id, level);
       if (rMon) {
-        const moves = model.megaStats[id] && SIM?.monInfo?.(id)
-          ? rMon.moves.filter((mv) => SIM.monInfo(id).m.some(([lv, key]) => key === mv[4] && lv <= level))
-          : rMon.moves;
-        if (!moves.length) return;
+        const moves = simMoves !== null ? simMoves : rMon.moves;
+        if (!moves || !moves.length) return;
+        const tier = simInfo?.l ? "传说" : rMon.tier;
         instances.push({
           ...rMon,
+          tier,
           moves,
           level,
           rank,
           shiny,
           shinyBonus,
           saveTaste,
+          uid: rawMon.uid,
+          reg: rawMon.reg,
           instanceKey,
           fromSave: true
         });
         return;
       }
-      const dm = monDex[id];
-      if (dm && dm.b && dm.m && dm.m.length) {
-        instances.push({
-          id,
-          name: dm.n || getMonName(id),
-          tier: dm.r || "常规",
-          types: dm.t || ["normal"],
-          base: dm.b,
-          moves: dm.m,
-          level,
-          rank,
-          shiny,
-          shinyBonus,
-          saveTaste,
-          instanceKey,
-          fromSave: true
-        });
-        return;
-      }
-      const simInfo = SIM?.monInfo?.(id);
-      if (simInfo && simInfo.b && simInfo.t) {
-        const pool = SIM.buildMovePool ? SIM.buildMovePool(id, level) : null;
-        const dmgMoves = (pool?.dmg || []).slice(0, 4).map((mv) => [
-          mv.t,
-          mv.c === "p" ? "atk" : "spa",
-          mv.bp,
-          model.moveNames?.[mv.key] || mv.key,
-          mv.key
-        ]);
-        if (!dmgMoves.length) return;
-        instances.push({
-          id,
-          name: getMonName(id),
-          tier: simInfo.l ? "传说" : "常规",
-          types: simInfo.t,
-          base: simInfo.b,
-          moves: dmgMoves,
-          level,
-          rank,
-          shiny,
-          shinyBonus,
-          saveTaste,
-          instanceKey,
-          fromSave: true
-        });
-      }
+      const base = simInfo?.b || dm?.b || dm?.base;
+      const types = simInfo?.t || dm?.t || dm?.types || ["normal"];
+      const moves = simMoves !== null ? simMoves : dm?.m;
+      if (!base || !moves || !moves.length) return;
+      const isMega = Boolean(model.megaStats[id]);
+      const tierIdx = model.tiers?.[id];
+      instances.push({
+        id,
+        name: dm?.n || dm?.name || getMonName(id),
+        tier: (simInfo?.l || dm?.legend) ? "传说" : isMega ? "Mega" : ((tierIdx != null && TIER_LABEL_MAP[tierIdx]) || dm?.r || "常规"),
+        types,
+        base,
+        moves,
+        level,
+        rank,
+        shiny,
+        shinyBonus,
+        saveTaste,
+        uid: rawMon.uid,
+        reg: rawMon.reg,
+        instanceKey,
+        fromSave: true
+      });
     });
     return instances;
   }
 
-  function parseEdisonBuild(buildLbl, isLegend) {
+  function parseEdisonBuild(buildLbl, id) {
     const lbl = String(buildLbl || "");
     const rMatch = lbl.match(/R([0-5])/);
     const rank = rMatch ? Number(rMatch[1]) : 0;
-    const shiny = isLegend ? false : lbl.includes("闪");
+    const shiny = lbl.includes("闪") && (id == null || canMonBeShiny(id));
+    const shinyBonus = shiny ? 0.20 : 0;
     const tasteMult = lbl.includes("+20%") ? 1.2 : lbl.includes("+10%") ? 1.1 : 1.0;
-    return { rank, shiny, tasteMult };
+    return { rank, shiny, shinyBonus, tasteMult };
   }
 
   function resolveEdisonMon(id, buildLbl, fallbackName) {
     const rosterMon = (data.optimizerRoster || []).find((m) => m.id === id);
     const dexMon = window.POKECATCH_EDISON_DATA?.monDex?.[id];
+    const simInfo = window.POKECATCH_SIM_ENGINE?.monInfo?.(id);
     const baseMon = rosterMon
       ? rosterMon
       : dexMon
         ? {
-            id, name: dexMon.n || dexMon.name, tier: dexMon.r || "常规",
-            types: dexMon.t || dexMon.types, base: dexMon.b || dexMon.base,
-            moves: dexMon.m || window.POKECATCH_SIM_ENGINE.buildMovePool(id, 100).dmg.map(m =>
-              [m.t, m.c === "p" ? "atk" : "spa", m.bp, model.moveNames[m.key] || m.key])
+            id, name: dexMon.n || dexMon.name || getMonName(id),
+            tier: (simInfo?.l || dexMon.legend) ? "传说" : (dexMon.r || "常规"),
+            types: dexMon.t || dexMon.types || simInfo?.t || ["normal"],
+            base: dexMon.b || dexMon.base || simInfo?.b,
+            moves: dexMon.m || buildSimMoves(id, 100) || []
           }
-        : { id, name: fallbackName || `#${id}`, tier: "常规", types: ["normal"], base: [90, 100, 90, 100, 90, 85], moves: [["normal", "atk", 90, "主攻招式"]] };
-    const { rank, shiny, tasteMult } = parseEdisonBuild(buildLbl, baseMon.tier === "传说");
-    return { ...baseMon, level: 100, rank, shiny, buildTasteMult: tasteMult, buildLbl: buildLbl || "裸R0", fromSave: false };
+        : simInfo
+          ? {
+              id, name: fallbackName || getMonName(id),
+              tier: simInfo.l ? "传说" : "常规",
+              types: simInfo.t || ["normal"],
+              base: simInfo.b,
+              moves: buildSimMoves(id, 100) || []
+            }
+          : { id, name: fallbackName || `#${id}`, tier: "常规", types: ["normal"], base: [90, 100, 90, 100, 90, 85], moves: [["normal", "atk", 90, "主攻招式"]] };
+    const { rank, shiny, shinyBonus, tasteMult } = parseEdisonBuild(buildLbl, id);
+    return { ...baseMon, level: 100, rank, shiny, shinyBonus, buildTasteMult: tasteMult, buildLbl: buildLbl || "裸R0", fromSave: false };
   }
   const optDetailsDrawerEl = document.getElementById("opt-details-drawer");
 
@@ -2431,7 +2399,11 @@
       optCaveMultiSquadEl.hidden = true;
       optCaveMultiSquadEl.innerHTML = "";
     }
-    const poolLabel = poolMode === "save" ? "我的存档最优解" : "全图鉴最优解（含 Mega）";
+    if (optCaveLootEl && activeOptMode !== "cave") {
+      optCaveLootEl.hidden = true;
+      optCaveLootEl.innerHTML = "";
+    }
+    const poolLabel = poolMode === "save" ? "我的存档最优解" : "全图鉴满配（Lv.100 R5 ★）";
     const night = optNightEl.checked;
     const tasteMult = !optTasteEl || optTasteEl.disabled ? 1 : Number(optTasteEl.value || 1);
     const tasteTagLabel = tasteMult > 1 ? ` · 口味 ×${tasteMult.toFixed(1)}` : "";
@@ -2444,10 +2416,11 @@
       const EDISON = window.POKECATCH_EDISON_DATA || null;
       const bossId = Number(optTargetEl.value);
       const boss = data.bossProfiles.find((b) => b.id === bossId) || data.bossProfiles[0];
-      const bossBaseId = baseSpeciesId(boss.id);
+      const isMegaBoss = Boolean(model.megaStats[boss.id]);
       const rawEliteTier = Math.min(5, Math.max(0, Number(optBossTierEl?.value || 0)));
-      const noEliteMode = boss.hasElite === false && rawEliteTier >= 1;
-      const eliteTier = noEliteMode ? 0 : rawEliteTier;
+      const noEliteMode = !isMegaBoss && boss.hasElite === false && rawEliteTier >= 1;
+      const eliteTier = isMegaBoss ? Math.max(1, rawEliteTier) : (noEliteMode ? 0 : rawEliteTier);
+      if (isMegaBoss && optBossTierEl && Number(optBossTierEl.value) < 1) optBossTierEl.value = String(eliteTier);
       const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V"];
       const eliteMult = Math.pow(1.15, eliteTier);
       // Real Boss HP from Edison v0.5.191 engine (0% error, handles custom 4x-weakness Boss HP multipliers like Ho-Oh 46,620 / Articuno 34,128)
@@ -2475,10 +2448,18 @@
         return (100 - ((pow - p0) / (p1 - p0)) * (100 - aMin)) / 100;
       }
 
-      // Exclude Boss's own species & same-form group from candidates (v0.5.191 legality)
-      const legalCandidates = candidates.filter((m) => baseSpeciesId(m.id) !== bossBaseId);
+      // v0.6.292: bosses do not ban player from bringing the same species
+      const bossGenReg = { 1: "kanto", 2: "johto", 3: "hoenn", 4: "sinnoh", 5: "unova", 6: "kalos" }[boss.gen || 1] || null;
+      const bossLinkTo = poolMode === "save" ? importedSave?.link?.to : null;
+      const legalCandidates = bossLinkTo && bossGenReg
+        ? candidates.filter((m) => (bossLinkTo === bossGenReg) === (groupOfReg(m.reg) === bossLinkTo))
+        : candidates;
       function scoreBossMon(mon, monTasteMult = tasteMult) {
-        const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, true, mon.shinyBonus);
+        const rawRank = Number(mon.rank || 0);
+        const effRank = eliteTier >= 1 && rawRank > eliteTier
+          ? eliteTier + (rawRank - eliteTier) * (model.ELITE?.OVER ?? 0.1)
+          : rawRank;
+        const stA = calcFullStats(mon.base, mon.level, mon.shiny, effRank, true, mon.shinyBonus);
         const hasRealTaste = Boolean(mon.saveTaste && typeof mon.saveTaste === "object");
         if (hasRealTaste) {
           const statKeys = ["hp", "atk", "def", "spa", "spd", "spe"];
@@ -2587,7 +2568,7 @@
         for (const cand of statusCandidates) {
           const isLeg = cand.mon.tier === "传说";
           if (isLeg && legUsed >= maxLeg) continue;
-          if (!isLegalTeamMember(top6.map((x) => x.mon), cand.mon, bossBaseId)) continue;
+          if (!isLegalTeamMember(top6.map((x) => x.mon), cand.mon, { isElite: eliteTier >= 1 })) continue;
           if (cand.directDmg + cand.statusDot > sixthPure) {
             statusPicked = cand;
             cand.totalDmg = cand.directDmg + cand.statusDot;
@@ -2622,7 +2603,7 @@
         if (top6Set.has(item)) continue;
         const isLeg = item.mon.tier === "传说";
         if (isLeg && legUsed >= maxLeg) continue;
-        if (!isLegalTeamMember(top6.map((x) => x.mon), item.mon, bossBaseId)) continue;
+        if (!isLegalTeamMember(top6.map((x) => x.mon), item.mon, { isElite: eliteTier >= 1 })) continue;
         top6.push(item);
         top6Set.add(item);
         if (isLeg) legUsed++;
@@ -2881,9 +2862,7 @@
         }
         return null;
       };
-      const bossSaveSig = importedSave
-        ? `${importedSave.totalMons || 0}:${importedSave.maxLevelCount || 0}:${importedSave.shinyCount || 0}:${importedSave.dexCount || 0}`
-        : "nosave";
+      const bossSaveSig = computeSaveSig();
       const makeBossOptKey = (targetTier, cacheTag, candLen) => {
         const tierMaxLeg = targetTier >= 1 ? model.ELITE.LEGENDS : 6;
         return `${boss.id}:${targetTier}:${cacheTag}:${candLen}:${tierMaxLeg}:${tasteMult}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${bossSaveSig}`;
@@ -2901,7 +2880,7 @@
           maxLeg: tierMaxLeg,
           night: night ? true : undefined,
           useStatus: useStatusModel,
-          isLegal: (chosen, cand) => isLegalTeamMember(chosen.map((s) => s._mon), cand._mon, bossBaseId)
+          isLegal: (chosen, cand) => isLegalTeamMember(chosen.map((s) => s._mon), cand._mon, { isElite: targetTier >= 1 })
         });
         if (res && res.squad?.length) {
           if (cache.size > 240) cache.clear();
@@ -2916,8 +2895,10 @@
       if (live || poolMode === "save" || !edisonBoss) {
         exactOptRes = solveExactBossTeam(legalCandidates, poolMode);
         if (exactOptRes && exactOptRes.squad?.length) {
-          const byId = new Map(scored.map((it) => [it.mon.id, it]));
-          const optItems = exactOptRes.squad.map((sp) => byId.get(sp.id)).filter(Boolean);
+          const byMon = new Map(scored.map((it) => [it.mon, it]));
+          const optItems = exactOptRes.squad
+            .map((sp) => byMon.get(sp._mon) || scored.find((it) => it.mon.id === sp.id && Boolean(it.mon.shiny) === Boolean(sp.shiny)) || scored.find((it) => it.mon.id === sp.id))
+            .filter(Boolean);
           if (optItems.length) {
             top6.length = 0;
             top6Set.clear();
@@ -2949,7 +2930,7 @@
           for (const cand of bench) {
             if (top6Set.has(cand)) continue;
             if (cand.mon.tier === "传说" && otherLegs >= maxLeg) continue;
-            if (!isLegalTeamMember(others.map((x) => x.mon), cand.mon, bossBaseId)) continue;
+            if (!isLegalTeamMember(others.map((x) => x.mon), cand.mon, { isElite: eliteTier >= 1 })) continue;
             const trial = [...others, cand];
             const res = simulateSquad(trial, 30);
             const better =
@@ -3124,9 +3105,9 @@
             const info = bvAll?.[idx] || null;
             const steadyRef = edisonBoss?.steady?.[idx] || edisonBoss?.min?.[idx];
             const isAct = idx === eliteTier;
-            const disabled = (idx >= 1 && boss.hasElite === false) || (Boolean(bvAll) && !info);
+            const disabled = (idx === 0 && isMegaBoss) || (idx >= 1 && boss.hasElite === false) || (Boolean(bvAll) && !info);
             if (disabled) {
-              return `<button type="button" class="tier-step-btn is-disabled" disabled><span class="tier-step-name">${lbl}</span><span class="tier-step-rank">无独立精英</span><span class="tier-step-meta">—</span></button>`;
+              return `<button type="button" class="tier-step-btn is-disabled" disabled><span class="tier-step-name">${lbl}</span><span class="tier-step-rank">${idx === 0 && isMegaBoss ? "无普通模式" : "无独立精英"}</span><span class="tier-step-meta">—</span></button>`;
             }
             const rankStr = info?.minTier || (idx === 0 ? "×1.00 · 不限传说" : `敌 R${idx} · 限1传说`);
             let metaCls = "";
@@ -3164,7 +3145,10 @@
           let svTeam = top6;
           let svSim = sim;
           if (poolMode !== "save") {
-            const svCands = getCandidateRoster("save").filter((m) => baseSpeciesId(m.id) !== bossBaseId);
+            const svLinkTo = importedSave?.link?.to || null;
+            const svCands = getCandidateRoster("save").filter((m) =>
+              !svLinkTo || !bossGenReg || (svLinkTo === bossGenReg) === (groupOfReg(m.reg) === svLinkTo)
+            );
             if (svCands.length) {
               const svExact = solveExactBossTeam(svCands, "save");
               if (svExact && svExact.squad?.length) {
@@ -3178,7 +3162,7 @@
                   if (svTop6.length >= 6) break;
                   const isL = item.mon.tier === "传说";
                   if (isL && svLeg >= maxLeg) continue;
-                  if (!isLegalTeamMember(svTop6.map((x) => x.mon), item.mon, bossBaseId)) continue;
+                  if (!isLegalTeamMember(svTop6.map((x) => x.mon), item.mon, { isElite: eliteTier >= 1 })) continue;
                   svTop6.push(item);
                   if (isL) svLeg++;
                 }
@@ -3212,12 +3196,12 @@
         }
 
         const isLiveActive = live && !edTeam;
-        const liveCardHtml = `<button type="button" class="variant-card is-clickable ${isLiveActive ? "is-rec" : ""}" data-boss-variant="live" title="切换至全图鉴最优解（含 50 种 Mega）">
+        const liveCardHtml = `<button type="button" class="variant-card is-clickable ${isLiveActive ? "is-rec" : ""}" data-boss-variant="live" title="切换至全图鉴满配最优解（Lv.100 R5 全异色 · 含闪光神兽 & 50 Mega）">
           <div class="variant-card-head">
-            <span class="tag ${isLiveActive ? "tag-teal" : "tag-cobalt"}">全图鉴最优解 · 含 Mega</span>
+            <span class="tag ${isLiveActive ? "tag-teal" : "tag-cobalt"}">全图鉴满配 · Lv.100 R5 ★</span>
             ${isLiveActive ? `<span class="tag ${sim.winRate >= 85 ? "tag-teal" : sim.winRate >= 40 ? "tag-gold" : "tag-red"}">胜率 ${Math.round(sim.winRate)}% · ${sim.avgTurns.toFixed(1)}回</span>` : `<span class="tag tag-muted">实时求解</span>`}
           </div>
-          <div class="variant-card-sum">全图鉴 + 50 Mega 实时模拟最优 6 人队</div>
+          <div class="variant-card-sum">全图鉴 + 形态 + 50 Mega（含闪光神兽 · 异色+20%）实时模拟最优 6 人队</div>
         </button>`;
 
         const varsHtml = curVars.length || saveCardHtml || liveCardHtml
@@ -3335,19 +3319,22 @@
           </div>`;
 
         optBestTeamEl.innerHTML = top6
-          .map((item, i) =>
-            renderRichPokeCard({
+          .map((item, i) => {
+            const monBadge = item.mon.fromSave
+              ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}${item.mon.shiny ? " ★" : ""}`
+              : `Lv.${item.mon.level || 100} R${item.mon.rank ?? 5}${item.mon.shiny ? " ★" : ""}`;
+            return renderRichPokeCard({
               id: item.mon.id,
               name: item.mon.name,
               slotLabel: `#${i + 1}`,
               slotTone: "is-red",
-              badgeHtml: `<span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>`,
+              badgeHtml: `<span class="tag tag-cobalt">${monBadge}</span>`,
               shiny: item.mon.shiny,
               reason: bossReason(item),
               metaLeft: `输出 <strong>${item.totalDmg.toLocaleString("zh-CN")}</strong> · 单发 ${item.hit}(×${item.eff})`,
               metaRight: `站场 <strong>${item.simTurns}回</strong> · 存${item.simSurvPct}%(-${item.simTaken})`
-            })
-          )
+            });
+          })
           .join("");
       }
 
@@ -3369,8 +3356,8 @@
             const cfgBadge = item.buildLbl
               ? item.buildLbl
               : item.mon.fromSave
-                ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}`
-                : item.mon.tier;
+                ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}${item.mon.shiny ? " ★" : ""}`
+                : `Lv.${item.mon.level || 100} R${item.mon.rank ?? 5}${item.mon.shiny ? " ★" : ""}`;
             let survCell = "";
             if (picked && item.simSurvPct != null) {
               const cls = item.simSurvPct >= 75 ? "tag-teal" : item.simSurvPct >= 35 ? "tag-gold" : "tag-red";
@@ -3413,6 +3400,12 @@
       const foeStats = calcFullStats([95, 95, 95, 95, 95, 85], 100, false, 0, false);
       function scoreCaveMon(mon) {
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, false, mon.shinyBonus);
+        if (mon.saveTaste && typeof mon.saveTaste === "object") {
+          const statKeys = ["hp", "atk", "def", "spa", "spd", "spe"];
+          for (let si = 1; si <= 5; si++) {
+            stA[si] = Math.floor(stA[si] * getSaveTasteStatMult(mon.saveTaste, statKeys[si]));
+          }
+        }
         const sim = soloMap.get(mon.id);
         let estFloor = 0;
         if (sim) {
@@ -3444,11 +3437,11 @@
           const fPhys = calcExpectedHit(100, foeStats[1], 85, [ft], ft, mon.level, stA[2], mon.types, false).dmg;
           const fSpec = calcExpectedHit(100, foeStats[3], 85, [ft], ft, mon.level, stA[4], mon.types, false).dmg;
           const foeDmg = Math.max(1, (fPhys + fSpec) / 2);
-          const turnsToKill = Math.max(1, foeStats[0] / Math.max(1, bestA));
+          const turnsToKill = Math.max(0.15, (foeStats[0] * 2.5) / Math.max(1, bestA));
           const turnsToDie = stA[0] / foeDmg;
           const speMult = stA[5] >= foeStats[5] ? 1.10 : 0.94;
           avgRatio += (turnsToDie / turnsToKill) * speMult;
-          const hitsTaken = Math.max(0.25, Math.ceil(turnsToKill) - (stA[5] >= foeStats[5] ? 1 : 0));
+          const hitsTaken = Math.max(0.25, Math.ceil(Math.max(1, foeStats[0] / Math.max(1, bestA))) - (stA[5] >= foeStats[5] ? 1 : 0));
           avgLossPct += (hitsTaken * foeDmg) / stA[0];
           avgHit += bestA;
         }
@@ -3476,7 +3469,7 @@
         shinyBonus: mon.shinyBonus,
         taste: mon.saveTaste || null,
         tastePct: mon.fromSave ? 0 : (tasteMult - 1),
-        tasteStat: mon.saveTaste ? null : (mon.moves?.[0]?.[1] === "atk" ? "atk" : "spa"),
+        tasteStat: mon.saveTaste ? null : ((mon.base?.[1] || 0) >= (mon.base?.[3] || 0) ? "atk" : "spa"),
         _instanceKey: mon.instanceKey || `id:${mon.id}`,
         _item: itemRef || null
       });
@@ -3503,7 +3496,7 @@
       }
       const sumObj = UG_SUM?.withLegend || null;
       const caveBottomNotes = [
-        `<p class="region-summary">起步层倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30 ｜ 模拟按 ×1.2 掉落计算碎片等值，至尊宝石不折算。</p>`
+        `<p class="region-summary">实机 v0.6.292 地下规则：每队 3 只独立个体（<strong>不限 Mega 数量</strong>），每场战斗前随机打乱出战顺位，异常状态含灼伤/毒 5 回合与麻痹 3 回合，每 10 层营地满血后遇 2× 守卫。起步倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30（墙时 45s→10s），叠加 ×1.2 掉落倍率计算碎片与物品期望，至尊晶洞（150F 权重 0.1 / 200F+ 0.3）不折算碎片。</p>`
       ];
       if (ugExtraParts.length) {
         caveBottomNotes.push(`<p class="region-summary">${esc(ugExtraParts.join(" ｜ "))}</p>`);
@@ -3513,20 +3506,150 @@
       }
       setOptBottomNotes(caveBottomNotes.join(""));
 
+      const fmtDrop = (n) => {
+        if (!n || n <= 0) return "0";
+        return n >= 10 ? n.toFixed(1) : n.toFixed(2);
+      };
+
+      const renderCaveLootCard = (sim, labelPrefix, optsMeta) => {
+        if (!optCaveLootEl) return;
+        const loot = sim?.valid ? sim.loot : null;
+        if (!loot) {
+          optCaveLootEl.hidden = true;
+          optCaveLootEl.innerHTML = "";
+          return;
+        }
+        const g = loot.geodes || [0, 0, 0, 0, 0];
+        const totalGeodes = g[0] + g[1] + g[2] + g[3] + g[4];
+        const it = loot.items || {};
+        const expCandies = (it.expCandyBig || 0) + (it.expCandyXL || 0) + (it.expCandyM || 0) + (it.expCandyS || 0);
+        const stones = (it.stone || 0) + (it.stone2 || 0);
+        const evoItems = (it.evoItem || 0) + (it.evoItemSinnoh || 0);
+        const allBerries = (it.berry || 0) + (it.berry2 || 0) + (it.starfBerry || 0);
+        const themeTypeText = (theme.enemyTypes || []).map((t) => typeNameMap[t] || t).join("/");
+        const geodeLabels = ["普通晶洞", "罕见晶洞", "稀有晶洞", "传说晶洞", "至尊晶洞"];
+        const geodeTags = geodeLabels
+          .map((lbl, idx) => {
+            if (idx === 4 && !optsMeta?.megaUnlocked) return "";
+            if (!g[idx] && idx !== 4) return "";
+            const cls = idx === 4 ? "is-supreme" : idx === 3 ? "is-legend" : idx === 2 ? "is-rare" : "";
+            return `<span class="cave-loot-pill ${cls}"><span>${lbl}</span><strong>${fmtDrop(g[idx])}</strong></span>`;
+          })
+          .filter(Boolean)
+          .join("");
+
+        const itemChips = [
+          it.rareCandy > 0 ? `<div class="cave-loot-chip"><span>神奇糖果</span><strong>×${fmtDrop(it.rareCandy)}</strong></div>` : "",
+          expCandies > 0
+            ? `<div class="cave-loot-chip"><span>经验糖果</span><strong>×${fmtDrop(expCandies)}</strong><small>${[
+                it.expCandyBig > 0 ? `特大 ${fmtDrop(it.expCandyBig)}` : "",
+                it.expCandyXL > 0 ? `XL ${fmtDrop(it.expCandyXL)}` : "",
+                it.expCandyM > 0 ? `中 ${fmtDrop(it.expCandyM)}` : "",
+                it.expCandyS > 0 ? `小 ${fmtDrop(it.expCandyS)}` : ""
+              ].filter(Boolean).join(" · ")}</small></div>`
+            : "",
+          allBerries > 0
+            ? `<div class="cave-loot-chip"><span>树果合计</span><strong>×${fmtDrop(allBerries)}</strong><small>${[
+                it.berry2 > 0 ? `高阶果 ${fmtDrop(it.berry2)}` : "",
+                it.starfBerry > 0 ? `星桃果 ${fmtDrop(it.starfBerry)}` : "",
+                it.berry > 0 ? `常规果 ${fmtDrop(it.berry)}` : ""
+              ].filter(Boolean).join(" · ")}</small></div>`
+            : "",
+          stones + evoItems > 0
+            ? `<div class="cave-loot-chip"><span>进化石 / 道具</span><strong>×${fmtDrop(stones + evoItems)}</strong><small>石 ${fmtDrop(stones)} · 道具 ${fmtDrop(evoItems)}</small></div>`
+            : "",
+          loot.fossils > 0
+            ? `<div class="cave-loot-chip is-accent"><span>化石宝可梦</span><strong>×${fmtDrop(loot.fossils)}</strong><small>75F+ 掉落 · 含异色判定</small></div>`
+            : "",
+          loot.plates > 0
+            ? `<div class="cave-loot-chip is-gold"><span>阿尔宙斯石板</span><strong>×${fmtDrop(loot.plates)}</strong><small>${esc(themeTypeText)}系石板权重 ×4</small></div>`
+            : "",
+          optsMeta?.kalosDone && loot.megaStoneChance > 0 && g[4] > 0
+            ? `<div class="cave-loot-chip is-purple"><span>地下专属 Mega 石</span><strong>${(loot.megaStoneChance * 100).toFixed(1)}%</strong><small>卡洛斯通关后开至尊晶洞 10%（10 颗起保底）</small></div>`
+            : ""
+        ].filter(Boolean).join("");
+
+        optCaveLootEl.hidden = false;
+        optCaveLootEl.innerHTML = `
+          <div class="cave-loot-head">
+            <div>
+              <div class="cave-loot-title">${esc(labelPrefix)}单趟预计带回（实机 v0.6.292 掉落模型）</div>
+              <div class="cave-loot-sub">起步 <strong>${loot.fromFloor}F</strong> → 均推至 <strong>${loot.toFloor}F</strong>（净推进 ${loot.floorsCleared} 层 · 击破 ${loot.guards} 守卫 · 约 ${sim.durationMin} 分钟 · 掉落倍率 ×${loot.mult.toFixed(2)}）</div>
+            </div>
+            <span class="tag tag-teal">${sim.sph.toLocaleString("zh-CN")} 碎/时</span>
+          </div>
+          <div class="cave-loot-kpis">
+            <div class="cave-loot-kpi">
+              <span class="cave-loot-kpi-label">金币 ₽</span>
+              <strong class="cave-loot-kpi-val">${loot.money.toLocaleString("zh-CN")}</strong>
+              <span class="cave-loot-kpi-meta">战斗 ${loot.fightMoney.toLocaleString("zh-CN")} + 挖墙 ${loot.wallMoney.toLocaleString("zh-CN")}</span>
+            </div>
+            <div class="cave-loot-kpi">
+              <span class="cave-loot-kpi-label">直接活动碎片</span>
+              <strong class="cave-loot-kpi-val">${fmtDrop(loot.directShards)}</strong>
+              <span class="cave-loot-kpi-meta">挖墙碎片 + 守卫必掉</span>
+            </div>
+            <div class="cave-loot-kpi">
+              <span class="cave-loot-kpi-label">晶洞折算碎片</span>
+              <strong class="cave-loot-kpi-val">${loot.geodeShardEq.toLocaleString("zh-CN")}</strong>
+              <span class="cave-loot-kpi-meta">含 10%/6%/3% 链式升阶</span>
+            </div>
+            <div class="cave-loot-kpi is-highlight">
+              <span class="cave-loot-kpi-label">单趟总碎片等值</span>
+              <strong class="cave-loot-kpi-val">${loot.shardEq.toLocaleString("zh-CN")} 碎</strong>
+              <span class="cave-loot-kpi-meta">共约 ${fmtDrop(totalGeodes)} 颗晶洞（不含至尊）</span>
+            </div>
+          </div>
+          ${geodeTags ? `<div class="cave-loot-geodes"><span class="cave-loot-row-label">5 档晶洞期望</span><div class="cave-loot-pill-row">${geodeTags}</div></div>` : ""}
+          ${itemChips ? `<div class="cave-loot-grid">${itemChips}</div>` : ""}
+        `;
+      };
+
       const enemyTypePills = theme.enemyTypes.map((t) => typePillHtml(t)).join(" ");
+      const selectedFromRaw = optCaveFromEl?.value || "auto";
+      const resolveFromFloor = (bestFloor, fallbackFloor) => {
+        if (selectedFromRaw !== "auto") {
+          const v = Number(selectedFromRaw);
+          if (Number.isFinite(v) && v >= 1) return v;
+        }
+        if (bestFloor != null) {
+          return [1, ...model.UNDERGROUND.START_FLOORS].filter((f) => f <= (bestFloor || 1)).pop() || 1;
+        }
+        return fallbackFloor;
+      };
 
       if (poolMode === "save" && importedSave) {
-        const fromFloor = [1, ...model.UNDERGROUND.START_FLOORS].filter((f) => f <= (importedSave.underBest || 1)).pop() || 1;
-        const megaUnlocked = Boolean(importedSave.candyBadges?.includes("Maître Unys"));
-        const saveSig = `${importedSave.mons?.length || 0}:${importedSave.lv100Count || 0}:${importedSave.underBest || 0}:${lastAppliedSig.length}`;
+        const fromFloor = resolveFromFloor(importedSave.underBest || 1, 1);
+        const megaUnlocked = true;
+        const kalosDone = Boolean(importedSave.kalosDone);
+        const arceusUnlocked = Boolean(importedSave.arceusUnlocked);
+        const stoneDry = importedSave.underStoneDry || 0;
+        const remainingMegaStones = Math.max(0, 6 - (importedSave.underFoundStones || 0));
+        const remainingPlates = Math.max(0, 17 - (importedSave.underPlates?.length || 0));
+        const maxWildDex = importedSave.maxWildDex || 721;
+        const todayParis = (() => {
+          try {
+            return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.now());
+          } catch (_) {
+            return "";
+          }
+        })();
+        const sameUnderDay = Boolean(todayParis && importedSave.underDay === todayParis);
+        const usedTodaySet = new Set(sameUnderDay ? (importedSave.underUsed || []) : []);
+        const candyRunSet = new Set(importedSave.candyRunSrcUids || []);
+        const saveSig = `${computeSaveSig()}:${importedSave.underBest || 0}:${usedTodaySet.size}:${candyRunSet.size}`;
         const cache = (window._caveMultiCache ||= new Map());
-        const cacheKey = `${theme.id}:${fromFloor}:${megaUnlocked ? 1 : 0}:${saveSig}`;
+        const cacheKey = `${theme.id}:${fromFloor}:${kalosDone ? 1 : 0}:${arceusUnlocked ? 1 : 0}:${stoneDry}:${remainingMegaStones}:${remainingPlates}:${maxWildDex}:${saveSig}`;
 
         let cachedResult = cache.get(cacheKey);
         if (!cachedResult) {
-          const allInstances = getSaveCaveInstances();
+          const allInstances = getSaveCaveInstances().filter((m) => {
+            const uid = m.instanceKey?.startsWith("uid:") ? m.instanceKey.slice(4) : "";
+            if (uid && candyRunSet.has(uid)) return false;
+            return true;
+          });
           const scoredAll = allInstances.map(scoreCaveMon);
-          scoredAll.sort((a, b) => (b.estFloor - a.estFloor) || (b.enduranceIndex - a.enduranceIndex) || (b.mon.level - a.mon.level));
+          scoredAll.sort((a, b) => (b.enduranceIndex - a.enduranceIndex) || (b.avgHit - a.avgHit) || (b.mon.level - a.mon.level));
 
           // Keep up to 4 best individual copies per species so multi-copy owners can field copies across Squads 1..4
           const speciesCopyCount = new Map();
@@ -3550,27 +3673,40 @@
 
             if (SIM?.optimizeUndergroundSquad) {
               const specs = remaining.map((it) => toUgSpec(it.mon, it));
-              const ugRes = SIM.optimizeUndergroundSquad(theme.id, specs, { fromFloor, runs: 12, megaUnlocked });
+              const ugRes = SIM.optimizeUndergroundSquad(theme.id, specs, {
+                fromFloor,
+                runs: 14,
+                megaUnlocked,
+                kalosDone,
+                arceusUnlocked,
+                stoneDry,
+                remainingMegaStones,
+                remainingPlates,
+                maxWildDex,
+                allowMultiMega: true,
+                allowDupSpecies: true
+              });
               if (ugRes?.squad?.length) {
                 chosenItems = ugRes.squad.map((sp) => sp._item).filter(Boolean);
                 sqSim = ugRes.sim || null;
               }
             }
             if (!chosenItems.length) {
-              const seenBase = new Set();
-              let hasMega = false;
               for (const it of remaining) {
                 if (chosenItems.length >= 3) break;
-                const bId = baseSpeciesId(it.mon.id);
-                if (seenBase.has(bId)) continue;
-                const isMega = Boolean(model.megaStats[it.mon.id]);
-                if (isMega && hasMega) continue;
-                seenBase.add(bId);
-                if (isMega) hasMega = true;
                 chosenItems.push(it);
               }
               if (chosenItems.length && SIM?.simulateUndergroundSquad) {
-                sqSim = SIM.simulateUndergroundSquad(theme.id, chosenItems.map((it) => toUgSpec(it.mon, it)), 12, { fromFloor, megaUnlocked });
+                sqSim = SIM.simulateUndergroundSquad(theme.id, chosenItems.map((it) => toUgSpec(it.mon, it)), 14, {
+                  fromFloor,
+                  megaUnlocked,
+                  kalosDone,
+                  arceusUnlocked,
+                  stoneDry,
+                  remainingMegaStones,
+                  remainingPlates,
+                  maxWildDex
+                });
               }
             }
 
@@ -3608,23 +3744,23 @@
           <div class="opt-kpi-row">
             <div class="opt-kpi-box">
               <div class="opt-kpi-label">地下主题 · ${poolLabel}</div>
-              <div class="opt-kpi-val">${esc(EDISON_UG?.zh || theme.name.split(" (")[0])}</div>
+              <div class="opt-kpi-val">${esc(formatCaveThemeZh(theme.id, EDISON_UG?.zh))}</div>
               <div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap;">${enemyTypePills}</div>
             </div>
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">不重复排班（4 槽）</div>
+              <div class="opt-kpi-label">实机排班（4 槽不重复个体）</div>
               <div class="opt-kpi-val"><strong>${squads.length} 支 3 人队</strong></div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">共派出 ${totalAssigned} 只独立个体 · 互不复用</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">共 ${totalAssigned} 只独立个体 · 不限 Mega 数量</div>
             </div>
             <div class="opt-kpi-box">
               <div class="opt-kpi-label">当前查看 · 第 ${activeIdx + 1} 队${activeIdx === 0 ? "（主力）" : ""}</div>
               <div class="opt-kpi-val">${activeSim?.valid ? `<span class="tag tag-teal">均 ${activeSim.avgFloor}F</span> <span style="font-size:0.78rem;color:var(--ink-soft);">最高 ${activeSim.maxFloor}F</span>` : `起步 ${fromFloor}F`}</div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">起步 ${activeSim?.fromFloor || fromFloor}F · 点击下方队卡切换明细</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">起步 ${activeSim?.fromFloor || fromFloor}F · 约 ${activeSim?.durationMin || "—"}m</div>
             </div>
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">单趟碎片 / 时效</div>
+              <div class="opt-kpi-label">单趟碎片等值 / 金币</div>
               <div class="opt-kpi-val">${activeSim?.valid ? `<strong>${activeSim.shardEq.toLocaleString("zh-CN")} 碎</strong>` : "—"}</div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${activeSim?.valid ? `${activeSim.sph.toLocaleString("zh-CN")}/时 · 约 ${activeSim.durationMin}m` : "本地推层估算"}</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${activeSim?.valid ? `${activeSim.sph.toLocaleString("zh-CN")}/时 · ₽${(activeSim.loot?.money || 0).toLocaleString("zh-CN")}` : "实机掉落模型"}</div>
             </div>
           </div>`;
 
@@ -3639,14 +3775,17 @@
                   const floorBadge = sq.sim?.valid
                     ? `均 ${sq.sim.avgFloor}F · 最高 ${sq.sim.maxFloor}F`
                     : `预估 ${Math.round(sq.members.reduce((a, x) => a + (x.estFloor || 0), 0) / Math.max(1, sq.members.length))}F`;
+                  const sqGeodes = sq.sim?.loot?.geodes ? sq.sim.loot.geodes.reduce((a, b) => a + b, 0) : 0;
                   const footLeft = sq.sim?.valid
-                    ? `碎片 ${sq.sim.shardEq.toLocaleString("zh-CN")}（${sq.sim.sph.toLocaleString("zh-CN")}/时）`
+                    ? `碎 ${sq.sim.shardEq.toLocaleString("zh-CN")} · 晶洞 ${fmtDrop(sqGeodes)} · ₽${(sq.sim.loot?.money || 0).toLocaleString("zh-CN")}`
                     : `${sq.members.length} 只独立个体`;
-                  const footRight = sq.sim?.valid ? `起步 ${sq.sim.fromFloor}F · ${sq.sim.durationMin}m` : `点击查看明细`;
+                  const footRight = sq.sim?.valid ? `${sq.sim.sph.toLocaleString("zh-CN")}/时 · ${sq.sim.durationMin}m` : `点击查看明细`;
                   const membersHtml = sq.members
                     .map((it) => {
                       const m = it.mon;
-                      const lvMeta = `Lv.${m.level}${m.rank ? ` R${m.rank}` : ""}${m.shiny ? " ★" : ""}`;
+                      const uid = m.instanceKey?.startsWith("uid:") ? m.instanceKey.slice(4) : "";
+                      const usedMark = uid && usedTodaySet.has(uid) ? " · 今日已派" : "";
+                      const lvMeta = `Lv.${m.level}${m.rank ? ` R${m.rank}` : ""}${m.shiny ? " ★" : ""}${usedMark}`;
                       const subHint = `${it.sim?.flavor ? it.sim.flavor : it.tasteRec.shortPrimary} · ${it.bestMoveLabel}`;
                       return `<div class="cave-member-chip">
                         <img src="${getPokeSpriteUrl(m.id)}" alt="${esc(m.name)}" loading="lazy" onerror="this.style.opacity='0.2'" />
@@ -3672,6 +3811,8 @@
                 .join("")
             : `<div class="empty-state">存档中暂无可用于地下洞窟的宝可梦。</div>`;
         }
+
+        renderCaveLootCard(activeSim, `第 ${activeIdx + 1} 队`, { megaUnlocked, kalosDone, arceusUnlocked });
 
         const displayMembers = activeSquad?.members || [];
         optBestTeamEl.innerHTML = displayMembers
@@ -3717,63 +3858,84 @@
           })
           .join("");
       } else {
-        // 全图鉴最优解（含 50 种 Mega）
+        // 全图鉴满配最优解（Lv.100 R5 全异色 · 含闪光神兽 & 50 种 Mega）
         if (optCaveMultiSquadEl) {
           optCaveMultiSquadEl.hidden = true;
           optCaveMultiSquadEl.innerHTML = "";
         }
-        const scored = candidates.map(scoreCaveMon);
-        scored.sort((a, b) => (b.estFloor - a.estFloor) || (b.enduranceIndex - a.enduranceIndex));
-        const top3 = [];
-        for (const item of scored) {
-          if (!isLegalTeamMember(top3.map((x) => x.mon), item.mon, null)) continue;
-          top3.push(item);
-          if (top3.length >= 3) break;
+        const fromFloor = resolveFromFloor(null, 150);
+        const liveCache = (window._caveLiveCache ||= new Map());
+        const liveKey = `${theme.id}:${fromFloor}:${tasteMult}:${candidates.length}`;
+        let liveCached = liveCache.get(liveKey);
+        if (!liveCached) {
+          const scored = candidates.map(scoreCaveMon);
+          scored.sort((a, b) => (b.enduranceIndex - a.enduranceIndex) || (b.avgHit - a.avgHit));
+          const top3 = [];
+          for (const item of scored) {
+            if (!isLegalTeamMember(top3.map((x) => x.mon), item.mon, { allowMultiMega: true })) continue;
+            top3.push(item);
+            if (top3.length >= 3) break;
+          }
+          const ugOpt = SIM?.optimizeUndergroundSquad && candidates.length
+            ? SIM.optimizeUndergroundSquad(theme.id, candidates.map((m) => toUgSpec(m)), {
+                fromFloor,
+                runs: 20,
+                megaUnlocked: true,
+                kalosDone: true,
+                arceusUnlocked: true,
+                remainingMegaStones: 6,
+                remainingPlates: 17,
+                maxWildDex: 721,
+                allowMultiMega: true
+              })
+            : null;
+          const liveCardsList = ugOpt?.squad?.length
+            ? ugOpt.squad.map((sp) => {
+                return scored.find((x) => x.mon.id === sp.id) || {
+                  mon: candidates.find((c) => c.id === sp.id) || { id: sp.id, name: getMonName(sp.id), level: sp.level, rank: sp.rank, shiny: sp.shiny, types: [] },
+                  sim: soloMap.get(sp.id),
+                  estFloor: ugOpt.sim?.avgFloor || 0,
+                  lossPct: "—",
+                  avgHit: "—",
+                  hp: "—",
+                  bestMoveLabel: "主攻",
+                  enduranceIndex: "—",
+                  tasteRec: { primary: "辣(物攻)", shortPrimary: "辣" }
+                };
+              })
+            : top3;
+          liveCached = { scored, ugOpt, liveCardsList };
+          if (liveCache.size > 36) liveCache.clear();
+          liveCache.set(liveKey, liveCached);
         }
-        const fromFloor = 100;
-        const ugOpt = SIM?.optimizeUndergroundSquad && candidates.length
-          ? SIM.optimizeUndergroundSquad(theme.id, candidates.map((m) => toUgSpec(m)), { fromFloor, runs: 20, megaUnlocked: true })
-          : null;
-        const liveCardsList = ugOpt?.squad?.length
-          ? ugOpt.squad.map((sp) => {
-              return scored.find((x) => x.mon.id === sp.id) || {
-                mon: candidates.find((c) => c.id === sp.id) || { id: sp.id, name: getMonName(sp.id), level: sp.level, rank: sp.rank, shiny: sp.shiny, types: [] },
-                sim: soloMap.get(sp.id),
-                estFloor: ugOpt.sim?.avgFloor || 0,
-                lossPct: "—",
-                avgHit: "—",
-                hp: "—",
-                bestMoveLabel: "主攻",
-                enduranceIndex: "—",
-                tasteRec: { primary: "辣(物攻)", shortPrimary: "辣" }
-              };
-            })
-          : top3;
+        const { scored, ugOpt, liveCardsList } = liveCached;
         const ugSim = ugOpt?.sim;
 
         optSummaryEl.innerHTML = `
           <div class="opt-kpi-row">
             <div class="opt-kpi-box">
               <div class="opt-kpi-label">地下主题 · ${poolLabel}</div>
-              <div class="opt-kpi-val">${esc(EDISON_UG?.zh || theme.name.split(" (")[0])}</div>
+              <div class="opt-kpi-val">${esc(formatCaveThemeZh(theme.id, EDISON_UG?.zh))}</div>
               <div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap;">${enemyTypePills}</div>
             </div>
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">20 局本地模拟均层</div>
+              <div class="opt-kpi-label">20 局实机模拟均层</div>
               <div class="opt-kpi-val">${ugSim?.valid ? `<span class="tag tag-teal">均 ${ugSim.avgFloor}F</span> <span style="font-size:0.78rem;color:var(--ink-soft);">最高 ${ugSim.maxFloor}F</span>` : "—"}</div>
               <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">起步 ${ugSim?.fromFloor || fromFloor}F${tasteTagLabel}</div>
             </div>
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">单趟碎片等值</div>
+              <div class="opt-kpi-label">单趟碎片等值 / 金币</div>
               <div class="opt-kpi-val">${ugSim?.valid ? `<strong>${ugSim.shardEq.toLocaleString("zh-CN")} 碎</strong>` : "—"}</div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${ugSim?.valid ? `${ugSim.sph.toLocaleString("zh-CN")}/时 · ${ugSim.durationMin}m` : "本地推层估算"}</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${ugSim?.valid ? `${ugSim.sph.toLocaleString("zh-CN")}/时 · ₽${(ugSim.loot?.money || 0).toLocaleString("zh-CN")} · ${ugSim.durationMin}m` : "实机掉落模型"}</div>
             </div>
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">配队规则</div>
-              <div class="opt-kpi-val">3 人不重复物种</div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">最多 1 只 Mega · 导入存档自动生成 4 队</div>
+              <div class="opt-kpi-label">实机配队规则</div>
+              <div class="opt-kpi-val">3 人不限 Mega</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">全图鉴 Lv.100 R5 全异色(+20%) · 导入存档自动排 4 队</div>
             </div>
           </div>`;
+
+        renderCaveLootCard(ugSim, "全图鉴满配最优队", { megaUnlocked: true, kalosDone: true, arceusUnlocked: true });
 
         optBestTeamEl.innerHTML = liveCardsList
           .map((item, i) =>
@@ -3781,11 +3943,11 @@
               id: item.mon.id,
               name: item.mon.name,
               slotLabel: `#${i + 1}`,
-              badgeHtml: `<span class="tag tag-cobalt">${item.mon.tier || "常规"}</span>`,
+              badgeHtml: `<span class="tag tag-cobalt">Lv.${item.mon.level || 100} R${item.mon.rank ?? 5}${item.mon.shiny ? " ★" : ""}</span>`,
               shiny: item.mon.shiny,
               flavorOverride: item.sim?.flavor ? `${item.sim.flavor}（主攻 +20%）` : "",
               reason: item.sim
-                ? `单刷实测 R0 ${item.sim.r0}F → R5 ${item.sim.r5}F · 全队模拟均 ${ugSim?.avgFloor || item.estFloor}F`
+                ? `单刷参考 R0 ${item.sim.r0}F → R5 ${item.sim.r5}F · 全队模拟均 ${ugSim?.avgFloor || item.estFloor}F`
                 : ugSim?.valid
                 ? `本地模拟全队均 ${ugSim.avgFloor}F · 预计 ${ugSim.shardEq.toLocaleString()} 碎片`
                 : `高血高伤续航 · 均伤 ${item.avgHit}`,
@@ -3795,20 +3957,21 @@
           )
           .join("");
 
-        optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>属性</th><th>实测 R0 / R5</th><th>当前预估层</th><th>单层掉血</th><th>续航指数</th>`;
-        optTableBodyEl.innerHTML = scored
-          .slice(0, 12)
+        const pickedLiveIds = new Set(liveCardsList.map((x) => x.mon.id));
+        const liveTableList = [...liveCardsList, ...scored.filter((x) => !pickedLiveIds.has(x.mon.id)).slice(0, 9)];
+        optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦</th><th>推荐口味</th><th>属性</th><th>单刷参考 R0/R5</th><th>预估层参考</th><th>单层掉血</th><th>续航指数</th>`;
+        optTableBodyEl.innerHTML = liveTableList
           .map(
             (item, idx) => `
             <tr>
-              <td class="boss-id">#${idx + 1}</td>
-              <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${item.mon.id}">${esc(item.mon.name)}</button>${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.tier}</span></td>
+              <td class="boss-id">${idx < liveCardsList.length ? `<span class="tag tag-teal">主力 #${idx + 1}</span>` : `#${idx + 1}`}</td>
+              <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${item.mon.id}">${esc(item.mon.name)}</button>${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">Lv.${item.mon.level || 100} R${item.mon.rank ?? 5}${item.mon.shiny ? " ★" : ""}</span></td>
               <td><span class="tag tag-cobalt">${item.sim?.flavor ? `${item.sim.flavor}(+20%)` : item.tasteRec.primary}</span></td>
               <td>${item.mon.types.map((t) => typePillHtml(t)).join(" ")}</td>
               <td>${item.sim ? `${item.sim.r0}F / <strong>${item.sim.r5}F</strong>` : "—"}</td>
               <td>${item.estFloor ? `<span class="tag tag-teal">${item.estFloor}F</span>` : "—"}</td>
               <td>${item.lossPct}%</td>
-              <td><span class="tag ${idx < 3 ? "tag-gold" : "tag-cobalt"}">${item.enduranceIndex}</span></td>
+              <td><span class="tag ${idx < liveCardsList.length ? "tag-gold" : "tag-cobalt"}">${item.enduranceIndex}</span></td>
             </tr>`
           )
           .join("");
@@ -3850,59 +4013,84 @@
           `<p>F${camp} 休整 · ${window.GuideModels.forecast("candy",camp)[1]} 对手按上方条件推算。</p>`;
       }
 
-      const scored = candidates.map((mon) => {
-        const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, false, mon.shinyBonus);
-        let sumScore = 0;
-        let sumHit = 0;
-        let sumLoss5 = 0;
-        let repMove = { eff: 1, label: mon.moves[0][3], cat: mon.moves[0][1] };
-        for (const foe of foes) {
-          const foeStats = [foe.st.hp,foe.st.atk,foe.st.def,foe.st.spa,foe.st.spd,foe.st.spe];
-          let bestMove = { dmg: 0, eff: 0, label: mon.moves[0][3], cat: mon.moves[0][1] };
-          for (const [mt, cat, p, label] of mon.moves) {
-            const taste = mon.fromSave ? getSaveTasteStatMult(mon.saveTaste, cat) : tasteMult;
-            const atkVal = (cat === "atk" ? stA[1] : stA[3]) * taste;
-            const r = calcExpectedHit(mon.level, atkVal, p, mon.types, mt, foe.level, cat === "atk" ? foeStats[2] : foeStats[4], foe.types, night);
-            if (r.dmg > bestMove.dmg) bestMove = { ...r, label, cat };
+      const candyLinkTo = poolMode === "save" ? importedSave?.link?.to : null;
+      const candyCandidates = candyLinkTo
+        ? candidates.filter((m) => groupOfReg(m.reg) !== candyLinkTo)
+        : candidates;
+      const scoreCandyAll = () => {
+        const list = candyCandidates.map((mon) => {
+          const stA = calcFullStats(mon.base, mon.level, mon.shiny, mon.rank, false, mon.shinyBonus);
+          if (mon.saveTaste && typeof mon.saveTaste === "object") {
+            const statKeys = ["hp", "atk", "def", "spa", "spd", "spe"];
+            for (let si = 1; si <= 5; si++) {
+              stA[si] = Math.floor(stA[si] * getSaveTasteStatMult(mon.saveTaste, statKeys[si]));
+            }
           }
-          if (bestMove.dmg > (repMove.dmg || 0)) repMove = bestMove;
-          const target = {level:mon.level, types:mon.types, st:{def:stA[2],spd:stA[4]}};
-          const move = engine.bestMoveSingle(foe,target);
-          const eff = move.typeless ? 1 : engine.typeEff(move.t,mon.types);
-          const foeDmg = Math.max(1,engine.calcHit(foe,target,move,move.p,eff,false,.925)*move.a/100);
-          const turnsToKill = Math.max(1, foeStats[0] / Math.max(1, bestMove.dmg));
-          const turnsToDie = Math.min(45, stA[0] / foeDmg);
-          const speBonus = stA[5] >= foeStats[5] ? 1.18 : 0.92;
-          sumScore += (turnsToDie / turnsToKill) * speBonus;
-          const hitsTaken = Math.max(0.15, Math.ceil(turnsToKill) - (stA[5] >= foeStats[5] ? 1 : 0));
-          sumLoss5 += (hitsTaken * foeDmg * 5) / stA[0];
-          sumHit += bestMove.dmg;
+          let sumScore = 0;
+          let sumHit = 0;
+          let sumLoss5 = 0;
+          let repMove = { eff: 1, label: mon.moves[0][3], cat: mon.moves[0][1] };
+          for (const foe of foes) {
+            const foeStats = [foe.st.hp, foe.st.atk, foe.st.def, foe.st.spa, foe.st.spd, foe.st.spe];
+            let bestMove = { dmg: 0, eff: 0, label: mon.moves[0][3], cat: mon.moves[0][1] };
+            for (const [mt, cat, p, label] of mon.moves) {
+              const atkVal = (cat === "atk" ? stA[1] : stA[3]) * (mon.fromSave ? 1 : tasteMult);
+              const r = calcExpectedHit(mon.level, atkVal, p, mon.types, mt, foe.level, cat === "atk" ? foeStats[2] : foeStats[4], foe.types, night);
+              if (r.dmg > bestMove.dmg) bestMove = { ...r, label, cat };
+            }
+            if (bestMove.dmg > (repMove.dmg || 0)) repMove = bestMove;
+            const target = { level: mon.level, types: mon.types, st: { def: stA[2], spd: stA[4] } };
+            const move = engine.bestMoveSingle(foe, target);
+            const eff = move.typeless ? 1 : engine.typeEff(move.t, mon.types);
+            const foeDmg = Math.max(1, Math.round(engine.calcHit(foe, target, move, move.p, eff, false, .925) * 0.9) * move.a / 100);
+            const turnsToKill = Math.max(1, foeStats[0] / Math.max(1, bestMove.dmg));
+            const turnsToDie = Math.min(45, stA[0] / foeDmg);
+            const speBonus = stA[5] >= foeStats[5] ? 1.18 : 0.92;
+            sumScore += (turnsToDie / turnsToKill) * speBonus;
+            const hitsTaken = Math.max(0.15, Math.ceil(turnsToKill) - (stA[5] >= foeStats[5] ? 1 : 0));
+            sumLoss5 += (hitsTaken * foeDmg * 5) / stA[0];
+            sumHit += bestMove.dmg;
+          }
+          const n = Math.max(1, foes.length);
+          return {
+            mon,
+            score: Math.round((sumScore / n) * 100),
+            hit: Math.round(sumHit / n),
+            eff: repMove.eff,
+            moveLabel: repMove.label,
+            defMult: typeMultVs(ft, mon.types),
+            loss5Pct: Math.min(999, (sumLoss5 / n) * 100).toFixed(0),
+            tasteRec: getTasteRec(mon.base, repMove.cat)
+          };
+        });
+        list.sort((a, b) => b.score - a.score);
+        const picked = [];
+        for (const item of list) {
+          if (!isLegalTeamMember(picked.map((x) => x.mon), item.mon, { isElite: false })) continue;
+          picked.push(item);
+          if (picked.length >= 6) break;
         }
-        const n = Math.max(1, foes.length);
-        return {
-          mon,
-          score: Math.round((sumScore / n) * 100),
-          hit: Math.round(sumHit / n),
-          eff: repMove.eff,
-          moveLabel: repMove.label,
-          defMult: typeMultVs(ft, mon.types),
-          loss5Pct: Math.min(999, (sumLoss5 / n) * 100).toFixed(0),
-          tasteRec: getTasteRec(mon.base, repMove.cat)
-        };
-      });
-
-      scored.sort((a, b) => b.score - a.score);
-      const top6 = [];
-      for (const item of scored) {
-        if (!isLegalTeamMember(top6.map((x) => x.mon), item.mon, null)) continue;
-        top6.push(item);
-        if (top6.length >= 6) break;
+        return { scored: list, top6: picked };
+      };
+      let candyRes;
+      if (live) {
+        const candyCache = (window._candyLiveCache ||= new Map());
+        const candyKey = `${ft}:${candyDayVal}:${candyCapVal}:${camp}:${night ? 1 : 0}:${tasteMult}:${candyCandidates.length}`;
+        candyRes = candyCache.get(candyKey);
+        if (!candyRes) {
+          candyRes = scoreCandyAll();
+          if (candyCache.size > 48) candyCache.clear();
+          candyCache.set(candyKey, candyRes);
+        }
+      } else {
+        candyRes = scoreCandyAll();
       }
+      const { scored, top6 } = candyRes;
 
       const edCfObj = EDISON_CF?.[ft] || null;
       const refTeam = edCfObj?.legend || edCfObj?.nonLegend || null;
       const candyBottomNotes = [
-        `<p class="region-summary">按巴黎 ${esc(candyDayVal)} F${camp - 4}–F${camp - 1} 共 ${foes.length} 个对手的平均攻防与先手情况实时求解（存档优先）。展开上方「糖果塔推演」可调整日期、地区上限与营地层数。</p>`
+        `<p class="region-summary">按巴黎 ${esc(candyDayVal)} F${camp - 4}–F${camp - 1} 共 ${foes.length} 个对手的平均攻防与先手情况实时求解（${poolMode === "save" ? "我的存档实际练度" : "全图鉴满配 Lv.100 R5 全异色含闪光神兽 +20%"}）。展开上方「糖果塔推演」可调整日期、地区上限与营地层数。</p>`
       ];
       if (data.endgameBenchmarks?.candyF50) {
         candyBottomNotes.push(`<p class="region-summary"><strong>F50 历史免换队参考：</strong>${esc(data.endgameBenchmarks.candyF50)}</p>`);
@@ -3951,7 +4139,7 @@
             name: item.mon.name,
             slotLabel: `#${i + 1}`,
             slotTone: "is-gold",
-            badgeHtml: `<span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span>`,
+            badgeHtml: `<span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}${item.mon.shiny ? " ★" : ""}` : `Lv.${item.mon.level || 100} R${item.mon.rank ?? 5}${item.mon.shiny ? " ★" : ""}`}</span>`,
             shiny: item.mon.shiny,
             reason: cReason,
             metaLeft: `均伤 <strong>${item.hit}</strong> · 最佳一击 ×${item.eff}`,
@@ -3967,7 +4155,7 @@
           (item, idx) => `
           <tr>
             <td class="boss-id">#${idx + 1}</td>
-            <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${item.mon.id}">${esc(item.mon.name)}</button>${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}` : item.mon.tier}</span></td>
+            <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${item.mon.id}">${esc(item.mon.name)}</button>${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}${item.mon.shiny ? " ★" : ""}` : `Lv.${item.mon.level || 100} R${item.mon.rank ?? 5}${item.mon.shiny ? " ★" : ""}`}</span></td>
             <td><span class="tag tag-cobalt">${item.tasteRec.primary}</span> <span style="font-size:0.76rem;color:var(--ink-soft);">副:${item.tasteRec.secondary}</span></td>
             <td>${item.moveLabel} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
             <td><strong>${item.hit}</strong></td>
@@ -3992,14 +4180,23 @@
       const kpi = (title, value, hint) => `<div class="opt-kpi-box">
         <div class="opt-kpi-label">${title}</div><div class="opt-kpi-val">${value}</div>
         <div class="variant-card-sum">${hint}</div></div>`;
-      const fromSave = (importedSave?.mons || []).filter(m => engine.monInfo(m.id));
-      const theoryIds = () => Object.keys(extra.pokeMeta).map(Number)
-        .filter(id => engine.monInfo(id) && (poolKey === "legend" || !engine.monInfo(id).l));
-      const templateMon = (id, rank, shiny, flavor) => ({
-        id, level: 100, rank, shiny: shiny && !engine.monInfo(id).l,
-        tasteStat: flavor ? (flavor === "辣" ? "atk" : "spa") : null,
-        tastePct: flavor ? tasteMult - 1 : 0
-      });
+      const fromSave = (importedSave?.mons || []).filter(m => !m.activity && engine.monInfo(m.id));
+      const theoryIds = (viableOnly = false) =>
+        typeof engine.combatDexIds === "function"
+          ? engine.combatDexIds({ viableOnly })
+          : getFullLiveRoster({ viableOnly }).map(m => m.id);
+      const templateMon = (id, rank, shiny, flavor) => {
+        const isShiny = Boolean(shiny) && canMonBeShiny(id);
+        return {
+          id,
+          level: 100,
+          rank,
+          shiny: isShiny,
+          shinyBonus: isShiny ? 0.20 : 0,
+          tasteStat: flavor ? (flavor === "辣" ? "atk" : "spa") : null,
+          tastePct: flavor ? tasteMult - 1 : 0
+        };
+      };
       function showEmpty(hint) {
         optSummaryEl.innerHTML = `<p class="save-note">${hint}</p>`;
         optBestTeamEl.innerHTML = optTableHeadEl.innerHTML = optTableBodyEl.innerHTML = "";
@@ -4008,7 +4205,9 @@
       if (activeOptMode === "world" && target.startsWith("shield_")) {
         const rank = Number(target.slice(-1));
         const boost = Number(optSummaryEl.querySelector("[data-shield-boost]")?.value || 1);
-        const roster = saveMode ? fromSave : theoryIds().map(id => templateMon(id, rank, rank > 0));
+        const wbUsedSet = new Set(importedSave?.wbUsed || []);
+        const shieldSavePool = fromSave.filter((m) => !m.uid || !wbUsedSet.has(m.uid));
+        const roster = saveMode ? (shieldSavePool.length ? shieldSavePool : fromSave) : theoryIds(false).map(id => templateMon(id, rank, rank > 0));
         const groups = raid.shieldPlan(roster, boost);
         if (!groups.length) return showEmpty("存档中没有可识别的破盾队员。");
         const total = key => groups.reduce((n, team) => n + team[key], 0);
@@ -4017,50 +4216,69 @@
           ${[1, 1.5, 2].map(x => `<option value="${x}" ${x === boost ? "selected" : ""}>×${x}${x === 1 ? " 无增伤" : ""}</option>`).join("")}
         </select>`;
         optSummaryEl.innerHTML = `<div class="opt-kpi-row">
-          ${kpi("阿尔宙斯 · 每日破盾", `${groups.length} 队 · ${count} 只`, saveMode ? "按仓库个体计算" : `Lv.100 · R${rank}${rank ? " · 非传说按异色" : " · 无异色"}`)}
+          ${kpi("阿尔宙斯 · 每日破盾", `${groups.length} 队 · ${count} 只`, saveMode ? "按仓库个体计算" : `Lv.100 · R${rank}${rank ? " · 全异色（含闪光神兽，破盾固定 +10%）" : " · 无异色"}`)}
           ${kpi("常规伤害 · 未计浮动", fmt(total("damage")), `约 ${fmt(total("low"))} – ${fmt(total("high"))}`)}
           ${kpi("当日增伤", picker, "按游戏显示手动选择（±10% 浮动）")}
           ${kpi("单队战力 ≥ 2,312", "持续 80 秒封顶", "超出仍增伤，可优先补足各队时长")}
           </div>`;
         setOptBottomNotes(
           `<p class="region-summary">神奥联盟通关后开放。巴黎周五 18:00 起，护盾最多持续 3 天，每天 18:00 重置 3 次攻击，每只个体每天限用一次。破盾后立即进入 24 小时捕获期。</p>` +
-          `<p class="region-summary">战力取物攻与特攻较高值，异色固定 +10%，忽略口味、招式与昼夜。按战力分组后尝试跨队调换。时长为 60 × √(战力 ÷ 1,300)，限 20–80 秒，伤害逐只取整。${saveMode ? "按全天可出战计算，已用次数和休息名单请在实机确认。" : ""}</p>`
+          `<p class="region-summary">战力取物攻与特攻较高值，全物种异色（含闪光神兽 & Mega，除插画家皮卡丘 #90225 外）破盾固定 +10%，忽略地区闪光图鉴、口味、招式与昼夜。按战力分组后尝试跨队调换。时长为 60 × √(战力 ÷ 1,300)，限 20–80 秒，伤害逐只取整。${saveMode ? "按全天可出战计算，已用次数和休息名单请在实机确认。" : ""}</p>`
         );
         optSummaryEl.querySelector("[data-shield-boost]").onchange = renderOptimizer;
         optBestTeamEl.innerHTML = groups.map((g, i) => `
-          <article class="opt-squad-card">
+          <article class="opt-squad-card${g.team.some(m => m.shiny) ? " is-shiny" : ""}">
             <div class="opt-squad-head"><strong>第 ${i + 1} 队 · ${g.team.length} 只</strong><span class="tag tag-gold">${fmt(g.damage)} 伤害</span></div>
             <div class="opt-squad-meta"><span>战力 ${fmt(g.power)}</span><span>${g.duration.toFixed(1)} 秒</span></div>
             ${g.team.map(m => `<div class="opt-squad-head"><button class="pk-name-link" type="button" data-qdex-id="${m.id}">${esc(names(m.id))}${m.shiny ? " ★" : ""}</button>
-              <span class="variant-card-sum">${saveMode ? `Lv.${m.level} R${m.rank} · ` : ""}${raid.shieldPower(m)}</span></div>`).join("")}
+              <span class="variant-card-sum">${badge(m)} · ${raid.shieldPower(m)}</span></div>`).join("")}
           </article>`).join("");
         optTableHeadEl.innerHTML = "<th>队次</th><th>个体</th><th>练度</th><th>战力</th><th>常规伤害</th>";
         optTableBodyEl.innerHTML = groups.flatMap((g, i) => g.team.map(m =>
-          `<tr><td>#${i + 1}</td><td>${esc(names(m.id))}</td><td>${badge(m)}</td><td>${raid.shieldPower(m)}</td><td>${fmt(Math.round(raid.shieldPower(m) * g.duration * boost))}</td></tr>`
+          `<tr><td>#${i + 1}</td><td>${esc(names(m.id))}${m.shiny ? " ★" : ""}</td><td>${badge(m)}</td><td>${raid.shieldPower(m)}</td><td>${fmt(Math.round(raid.shieldPower(m) * g.duration * boost))}</td></tr>`
         )).join("");
       } else if (activeOptMode === "world") {
         const budget = target === "capture_budget";
-        const eligible = saveMode ? fromSave.filter(m => (!budget || !m.rank) && baseSpeciesId(m.id) !== 493 &&
-          (!importedSave.link?.to || (importedSave.link.to === "sinnoh") === (m.reg === "sinnoh")))
-          : theoryIds().filter(id => baseSpeciesId(id) !== 493).map(id => {
-            const sc = engine.scoreMonForBoss(493, 0, { id, level: 100 }, { night });
-            return templateMon(id, budget ? 0 : 2, true, engine.getMove(sc.moveKey)?.c === "s" ? "涩" : "辣");
+        const capRank = budget ? 0 : 5;
+        const capCache = (window._worldCaptureCache ||= new Map());
+        const capKey = `${target}:${saveMode ? computeSaveSig() : "live"}:${night ? 1 : 0}:${optStatusEl.checked ? 1 : 0}:${tasteMult}`;
+        const tierLabel = saveMode ? "存档练度" : budget ? "R0 全异色参考队" : "Lv.100 R5 全异色队";
+        let capCached = capCache.get(capKey);
+        if (!capCached) {
+          const eligible = saveMode ? fromSave.filter(m => (!budget || !m.rank) &&
+            (!importedSave.link?.to || (importedSave.link.to === "sinnoh") === (groupOfReg(m.reg) === "sinnoh")))
+            : theoryIds(true).map(id => {
+              const info = engine.monInfo(id);
+              const flavor = (info?.b?.[1] || 0) >= (info?.b?.[3] || 0) ? "辣" : "涩";
+              return templateMon(id, capRank, true, flavor);
+            });
+          const optRes = engine.optimizeBossSquad(493, 0, eligible, {
+            night, useStatus: optStatusEl.checked, isLegal: raid.fits
           });
-        const { squad, sim } = engine.optimizeBossSquad(493, 0, eligible, {
-          night, useStatus: optStatusEl.checked, isLegal: raid.fits
-        });
+          const run = members => engine.simulateBossSquad(493, 0, members, 100, { night });
+          const cmpRows = !optRes?.squad?.length ? [] : (saveMode ? [[tierLabel, optRes.sim]] : [
+            ["R0 · 无异色、无口味", run(optRes.squad.map(m => templateMon(m.id, 0, false)))],
+            ["R0 · 全异色（含闪光神兽 +20%）", budget ? optRes.sim : run(optRes.squad.map(m => ({ ...m, rank: 0 })))],
+            ...(!budget ? [
+              ["R2 · 全异色（含闪光神兽 +20%）", run(optRes.squad.map(m => ({ ...m, rank: 2 })))],
+              [tierLabel, optRes.sim]
+            ] : [])
+          ]);
+          capCached = { squad: optRes?.squad || [], sim: optRes?.sim || null, cmpRows };
+          if (capCache.size > 24) capCache.clear();
+          capCache.set(capKey, capCached);
+        }
+        const { squad, sim, cmpRows: rows } = capCached;
         if (!squad?.length) return showEmpty(budget ? "没有可用的 R0 个体。请切换至速刷方案以纳入已升阶成员。" : "存档中没有可用于神奥挑战的个体。");
-        const run = members => engine.simulateBossSquad(493, 0, members, 100, { night });
-        const tierLabel = saveMode ? "存档练度" : `R${budget ? 0 : 2} 参考队`;
         optSummaryEl.innerHTML = `<div class="opt-kpi-row">
-          ${kpi("阿尔宙斯 · 捕获战", budget ? "免宝石 · R0" : "速刷参考", `${squad.length} 只 · 首领 ${fmt(sim.bossHp)} HP`)}
+          ${kpi("阿尔宙斯 · 捕获战", budget ? "免宝石 · R0" : "Lv.100 R5 全异色速攻", `${squad.length} 只 · 首领 ${fmt(sim.bossHp)} HP`)}
           ${kpi(`${tierLabel} · 模拟 ${sim.runs} 局`, `胜率 ${sim.winRate}%`, `平均 ${sim.avgTurns} 回合 · 倒下 ${sim.avgKOs} 只`)}
           ${kpi("每次有效胜利", "1% 捕获率", "先留出仓库空位，捕获成功后当期结束")}
           ${kpi("累计捕获概率", "69 胜约 50%", "230 胜约 90%，不保证必出")}
           </div>`;
         setOptBottomNotes(
           `<p class="region-summary">破盾后限时 24 小时。格斗招式克制一般系，幽灵系可免疫一般招式，但要防其他属性的攻击。模拟胜率与捕获概率分开计算。</p>` +
-          `<p class="region-summary">${saveMode ? "从存档中筛选可用队员，按实际练度试算。" : `Lv.100，非传说异色按 +10%，主攻口味 ×${tasteMult.toFixed(1)}。展开明细表比较不同练度。`}结果为本地抽样估计。</p>`
+          `<p class="region-summary">${saveMode ? "从存档中筛选可用队员，按实际练度试算。" : `全图鉴 Lv.100 R${capRank} 全异色（含闪光神兽 & Mega · 地区闪光图鉴满加成 +20%），主攻口味 ×${tasteMult.toFixed(1)}。展开明细表比较不同练度。`}结果为本地抽样估计。</p>`
         );
         optBestTeamEl.innerHTML = squad.map((m, i) => {
           const sc = engine.scoreMonForBoss(493, 0, m, { night });
@@ -4072,11 +4290,6 @@
             metaLeft: `预计单次伤害 ${sc.dps}`, metaRight: `估计站场 ${sc.survTurns} 回合`
           });
         }).join("");
-        const rows = saveMode ? [[tierLabel, sim]] : [
-          ["R0 · 无异色、无口味", run(squad.map(m => templateMon(m.id, 0, false)))],
-          ["R0 · 可异色成员 +10%", budget ? sim : run(squad.map(m => ({ ...m, rank: 0 })))],
-          ...(!budget ? [[tierLabel, sim], ["R5 · 可异色成员 +10%", run(squad.map(m => ({ ...m, rank: 5 })))]] : [])
-        ];
         optTableHeadEl.innerHTML = "<th>练度</th><th>模拟胜率</th><th>平均回合</th><th>平均倒下</th>";
         optTableBodyEl.innerHTML = rows.map(([label, r]) =>
           `<tr><td>${label}</td><td>${r.winRate}%</td><td>${r.avgTurns}</td><td>${r.avgKOs} 只</td></tr>`).join("");
@@ -4084,21 +4297,65 @@
         const bb = extra.blocBoss;
         const boss = bb.bosses.find(b => String(b.id) === target);
         const bossIds = boss ? [boss.id] : bb.bosses.map(b => b.id);
-        const preset = (boss || bb.universal)[poolKey];
         const paris = getParisSchedule();
         const today = importedSave?.blocInfo?.day === paris.date ? importedSave.blocInfo.taste : null;
-        const defaultTaste = today || getTodayDailyChoice(paris.date).blocTaste;
-        const pick = optSummaryEl.querySelector("[data-bloc-taste]")?.value ?? defaultTaste;
+        const defaultTaste = today || getTodayDailyChoice(paris.date).blocTaste || "";
+        const pick = window._blocTasteOverride !== undefined ? window._blocTasteOverride : defaultTaste;
         const taste = raid.flavors.includes(pick) ? pick : "";
         const tastes = taste ? [taste] : raid.flavors;
         const label = taste ? TASTE_SHORT[taste] : "五味均值";
-        const tier = saveMode ? "save" : window._blocTier || "r2";
-        const options = { r0: "R0 · 无异色", r2: "R2 · 异色", r5: "R5 · 异色", save: "我的存档" };
-        const squad = saveMode ? raid.selectBlocTeam(fromSave, bossIds, importedSave.link?.to)
-          : preset.ids.map((id, i) => templateMon(id, Number(tier[1]), tier !== "r0", preset.flavors[i]));
-        if (!squad.length) return showEmpty("没有可上场的方块队员。跨地区连接期间，新地区的队员不能参加方块首领。");
-        const weekday = raid.blocAverage(squad, bossIds, tastes, boss ? 10 : 1);
-        const weekend = raid.blocAverage(squad, bossIds, ["all"], boss ? 40 : 3);
+        const tier = saveMode ? "save" : window._blocTier || "r5";
+        const options = { r5: "R5 · 全异色", r2: "R2 · 全异色", r0: "R0 · 无异色", save: "我的存档" };
+        const blocSavePool = importedSave?.link?.to
+          ? fromSave.filter((m) => groupOfReg(m.reg) !== importedSave.link.to)
+          : fromSave;
+        let squad;
+        let weekday;
+        let weekend;
+        if (saveMode) {
+          squad = raid.selectBlocTeam(blocSavePool, bossIds, importedSave.link?.to);
+          if (!squad.length) return showEmpty("没有可上场的方块队员。跨地区连接期间，新地区的队员不能参加方块首领。");
+          weekday = raid.blocAverage(squad, bossIds, tastes, boss ? 10 : 1);
+          weekend = raid.blocAverage(squad, bossIds, ["all"], boss ? 40 : 3);
+        } else {
+          const blocRank = Number(tier[1]) || 0;
+          const blocShiny = tier !== "r0";
+          const squadCache = (window._blocSquadCache ||= new Map());
+          const sqKey = `${target}:${tier}:${tasteMult}`;
+          squad = squadCache.get(sqKey);
+          if (!squad) {
+            const livePool = getFullLiveRoster({ viableOnly: true }).map((m) => {
+              const isShiny = blocShiny && canMonBeShiny(m.id);
+              const mainStat = (m.base?.[1] || 0) >= (m.base?.[3] || 0) ? "atk" : "spa";
+              return {
+                id: m.id,
+                level: 100,
+                rank: blocRank,
+                shiny: isShiny,
+                shinyBonus: isShiny ? 0.20 : 0,
+                tasteStat: mainStat,
+                tastePct: Math.max(0, tasteMult - 1)
+              };
+            });
+            squad = raid.selectBlocTeam(livePool, bossIds, null);
+            if (squadCache.size > 48) squadCache.clear();
+            squadCache.set(sqKey, squad);
+          }
+          if (!squad.length) return showEmpty("没有可上场的方块队员。");
+          const avgCache = (window._blocLiveCache ||= new Map());
+          const avgKey = `${sqKey}:${taste}`;
+          let avgCached = avgCache.get(avgKey);
+          if (!avgCached) {
+            avgCached = {
+              weekday: raid.blocAverage(squad, bossIds, tastes, boss ? 10 : 1),
+              weekend: raid.blocAverage(squad, bossIds, ["all"], boss ? 40 : 3)
+            };
+            if (avgCache.size > 64) avgCache.clear();
+            avgCache.set(avgKey, avgCached);
+          }
+          weekday = avgCached.weekday;
+          weekend = avgCached.weekend;
+        }
         const describe = r => `${r.step.toFixed(1)} 阶 · ${r.rainbow.toFixed(1)} 彩虹`;
         const detail = r => `${r.n} 局均值 · 普通方块 ${r.blocks.toFixed(1)} 颗`;
         const tastePicker = `<select class="select-input" data-bloc-taste aria-label="平日首领口味">
@@ -4119,9 +4376,12 @@
         setOptBottomNotes(
           (forecast ? `<p class="region-summary">按巴黎 ${paris.date}、所选首领、${paris.isWeekend ? "全味" : label}和当前站位试算：第 ${forecast.step} 阶，普通方块 ${forecast.blocks} 颗，彩虹 ${forecast.rainbow} 颗（调换站位顺序会改变结果）。</p>` : "") +
           `<p class="region-summary">合众联盟通关后每天 1 次。150 秒内，我方约每 1.1 秒普攻一次，每 12 秒打出 3 倍伤害，速度不缩短间隔。平日第 8 阶得 3 颗彩虹，周末第 2、4、7、9、12 阶各得 1 颗。</p>` +
-          `<p class="region-summary">${saveMode ? "按存档逐只评估伤害与承伤后选队，再按站位模拟。" : `按参考队模拟，Lv.100，非传说异色按 +10%，主攻口味 ×${tasteMult.toFixed(1)}。`}平均值为固定种子抽样，首领和口味以游戏内为准。</p>`
+          `<p class="region-summary">${saveMode ? "按存档逐只评估伤害与承伤后选队，再按站位模拟。" : `全图鉴实时选队模拟（Lv.100 ${tier === "r0" ? "R0 无异色" : `R${tier[1]} 全异色含闪光神兽 & Mega +20%`}，主攻口味 ×${tasteMult.toFixed(1)}）。`}平均值为固定种子抽样，首领和口味以游戏内为准。</p>`
         );
-        optSummaryEl.querySelector("[data-bloc-taste]").onchange = renderOptimizer;
+        optSummaryEl.querySelector("[data-bloc-taste]").onchange = (ev) => {
+          window._blocTasteOverride = ev.target.value;
+          renderOptimizer();
+        };
         optTestedTiersEl.innerHTML = `<div class="variant-compare-panel"><div class="variant-compare-title">切换练度重新模拟</div>
           <div class="variant-compare-grid">${Object.entries(options).map(([key, title]) => {
             const sync = key === "save" && !importedSave;
@@ -4158,92 +4418,27 @@
       const eliteTier = Math.min(5, Math.max(1, Number(optBossTierEl?.value || 1) || 1));
       if (optBossTierEl && Number(optBossTierEl.value) !== eliteTier) optBossTierEl.value = String(eliteTier);
       const eliteLabels = ["", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V"];
-      const activeBuild = window._leagueBuild || "matched";
+      const activeBuild = window._leagueBuild || "r5";
       const maxLeg = model.ELITE.LEGENDS;
       const cache = (window._leagueOptCache ||= new Map());
-      const saveSig = importedSave ? `${importedSave.totalMons || 0}:${importedSave.maxLevelCount || 0}:${importedSave.shinyCount || 0}` : "nosave";
+      const saveSig = computeSaveSig();
 
-      // Build broad full-dex candidate pool: all 50 Megas + top ~36 non-Mega Legendaries + 200 non-Legendaries (BST + type coverage)
+      // Unified full-dex candidate pool (all 50 Megas + all 95 Legendaries/forms + combat-distinct forms + viable final evos)
       const buildAllSpecs = (rank, shiny, shinyBonus = 0.20, presetTastePct = 0) => {
-        const curated = getCandidateRoster("live");
-        const curatedIds = new Set(curated.map((m) => m.id));
-        const byId = new Map();
-        for (const m of curated) {
-          if (ENG.hasMon(m.id)) byId.set(m.id, m);
-        }
-        const monDex = window.POKECATCH_EDISON_DATA?.monDex || {};
-        const extraIds = new Set([
-          ...Object.keys(model.tiers || {}).map(Number),
-          ...Object.keys(monDex).map(Number),
-          ...(model.mega || [])
-        ]);
-        for (const id of extraIds) {
-          if (byId.has(id) || !ENG.hasMon(id)) continue;
-          const info = ENG.monInfo(id);
-          if (!info || !info.b || !info.m?.length) continue;
-          const dm = monDex[id];
-          byId.set(id, {
-            id,
-            name: getMonName(id),
-            tier: info.l ? "传说" : (dm?.r || "常规"),
-            types: info.t || ["normal"],
-            base: info.b,
-            fromSave: false
-          });
-        }
-        const bstOf = (m) => (m.base || []).reduce((s, v) => s + v, 0);
-        const isLegMon = (m) => Boolean(ENG.monInfo(m.id)?.l || m.tier === "传说");
-        const allMons = [...byId.values()].sort((a, b) => bstOf(b) - bstOf(a));
-
-        const megas = allMons.filter((m) => model.megaStats[m.id]);
-
-        const legSeenBase = new Set();
-        const legs = [];
-        for (const m of allMons) {
-          if (model.megaStats[m.id] || !isLegMon(m)) continue;
-          const bId = baseSpeciesId(m.id);
-          if (!curatedIds.has(m.id) && legSeenBase.has(bId)) continue;
-          legSeenBase.add(bId);
-          legs.push(m);
-          if (legs.length >= 36) break;
-        }
-
-        const nonLegAll = allMons.filter((m) => !model.megaStats[m.id] && !isLegMon(m));
-        const nonLegSet = new Set();
-        const nonLegs = [];
-        const addNonLeg = (m) => {
-          if (!nonLegSet.has(m.id)) {
-            nonLegSet.add(m.id);
-            nonLegs.push(m);
-          }
-        };
-        for (const m of nonLegAll) if (curatedIds.has(m.id)) addNonLeg(m);
-        const typeCounts = Object.create(null);
-        for (const m of nonLegAll) {
-          for (const t of (m.types || [])) {
-            if ((typeCounts[t] || 0) < 6) {
-              typeCounts[t] = (typeCounts[t] || 0) + 1;
-              addNonLeg(m);
-            }
-          }
-        }
-        for (const m of nonLegAll) {
-          if (nonLegs.length >= 200) break;
-          addNonLeg(m);
-        }
-
-        const shortlist = megas.concat(legs, nonLegs);
         const effTastePct = Math.max(presetTastePct, Math.max(0, (tasteMult || 1) - 1));
-        return shortlist.map((m) => ({
-          id: m.id,
-          level: 100,
-          rank,
-          shiny: Boolean(shiny),
-          shinyBonus: shiny ? shinyBonus : 0,
-          tastePct: effTastePct,
-          tasteStat: (m.base?.[1] || 0) >= (m.base?.[3] || 0) ? "atk" : "spa",
-          _mon: m
-        }));
+        return getFullLiveRoster({ viableOnly: true }).map((m) => {
+          const isShiny = Boolean(shiny) && canMonBeShiny(m.id);
+          return {
+            id: m.id,
+            level: 100,
+            rank,
+            shiny: isShiny,
+            shinyBonus: isShiny ? shinyBonus : 0,
+            tastePct: effTastePct,
+            tasteStat: (m.base?.[1] || 0) >= (m.base?.[3] || 0) ? "atk" : "spa",
+            _mon: m
+          };
+        });
       };
 
       const solveLeagueCached = (tag, specs, mLeg) => {
@@ -4252,7 +4447,7 @@
         const res = ENG.optimizeLeagueSquad(regKey, eliteTier, specs, {
           maxLeg: mLeg,
           night: night ? true : undefined,
-          isLegal: (chosen, cand) => isLegalTeamMember(chosen.map((s) => s._mon), cand._mon, 0)
+          isLegal: (chosen, cand) => isLegalTeamMember(chosen.map((s) => s._mon), cand._mon, { isElite: true })
         });
         if (res && res.squad?.length) {
           if (cache.size > 60) cache.clear();
@@ -4274,12 +4469,14 @@
           desc: `全员 Lv.100 闪·R${eliteTier}（含传说闪光 · 异色+20% · 口味+${Math.round(matchedTastePct * 100)}%）`
         },
         r5: {
-          label: "满配 闪·R5",
+          label: "全图鉴满配 闪·R5",
           rank: 5,
           shiny: true,
           shinyBonus: 0.20,
           tastePct: Math.max(0.20, userTastePct),
-          desc: "全员 Lv.100 闪·R5（含传说闪光 · 异色+20% · 口味+20%）"
+          desc: eliteTier < 5
+            ? "全员 Lv.100 闪·R5（含闪光神兽 & Mega · 异色+20% · 精英超阶按 ×0.1 折算）"
+            : "全员 Lv.100 闪·R5（含闪光神兽 & Mega · 异色+20% · 口味+20%）"
         },
         r3: {
           label: "进阶 闪·R3",
@@ -4300,7 +4497,7 @@
             : "全员 Lv.100 裸面板 R0（无异色 · 跨阶低配测算）"
         }
       };
-      const curPreset = presetCfg[activeBuild] || presetCfg.matched;
+      const curPreset = presetCfg[activeBuild] || presetCfg.r5;
       const presetRes = solveLeagueCached(
         activeBuild,
         buildAllSpecs(curPreset.rank, curPreset.shiny, curPreset.shinyBonus, curPreset.tastePct),
@@ -4309,30 +4506,10 @@
 
       let saveRes = null;
       if (importedSave) {
-        const svMons = getCandidateRoster("save");
-        const svSeen = new Set(svMons.map((m) => m.id));
-        const svAll = svMons.slice();
-        if (importedSave.ownedById) {
-          for (const [id, info] of importedSave.ownedById.entries()) {
-            if (svSeen.has(id) || !ENG.hasMon(id)) continue;
-            const dInfo = ENG.monInfo(id);
-            if (!dInfo || !dInfo.b || !dInfo.m?.length) continue;
-            svSeen.add(id);
-            svAll.push({
-              id,
-              name: getMonName(id),
-              tier: dInfo.l ? "传说" : "常规",
-              types: dInfo.t || ["normal"],
-              base: dInfo.b,
-              level: info.best.level,
-              rank: info.best.rank || 0,
-              shiny: Boolean(info.best.shiny),
-              shinyBonus: info.best.shinyBonus,
-              saveTaste: info.bestTaste || null,
-              fromSave: true
-            });
-          }
-        }
+        const leagueLinkTo = importedSave.link?.to || null;
+        const svAll = getCandidateRoster("save").filter((m) =>
+          !leagueLinkTo || (leagueLinkTo === regKey) === (groupOfReg(m.reg) === leagueLinkTo)
+        );
         if (svAll.length) {
           const svSpecs = svAll.map((m) => ({
             id: m.id, level: m.level || 100, rank: m.rank || 0, shiny: Boolean(m.shiny), shinyBonus: m.shinyBonus,
@@ -4401,7 +4578,7 @@
           })
           .join("");
 
-        const presetKeys = eliteTier < 5 ? ["matched", "r5", "r0"] : ["matched", "r3", "r0"];
+        const presetKeys = eliteTier < 5 ? ["r5", "matched", "r0"] : ["r5", "r3", "r0"];
         if (poolMode !== "save" && presetCfg[activeBuild] && !presetKeys.includes(activeBuild)) {
           presetKeys.splice(1, 0, activeBuild);
         }
@@ -4491,8 +4668,8 @@
           const m = sp._mon || { id: sp.id, name: getMonName(sp.id), tier: "普通" };
           const owned = importedSave?.ownedById?.get(sp.id);
           const badge = sp._mon?.fromSave
-            ? `<span class="tag tag-teal">Lv.${sp.level}${sp.rank ? ` R${sp.rank}` : ""}</span>`
-            : `<span class="tag tag-cobalt">R${sp.rank || 0}</span>${owned ? `<span class="tag tag-teal">已有 Lv.${owned.best.level}</span>` : ""}`;
+            ? `<span class="tag tag-teal">Lv.${sp.level}${sp.rank ? ` R${sp.rank}` : ""}${sp.shiny ? " ★" : ""}</span>`
+            : `<span class="tag tag-cobalt">Lv.${sp.level || 100} R${sp.rank || 0}${sp.shiny ? " ★" : ""}</span>${owned ? `<span class="tag tag-teal">已有 Lv.${owned.best.level}</span>` : ""}`;
           return renderRichPokeCard({
             id: sp.id,
             name: m.name || getMonName(sp.id),
@@ -4518,7 +4695,7 @@
           const rateTitle = trRes && cumWr != null && cumWr !== wr
             ? ` title="单关独立胜率 ${wr}% · 累计至此关通关率 ${cumWr}%"`
             : "";
-          const enemyNames = tr.team.map((id) => getMonName(id)).join("、");
+          const enemyNames = ((night && tr.nightTeam) ? tr.nightTeam : tr.team).map((id) => getMonName(id)).join("、");
           return `<tr>
             <td><strong>#${idx + 1}</strong></td>
             <td class="boss-name">${esc(tr.name)} ${tr.champion ? `<span class="tag tag-gold">冠军</span>` : ""}</td>
@@ -4559,6 +4736,12 @@
       if (!chip || !optTargetEl) return;
       optTargetEl.value = chip.dataset.bossPick;
       renderBossPicker(false);
+      renderOptimizer();
+    });
+  }
+  if (optCaveFromEl) {
+    optCaveFromEl.addEventListener("change", () => {
+      window._caveMultiCache?.clear();
       renderOptimizer();
     });
   }
@@ -4732,8 +4915,11 @@
       }
       const blocSel = e.target.closest("[data-today-bloc-taste]");
       if (blocSel) {
-        setTodayDailyChoice(paris.date, { blocTaste: blocSel.value || null });
+        const val = blocSel.value || "";
+        setTodayDailyChoice(paris.date, { blocTaste: val || null });
+        window._blocTasteOverride = val;
         renderDailyBroadcast();
+        if (activeOptMode === "bloc") renderOptimizer();
       }
     });
   }
@@ -5294,7 +5480,7 @@
                           <span class="p2d-bench-kicker tone-red">世界首领 · 阿尔宙斯</span>
                           <h4 class="p2d-bench-title">护盾破盾单宠 Top 5（R2 / R5 伤害）</h4>
                         </div>
-                        <button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="world:shield_r2">护盾 18 人队 ↗</button>
+                        <button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="world:shield_r5">护盾 18 人队 ↗</button>
                       </div>
                       <div class="p2d-mon-grid">${shieldItems.map((it) => renderBenchMon(it.name, it.metric)).join("")}</div>
                       <div class="p2d-bench-stat">护盾阶段每天 3 队共 18 宠轮番破盾，优先拉满高单宠输出核心。</div>
@@ -5441,9 +5627,9 @@
         <div style="display:flex; flex-wrap:wrap; gap:6px;">
           ${cats.map((c) => `<button type="button" class="tab-btn ${activeMegaCat === c.key ? "is-active" : ""}" data-mega-cat="${c.key}" style="padding:4px 10px; font-size:12px;">${esc(c.label)}</button>`).join("")}
         </div>
-        <input id="kalos-mega-search" type="search" value="${esc(megaSearchQuery)}" placeholder="搜索 Mega 名称 / 属性 / 地点 / 天气..." style="min-width:220px; padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:var(--surface-1); color:var(--text);" />
+        <input id="kalos-mega-search" type="search" value="${esc(megaSearchQuery)}" placeholder="搜索 Mega 名称 / 属性 / 地点 / 天气..." style="min-width:220px; padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-elevated); color:var(--ink);" />
       </div>
-      <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">
+      <div style="font-size:12px; color:var(--ink-muted); margin-bottom:10px;">
         共匹配 <strong>${filtered.length}</strong> / ${K.megas.length} 只 Mega
       </div>
       <div class="table-wrap">
@@ -5471,10 +5657,10 @@
                     <td style="white-space:nowrap;"><span class="tag ${tierCls}">${esc(m.tier)}</span></td>
                     <td style="white-space:nowrap;">
                       <strong>${esc(m.name)}</strong>${ownedBadge}
-                      <div style="font-size:11.5px; color:var(--text-muted);">原形: #${m.baseId} ${esc(m.baseName)}</div>
+                      <div style="font-size:11.5px; color:var(--ink-muted);">原形: #${m.baseId} ${esc(m.baseName)}</div>
                     </td>
                     <td style="white-space:nowrap;">${m.types.map((t) => typePillHtml(t)).join(" ")}</td>
-                    <td style="white-space:nowrap;"><strong>${m.bst}</strong> <span style="color:var(--accent-teal, #0d9488); font-size:12px;">(+${m.bstDelta})</span></td>
+                    <td style="white-space:nowrap;"><strong>${m.bst}</strong> <span style="color:var(--teal); font-size:12px;">(+${m.bstDelta})</span></td>
                     <td style="font-size:12px; white-space:nowrap;">${s.hp}/${s.atk}/${s.def}/${s.spa}/${s.spd}/${s.spe}</td>
                     <td style="font-size:12px;">${m.topMoves.map((mv) => esc(mv)).join(" · ")}</td>
                     <td style="white-space:nowrap;"><span class="tag ${m.isLegendRaid ? "tag-red" : "tag-cobalt"}">${esc(m.catLabel)}</span></td>
@@ -5755,9 +5941,9 @@
                   (r) => `
                 <tr>
                   <td class="dex-map-cell">${esc(r.map)}</td>
-                  <td class="dex-wrap-cell">${r.weather}</td>
-                  <td class="dex-wrap-cell">${r.time}</td>
-                  <td><div class="lineup-cell">${r.mons.map((m) => `<span class="lineup-badge">#${m.id} ${m.name}</span>`).join("")}</div></td>
+                  <td class="dex-wrap-cell">${esc(r.weather)}</td>
+                  <td class="dex-wrap-cell">${esc(r.time)}</td>
+                  <td><div class="lineup-cell">${r.mons.map((m) => `<span class="lineup-badge">#${m.id} ${esc(m.name)}</span>`).join("")}</div></td>
                 </tr>`
                 )
                 .join("")}
@@ -5784,9 +5970,9 @@
                   return `
                     <tr>
                       <td class="boss-id">#${m.id}</td>
-                      <td class="boss-name">${m.name}</td>
+                      <td class="boss-name">${esc(m.name)}</td>
                       <td>${badge}</td>
-                      <td class="dex-wrap-cell" style="max-width: none;">${m.method}</td>
+                      <td class="dex-wrap-cell" style="max-width: none;">${esc(m.method)}</td>
                     </tr>`;
                 })
                 .join("")}
@@ -5857,9 +6043,9 @@
                   return `
                     <tr>
                       <td class="boss-id">#${m.id}</td>
-                      <td class="boss-name">${m.name}</td>
+                      <td class="boss-name">${esc(m.name)}</td>
                       <td><span class="tag ${m.type === "roam" ? "tag-gold" : "tag-red"}">${m.type === "roam" ? "游走神兽" : "固定挑战"}</span></td>
-                      <td class="dex-wrap-cell" style="max-width: none;"><strong>${m.map}</strong> ｜ ${m.time}</td>
+                      <td class="dex-wrap-cell" style="max-width: none;"><strong>${esc(m.map)}</strong> ｜ ${esc(m.time)}</td>
                       <td>${btnHtml}</td>
                     </tr>`;
                 })
@@ -6201,43 +6387,6 @@
   }
   renderFarmingAndCasino();
 
-  const ttTabsEl = document.getElementById("type-tiers-tabs");
-  const ttGridEl = document.getElementById("type-tiers-grid");
-  let activeTypeTier = "fire";
-
-  function renderTypeTiers() {
-    const TT = window.POKECATCH_EDISON_EXTRA?.typeTiers;
-    if (!TT || !ttTabsEl || !ttGridEl) return;
-    ttTabsEl.innerHTML = data.types
-      .map((t) => `<button type="button" class="tab-btn ${t.id === activeTypeTier ? "is-active" : ""}" data-tt-type="${t.id}">${t.name}</button>`)
-      .join("");
-    const list = TT[activeTypeTier] || [];
-    ttGridEl.innerHTML = list
-      .map((m, i) => {
-        const own = importedSave?.ownedById?.get(m.id);
-        return renderRichPokeCard({
-          id: m.id,
-          name: m.name,
-          slotLabel: `#${i + 1}`,
-          slotTone: i === 0 ? "is-gold" : "",
-          badgeHtml: `${own ? `<span class="tag tag-teal">已有 Lv.${own.maxLevel}</span>` : ""}<span class="tag ${m.leg ? "tag-red" : "tag-muted"}">${m.leg ? "传说" : "常规/平民"}</span>`,
-          reason: `场均输出 DPR ${m.dpr} · 均存活 ${m.surv} 回合`,
-          metaLeft: `裸 R0 综合战力 <strong>${m.power.toLocaleString("zh-CN")}</strong>`,
-          metaRight: `${typeNameMap[activeTypeTier] || activeTypeTier}系 Top ${i + 1}`
-        });
-      })
-      .join("");
-  }
-  if (ttTabsEl) {
-    ttTabsEl.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-tt-type]");
-      if (!btn) return;
-      activeTypeTier = btn.dataset.ttType;
-      renderTypeTiers();
-    });
-  }
-  renderTypeTiers();
-
   let activeTastePool = "legend";
   function renderTastePrioritySection() {
     const sec = document.getElementById("gems-taste-section");
@@ -6408,6 +6557,31 @@
   })();
 
   applyHashRoute();
+
+  window.__POKECATCH_UI_API = {
+    extractGameSave,
+    buildSaveState,
+    applySaveText,
+    isLegalTeamMember,
+    getCandidateRoster,
+    getFullLiveRoster,
+    getSaveCaveInstances,
+    computeSaveSig,
+    formatCaveThemeZh,
+    groupOfReg,
+    switchWorkspace,
+    applyHashRoute,
+    renderOptimizer,
+    renderDexPlanner,
+    buildSearchMatches,
+    hashAliases,
+    CANONICAL_CAVE_IDS,
+    getState: () => ({
+      activeOptMode,
+      activeSysId,
+      importedSave
+    })
+  };
 
   if (window.opener) {
     try {

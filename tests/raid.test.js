@@ -64,3 +64,55 @@ test("Bloc reproduces the event sequence, KOs and rewards under fixed seeds", ()
   assert.deepEqual(raid.simulateBloc(squad, 321, "spe", 21),
     { step: 6, damage: 610279, rainbow: 0, blocks: 15, survivors: 0 });
 });
+
+test("Bloc seed supports 2nd daily Kalos run and raid selectors skip busy mons", () => {
+  const s1 = raid.blocSeed("2026-12-21", squad);
+  assert.equal(s1, raid.blocSeed("2026-12-21", squad, 1));
+  const s2 = raid.blocSeed("2026-12-21", squad, 2);
+  assert.equal(s2, raid.blocFnv("2026-12-21|" + squad.map(m => m.uid).join(",") + "|2"));
+  assert.notEqual(s1, s2);
+
+  const mixed = [
+    { id: 409, uid: "pc-1", level: 100, rank: 2, reg: "sinnoh" },
+    { id: 289, uid: "ug-1", level: 100, rank: 5, reg: "hoenn", activity: "underground" },
+    { id: 150, uid: "pen-1", level: 100, rank: 5, reg: "kanto", activity: "pension" },
+    { id: 64601, uid: "tr-1", level: 100, rank: 5, reg: "unova", activity: "trade" }
+  ];
+  const shieldGroups = raid.shieldPlan(mixed);
+  assert.deepEqual(shieldGroups.flatMap(g => g.team.map(m => m.uid)), ["pc-1"]);
+  const blocTeam = raid.selectBlocTeam(mixed, [143], "unova");
+  assert.deepEqual(blocTeam.map(m => m.uid), ["pc-1"]);
+});
+
+test("Shiny Legendaries & Shiny Mega Legendaries work in World Shield (+10% fixed) and Bloc (+20%), while 90225 is noShiny", () => {
+  // World Shield: Shiny Legendary & Shiny Mega Legendary get fixed +10% (ignores shinyBonus: 0.20)
+  const mmyBase = raid.shieldPower({ id: 71502, level: 100, rank: 5, shiny: false });
+  const mmySh10 = raid.shieldPower({ id: 71502, level: 100, rank: 5, shiny: true, shinyBonus: 0.1 });
+  const mmySh20 = raid.shieldPower({ id: 71502, level: 100, rank: 5, shiny: true, shinyBonus: 0.2 });
+  assert.ok(mmySh10 > mmyBase);
+  assert.equal(mmySh10, mmySh20, "World Shield must ignore regional +20% and use fixed +10%");
+
+  // 90225 cannot be shiny
+  assert.equal(
+    raid.shieldPower({ id: 90225, level: 100, rank: 5, shiny: true }),
+    raid.shieldPower({ id: 90225, level: 100, rank: 5, shiny: false })
+  );
+
+  // Non-Elite raid.fits rules for Shiny Legendaries
+  assert.equal(raid.fits([{ id: 150, shiny: true }], { id: 150, shiny: false }), true, "Shiny + Normal Mewtwo allowed");
+  assert.equal(raid.fits([{ id: 71502, shiny: true }], { id: 150, shiny: true }), true, "Shiny Mega Mewtwo Y + Shiny Mewtwo allowed");
+  assert.equal(raid.fits([{ id: 38601, shiny: true }], { id: 38601, shiny: false }), false, "Single-form Deoxys blocks Normal + Shiny");
+  assert.equal(raid.fits([{ id: 72001, shiny: true }], { id: 72001, shiny: false }), false, "Single-form Hoopa blocks Normal + Shiny");
+  assert.equal(raid.fits([{ id: 71502, shiny: true }], { id: 73841, shiny: true }), false, "Max 1 Mega per raid team");
+
+  // Bloc Boss honors shinyBonus: 0.20 on Shiny Legendaries & Shiny Mega Legendaries
+  const legTeam = [71501, 639, 64801, 150, 384, 72001, 64601, 382, 383, 717].map(id => ({
+    id, uid: "sl-" + id, level: 100, rank: 5, shiny: true, shinyBonus: 0.2
+  }));
+  const legTeam10 = legTeam.map(m => ({ ...m, shinyBonus: 0.1 }));
+  const legTeamNoSh = legTeam.map(m => ({ ...m, shiny: false, shinyBonus: 0 }));
+  const r20 = raid.simulateBloc(legTeam, 143, "atk", 12345);
+  const r10 = raid.simulateBloc(legTeam10, 143, "atk", 12345);
+  const r0 = raid.simulateBloc(legTeamNoSh, 143, "atk", 12345);
+  assert.ok(r20.damage > r10.damage && r10.damage > r0.damage, `Expected +20% (${r20.damage}) > +10% (${r10.damage}) > non-shiny (${r0.damage})`);
+});

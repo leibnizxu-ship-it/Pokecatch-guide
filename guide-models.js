@@ -4,27 +4,59 @@
   const M = root.POKECATCH_MODEL;
   const mega = new Set(M.mega);
   const excluded = new Set([...M.legend, ...M.ONLINE_TRADE.QUEST]);
-  const baseOf = id => mega.has(id) ? Math.floor((id - 70000) / 10) : id > 1000 ? Math.floor(id / 100) : id;
-  // Read only fields needed by the guide. Keep unknown fields in the original export.
+  const baseOf = id => mega.has(id) ? Math.floor((id - 70000) / 10) : id >= 90000 ? 25 : id > 1000 ? Math.floor(id / 100) : id;
+  // Restore fmt:2 compressed saves matching live SaveWire.unpack while preserving unknown fields.
   function unpack(raw) {
     if (raw?.fmt !== 2 || !Array.isArray(raw.mz?.m)) return raw;
-    const { m, r, dx } = raw.mz;
+    const { m, r, w, dx, s, o } = raw.mz;
     const mons = m.map(row => {
       if (!Array.isArray(row)) return row;
-      const [uid,id,level,xp,region,,,extra] = row;
-      return {uid,id,level,xp,reg:r?.[region],shiny:false,...extra};
+      const [uid, id, level, xp, region, whereIdx, dt, extra] = row;
+      const mon = { uid, id, level, xp, reg: r?.[region], shiny: false };
+      if (whereIdx != null && w?.[whereIdx] != null) mon.where = w[whereIdx];
+      if (Number.isSafeInteger(dt) && typeof uid === "string" && /^[0-9a-z]{8}/.test(uid)) {
+        mon.caughtAt = parseInt(uid.slice(0, 8), 36) + dt;
+      }
+      if (extra && typeof extra === "object") Object.assign(mon, extra);
+      return mon;
     });
-    const dex = Object.fromEntries(Object.entries(raw.dex || {}).map(([id, value]) =>
-      [id, dx === 1 && Array.isArray(value) ? {caught:value[0], shiny:value[3]} : value]));
-    return {...raw,mons,dex};
+    const dex = {};
+    for (const [id, value] of Object.entries(raw.dex || {})) {
+      if (dx === 1 && Array.isArray(value)) {
+        const entry = {};
+        if (value[0] != null) entry.caught = value[0];
+        if (value[1] != null) entry.firstAt = value[1];
+        if (value[2] != null && Array.isArray(r)) {
+          const mask = value[2];
+          const regs = [];
+          for (let i = 0; i < r.length; i++) if (mask & (1 << i)) regs.push(r[i]);
+          entry.regs = regs;
+        }
+        if (value[3] != null) entry.shiny = value[3];
+        if (value[4] != null) entry.n = value[4];
+        dex[id] = entry;
+      } else {
+        dex[id] = value;
+      }
+    }
+    const seen = { ...(raw.seen || {}) };
+    if (Array.isArray(s)) for (const id of s) seen[id] = true;
+    for (const id of Object.keys(dex)) seen[id] = true;
+    const out = { ...raw, mons, dex, seen };
+    if (Array.isArray(o)) out.pcOrder = o.map(i => mons[i]?.uid).filter(Boolean);
+    delete out.fmt;
+    delete out.mz;
+    return out;
   }
 
   const tierName = ["普通","罕见","稀有","传说","至尊"];
   function budget(id, from, to, gems = {}) {
-    const tier = M.tiers[id] ?? M.tiers[baseOf(id)];
-    const types = root.POKECATCH_SIM_ENGINE.monInfo(id)?.t || [];
+    const tier = id >= 90000 ? 3 : (M.tiers[id] ?? M.tiers[baseOf(id)]);
+    const engine = root.POKECATCH_SIM_ENGINE;
+    const rawTypes = engine.monInfo(id)?.t || (id === 49317 ? ["fairy"] : engine.monInfo(baseOf(id))?.t || []);
+    const types = [...new Set(rawTypes)];
     const have = types.reduce((n,t)=>n + Math.max(0,Number(gems[t+":"+tier]) || 0),0);
-    const need = (to*(to+1) - from*(from+1))/2;
+    const need = to > from ? (to*(to+1) - from*(from+1))/2 : 0;
     const missing = Math.max(0,need-have);
     return {tier,types,have,need,missing,price:tier===4 ? null : missing*M.UNDERGROUND.GEM_PRICE[tier]};
   }
@@ -41,9 +73,15 @@
     for (const [key, entry] of Object.entries(save.dex || {})) {
       const id = Number(key);
       if (!entry || !Number.isInteger(id)) continue;
+      if ((entry.caught ?? 1) <= 0) continue;
       dexOwnedSet.add(id);
-      // Specials and Unown letters aren't members of FORMS.LIST.
-      if (id >= 90000 || (id > 20100 && id < 20128)) continue;
+      // Unown letters (20101..20127) count toward #201 species dex (v0.6.251+) but not shiny dex (not in FORMS.LIST).
+      if (id > 20100 && id < 20128) {
+        dexOwnedSet.add(201);
+        continue;
+      }
+      // Specials (>=90000) aren't members of FORMS.LIST.
+      if (id >= 90000) continue;
       if (!mega.has(id)) dexOwnedSet.add(baseOf(id));
       if (entry.shiny) shinyIds.add(baseOf(id));
     }
@@ -131,39 +169,72 @@
       });
     }
 
+    const tradingMons = [];
+    const pushTrade = (raw, activitySource) => {
+      if (!raw || !Number.isInteger(Number(raw.id))) return;
+      const meta = { activity: "trade", activitySource };
+      pushMon(raw, meta);
+      tradingMons.push({
+        ...raw,
+        id: Number(raw.id),
+        level: Math.max(1, Math.min(100, Math.floor(+raw.level || 1))),
+        rank: Math.max(0, Math.min(5, Math.floor(+raw.rank || 0))),
+        ...meta
+      });
+    };
+    if (save.tradeOut?.mon) pushTrade(save.tradeOut.mon, "tradeOut");
+    for (const entry of save.worldOuts || []) if (entry?.mon) pushTrade(entry.mon, "worldOuts");
+    if (save.tradeIn?.mon) pushTrade(save.tradeIn.mon, "tradeIn");
+    for (const entry of save.mktOut || []) if (entry?.mon) pushTrade(entry.mon, "mktOut");
+
     const mons = rawPool.map(({ raw, activityMeta }) => {
       const id = Number(raw.id), base = baseOf(id);
+      const isShiny = Boolean(raw.shiny) && id !== 90225;
       const region = regions.find(r => base >= r.start && base <= r.end);
-      const shinyBonus = raw.shiny ? (region && raw.uid ? shinyProgress[region.id].bonus : M.combat.SHINY_STAT_BONUS) : 0;
+      const shinyBonus = isShiny ? (region && raw.uid ? shinyProgress[region.id].bonus : M.combat.SHINY_STAT_BONUS) : 0;
       const level = Math.max(1, Math.min(100, Math.floor(+raw.level || 1)));
       const rank = Math.max(0, Math.min(5, Math.floor(+raw.rank || 0)));
-      const mon = activityMeta ? { ...raw, ...activityMeta, id, level, rank, shinyBonus } : { ...raw, id, level, rank, shinyBonus };
+      const mon = activityMeta ? { ...raw, ...activityMeta, id, level, rank, shiny: isShiny, shinyBonus } : { ...raw, id, level, rank, shiny: isShiny, shinyBonus };
       const prev = ownedById.get(id);
       // Rank copies by effective level, keeping every field from one individual.
       const score = (level + 2.5) * (1 + shinyBonus) * M.UNDERGROUND.RANK_STAT ** rank;
       const best = prev && prev.score >= score ? prev.best : mon;
       const isUg = activityMeta?.activity === "underground";
       const isPen = activityMeta?.activity === "pension";
+      const isTrade = activityMeta?.activity === "trade";
       ownedById.set(id, {
         best,
         score: Math.max(prev?.score || 0, score),
         count: (prev?.count || 0) + 1,
         maxLevel: Math.max(prev?.maxLevel || 0, level),
         maxRank: Math.max(prev?.maxRank || 0, rank),
-        hasShiny: !!(raw.shiny || prev?.hasShiny),
+        hasShiny: !!(isShiny || prev?.hasShiny),
         bestTaste: best.taste || null,
         inUnderground: !!(isUg || prev?.inUnderground),
         undergroundTheme: (isUg ? activityMeta.activityTheme : prev?.undergroundTheme) || "",
-        inPension: !!(isPen || prev?.inPension)
+        inPension: !!(isPen || prev?.inPension),
+        inTrade: !!(isTrade || prev?.inTrade)
       });
       return mon;
     });
-    return { dexOwnedSet, shinyProgress, mons, ownedById, underActiveSlots, pensionMons };
+    return { dexOwnedSet, shinyProgress, mons, ownedById, underActiveSlots, pensionMons, tradingMons };
   }
 
   function acquisition(id, name) {
+    if (id === 700) return { type: 'evo', from: 133, method: name(133) + ' (#133) 使用光之石进化' };
+    const weather = {rain:'雨天',storm:'雷暴',sun:'晴天',sand:'沙暴',snow:'雪天',ash:'灰烬',blizzard:'暴风雪',fog:'雾天',breeze:'微风',gale:'强风'};
+    const timing = {day:'白天',night:'夜晚',spring:'春季',summer:'夏季',autumn:'秋季',winter:'冬季'};
     const path = M.evolves[id];
-    if (path) return {type: 'evo', from: path[0], method: name(path[0])+' (#'+path[0]+') 达到 Lv.'+path[1]+'，检查进化开关与地区限制'};
+    if (path) {
+      const cond = M.evoConds?.[id];
+      const tags = [];
+      if (cond?.flip) tags.push('翻转卡片或设备后升级');
+      if (cond?.time) tags.push('仅限' + (timing[cond.time] || cond.time));
+      if (Array.isArray(cond?.weather) && cond.weather.length) tags.push('需天气：' + cond.weather.map(w => weather[w] || w).join('/'));
+      if (cond?.party) tags.push('队中携带 ' + name(cond.party) + ' (#' + cond.party + ')');
+      const condNote = tags.length ? '（' + tags.join('，') + '）' : '';
+      return {type: 'evo', from: path[0], method: name(path[0])+' (#'+path[0]+') 达到 Lv.'+path[1]+condNote+'，检查进化开关与地区限制'};
+    }
     if (M.legend.includes(id)) {
       const roam = [243,244,245,380,381,481,641,642].includes(id);
       return {type:roam?'roam':'legendary', map:roam?'地区游走':'特殊获取',time:'查看游戏图鉴的解锁条件'};
@@ -174,8 +245,6 @@
     const route = M.routes[id];
     if (!route) return;
     const [region, place, when] = route;
-    const weather = {rain:'雨天',storm:'雷暴',sun:'晴天',sand:'沙暴',snow:'雪天',ash:'灰烬',blizzard:'暴风雪',fog:'雾天',breeze:'微风',gale:'强风'};
-    const timing = {day:'白天',night:'夜晚',spring:'春季',summer:'夏季',autumn:'秋季',winter:'冬季'};
     return {type:'wild',map:region+' · '+place,weather:weather[when] || '基础分布',time:timing[when] || '见游戏图鉴'};
   }
 
@@ -197,12 +266,12 @@
     const u = M.UNDERGROUND, b = M.BLOC_BOSS;
     const runs = u.PER_DAY + u.PER_BOUGHT.slice(0, save?.underExtra || 0).reduce((a,b)=>a+b,0);
     const notes = {
-      boss:'普通神兽会按队伍养成调整强度。精英战中，超过目标阶的部分只计 10%。旧测方案用于选队，主卡显示本地模拟。',
-      cave:(save ? '按存档每天可派 '+runs+' 趟。' : '每天基础 8 趟，增购槽位后依次为 9、10、10 趟。')+' 每 10 层遇守卫。历史队伍的碎片估值仅供比较。',
-      candy:'今日属性由服务器下发，可在顶栏手选。每 5 层休整，每 10 层得 5 颗神奇糖，50 层到达每日上限。下方为历史阵容与推层估算。',
-      league:'每区连续挑战多位训练家。按候选阵容抽样模拟，先看胜率最低的一战。理论闪光按 +10% 估计，存档按地区图鉴计算。',
-      world:'破盾用较高的攻击端计算，闪光固定加 10%。每天最多 3 次，实际护盾进度与加成以服务器为准。',
-      bloc:'限时 '+b.RIPOSTE_S+' 秒，普攻约每 '+b.HIT_S+' 秒一次，特殊攻击每 '+b.SPECIAL_S+' 秒一次。首领每 '+b.BOSS_S+' 秒出手。'
+      boss:'普通神兽会按队伍养成调整强度（异色不抬升普通首领强度）。精英战中超过目标阶的部分只计 10%。全图鉴满配按 Lv.100 R5 全异色（含闪光神兽 +20%）实时模拟。',
+      cave:(save ? '按存档每天可派 '+runs+' 趟。' : '每天基础 8 趟，增购槽位后依次为 9、10、10 趟。')+' 每 10 层遇守卫；全图鉴满配按 Lv.100 R5 全异色（含闪光神兽与多 Mega +20%）实机模拟。',
+      candy:'今日属性由服务器下发，可在顶栏手选。每日基础 1 趟，通关卡洛斯后 2 趟；每 5 层休整，30 层内每 10 层得 5 颗神奇糖、之后每 20 层得 5 颗（无每日上限）。全图鉴满配按 Lv.100 R5 全异色（含闪光神兽 +20%）求解。',
+      league:'每区连续挑战多位训练家。全图鉴满配按 Lv.100 R5 全异色（含闪光神兽，满闪光图鉴 +20%，超阶部分按 10% 折算），存档按地区闪光图鉴实时计算。',
+      world:'破盾用较高的攻击端计算，所有可闪光宝可梦（含闪光神兽与闪光 Mega）破盾固定加 10%。每天最多 3 次，实际护盾进度与加成以服务器为准。',
+      bloc:'限时 '+b.RIPOSTE_S+' 秒，普攻约每 '+b.HIT_S+' 秒一次，特殊攻击每 '+b.SPECIAL_S+' 秒一次。首领每 '+b.BOSS_S+' 秒出手。全图鉴满配按 Lv.100 R5 全异色（含闪光神兽 +20%）动态选队，每日基础 1 趟，通关卡洛斯后 2 趟。'
     };
     document.getElementById('mode-note').textContent = notes[mode] || '';
   }
@@ -248,6 +317,15 @@
     return {level:candyLevel(n),rank,statMult:1+c.OVER_AFTER*Math.max(0,n-80)};
   }
 
+  function candyRareCandies(n) {
+    const c = M.CANDY_RUN;
+    const slowAt = c.SB_SLOW ?? 30;
+    const slowEvery = c.SB_SLOW_EVERY ?? 20;
+    const early = Math.floor(Math.min(n, slowAt) / c.SB_EVERY);
+    const late = n > slowAt ? Math.floor((n - slowAt) / slowEvery) : 0;
+    return Math.min(c.SB_DAY, (early + late) * c.SB_N);
+  }
+
   function forecast(mode, n) {
     const r = M.RAID, t = M.TOWER, c = M.CANDY_RUN, w = M.WORLDBOSS;
     switch (mode) {
@@ -258,13 +336,15 @@
         const boss = n%t.BOSS_EVERY===0;
         const level = Math.min(t.LEVEL_MAX,Math.floor(t.LEVEL_START+(n-1)*t.LEVEL_STEP)+(boss?(t.BOSS_LEVEL ?? 3):0));
         const points = n<=35 ? 0 : Math.floor(n<=65?(n-35)/10:n<=85?3+(n-65)*3/20:6+(n-85)*9/75)+(boss?2:0);
-        return ['Lv.'+level+' · '+(boss?'首领':'常规')+'层 · 队伍阶数池 '+points,
-          '敌方阶数平均分配，每只最多 R5。等级落后超过 10 级会退场，建议至少 Lv.'+Math.max(1,level-10)+'。每 10 层遇首领。'];
+        const capPts = t.SIZE * M.UNDERGROUND.RANK_MAX;
+        const overMult = points > capPts ? 1 + t.OVER_PT * (points - capPts) : 1;
+        return ['Lv.'+level+' · '+(boss?'首领':'常规')+'层 · 队伍阶数池 '+points+(overMult>1?' · 面板 ×'+overMult.toFixed(2):''),
+          '敌方阶数平均分配，每只最多 R5（阶数池超过 '+capPts+' 后每多 1 点面板额外 +'+(t.OVER_PT*100).toFixed(0)+'%）。等级落后超过 10 级会退场，建议至少 Lv.'+Math.max(1,level-10)+'。每 10 层遇首领。'];
       }
       case 'candy': {
         const {level,rank,statMult} = candyStats(n);
         const label = n%c.CAMP ? 'Lv.'+level+' · R'+rank+' · 面板 ×'+statMult.toFixed(2) : '休整营地 · 恢复队伍';
-        return [label, '从第 1 层开始，至此累计可得 '+Math.min(c.SB_DAY,Math.floor(n/c.SB_EVERY)*c.SB_N)+' / 25 颗神奇糖。第 61 层首次遇到 R1，第 81 层起在 R5 之上每层再加 4%。'];
+        return [label, '从第 1 层开始，至此累计可得 '+candyRareCandies(n)+' 颗神奇糖（30 层内每 10 层 5 颗，之后每 20 层 5 颗，无每日上限）。第 61 层首次遇到 R1，第 81 层起在 R5 之上每层再加 4%。'];
       }
       case 'world': {
         const seconds = Math.min(w.MAX_S,Math.max(w.MIN_S,w.RUN_S*(n/w.REF)**w.RUN_EXP));
@@ -274,9 +354,17 @@
       case 'egg':
         return ['至少一次异色 '+(100*(1-(1-M.PENSION.SHINY_RATE)**n)).toFixed(2)+'%',
           '按普通亲代计算。换成异色亲代（不含百变怪）后为 '+(100*(1-(1-M.PENSION.SHINY_PARENT_RATE)**n)).toFixed(2)+'%。靛莓果可再将单次概率翻倍。'];
-      case 'mega':
-        return ['至少一次掉石 '+(100*(1-(1-M.MEGA_CHAPTER.GEM)**n)).toFixed(2)+'%',
-          '按满足条件的天气 Mega 遭遇胜场计算，每次 3%。传说 Mega 团本另计，巴黎时间周二开放，通关卡洛斯且持有本体后挑战，首领以服务器为准。'];
+      case 'mega': {
+        const mc = M.MEGA_CHAPTER, pity = mc.PITY || { FROM: 30, STEP: 0.005, SHINY_FROM: 10, SHINY_STEP: 0.01 };
+        let miss = 1;
+        for (let k = 1; k <= n && miss > 0; k++) {
+          const p = Math.min(1, mc.GEM + Math.max(0, k - pity.FROM + 1) * pity.STEP);
+          miss *= 1 - p;
+        }
+        const pct = miss <= 0 ? '100' : (100 * (1 - miss)).toFixed(2);
+        return ['至少一次掉石 ' + pct + '%',
+          '按章节天气 Mega 团本计算：基础 '+(mc.GEM*100).toFixed(0)+'%，第 '+pity.FROM+' 胜起每场递增 +'+(pity.STEP*100).toFixed(1)+'% 保底（普通石到手后闪光石自第 '+(pity.SHINY_FROM ?? 10)+' 胜起 +'+((pity.SHINY_STEP ?? 0.01)*100).toFixed(0)+'%）。传说 Mega 团本另计，巴黎时间周二开放，持有本体后挑战，首领以服务器为准。'];
+      }
     }
   }
   function mount() {

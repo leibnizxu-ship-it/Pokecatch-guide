@@ -8,10 +8,10 @@
     <title>Poke'Catch 攻略工作台 | 公式配队 · 宝石升阶 · 存档体检 · 配图图鉴</title>
     <meta
       name="description"
-      content="Poke'Catch v0.6.28 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、历史榜单、18 系宝石升阶、全图鉴补全与闪光/老虎机预测。"
+      content="Poke'Catch v0.6.292 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、历史榜单、18 系宝石升阶、全图鉴补全与闪光/老虎机预测。"
     />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23d94834' stroke='%23161e2e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="styles.css?v=20261220d" />
+    <link rel="stylesheet" href="styles.css?v=20261221" />
   </head>
   <body class="layout-sidebar">
     <div class="app-shell">
@@ -63,7 +63,7 @@
         </nav>
 
         <div class="sidebar-footer">
-          <span class="sidebar-version">v0.6.28 · 本地零上传</span>
+          <span class="sidebar-version">v0.6.292 · 本地零上传</span>
         </div>
       </aside>
       <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
@@ -89,7 +89,7 @@
               </div>
 
               <div class="header-save-actions">
-                <button id="header-refresh-save-btn" type="button" class="header-refresh-btn" title="一键读取或实时刷新最新游戏存档（安装油猴 v1.1 后零跳转直拉，未安装也可直接选文件）">
+                <button id="header-refresh-save-btn" type="button" class="header-refresh-btn" title="一键读取或实时刷新最新游戏存档（安装油猴 v1.2 后零跳转直拉，未安装也可直接选文件）">
                   🔄 读取存档
                 </button>
                 <button id="header-us-guide-btn" type="button" class="header-guide-btn" data-open-us-guide="1" title="查看油猴脚本安装攻略（装好后可零跳转一键拉取最新存档）">
@@ -112,10 +112,10 @@
              ========================================================= -->
         <section id="view-overview" class="workspace-view" data-view="overview">
           <div class="view-header">
-            <p class="view-kicker">Poke'Catch v0.6.28 · 公开客户端 e3c578d23d</p>
+            <p class="view-kicker">Poke'Catch v0.6.292 · 公开客户端 34d9d7d808</p>
             <h1>查挑战规则，按存档规划配队和养成</h1>
             <div class="ed-pills">
-              <span class="ed-pill is-accent"><strong>v0.6.28</strong> 规则核对 · 12 月 19 日</span>
+              <span class="ed-pill is-accent"><strong>v0.6.292</strong> 规则核对 · 12 月 21 日</span>
               <span class="ed-pill">卡洛斯 · 50 Mega · 至尊宝石 · 朋友狩猎</span>
               <span class="ed-pill is-teal">纯本地解析 <code>gachamon-save-v1</code> · 零上传</span>
             </div>
@@ -125,7 +125,7 @@
             <div id="save-dropzone" class="save-primary-bar dropzone-card">
               <div class="save-primary-info">
                 <span class="save-primary-title">同步本地存档</span>
-                <span class="save-primary-hint">安装油猴 v1.1 后点顶栏「🔄 读取存档」零跳转直拉 · 也可导入/拖入/Ctrl+V 粘贴 JSON</span>
+                <span class="save-primary-hint">安装油猴 v1.2 后点顶栏「🔄 读取存档」零跳转直拉 · 也可导入/拖入/Ctrl+V 粘贴 JSON</span>
               </div>
               <div class="sync-actions">
                 <input id="save-file-input" type="file" accept=".json,application/json" hidden />
@@ -285,7 +285,7 @@
             <p class="view-kicker">Formula Team Optimizer</p>
             <h2>配队与战斗模拟</h2>
             <div class="ed-pills">
-              <span class="ed-pill is-accent">本地实时模拟 · 存档优先</span>
+              <span class="ed-pill is-accent">全图鉴满配 <strong>Lv.100 R5 全异色</strong> · 含闪光神兽 &amp; 50 Mega</span>
               <span class="ed-pill">精英 I–V / 联盟限 <strong>1 传说 · 1 Mega</strong></span>
               <span class="ed-pill is-teal">同步存档自动优先「我的存档最优解」</span>
             </div>
@@ -311,9 +311,18 @@
                   <option value="4">精英 IV (×1.75 · 限1传说 · 宝石奖励)</option>
                   <option value="5">精英 V (×2.01 · 限1传说 · 终极边框 · 后续异色挑战)</option>
                 </select>
+                <select id="opt-cave-from" class="select-input" aria-label="选择地下洞窟起步层" hidden>
+                  <option value="auto">起步层：按存档最高解锁</option>
+                  <option value="1">1F 起步（×1.00 · 墙 45s）</option>
+                  <option value="25">25F 起步（×1.00 · 墙 40s）</option>
+                  <option value="50">50F 起步（×1.05 · 墙 35s）</option>
+                  <option value="75">75F 起步（×1.10 · 墙 30s）</option>
+                  <option value="100">100F 起步（×1.15 · 墙 25s）</option>
+                  <option value="150">150F 起步（×1.30 · 墙 10s）</option>
+                </select>
                 <select id="opt-pool" class="select-input" aria-label="候选池范围">
                   <option value="save">我的存档最优解</option>
-                  <option value="live">全图鉴最优解（含 50 种 Mega）</option>
+                  <option value="live">全图鉴满配（Lv.100 R5 全异色 · 含闪光神兽 &amp; Mega）</option>
                 </select>
                 <label class="opt-check-pill">
                   <input id="opt-night" type="checkbox" /> 夜晚 (幽/恶 ×1.1)
@@ -331,6 +340,7 @@
             <div id="opt-summary"></div>
             <div id="opt-tested-tiers"></div>
             <div id="opt-cave-multisquad" class="cave-multisquad" hidden></div>
+            <div id="opt-cave-loot" class="cave-loot-panel" hidden></div>
             <div id="opt-best-team" class="opt-squad-grid"></div>
 
             <details id="opt-details-drawer" class="collapsible" style="margin-top: 14px;">
@@ -714,7 +724,7 @@
 
         <footer class="site-footer">
           <div class="container footer-inner">
-            <span>Pokecatch-guide · Poke'Catch v0.6.28 模块化攻略工作台</span>
+            <span>Pokecatch-guide · Poke'Catch v0.6.292 模块化攻略工作台</span>
             <span>纯本地静态网页 · 所有存档解析均在浏览器内完成</span>
           </div>
         </footer>
@@ -747,7 +757,7 @@
         <div class="us-guide-head">
           <div>
             <p class="view-kicker">3 步开启零跳转直拉存档</p>
-            <h2 id="us-guide-title" class="us-guide-title">油猴脚本安装攻略（v1.1）</h2>
+            <h2 id="us-guide-title" class="us-guide-title">油猴脚本安装攻略（v1.2）</h2>
           </div>
           <button type="button" id="us-guide-close-btn" class="btn btn-secondary us-close-btn">关闭 (Esc)</button>
         </div>
@@ -780,14 +790,14 @@
           <article class="us-step-card">
             <div class="us-step-head">
               <span class="us-step-num">2</span>
-              <h3>一键安装同步脚本 v1.1</h3>
+              <h3>一键安装同步脚本 v1.2</h3>
             </div>
             <ul class="ed-bullets">
-              <li>装好扩展后，点下方<strong>「⚡ 一键安装 / 更新 v1.1」</strong>，浏览器会自动弹出油猴安装页，点<strong>「安装」</strong>或<strong>「重新安装」</strong>即可。</li>
+              <li>装好扩展后，点下方<strong>「⚡ 一键安装 / 更新 v1.2」</strong>，浏览器会自动弹出油猴安装页，点<strong>「安装」</strong>或<strong>「重新安装」</strong>即可。</li>
               <li>若点击后直接显示源码未弹窗：可点<strong>「下载 .user.js」</strong>拖入浏览器，或在油猴面板「添加新脚本」粘贴。</li>
             </ul>
             <div class="sync-actions">
-              <a class="btn btn-primary" href="pokecatch-guide-sync.user.js" target="_blank" rel="noopener">⚡ 一键安装 / 更新 v1.1</a>
+              <a class="btn btn-primary" href="pokecatch-guide-sync.user.js" target="_blank" rel="noopener">⚡ 一键安装 / 更新 v1.2</a>
               <a class="btn btn-secondary" href="pokecatch-guide-sync.user.js" download="pokecatch-guide-sync.user.js">下载 .user.js</a>
               <button type="button" id="us-copy-url-btn" class="btn btn-secondary">复制脚本链接</button>
             </div>
@@ -809,7 +819,7 @@
           <div class="us-faq-title">常见问题与隐私说明</div>
           <ul class="ed-bullets">
             <li><strong>提示「拉取超时」：</strong>检查是否已在扩展页开启「开发者模式 / 允许用户脚本」，并确认游戏页曾打开或刷新过一次。</li>
-            <li><strong>旧版 v1.0 升级：</strong>点第 2 步「一键安装 / 更新 v1.1」覆盖即可支持顶栏主动秒拉。</li>
+            <li><strong>旧版 v1.0 / v1.1 升级：</strong>点第 2 步「一键安装 / 更新 v1.2」覆盖即可支持多端口与顶栏主动秒拉。</li>
             <li><strong>本地隐私：</strong>仅在浏览器本地读取 <code>gachamon-save-v1</code>，通过油猴本地存储同步给攻略站，零联网上传、不读取任何账号信息。</li>
           </ul>
         </div>
@@ -818,18 +828,18 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261219"></script>
-    <script src="dex-data.js?v=20261219"></script>
-    <script src="secrets-data.js?v=20261219"></script>
-    <script src="edison-data.js?v=20261219"></script>
-    <script src="edison-extra-data.js?v=20261219"></script>
-    <script src="kalos-data.js?v=20261219"></script>
-    <script src="model-data.js?v=20261219"></script>
-    <script src="plugin-extra-data.js"></script>
-    <script src="sim-engine.js?v=20261220"></script>
-    <script src="guide-models.js?v=20261220d"></script>
-    <script src="raid-model.js?v=20261220"></script>
+    <script src="data.js?v=20261221"></script>
+    <script src="dex-data.js?v=20261221"></script>
+    <script src="secrets-data.js?v=20261221"></script>
+    <script src="edison-data.js?v=20261221"></script>
+    <script src="edison-extra-data.js?v=20261221"></script>
+    <script src="kalos-data.js?v=20261221"></script>
+    <script src="model-data.js?v=20261221"></script>
+    <script src="plugin-extra-data.js?v=20261221"></script>
+    <script src="sim-engine.js?v=20261221"></script>
+    <script src="guide-models.js?v=20261221"></script>
+    <script src="raid-model.js?v=20261221"></script>
     <script src="offline-predictor.js?v=20261221"></script>
-    <script src="app.js?v=20261220d"></script>
+    <script src="app.js?v=20261221"></script>
   </body>
 </html>

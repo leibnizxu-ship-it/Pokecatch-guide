@@ -131,4 +131,81 @@ function slotBestByBudget(roll,sq,budget,maxSpins=50000){
   const bestCoins=playable.length?playable.reduce((a,b)=>b.coins>a.coins?b:a):null;
   return {budget,rows,bestNet,bestCoins};
 }
-if(typeof module!=='undefined') module.exports={rolls,candy,threshold,slots,upcoming,slotPlan,slotTrace,slotBestByBudget,SLOT_MULTS,SLOT_EV,SLOT_COIN_VAL};
+
+// v0.6.292 WorldTrade deterministic shiny acceptance & market mood/speed simulation
+const WT_SHINY_MOOD=[[.15,.3,.6],[.6,1,1],[.2,2,1.6],[.05,3,2.5]];
+const WT_SHINY_GOLDEN=['2026-12-19T15'];
+function fnv1a32(str){
+  let h=2166136261;
+  for(const ch of String(str)) h=Math.imul(h^ch.charCodeAt(0),16777619);
+  return h>>>0;
+}
+function mulberry32(seed){
+  let w=seed|0;
+  return ()=>{
+    w=(w+1831565813)|0;
+    let e=Math.imul(w^(w>>>15),1|w);
+    e=(e+Math.imul(e^(e>>>7),61|e))^e;
+    return ((e^(e>>>14))>>>0)/4294967296;
+  };
+}
+function worldMoodLevel(minIdx){
+  if(!WT_SHINY_MOOD.length) return -1;
+  const hourIdx=Math.floor(minIdx/60);
+  const isoHour=new Date(hourIdx*36e5).toISOString().slice(0,13);
+  if(WT_SHINY_GOLDEN.includes(isoHour)) return WT_SHINY_MOOD.length-1;
+  let r=mulberry32(fnv1a32('mood:'+hourIdx))();
+  for(let i=0;i<WT_SHINY_MOOD.length;i++){
+    if(r<WT_SHINY_MOOD[i][0]) return i;
+    r-=WT_SHINY_MOOD[i][0];
+  }
+  return 1;
+}
+function worldTradeMood(ms=Date.now()){
+  const j=worldMoodLevel(Math.floor(ms/6e4));
+  return j<0?1:WT_SHINY_MOOD[j][1];
+}
+function worldTradeSpeed(ms=Date.now()){
+  const j=worldMoodLevel(Math.floor(ms/6e4));
+  return j<0?1:(WT_SHINY_MOOD[j][2]||1);
+}
+function tradeTickRoll(str){
+  let n=2166136261;
+  for(const g of String(str)) n=Math.imul(n^g.charCodeAt(0),16777619);
+  n^=n>>>15;
+  n=Math.imul(n,2246822507);
+  n^=n>>>13;
+  return (n>>>0)/4294967296;
+}
+function resolveWorldTrade(offer){
+  if(!offer||typeof offer!=='object') return {ready:null,no:false};
+  const t={...offer};
+  if(t.tx&&t.at&&t.no==null&&!t.ready){
+    const g=t.expires-5*6e4;
+    for(let cur=t.at,re=0;re<1e3;re++){
+      cur+=((re===0&&t.t0)||t.tx)*6e4/(worldTradeSpeed(cur)||1);
+      const target=t.tt?t.at+t.tt*6e4:Infinity;
+      if(t.sure&&cur>Math.min(target,g)){
+        t.ready=Math.round(Math.min(target,g));
+        t.no=false;
+        break;
+      }
+      if(cur>g){
+        t.no=true;
+        break;
+      }
+      const prob=Math.max(t.tp,(t.tf??t.tp)*((t.tr??0)**re))*(cur>target?(t.ta??1):1);
+      if(tradeTickRoll(t.id+':'+re)<prob){
+        t.ready=Math.round(cur);
+        t.no=false;
+        break;
+      }
+    }
+  }
+  if(t.ask!=null&&t.no==null&&t.ready){
+    t.no=t.roll>=Math.min(0.95,t.ask*worldTradeMood(t.ready));
+  }
+  return {ready:t.ready,no:Boolean(t.no)};
+}
+
+if(typeof module!=='undefined') module.exports={fraction,rolls,candy,threshold,slots,upcoming,slotPlan,slotTrace,slotBestByBudget,SLOT_MULTS,SLOT_EV,SLOT_COIN_VAL,worldTradeMood,worldTradeSpeed,tradeTickRoll,resolveWorldTrade};

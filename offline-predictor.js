@@ -1,4 +1,4 @@
-/* PokéCatch 离线预测模块 · 移植自「离线预测-扩展 v1.1.3」
+/* PokéCatch 离线预测模块 · 移植自「离线预测-扩展 v1.1.3」并适配 v0.6.292
  * 通过只读 fetch 获取公开游戏页并在隐藏 iframe 中调用游戏自身 Adventure.offline(8h) 模拟。
  * 全程在浏览器本地运行，不上传任何存档或账号信息。
  */
@@ -22,10 +22,15 @@
 
   const GAME_ORIGIN = "https://pokecatch-online.app";
   const GAME_SAVE_KEY = "gachamon-save-v1";
+  const GAME_LANG_KEY = "pokecatch.lang";
   const GUIDE_CACHE_SAVE_KEY = "pokecatch_guide_cached_save_v1";
   const HORIZON_MS = 8 * 3600 * 1000;
   const BUFFER_MS = 3 * 60000;
-  const MAX_STEPS = 80000;
+  const ELITE_FREEZE_MS = 15 * 60000;
+  const COLD_START_MIN_MS = 15000;
+  const MAX_STEPS = 200005;
+  const YIELD_SLICE_MS = 24;
+  const UNOWN_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!?";
 
   const LEGEND_DEX = [
     144, 145, 146, 150, 151, 243, 244, 245, 249, 250, 251, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386,
@@ -52,7 +57,17 @@
     645: { 1: "灵兽形态", 2: "化身形态" },
     646: { 1: "暗黑", 2: "焰白" },
     648: { 1: "舞步形态", 2: "咏唱形态" },
-    555: { 1: "达摩模式" }
+    555: { 1: "达摩模式" },
+    710: { 1: "小尺寸", 2: "大尺寸", 3: "特大尺寸" },
+    711: { 1: "小尺寸", 2: "大尺寸", 3: "特大尺寸" },
+    720: { 1: "解放" }
+  };
+
+  const SPECIAL_NAMES = {
+    17201: "刺刺耳皮丘",
+    90025: "皮卡丘（特别个体）",
+    90125: "圣诞皮卡丘",
+    90225: "插画家皮卡丘"
   };
 
   function pad2(n) {
@@ -64,8 +79,70 @@
     return pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
   }
 
+  function tr(w, text) {
+    const s = String(text || "");
+    if (!s) return "";
+    try {
+      const dict = w && w.I18N && (w.I18N["zh-Hans"] || w.I18N["zh-Hant"]);
+      if (dict && typeof dict[s] === "string" && dict[s]) return dict[s];
+    } catch (_) {}
+    try {
+      const fn = (w && w.__pcgA && w.__pcgA._t) || (w && w._t);
+      if (typeof fn === "function") {
+        const out = fn(s);
+        if (out && typeof out === "string") return out;
+      }
+    } catch (_) {}
+    return s;
+  }
+
+  function isMegaId(w, id) {
+    const n = +id;
+    if (!Number.isFinite(n) || n < 70000 || n >= 90000) return false;
+    try {
+      const F = w && w.__pcgA && w.__pcgA.FORMS;
+      if (F && typeof F.isMega === "function") return !!F.isMega(n);
+    } catch (_) {}
+    if (n === 72001) return false;
+    if ((n >= 71001 && n <= 71009) || (n >= 71101 && n <= 71109) || (n >= 72001 && n <= 72009)) return false;
+    return true;
+  }
+
+  function baseSpeciesOf(w, id) {
+    const n = +id;
+    if (!Number.isFinite(n) || n <= 0) return n;
+    if (n > 20100 && n < 20100 + UNOWN_LETTERS.length) return 201;
+    if (n >= 90000 && n < 91000) {
+      const sp3 = n % 1000;
+      if (sp3 >= 1 && sp3 <= 721) return sp3;
+      const sp2 = n % 100;
+      if (sp2 >= 1 && sp2 <= 721) return sp2;
+      return n;
+    }
+    try {
+      const F = w && w.__pcgA && w.__pcgA.FORMS;
+      if (F && typeof F.baseOf === "function") {
+        const b = +F.baseOf(n);
+        if (b && b !== n) return b;
+      }
+    } catch (_) {}
+    if ((n >= 71001 && n <= 71009) || (n >= 71101 && n <= 71109) || (n >= 72001 && n <= 72009)) {
+      return Math.floor(n / 100);
+    }
+    if (n >= 70000 && n < 90000) {
+      const b = Math.floor((n - 70000) / 10);
+      if (b >= 1 && b <= 999) return b;
+    }
+    if (n > 1000) {
+      const b = Math.floor(n / 100);
+      if (b >= 1 && b <= 999) return b;
+    }
+    return n;
+  }
+
   function monName(w, id) {
     id = +id;
+    if (SPECIAL_NAMES[id]) return SPECIAL_NAMES[id];
     let tab = null;
     try {
       const D = (w && w.I18N_DATA) || {};
@@ -96,33 +173,71 @@
       } catch (_) {}
       try {
         const G2 = w && w.__pcgA && w.__pcgA.Game;
-        if (G2 && G2.DEX && G2.DEX[n] && G2.DEX[n].name) return G2.DEX[n].name;
+        if (G2 && G2.DEX && G2.DEX[n] && G2.DEX[n].name) return tr(w, G2.DEX[n].name);
       } catch (_) {}
       return "#" + n;
     }
-    let base = id;
-    if (F && typeof F.baseOf === "function") {
-      try {
-        base = +F.baseOf(id) || id;
-      } catch (_) {
-        base = id;
-      }
+
+    if (id > 20100 && id < 20100 + UNOWN_LETTERS.length) {
+      const letter = UNOWN_LETTERS[id - 20100];
+      return pick(201) + (letter ? "·" + letter : "");
     }
+
+    const base = baseSpeciesOf(w, id);
     const bn = pick(base);
     if (id === base) return bn;
-    if (id >= 70000) return (base === 382 || base === 383 ? "原始" : "超级") + bn;
+
+    if (isMegaId(w, id)) {
+      let mTag = "";
+      try {
+        if (F && typeof F.tagOf === "function") mTag = String(F.tagOf(id) || "");
+      } catch (_) {
+        mTag = "";
+      }
+      if (mTag === "P" || base === 382 || base === 383) return "原始" + bn;
+      let xy = "";
+      if (mTag.length > 1) {
+        xy = mTag.slice(1);
+      } else if (base === 6 || base === 150) {
+        const rem = id % 10;
+        if (rem === 1) xy = "X";
+        else if (rem === 2) xy = "Y";
+      }
+      return "超级" + bn + xy;
+    }
+
     const code = id % 100;
     if (FORM_MAP[base] && FORM_MAP[base][code]) {
       const sfx = FORM_MAP[base][code];
-      return base === 646 ? sfx + bn : bn + "·" + sfx;
+      return base === 646 || base === 720 ? sfx + bn : bn + "·" + sfx;
     }
     let lbl = "";
     try {
-      if (F && typeof F.label === "function") lbl = String(F.label(id) || "");
+      if (F && typeof F.label === "function") lbl = tr(w, String(F.label(id) || ""));
     } catch (_) {
       lbl = "";
     }
-    return lbl ? bn + "·" + lbl : bn;
+    if (lbl) {
+      return lbl === bn || lbl.indexOf(bn) >= 0 ? lbl : bn + "·" + lbl;
+    }
+    return bn;
+  }
+
+  function itemName(w, key, megaId) {
+    const k = String(key || "");
+    if (!k) return "";
+    try {
+      const zhItems = w && w.I18N_DATA && w.I18N_DATA["zh-Hans"] && w.I18N_DATA["zh-Hans"].items;
+      if (zhItems && zhItems[k]) return String(zhItems[k]);
+    } catch (_) {}
+    try {
+      const names = w && w.__pcgA && w.__pcgA.ITEM_NAMES;
+      if (names && names[k]) return tr(w, names[k]);
+    } catch (_) {}
+    if (megaId) {
+      return monName(w, megaId) + "进化石";
+    }
+    return tr(w, k);
   }
 
   function isLegendName(nm) {
@@ -133,33 +248,42 @@
     return false;
   }
 
-  function tagOf(c, nm, isLg) {
+  function tagOf(c, nm, isLg, w) {
     const id = +(c && c.id);
-    const w = String((c && c.where) || "");
-    if (isLg && isLg(id)) return "legend";
+    const base = baseSpeciesOf(w, id);
+    const wh = String((c && c.where) || "");
+    if (isLg && (isLg(id) || (base !== id && isLg(base)))) return "legend";
     if (isLegendName(nm)) return "legend";
-    if (/l[eé]gend|神兽/i.test(w)) return "legend";
-    if (/raid|boss/i.test(w)) return "raid";
-    if (id >= 70000) return "mega";
-    if (LEGEND_DEX.indexOf(id) >= 0) return "legend";
+    if (/l[eé]gend|神兽|传说/i.test(wh)) return "legend";
+    if (/raid|boss|团体战/i.test(wh)) return "raid";
+    if (LEGEND_DEX.indexOf(id) >= 0 || LEGEND_DEX.indexOf(base) >= 0) return "legend";
+    if (isMegaId(w, id)) return "mega";
     return "rare";
   }
 
-  function interesting(c, isLg) {
+  function interesting(c, isLg, w) {
     const id = +(c && c.id);
-    const w = (c && c.where) || "";
-    if (isLg && isLg(id)) return true;
-    return !!(c && c.shiny) || id >= 70000 || /Raid|légend|legend/i.test(w);
+    const base = baseSpeciesOf(w, id);
+    const wh = String((c && c.where) || "");
+    if (isLg && (isLg(id) || (base !== id && isLg(base)))) return true;
+    if (LEGEND_DEX.indexOf(id) >= 0 || LEGEND_DEX.indexOf(base) >= 0) return true;
+    return !!(c && c.shiny) || isMegaId(w, id) || /Raid|l[eé]gend|legend|团体战|神兽/i.test(wh);
   }
 
   function extractSave(raw) {
-    if (!raw || typeof raw !== "string") return null;
+    if (!raw || (typeof raw !== "string" && typeof raw !== "object")) return null;
     try {
-      let obj = JSON.parse(raw);
-      let saveRaw = raw;
-      if (obj && obj.localStorage && typeof obj.localStorage[GAME_SAVE_KEY] === "string") {
-        saveRaw = obj.localStorage[GAME_SAVE_KEY];
-        obj = JSON.parse(saveRaw);
+      let obj = typeof raw === "string" ? JSON.parse(raw) : raw;
+      let saveRaw = typeof raw === "string" ? raw : JSON.stringify(raw);
+      if (obj && obj.localStorage && obj.localStorage[GAME_SAVE_KEY] != null) {
+        const inner = obj.localStorage[GAME_SAVE_KEY];
+        if (typeof inner === "string") {
+          saveRaw = inner;
+          obj = JSON.parse(inner);
+        } else if (inner && typeof inner === "object") {
+          obj = inner;
+          saveRaw = JSON.stringify(inner);
+        }
       }
       if (!obj || typeof obj !== "object" || !obj.lastTick) return null;
       const tick = +obj.lastTick;
@@ -170,15 +294,25 @@
     }
   }
 
-  function buildPrelude(saveJson) {
+  function buildPrelude(saveJson, targetNow) {
     const lit = JSON.stringify(saveJson).replace(/</g, "\\u003c");
+    const hasClockPin = Number.isFinite(+targetNow) && +targetNow > 0;
+    const clockJs = hasClockPin
+      ? "try{window.__pcgNow=" +
+        Math.round(+targetNow) +
+        ';Date.now=function(){return window.__pcgNow};if(typeof window.fetch==="function"&&typeof window.Response==="function"){var _f=window.fetch.bind(window);window.fetch=function(u,o){var s=typeof u==="string"?u:(u&&u.url)||"";if(s.indexOf("?clock=")>=0){return Promise.resolve(new Response("",{status:200,headers:{"Date":new Date(window.__pcgNow).toUTCString()}}))}return _f(u,o)};}}catch(e){window.__clkErr=String(e)}'
+      : "";
     return (
       "<scr" +
-      'ipt>(function(){try{var P=window.Proxy;window.__pcgH=[];window.Proxy=new P(P,{construct:function(t,a){var p=Reflect.construct(t,a);try{var h=a[1];if(h&&typeof h.get==="function")window.__pcgH.push(h);}catch(e){}return p;}});}catch(e){window.__hookErr=String(e)}try{var data={"' +
+      'ipt>(function(){try{var P=window.Proxy;window.__pcgH=[];window.Proxy=new P(P,{construct:function(t,a){var p=Reflect.construct(t,a);try{var h=a[1];if(h&&typeof h.get==="function")window.__pcgH.push(h);}catch(e){}return p;}});}catch(e){window.__hookErr=String(e)}' +
+      clockJs +
+      'try{var data={"' +
       GAME_SAVE_KEY +
       '":' +
       lit +
-      '};var fake={getItem:function(k){return Object.prototype.hasOwnProperty.call(data,k)?data[k]:null},setItem:function(k,v){data[k]=String(v)},removeItem:function(k){delete data[k]},clear:function(){data={}},key:function(i){var ks=Object.keys(data);return i<ks.length?ks[i]:null},get length(){return Object.keys(data).length}};Object.defineProperty(window,"localStorage",{configurable:true,get:function(){return fake}});var f2={getItem:function(){return null},setItem:function(){},removeItem:function(){},clear:function(){},key:function(){return null},get length(){return 0}};Object.defineProperty(window,"sessionStorage",{configurable:true,get:function(){return f2}});}catch(e){window.__lsErr=String(e)}})();</scr' +
+      ',"' +
+      GAME_LANG_KEY +
+      '":"zh-Hans"};var fake={getItem:function(k){return Object.prototype.hasOwnProperty.call(data,k)?data[k]:null},setItem:function(k,v){data[k]=String(v)},removeItem:function(k){delete data[k]},clear:function(){data={}},key:function(i){var ks=Object.keys(data);return i<ks.length?ks[i]:null},get length(){return Object.keys(data).length}};Object.defineProperty(window,"localStorage",{configurable:true,get:function(){return fake}});var f2={getItem:function(){return null},setItem:function(){},removeItem:function(){},clear:function(){},key:function(){return null},get length(){return 0}};Object.defineProperty(window,"sessionStorage",{configurable:true,get:function(){return f2}});}catch(e){window.__lsErr=String(e)}})();</scr' +
       "ipt>"
     );
   }
@@ -196,10 +330,39 @@
     const ev = res.events || [];
     const sh = res.shinies || [];
     const lg = res.legends || [];
+    const gems = res.gems || [];
     const opts = options || {};
     const curTick = +(opts.curTick || 0);
     const items = [];
     let first = null;
+
+    const considerFirst = (cand) => {
+      if (!cand || !Number.isFinite(+cand.at)) return;
+      if (!first) first = cand;
+    };
+
+    if (res.emptyTeam) {
+      items.push({
+        kind: "warn",
+        text: "当前出战队伍为空 · 游戏离线挂机不会推进（需至少上阵 1 只宝可梦）"
+      });
+      return {
+        statusText: "预测 · 种子 " + fmtClock(tick) + "（当前存档估算）",
+        items,
+        lines: items.map((x) => x.text),
+        recommendedAt: 0,
+        shifted: 0
+      };
+    }
+
+    if (res.eliteFreeze) {
+      items.push({
+        kind: "warn",
+        text:
+          (res.eliteFreezeKind === "league" ? "存档处于联盟挑战中" : "存档处于传说精英战中") +
+          " · 离线 ≤15 分钟将冻结挂机进度；超过 15 分钟会自动退出该挑战并按野外路线结算"
+      });
+    }
 
     for (let a = 0; a < sh.length && a < 3; a++) {
       const s1 = sh[a];
@@ -208,7 +371,7 @@
         kind: sLg ? "shiny-legend" : "shiny",
         text: (sLg ? "★ 异色神兽 " : "★ 异色 ") + s1.name + " · 离线 " + Math.floor(s1.at / 60000) + " 分（" + fmtClock(tick + s1.at) + "）"
       });
-      if (!first) first = s1;
+      considerFirst(s1);
     }
 
     let lgShown = 0;
@@ -218,20 +381,66 @@
         kind: "legend",
         text: "◆ 普通神兽 " + lg[b].name + " · 离线 " + Math.floor(lg[b].at / 60000) + " 分（" + fmtClock(tick + lg[b].at) + "）"
       });
-      if (!first) first = lg[b];
+      considerFirst(lg[b]);
       lgShown++;
     }
 
-    if (!lg.length) {
+    // Active Raid or Legend Zone completion (including duplicate legendaries auto-converted to candy)
+    const hasRaidClear = !!(res.raid && res.raid.caught);
+    const hasZoneClear = !!(res.legendZone && res.legendZone.caught);
+    if (hasRaidClear && !lg.some((x) => x.id === res.raid.id)) {
+      const rAt = Number.isFinite(+res.raid.at) ? +res.raid.at : 0;
+      items.push({
+        kind: "legend",
+        text: "◆ 团体战通关 " + res.raid.name + " · 离线 " + Math.floor(rAt / 60000) + " 分（" + fmtClock(tick + rAt) + "）"
+      });
+      considerFirst({ at: rAt, id: res.raid.id, name: res.raid.name });
+    }
+    if (hasZoneClear && !lg.some((x) => x.id === res.legendZone.id)) {
+      const zAt = Number.isFinite(+res.legendZone.at) ? +res.legendZone.at : 0;
+      items.push({
+        kind: "legend",
+        text: "◆ 传说区域通关 " + res.legendZone.name + " · 离线 " + Math.floor(zAt / 60000) + " 分（" + fmtClock(tick + zAt) + "）"
+      });
+      considerFirst({ at: zAt, id: res.legendZone.id, name: res.legendZone.name });
+    }
+
+    for (let gi = 0; gi < gems.length && gi < 3; gi++) {
+      const gm = gems[gi];
+      const gAt = Number.isFinite(+gm.at) ? +gm.at : 0;
+      items.push({
+        kind: gm.shiny ? "shiny" : "rare",
+        text: (gm.shiny ? "★ 异色进化石 " : "◆ 超级进化石 ") + gm.name + " · 离线 " + Math.floor(gAt / 60000) + " 分（" + fmtClock(tick + gAt) + "）"
+      });
+      considerFirst(gm);
+    }
+
+    if (+res.shinyFled > 0) {
+      const fledMin = Number.isFinite(+res.firstFledAt) ? "（首次离线 " + Math.floor(res.firstFledAt / 60000) + " 分）" : "";
+      items.push({
+        kind: "warn",
+        text: "⚠ 有 " + res.shinyFled + " 只野生异色未能抓获逃跑" + fledMin + " · 建议挂机前补充金色蔓莓果"
+      });
+    }
+    if (+res.shinyFull > 0) {
+      const fullMin = Number.isFinite(+res.firstFullAt) ? "（首次离线 " + Math.floor(res.firstFullAt / 60000) + " 分）" : "";
+      items.push({
+        kind: "warn",
+        text: "⚠ 有 " + res.shinyFull + " 只野生异色因 PC 仓库已满错过" + fullMin + " · 请先清理仓库空位"
+      });
+    }
+
+    if (!lg.length && !hasRaidClear && !hasZoneClear) {
+      const truncSuffix = res.done === false && !res.early ? "（已达模拟步数上限提前结束）" : "";
       if ((res.captures || 0) > 0) {
         items.push({
           kind: "empty",
-          text: "本次 8 小时没遇到团体战神兽（共抓到 " + res.captures + " 只）"
+          text: "本次 8 小时没遇到团体战神兽（共抓到 " + res.captures + " 只）" + truncSuffix
         });
       } else if ((res.battles || 0) > 0) {
         items.push({
           kind: "empty",
-          text: "本次 8 小时没遇到神兽，也没抓到别的（打了 " + res.battles + " 场）"
+          text: "本次 8 小时没遇到神兽，也没抓到别的（打了 " + res.battles + " 场）" + truncSuffix
         });
       } else {
         items.push({
@@ -239,6 +448,41 @@
           text: "模拟没推进 · 可能当时不在野外路线上，换个路线再算"
         });
       }
+    }
+
+    if (res.tower) {
+      const tw = res.tower;
+      const twTitle = tw.kind === "candy" ? "糖果工厂" : "对战塔";
+      const gotParts = (tw.got || []).map((g) => "+" + g.n + " " + g.name);
+      const gotSuffix = gotParts.length ? " · 战利品 " + gotParts.join("、") : "";
+      const twState = tw.week
+        ? " · 跨周重置结算于第 " + tw.floor + " 层"
+        : tw.ended
+          ? " · 离线结束于第 " + tw.floor + " 层" + (tw.floors ? "（+" + tw.floors + " 层）" : "")
+          : " · 推进至第 " + tw.floor + " 层（+" + tw.floors + " 层）";
+      items.push({
+        kind: "zone",
+        text: twTitle + twState + gotSuffix
+      });
+    }
+
+    if (res.pension && (res.pension.candies > 0 || res.pension.eggs > 0)) {
+      const p = res.pension;
+      const parts = [];
+      if (p.candies > 0) parts.push("+" + p.candies + " 颗糖果");
+      if (p.eggs > 0) {
+        let eggTxt = "产蛋 " + p.eggs + " 枚";
+        if (p.shinyEggs > 0) {
+          eggTxt += "（★ 含异色蛋 " + p.shinyEggs + " 枚" + (p.eggNames && p.eggNames.length ? "：" + p.eggNames.join("、") : "") + "）";
+        } else if (p.eggNames && p.eggNames.length) {
+          eggTxt += "（" + p.eggNames.join("、") + "）";
+        }
+        parts.push(eggTxt);
+      }
+      items.push({
+        kind: p.shinyEggs > 0 ? "shiny" : "meta",
+        text: "培育屋（8h）· " + parts.join(" · ")
+      });
     }
 
     if (res.zones && res.zones.length) {
@@ -265,7 +509,7 @@
         kind: "rare",
         text: "稀有 " + e2.name + " · 离线 " + Math.floor(e2.at / 60000) + " 分（" + fmtClock(tick + e2.at) + "）"
       });
-      if (!first) first = e2;
+      considerFirst(e2);
       rareShown++;
     }
 
@@ -273,17 +517,33 @@
     let shifted = 0;
     if (first) {
       const when = tick + first.at;
-      recommendedAt = when + BUFFER_MS;
+      const minFreezeAt = res.eliteFreeze ? tick + ELITE_FREEZE_MS + BUFFER_MS : tick + COLD_START_MIN_MS;
+      const maxCapAt = tick + HORIZON_MS;
+      const freezeClamped = res.eliteFreeze && when + BUFFER_MS < minFreezeAt;
+      recommendedAt = Math.max(when + BUFFER_MS, minFreezeAt);
+      let capNote = "";
+      if (recommendedAt > maxCapAt) {
+        recommendedAt = Math.max(Math.min(when + COLD_START_MIN_MS, maxCapAt), Math.min(recommendedAt, maxCapAt));
+        capNote = "（注意：离线结算上限 8 小时，请勿晚于 " + fmtClock(maxCapAt).slice(0, 5) + " 进入，否则时间轴会顺延偏移）";
+      } else if (freezeClamped) {
+        capNote = "（已计入精英/联盟 15 分钟冻结阈值，早于 15 分钟重进不会结算）";
+      }
       const left = recommendedAt - now;
       if (left <= 0) {
         items.push({
           kind: "timing-ready",
-          text: "到时间了 · 现在刷新/重进一次就会结算（早几分钟进去是抓不到的）"
+          text: "到时间了 · 现在刷新/重进一次就会结算（早几分钟进去是抓不到的）" + capNote
         });
       } else {
         items.push({
           kind: "timing",
-          text: "还差约 " + Math.ceil(left / 60000) + " 分 · 建议 " + fmtClock(recommendedAt).slice(0, 5) + " 之后再进（留 3 分钟缓冲，宁可晚别早）"
+          text:
+            "还差约 " +
+            Math.ceil(left / 60000) +
+            " 分 · 建议 " +
+            fmtClock(recommendedAt).slice(0, 5) +
+            " 之后再进" +
+            (capNote || "（留 3 分钟缓冲，宁可晚别早）")
         });
       }
       items.push({
@@ -405,7 +665,7 @@
   }
 
   function syncSave(raw) {
-    const parsed = extractSave(typeof raw === "string" ? raw : "");
+    const parsed = extractSave(raw);
     if (!parsed) {
       if (state.phase !== "running") {
         state.raw = "";
@@ -425,10 +685,12 @@
     return true;
   }
 
-  async function buildSimFrame(raw) {
+  async function buildSimFrame(raw, tick) {
     cleanupFrame();
     const future = JSON.parse(raw);
-    future.lastTick = Date.now() + 3600 * 1000;
+    const baseTick = Number.isFinite(+tick) && +tick > 0 ? +tick : +future.lastTick || Date.now();
+    const targetNow = baseTick + HORIZON_MS;
+    future.lastTick = targetNow + 3600 * 1000;
     const saveJson = JSON.stringify(future);
 
     let html;
@@ -440,7 +702,7 @@
       throw new Error("无法获取游戏引擎（" + ((e && e.message) || e) + "），请确认网络可访问 pokecatch-online.app");
     }
 
-    const doc = injectHead(html, GAME_ORIGIN, buildPrelude(saveJson));
+    const doc = injectHead(html, GAME_ORIGIN, buildPrelude(saveJson, targetNow));
     const ifr = document.createElement("iframe");
     ifr.id = "offline-sim-frame";
     ifr.setAttribute("aria-hidden", "true");
@@ -462,20 +724,22 @@
               const h = w.__pcgH[j];
               const adv0 = h.get({}, "Adventure");
               if (adv0 && typeof adv0.offline === "function") {
-                let lz0 = null;
-                let fm0 = null;
-                try {
-                  lz0 = h.get({}, "LegendZones");
-                } catch (_) {}
-                try {
-                  fm0 = h.get({}, "FORMS");
-                } catch (_) {}
+                const safeGet = (prop) => {
+                  try {
+                    return h.get({}, prop);
+                  } catch (_) {
+                    return null;
+                  }
+                };
                 w.__pcgA = {
                   Game: h.get({}, "Game"),
                   Adventure: adv0,
-                  Clock: h.get({}, "Clock"),
-                  LegendZones: lz0,
-                  FORMS: fm0
+                  Clock: safeGet("Clock"),
+                  LegendZones: safeGet("LegendZones"),
+                  FORMS: safeGet("FORMS"),
+                  Mega: safeGet("Mega"),
+                  ITEM_NAMES: safeGet("ITEM_NAMES"),
+                  _t: safeGet("_t")
                 };
                 break;
               }
@@ -493,6 +757,12 @@
       cleanupFrame(ifr);
       throw new Error("游戏引擎没加载出来");
     }
+
+    try {
+      if (A.Clock && typeof A.Clock.ready === "function") {
+        await Promise.race([A.Clock.ready().catch(() => {}), sleep(300)]);
+      }
+    } catch (_) {}
 
     for (let k = 1; k < 9999; k++) {
       try {
@@ -534,7 +804,7 @@
 
     let eng = null;
     try {
-      eng = await buildSimFrame(parsed.raw);
+      eng = await buildSimFrame(parsed.raw, parsed.tick);
       if (my.aborted) throw new Error("aborted");
 
       const w = eng.w;
@@ -542,8 +812,39 @@
       const G = A.Game;
       const S = G.S;
       const OLD = parsed.tick;
+      const t0 = performance.now();
       state.progress = 0;
       render();
+
+      try {
+        if (A.Adventure && typeof A.Adventure.ensure === "function") {
+          A.Adventure.ensure();
+        }
+      } catch (_) {}
+
+      let teamLen = 1;
+      try {
+        if (typeof G.teamMons === "function") {
+          const tm = G.teamMons();
+          if (Array.isArray(tm)) teamLen = tm.length;
+        }
+      } catch (_) {}
+
+      if (teamLen === 0) {
+        state.result = {
+          emptyTeam: true,
+          elapsed: 0,
+          done: true,
+          steps: 0,
+          battles: 0,
+          captures: 0,
+          wallMs: Math.round(performance.now() - t0)
+        };
+        state.phase = "done";
+        activeJob = null;
+        render();
+        return;
+      }
 
       const isLg = (id) => {
         try {
@@ -552,6 +853,11 @@
           return false;
         }
       };
+
+      const advState = S.adv || {};
+      const hasChromaOrMcap = !!(advState.zone && (advState.zone.chroma >= 1 || advState.zone.mcap));
+      const eliteFreeze = !!(advState.league || (advState.zone && advState.zone.elite && !hasChromaOrMcap));
+      const eliteFreezeKind = advState.league ? "league" : eliteFreeze ? "elite" : "";
 
       let zones = [];
       try {
@@ -571,7 +877,7 @@
           zones.push({
             id: z0.id,
             name: monName(w, z0.id),
-            zone: String(z0.zone || ""),
+            zone: tr(w, String(z0.zone || "")),
             reg: String(z0.region || ""),
             can: canE,
             tries: att
@@ -584,39 +890,50 @@
       }
 
       S.lastTick = OLD;
+      const targetNow = OLD + HORIZON_MS;
+      w.__pcgNow = targetNow;
       const skew = (A.Clock && A.Clock.skew) || 0;
       const origNow = w.Date.now;
-      w.Date.now = () => OLD + HORIZON_MS - skew;
+      w.Date.now = () => targetNow - skew;
 
       const adv = A.Adventure.offline(HORIZON_MS);
       const events = [];
       const shinies = [];
       const legends = [];
       const allCaps = [];
+      const gems = [];
       const fastEl = el("offpred-fast");
       const fastMode = fastEl ? !!fastEl.checked : true;
       let prevLen = (adv.sum.captures || []).length;
+      let prevGemsLen = (adv.sum.gems || []).length;
+      let prevFled = +(adv.sum.shinyFled || 0);
+      let prevFull = +(adv.sum.shinyFull || 0);
+      let firstFledAt = null;
+      let firstFullAt = null;
+      let raidCaughtAt = null;
       const zid = S.adv && S.adv.zone ? S.adv.zone.id : null;
       let caughtAt = null;
       let n = 0;
-      const t0 = performance.now();
+      let lastYield = performance.now();
 
       while (!adv.done && n < MAX_STEPS) {
         adv.run(w.performance.now());
         n++;
+        const at = Math.round(HORIZON_MS * adv.progress);
+
         const cp = adv.sum.captures || [];
         if (cp.length > prevLen) {
-          const at = Math.round(HORIZON_MS * adv.progress);
           for (let q = prevLen; q < cp.length; q++) {
             const c = cp[q] || {};
             const nm = monName(w, c.id);
-            const tg = tagOf(c, nm, isLg);
+            const tg = tagOf(c, nm, isLg, w);
+            const whereZh = tr(w, String(c.where || ""));
             allCaps.push({
               at,
               id: c.id,
               name: nm,
               shiny: !!c.shiny,
-              where: String(c.where || ""),
+              where: whereZh,
               tag: tg
             });
             if (tg === "legend" || tg === "raid") {
@@ -625,41 +942,178 @@
             if (c.shiny) {
               shinies.push({ at, id: c.id, name: nm, tag: tg });
             }
-            if (interesting(c, isLg)) {
+            if (interesting(c, isLg, w)) {
               events.push({ at, id: c.id, shiny: !!c.shiny, name: nm, tag: tg });
             }
           }
           prevLen = cp.length;
         }
-        if (zid != null && caughtAt == null) {
-          const zn = S.adv && S.adv.zone;
-          const mc = S.elite && S.elite[zid] && S.elite[zid].mc;
-          if ((zn && zn.won) || (mc && mc.caught)) caughtAt = Math.round(HORIZON_MS * adv.progress);
+
+        const gm = adv.sum.gems || [];
+        if (gm.length > prevGemsLen) {
+          for (let gq = prevGemsLen; gq < gm.length; gq++) {
+            const g0 = gm[gq] || {};
+            const megaMonId =
+              (A.Mega && A.Mega.byKey && A.Mega.byKey[g0.key] && A.Mega.byKey[g0.key].mega) || g0.id;
+            gems.push({
+              at,
+              key: String(g0.key || ""),
+              name: itemName(w, g0.key, megaMonId),
+              shiny: !!g0.shiny,
+              id: g0.id
+            });
+          }
+          prevGemsLen = gm.length;
         }
-        if (fastMode && legends.length > 0) break;
-        if ((n & 255) === 0) {
+
+        const curFled = +(adv.sum.shinyFled || 0);
+        if (curFled > prevFled) {
+          if (firstFledAt == null) firstFledAt = at;
+          prevFled = curFled;
+        }
+        const curFull = +(adv.sum.shinyFull || 0);
+        if (curFull > prevFull) {
+          if (firstFullAt == null) firstFullAt = at;
+          prevFull = curFull;
+        }
+
+        if (raidCaughtAt == null && adv.sum.raid && adv.sum.raid.caught) {
+          raidCaughtAt = at;
+        }
+        if (caughtAt == null) {
+          if (adv.sum.legend && adv.sum.legend.caught) {
+            caughtAt = at;
+          } else if (zid != null) {
+            const zn = S.adv && S.adv.zone;
+            const mc = S.elite && S.elite[zid] && S.elite[zid].mc;
+            if ((zn && zn.won) || (mc && mc.caught)) caughtAt = at;
+          }
+        }
+
+        if (fastMode && (legends.length > 0 || raidCaughtAt != null || (adv.sum.legend && adv.sum.legend.caught))) {
+          break;
+        }
+
+        if ((n & 63) === 0) {
           if (my.aborted) throw new Error("aborted");
-          state.progress = Math.round(adv.progress * 100);
-          render();
-          await sleep(0);
-          if (my.aborted) throw new Error("aborted");
+          const nowPerf = performance.now();
+          if (nowPerf - lastYield >= YIELD_SLICE_MS) {
+            lastYield = nowPerf;
+            state.progress = Math.round(adv.progress * 100);
+            render();
+            await sleep(0);
+            if (my.aborted) throw new Error("aborted");
+          }
         }
       }
 
       if (my.aborted) throw new Error("aborted");
+
+      const elapsed = Math.round(HORIZON_MS * adv.progress);
+
+      let pension = null;
+      try {
+        if (typeof G.pensionTick === "function") {
+          const penEvs = G.pensionTick() || [];
+          const candies = penEvs
+            .filter((x) => x && x.type === "candy")
+            .reduce((acc, x) => acc + (+x.n || 0), 0);
+          const laidEggs = penEvs
+            .filter((x) => x && x.type === "egg")
+            .map((x) => x.egg)
+            .filter(Boolean);
+          let shinyEggs = 0;
+          const eggNames = [];
+          for (let ei = 0; ei < laidEggs.length; ei++) {
+            const eg = laidEggs[ei];
+            let egShiny = false;
+            if ("shiny" in eg) {
+              egShiny = !!eg.shiny;
+            } else if (typeof G.eggRate === "function" && typeof G.fixedRoll === "function" && Number.isInteger(eg.k)) {
+              egShiny = G.fixedRoll("egg", eg.k) < G.eggRate(eg);
+            }
+            if (egShiny) shinyEggs++;
+            if (eg.id) eggNames.push(monName(w, eg.id) + (egShiny ? "闪" : ""));
+          }
+          if (candies > 0 || laidEggs.length > 0) {
+            pension = { candies, eggs: laidEggs.length, shinyEggs, eggNames };
+          }
+        }
+      } catch (_) {
+        pension = null;
+      }
+
+      let raid = null;
+      if (adv.sum.raid) {
+        raid = {
+          id: adv.sum.raid.id,
+          name: monName(w, adv.sum.raid.id),
+          caught: !!adv.sum.raid.caught,
+          at: raidCaughtAt != null ? raidCaughtAt : elapsed
+        };
+      }
+
+      let legendZone = null;
+      if (adv.sum.legend) {
+        legendZone = {
+          id: adv.sum.legend.id,
+          zone: adv.sum.legend.zone,
+          name: monName(w, adv.sum.legend.id),
+          caught: !!adv.sum.legend.caught,
+          mch: !!adv.sum.legend.mch,
+          over: !!adv.sum.legend.over,
+          at: caughtAt != null ? caughtAt : elapsed
+        };
+      }
+
+      let tower = null;
+      if (adv.sum.tower) {
+        const twGot = [];
+        for (const [k, v] of Object.entries(adv.sum.tower.got || {})) {
+          if (typeof v === "number" && v > 0) {
+            twGot.push({ key: k, name: itemName(w, k), n: v });
+          }
+        }
+        tower = {
+          kind: adv.sum.tower.kind || "tower",
+          floors: adv.sum.tower.floors || 0,
+          floor: adv.sum.tower.floor || 0,
+          ended: !!adv.sum.tower.ended,
+          week: !!adv.sum.tower.week,
+          got: twGot
+        };
+      }
+
       w.Date.now = origNow;
 
+      const hitFastStop = !!(
+        fastMode &&
+        (legends.length > 0 || raidCaughtAt != null || (adv.sum.legend && adv.sum.legend.caught)) &&
+        !adv.done
+      );
+
       state.result = {
-        elapsed: Math.round(HORIZON_MS * adv.progress),
+        elapsed,
         done: !!adv.done,
         steps: adv.sum.steps || 0,
         battles: adv.sum.battles || 0,
         captures: (adv.sum.captures || []).length,
-        early: !!(fastMode && legends.length > 0 && n < MAX_STEPS),
+        early: hitFastStop,
+        eliteFreeze,
+        eliteFreezeKind,
         events,
         shinies,
         legends,
         allCaps,
+        gems,
+        shinyFled: +(adv.sum.shinyFled || 0),
+        shinyFull: +(adv.sum.shinyFull || 0),
+        firstFledAt,
+        firstFullAt,
+        raid,
+        legendZone,
+        tower,
+        pension,
         zones,
         caughtAt,
         wallMs: Math.round(performance.now() - t0)
@@ -787,14 +1241,23 @@
   return {
     GAME_ORIGIN,
     GAME_SAVE_KEY,
+    GAME_LANG_KEY,
     GUIDE_CACHE_SAVE_KEY,
     HORIZON_MS,
     BUFFER_MS,
+    ELITE_FREEZE_MS,
+    COLD_START_MIN_MS,
+    MAX_STEPS,
     LEGEND_DEX,
     LEGEND_NAMES,
     FORM_MAP,
+    SPECIAL_NAMES,
     fmtClock,
+    tr,
+    isMegaId,
+    baseSpeciesOf,
     monName,
+    itemName,
     isLegendName,
     tagOf,
     interesting,

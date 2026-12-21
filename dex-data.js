@@ -1,4 +1,4 @@
-// Complete Pokédex Completion Metadata (Gen 1-6: #1-#721) for Poke'Catch v0.6.28
+// Complete Pokédex Completion Metadata (Gen 1-6: #1-#721) for Poke'Catch v0.6.292
 // Covers: Chinese names, evolution/breeding chains, wild spawn maps, weather & time-of-day recommendations, quests/fossils/legendaries
 window.POKECATCH_DEX_DATA = {
   regions: [
@@ -69,15 +69,15 @@ window.POKECATCH_DEX_DATA = {
     },
     480: { name: "由克希", type: "legendary", reg: "sinnoh", map: "睿智湖 / 神奥神兽区", weather: "全天气", time: "在线挑战（恶系免疫超能，夜晚 ×1.1）" },
     482: { name: "亚克诺姆", type: "legendary", reg: "sinnoh", map: "立志湖 / 神奥神兽区", weather: "全天气", time: "在线挑战（班基拉斯 + 三首恶龙核心，夜晚 ×1.1）" },
-    483: { name: "帝牙卢卡", type: "legendary", reg: "sinnoh", map: "枪之柱 / 神奥神兽区", weather: "全天气", time: "在线挑战（固拉多 + 凤王 + 巨金怪）" },
-    484: { name: "帕路奇亚", type: "legendary", reg: "sinnoh", map: "枪之柱 / 神奥神兽区", weather: "全天气", time: "在线挑战（沙奈朵 + 卡比兽 + 雷吉奇卡斯）" },
+    483: { name: "帝牙卢卡", type: "legendary", reg: "sinnoh", map: "枪之柱 / 神奥神兽区", weather: "全天气", time: "仅限白天 (08:00–20:00) 开放（固拉多 + 凤王 + 巨金怪）" },
+    484: { name: "帕路奇亚", type: "legendary", reg: "sinnoh", map: "枪之柱 / 神奥神兽区", weather: "全天气", time: "仅限夜晚 (20:00–08:00) 开放（沙奈朵 + 卡比兽 + 雷吉奇卡斯）" },
     485: { name: "席多蓝恩", type: "legendary", reg: "sinnoh", map: "严酷山 (Mont Abrupt) 神兽区", weather: "全天气", time: "在线挑战（地面系 ×4 弱点，固拉多/烈咬陆鲨/超甲狂犀）" },
     486: { name: "雷吉奇卡斯", type: "legendary", reg: "sinnoh", map: "雪峰神殿（需集齐三神柱开门）", weather: "全天气", time: "在线挑战（格斗/高物防岩石钢系）" },
     487: { name: "骑拉帝纳", type: "legendary", reg: "sinnoh", map: "毁坏的世界 / 送泉神兽区", weather: "全天气", time: "在线挑战（一般系免疫幽灵，卡比兽/雷吉奇卡斯）" },
-    488: { name: "克雷色利亚", type: "roam", reg: "sinnoh", map: "神奥游走神兽 / 满月岛", weather: "全天气", time: "夜晚 (20:00–8:00) 恶/幽灵 ×1.1" },
+    488: { name: "克雷色利亚", type: "legendary", reg: "sinnoh", map: "满月岛 / 神奥神兽区（非游走神兽）", weather: "全天气", time: "仅限「满月」夜晚 (20:00–08:00) 开放（恶/幽灵 ×1.1）" },
     489: { name: "霏欧纳", type: "breed", reg: "sinnoh", from: 490, method: "将 玛纳霏 (#490) + 百变怪放入培育屋直接孵蛋获得！" },
-    491: { name: "达克莱伊", type: "legendary", reg: "sinnoh", map: "新月岛 / 神奥幻之神兽区", weather: "全天气", time: "在线挑战（格斗/妖精/虫系克制）" },
-    492: { name: "谢米", type: "legendary", reg: "sinnoh", map: "花之乐园 / 神奥神兽区", weather: "晴天 / 全天气", time: "在线挑战（火/飞行/冰系克制，凤王/喷火龙）" },
+    491: { name: "达克莱伊", type: "legendary", reg: "sinnoh", map: "新月岛 / 神奥幻之神兽区", weather: "全天气", time: "仅限「新月」夜晚 (20:00–08:00) 开放（格斗/妖精/虫系克制）" },
+    492: { name: "谢米", type: "legendary", reg: "sinnoh", map: "花之乐园 / 神奥神兽区", weather: "晴天 / 全天气", time: "陆上形态仅限夜晚 (20:00–08:00) / 天空形态仅限白天 (08:00–20:00)" },
     493: { name: "阿尔宙斯", type: "legendary", reg: "sinnoh", map: "创世神殿（世界 Boss · 每周五 18:00 巴黎时间破盾）", weather: "全天气", time: "破盾后 24 小时捕获窗口（1% 捕率；高阶主力 + 格斗系）" },
 
     // --- Unova (#494-#649) ---
@@ -117,15 +117,18 @@ window.POKECATCH_DEX_DATA = {
     640: { name: "毕力吉翁", type: "legendary", reg: "unova", map: "矢车森林 / 合众三剑客神兽区", weather: "全天气", time: "在线挑战（飞行系 ×4 弱点，凤王/洛奇亚/快龙秒杀）" },
     641: { name: "龙卷云", type: "roam", reg: "unova", map: "合众游走神兽 / 丰饶之社", weather: "雷暴 / 微风", time: "在线活跃游走（电/冰/岩克制）" },
     642: { name: "雷电云", type: "roam", reg: "unova", map: "合众游走神兽 / 丰饶之社", weather: "雷暴 (Thunderstorm)", time: "在线活跃游走（冰/岩石克制）" },
-    643: { name: "莱希拉姆", type: "legendary", reg: "unova", map: "龙螺旋之塔 / 合众神兽区", weather: "全天气", time: "在线挑战（地面/岩石/龙系克制）" },
+    643: { name: "莱希拉姆", type: "legendary", reg: "unova", map: "龙螺旋之塔 / 合众神兽区", weather: "全天气", time: "仅限白天 (08:00–20:00) 开放（地面/岩石/龙系克制）" },
+    644: { name: "捷克罗姆", type: "legendary", reg: "unova", map: "龙螺旋之塔 / 合众神兽区", weather: "全天气", time: "仅限夜晚 (20:00–08:00) 开放（地面/冰/龙/妖精克制）" },
     645: { name: "土地云", type: "legendary", reg: "unova", map: "丰饶之社（需三云解锁）", weather: "全天气", time: "在线挑战（冰系 ×4 弱点，水/冰主力）" },
     646: { name: "酋雷姆", type: "legendary", reg: "unova", map: "巨人洞窟 (Grotte Cyclopéenne)", weather: "全天气", time: "在线挑战（钢/格斗/龙/岩/妖精克制）" },
     647: { name: "凯路迪欧", type: "legendary", reg: "unova", map: "合众幻之神兽区", weather: "全天气", time: "在线挑战（草/电/飞/超/妖精克制）" },
-    648: { name: "美洛耶塔", type: "legendary", reg: "unova", map: "合众幻之神兽区", weather: "全天气", time: "在线挑战（恶/虫系克制，夜晚 ×1.1）" },
-    649: { name: "盖诺赛克特", type: "legendary", reg: "unova", map: "合众幻之神兽区（P2 实验室 · 精英 I–IV 解锁 4 卡带）", weather: "全天气", time: "在线挑战（火系 ×4 弱点；捕获异色本体与各卡带形态后解锁对应卡带异色团本）" }
+    648: { name: "美洛耶塔", type: "legendary", reg: "unova", map: "合众幻之神兽区（雷文市音乐剧场）", weather: "全天气", time: "歌声形态仅限白天 (08:00–20:00) / 舞步形态仅限夜晚 (20:00–08:00)" },
+    649: { name: "盖诺赛克特", type: "legendary", reg: "unova", map: "合众幻之神兽区（P2 实验室 · 精英 I–IV 解锁 4 卡带）", weather: "全天气", time: "在线挑战（火系 ×4 弱点；解锁精英 V 后直接开放对应形态异色团本）" },
+    // --- Kalos (#650-#721) ---
+    700: { name: "仙子伊布", type: "evo", reg: "kalos", from: 133, method: "由 伊布 (#133) 使用 光之石 (shiny-stone) 进化" }
   },
 
-  // Generic weather & time-of-day spawn boosters in Poke'Catch v0.6.28
+  // Generic weather & time-of-day spawn boosters in Poke'Catch v0.6.292
   weatherRules: [
     { weather: "☀️ 晴天 (Sun)", boost: "火系、草系、地面系野外遭遇率上升", tip: "适合刷 神奥甜甜蜜树(樱花儿·晴天形态)、矢车森林(虫宝包)、荒漠度假地(沙铃仙人掌)" },
     { weather: "🌧️ 雨天 (Rain)", boost: "水系、虫系、部分电系遭遇率上升", tip: "适合刷 水域/4号道路(保姆曼波)、矢车森林(百足蜈蚣)；Mega 团本非开启时段雷暴/暴风雪降级为雨/雪" },

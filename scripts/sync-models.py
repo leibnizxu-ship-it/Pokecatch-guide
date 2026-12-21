@@ -22,12 +22,19 @@ s = raw.decode()
 version = re.search(r'CHANGELOG=\[\{date:"([\d-]+)",title:"[^"]*?v([\d.]+)', s)
 data = dict(version=version[2], date=version[1], build=build, source=url, sha256=digest)
 config = s.split('.CONFIG={SAVE_KEY:', 1)[1].split('.TYPE_CHART=', 1)[0]
+# Only take literal move/config properties. Never evaluate the client.
+def object_literal(text):
+    return json.loads(re.sub(r'([{,])([\w-]+):', r'\1"\2":', text))
+
+def numeric_object(body):
+    return object_literal(re.sub(r'([:,\[])\.', r'\g<1>0.', body))
+
 groups = {
     'combat': 'CAPTURE_BONUS CAPTURE_MAX LEGENDARY_CAPTURE_RATE SHINY_RATE SHINY_STAT_BONUS LEVEL_GAP CRIT_CHANCE CRIT_MULT HP_BOOST HP_LEVEL_MAX HP_LEVEL_SCALE OFFLINE_XP_MULT OFFLINE_ITEM_RATE BUFF_MIN BUFF_STACK',
     'SHINY_DEX': 'MAX STEPS', 'PENSION': 'EGG_MIN HATCH_MIN SHINY_RATE SHINY_PARENT_RATE SHINY_BERRY_MULT',
-    'ROAMING': 'CATCH MIN_LEVEL STAY_MIN', 'TOWER': 'LEVEL_START LEVEL_STEP LEVEL_MAX SIZE BP_FLOOR BP_BOSS BOSS_EVERY OVER_PT',
-    'TASTES': 'MAX CAP LIKE0 DIS0', 'CANDY_RUN': 'TEAM RANK_FROM RANK_EVERY OVER_AFTER CAMP SB_N SB_AT SB_EVERY SB_DAY',
-    'LEGEND_ZONE': 'COUNTER RAGE WILD', 'ELITE': 'OVER FREEZE_MS LEGENDS', 'MEGA_CHAPTER': 'GEM SHINY HP EVENT',
+    'ROAMING': 'CATCH MIN_LEVEL STAY_MIN', 'TOWER': 'LEVEL_START LEVEL_STEP LEVEL_MAX SIZE BP_FLOOR BP_BOSS BOSS_EVERY BOSS_LEVEL OVER_PT',
+    'TASTES': 'MAX CAP LIKE0 DIS0', 'CANDY_RUN': 'TEAM RANK_FROM RANK_EVERY OVER_AFTER CAMP SB_N SB_AT SB_EVERY SB_SLOW SB_SLOW_EVERY SB_DAY CURVE',
+    'LEGEND_ZONE': 'COUNTER RAGE WILD', 'ELITE': 'OVER FREEZE_MS LEGENDS', 'MEGA_CHAPTER': 'GEM SHINY HP EVENT PITY',
     'UNDERGROUND': 'TEAM PER_DAY PER_BOUGHT SLOT_BUY FLOORS LOOT_MULT LV0 STEP OVER CAMP GUARD_EVERY GUARD_MULT START_FLOORS RANK_MAX RANK_STAT GEM_PRICE GEM_FUSE GEM_FUSE_TOP OFFER_HOURS',
     'BLOC_BOSS': 'TEAM RIPOSTE_S HIT_S SPECIAL_S SPECIAL_X BOSS_S SPREAD_X LIKE BST HP_K TEAM_K BOSS_K',
     'WORLDBOSS': 'TEAM SHIELD_DAYS CAPTURE_H PER_DAY RUN_S REF RUN_EXP MIN_S MAX_S DPS SPREAD CATCH',
@@ -40,9 +47,11 @@ for group, names in groups.items():
     chunk = config if group == 'combat' else config.split(','+group+':{',1)[1]
     data[group] = {}
     for name in names.split():
-        val = re.search(r'(?:^|[,{])'+name+r':(\[[\de.,]+\]|[\de./]+)(?=[,}])', chunk)[1]
+        val = re.search(r'(?:^|[,{])'+name+r':(\[[\de.,\[\]]+\]|\{[^{}]+\}|[\de./]+)(?=[,}])', chunk)[1]
         if val.startswith('['):
             number = json.loads(val)
+        elif val.startswith('{'):
+            number = numeric_object(val)
         else:
             parts = val.split('/')
             if len(parts)>1 and float(parts[1]) == 0:
@@ -65,18 +74,30 @@ if len(data['mega'])!=50:
 evolutions = s.split('.EVOLUTIONS={',1)[1].split('},a.',1)[0]
 data['baby'] = [int(row.split(',',1)[0]) for row in dex.split('{id:')[1:] if 'baby:!0' in row]
 data['evolves'] = {}
+data['evoConds'] = {}
 data['next'] = {}
-for base, options in re.findall(r'(\d+):\[({to:\d+[^\]]*)\]', evolutions):
+evo_entries = re.findall(r'(\d+):\[(.+?)\](?=,\d+:\[|$)', evolutions)
+for base, options in evo_entries:
     if int(base) <= 721 and int(base) not in (137,233):
         data['next'][base] = min(map(int,re.findall(r'to:(\d+)',options)))
-    for target, level in re.findall(r'{to:(\d+),level:(\d+)}', options):
+    for m in re.finditer(r'\{to:(\d+),level:(\d+)(?:,([^}]+))?\}', options):
+        target, level, extra = m.group(1), m.group(2), m.group(3) or ''
         if int(target)<=721 and int(base)<=721 and int(base) not in (137,233):
             data['evolves'][target] = [int(base),int(level)]
+            w = re.search(r'weather:(\[[^\]]+\])', extra)
+            if w:
+                data['evoConds'].setdefault(target, {})['weather'] = json.loads(w[1])
+            p = re.search(r'party:(\d+)', extra)
+            if p:
+                data['evoConds'].setdefault(target, {})['party'] = int(p[1])
+for flip_id in re.findall(r'(\d+):!0', re.search(r'FLIP_EVOLUTIONS:\{([^}]+)\}', config)[1]):
+    if int(flip_id) <= 721:
+        data['evoConds'].setdefault(flip_id, {})['flip'] = True
+for time_id, period in re.findall(r'(\d+):"([^"]+)"', re.search(r'TIME_EVOLUTIONS:\{([^}]+)\}', config)[1]):
+    if int(time_id) <= 721:
+        data['evoConds'].setdefault(time_id, {})['time'] = period
 if len(data['evolves']) < 200:
     raise ValueError('Review evolution table')
-# Only take literal move properties. Never evaluate the client.
-def object_literal(text):
-    return json.loads(re.sub(r'([{,])([\w-]+):', r'\1"\2":', text))
 
 moves = s.split('.MOVES={',1)[1].split('},a.',1)[0]
 power = {name:int(p) for name,p in re.findall(r'"?([\w-]+)"?:\{name:"[^"]*",type:"[^"]*",power:(\d+),',moves)}
@@ -91,9 +112,6 @@ if len(data['effects']) < 70 or len(data['multi']) < 20:
     raise ValueError('Check move settings')
 # Rates and tiers are derived from the best habitat weight, lineage and stat totals.
 from functools import lru_cache
-
-def numeric_object(body):
-    return object_literal(re.sub(r'([:,\[])\.', r'\g<1>0.', body))
 
 def get_stats(row):
     values = re.search(r'stats:\{hp:(\d+),atk:(\d+),def:(\d+),spa:(\d+),spd:(\d+),spe:(\d+)\}', row)
@@ -120,7 +138,7 @@ for base, bst in mega.values():
     minimum[str(base)] = max(minimum.get(str(base),0), 1 + int(bst >= 600))
 parent = {233:137,474:233}
 children = {}
-for base, options in re.findall(r'(\d+):\[({to:\d+[^\]]*)\]', evolutions):
+for base, options in evo_entries:
     for target in map(int,re.findall(r'to:(\d+)',options)):
         if target<=721 and int(base)<=721 and int(base) not in (137,233):
             parent.setdefault(target,int(base))
@@ -191,5 +209,5 @@ lines = [json.dumps(k)+': '+json.dumps(v,ensure_ascii=False) for k,v in data.ite
 out.write_text('// Generated by scripts/sync-models.py. Review formulas before changing the pinned build.\n'
                '(function(root) {\n  const data = {\n    '+',\n    '.join(lines)+'\n  };\n'
                '  if (typeof module !== "undefined") module.exports = data;\n'
-               '  else root.POKECATCH_MODEL = data;\n})(globalThis);\n')
+               '  else root.POKECATCH_MODEL = data;\n})(globalThis);\n', encoding='utf-8')
 print(data['version'], build, len(groups),len(data['effects']),len(data['multi']))

@@ -9,9 +9,16 @@ require("../dex-data.js");
 const regions = global.POKECATCH_DEX_DATA.regions;
 
 test("client snapshot covers all six generations, forms, status and multi-hit metadata", () => {
-  assert.equal(model.build,"e3c578d23d");
-  assert.equal(model.version,"0.6.28");
+  assert.equal(model.build,"34d9d7d808");
+  assert.equal(model.version,"0.6.292");
   assert.equal(model.CANDY_RUN.SB_DAY,Infinity);
+  assert.equal(model.CANDY_RUN.SB_SLOW,30);
+  assert.equal(model.CANDY_RUN.SB_SLOW_EVERY,20);
+  assert.deepEqual(model.CANDY_RUN.CURVE,[[1,80],[56,100]]);
+  assert.equal(model.TOWER.BOSS_LEVEL,3);
+  assert.deepEqual(model.MEGA_CHAPTER.PITY,{FROM:30,STEP:0.005,SHINY_FROM:10,SHINY_STEP:0.01});
+  assert.deepEqual(model.evolves[706],[705,50]);
+  assert.equal(model.evoConds[687].flip,true);
   assert.equal(model.mega.length,50);
   assert.equal(model.mega.filter(id=>engine.monInfo(id).l).length,8);
   for(let id=1;id<=721;id++) assert.ok(engine.hasMon(id));
@@ -122,4 +129,169 @@ test("Charizard, Mega X and Mega Y use distinct battle stats and typings", () =>
   const save = guide.collection({mons:[6,70061,70062].map(id=>({id,uid:String(id),rank:2,level:95}))},regions);
   assert.equal(save.ownedById.size,3);
   assert.equal(engine.computeStats(save.ownedById.get(70062).best).spa,406);
+});
+
+test("Candy Factory post-30F rare candies, Mega chapter pity and Tower over-rank scaling", () => {
+  assert.match(guide.forecast("candy", 30)[1], /可得 15 颗神奇糖/);
+  assert.match(guide.forecast("candy", 40)[1], /可得 15 颗神奇糖/);
+  assert.match(guide.forecast("candy", 50)[1], /可得 20 颗神奇糖/);
+  assert.match(guide.forecast("candy", 80)[1], /可得 25 颗神奇糖/);
+  assert.match(guide.forecast("candy", 90)[1], /可得 30 颗神奇糖/);
+  assert.doesNotMatch(guide.forecast("candy", 80)[1], /\/ 25/);
+
+  const m29 = parseFloat(guide.forecast("mega", 29)[0].match(/([\d.]+)%/)[1]);
+  const m30 = parseFloat(guide.forecast("mega", 30)[0].match(/([\d.]+)%/)[1]);
+  assert.equal(m29, Number((100 * (1 - 0.97 ** 29)).toFixed(2)));
+  assert.ok(m30 > Number((100 * (1 - 0.97 ** 30)).toFixed(2)));
+  assert.match(guide.forecast("mega", 223)[0], /100%/);
+
+  assert.match(guide.forecast("tower", 160)[0], /阶数池 17 · 面板 ×1\.20/);
+});
+
+test("collection handles caught:0, Unown letters, special Pikachus and trading mons", () => {
+  const allKantoShiny = Object.fromEntries(Array.from({ length: 151 }, (_, i) => [i + 1, { caught: 1, shiny: 1 }]));
+  const save = guide.collection({
+    mons: [{ id: 90025, uid: "sp1", level: 100, rank: 0, shiny: true }],
+    dex: { ...allKantoShiny, 152: { caught: 0, shiny: 1 }, 20101: { caught: 1, shiny: 1 }, 90025: { caught: 1, shiny: 1 } },
+    tradeOut: { mon: { id: 6, uid: "tr1", level: 80, rank: 1 } },
+    worldOuts: [{ mon: { id: 9, uid: "tr2", level: 70, rank: 0 } }],
+    mktOut: [{ mon: { id: 3, uid: "tr3", level: 60, rank: 0 } }]
+  }, regions);
+
+  assert.ok(!save.dexOwnedSet.has(152));
+  assert.ok(save.dexOwnedSet.has(201));
+  assert.equal(save.shinyProgress.johto.n, 0);
+  assert.equal(save.mons.find(m => m.uid === "sp1").shinyBonus, 0.2);
+  assert.equal(save.tradingMons.length, 3);
+  assert.equal(save.ownedById.get(6).inTrade, true);
+  assert.equal(save.mons.find(m => m.uid === "tr1").activity, "trade");
+});
+
+test("budget handles special Pikachus, Fairy Arceus and reversed rank range", () => {
+  const sp = guide.budget(90025, 0, 1, { "electric:3": 0 });
+  assert.equal(sp.tier, 3);
+  assert.deepEqual(sp.types, ["electric"]);
+  assert.equal(sp.price, 1000);
+
+  const fairyArceus = guide.budget(49317, 0, 2, { "fairy:3": 1 });
+  assert.equal(fairyArceus.tier, 3);
+  assert.deepEqual(fairyArceus.types, ["fairy"]);
+  assert.equal(fairyArceus.missing, 2);
+  assert.equal(fairyArceus.price, 2000);
+
+  const clamped = guide.budget(130, 4, 2, {});
+  assert.deepEqual([clamped.need, clamped.missing, clamped.price], [0, 0, 0]);
+});
+
+test("fmt:2 unpack restores where, caughtAt, dex regs/firstAt/n, seen, pcOrder and cleans wrapper keys", () => {
+  const baseTs = parseInt("m0000001", 36);
+  const packed = {
+    fmt: 2,
+    mz: {
+      r: ["kanto", "kalos"],
+      w: ["Route 2"],
+      m: [["m0000001abcd", 650, 50, 123, 1, 0, 500, { shiny: true, rank: 2 }]],
+      dx: 1,
+      s: [1, 25],
+      o: [0]
+    },
+    dex: { 650: [2, 1700000000000, 3, 1, 5] }
+  };
+  const save = guide.unpack(packed);
+  assert.equal(save.fmt, undefined);
+  assert.equal(save.mz, undefined);
+  assert.equal(save.mons[0].where, "Route 2");
+  assert.equal(save.mons[0].caughtAt, baseTs + 500);
+  assert.deepEqual(save.dex["650"], { caught: 2, firstAt: 1700000000000, regs: ["kanto", "kalos"], shiny: 1, n: 5 });
+  assert.equal(save.seen["1"], true);
+  assert.equal(save.seen["650"], true);
+  assert.deepEqual(save.pcOrder, ["m0000001abcd"]);
+});
+
+test("acquisition surfaces Sylveon item evo and special evolution conditions", () => {
+  const sylv = guide.acquisition(700, id => "#" + id);
+  assert.equal(sylv.from, 133);
+  assert.match(sylv.method, /光之石/);
+
+  const goodra = guide.acquisition(706, id => "#" + id);
+  assert.equal(goodra.from, 705);
+  assert.match(goodra.method, /Lv\.50.*雨天\/雷暴\/雾天/);
+
+  const malamar = guide.acquisition(687, id => "#" + id);
+  assert.match(malamar.method, /翻转/);
+
+  const aurorus = guide.acquisition(699, id => "#" + id);
+  assert.match(aurorus.method, /夜晚/);
+});
+
+test("static data files stay aligned with v0.6.292 rules and entities", () => {
+  require("../secrets-data.js");
+  require("../kalos-data.js");
+  require("../data.js");
+  require("../edison-data.js");
+  const extra = require("../plugin-extra-data.js");
+
+  assert.equal(global.POKECATCH_DEX_DATA.entries[488].type, "legendary");
+  assert.equal(global.POKECATCH_DEX_DATA.entries[700].from, 133);
+
+  const arceusSecret = global.POKECATCH_SECRETS_DATA.legendaryUnlocks.find(x => x.id === 493);
+  assert.match(arceusSecret.name, /17/);
+  assert.match(arceusSecret.condition, /17/);
+
+  const kalos = global.POKECATCH_KALOS_DATA;
+  assert.match(kalos.version, /v0\.6\.292/);
+  const stones = [];
+  const collectStones = o => {
+    if (!o || typeof o !== "object") return;
+    if (o.stoneKey) stones.push(o);
+    (Array.isArray(o) ? o : Object.values(o)).forEach(collectStones);
+  };
+  collectStones(kalos);
+  assert.equal(stones.length, 42);
+  for (const s of stones) assert.notEqual(s.stoneName, s.stoneKey);
+
+  const gd = global.POKECATCH_GUIDE_DATA;
+  assert.ok(gd.pokemonNames[49317]);
+  const commonFlying = gd.generalRankUp.common.find(x => x.typeId === "flying");
+  assert.equal(model.tiers[commonFlying.id], 1);
+  const legFairy = gd.generalRankUp.legendary.find(x => x.typeId === "fairy");
+  assert.equal(legFairy.id, 716);
+
+  const ed = global.POKECATCH_EDISON_DATA;
+  assert.deepEqual(ed.monDex["49317"].types, ["fairy"]);
+  assert.deepEqual(Object.keys(ed.underground).sort(), ["ancient", "crystal", "flooded", "shadowy", "tunnels", "volcanic"]);
+
+  assert.equal(extra.missingEvolutions.count, extra.missingEvolutions.list.length);
+  assert.ok(extra.missingEvolutions.list.some(e => e.from === 133 && e.to === 700 && e.item === "shiny-stone"));
+});
+
+test("Shiny Legendaries & Shiny Mega Legendaries get regional shinyProgress (+20%), while 90225 is noShiny -> Kanto #25", () => {
+  const allDexShiny = Object.fromEntries(Array.from({ length: 721 }, (_, i) => [i + 1, { caught: 1, shiny: 1 }]));
+  const save = guide.collection({
+    mons: [
+      { id: 150, uid: "sl1", level: 100, rank: 5, shiny: true },
+      { id: 71502, uid: "sml1", level: 100, rank: 5, shiny: true },
+      { id: 73831, uid: "sml2", level: 100, rank: 5, shiny: true },
+      { id: 77191, uid: "sml3", level: 100, rank: 5, shiny: true },
+      { id: 72001, uid: "sf1", level: 100, rank: 5, shiny: true },
+      { id: 90225, uid: "ns1", level: 100, rank: 5, shiny: true }
+    ],
+    dex: allDexShiny
+  }, regions);
+
+  for (const uid of ["sl1", "sml1", "sml2", "sml3", "sf1"]) {
+    const mon = save.mons.find(m => m.uid === uid);
+    assert.equal(mon.shiny, true, `Expected ${uid} to remain shiny`);
+    assert.equal(mon.shinyBonus, 0.2, `Expected ${uid} to receive full +20% regional shinyBonus`);
+  }
+  const illu = save.mons.find(m => m.uid === "ns1");
+  assert.equal(illu.shiny, false, "90225 (Pikachu Illustrateur) must enforce SPECIALS.noShiny");
+  assert.equal(illu.shinyBonus, 0);
+  assert.equal(save.ownedById.get(90225).hasShiny, false);
+
+  // baseOf(90225) must map to #25 (electric), not #225 (Delibird ice/flying)
+  const illuBudget = guide.budget(90225, 0, 1, { "electric:3": 1 });
+  assert.deepEqual(illuBudget.types, ["electric"]);
+  assert.equal(illuBudget.tier, 3);
+  assert.equal(illuBudget.missing, 0);
 });

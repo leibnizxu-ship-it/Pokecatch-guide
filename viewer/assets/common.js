@@ -37,6 +37,8 @@ function resolveBaseId(id){
   if(!Number.isFinite(n)||n<=0) return null;
   if(n>=1&&n<=721) return Math.floor(n);
   if(n>=90000&&n<91000){
+    const sp3=n%1000;
+    if(sp3>=1&&sp3<=721) return sp3;
     const sp=n%100;
     if(sp>=1&&sp<=721) return sp;
   }
@@ -94,6 +96,14 @@ function wild(){
   if(!rows.length) throw Error('预测范围内未找到闪光');
   put('wildHero','下一闪 · 第 '+rows[0][0]+' 次有效生成');
   put('wildNote','起始序号 '+start+'，仅计算普通野外生成。点击任意里程碑卡片可立即切换下方宝可梦捕捉对照。');
+  const refNow=+(save.lastTick||Date.now());
+  const detParts=[];
+  if(save.buffs?.shiny?.until>refNow) detParts.push('存档星桃果生效中（×2）');
+  if(save.buffs?.capture?.until>refNow){
+    const ck=save.buffs.capture.key;
+    detParts.push('存档捕捉果生效中（'+(ck==='golden-razz-berry'?'金色蔓莓果 ×1.5':'蔓莓果 ×1.25')+'）');
+  }
+  put('detected',detParts.length?'存档状态提示：'+detParts.join(' · '):'');
   const mult=+$('captureMult').value;
   const maxCap=.6*mult;
 
@@ -224,10 +234,12 @@ function eggs(){
   }
 
   const queuedRoot=$('eggQueuedTable');
+  const bxCharges=Math.max(0,Math.floor(+p.bx||0));
+  const bxNote=bxCharges>0?' · 培育屋已预喂蛋闪果 ×'+bxCharges:'';
   queuedRoot.classList.add('v-visual-wrap');
   queuedRoot.replaceChildren();
   if(!existing.length){
-    put('eggStoredNote','当前存档中暂无待孵化的蛋');
+    put('eggStoredNote','当前存档中暂无待孵化的蛋'+bxNote);
     el(queuedRoot,'div','v-empty','暂无已有蛋');
     return;
   }
@@ -253,7 +265,7 @@ function eggs(){
     el(card,'div','v-egg-name',monName);
     el(card,'div','v-egg-sub',Number.isInteger(e.k)?'序号 #'+e.k:(e.id?'#'+e.id:'待孵化'));
   });
-  put('eggStoredNote','共 '+existing.length+' 枚已有蛋 · 预计闪光 '+shinyTotal+' 枚');
+  put('eggStoredNote','共 '+existing.length+' 枚已有蛋 · 预计闪光 '+shinyTotal+' 枚'+bxNote);
 }
 const slotState={mult:50,budget:'wallet',spins:500,zoomFrom:1,zoomTo:500,trace:null,wired:false};
 function fmtWan(n){
@@ -561,18 +573,20 @@ function fmtCountdown(sec){
   return h+'时 '+m+'分 '+s+'秒';
 }
 function tradeStatusInfo(o,now){
-  const refused=Boolean(o.no||o.ready===0),when=refused?o.expires:o.ready;
+  const resolved=typeof resolveWorldTrade==='function'?resolveWorldTrade(o):{ready:o.ready,no:Boolean(o.no)};
+  const refused=Boolean(resolved.no||resolved.ready===0),when=refused?o.expires:resolved.ready;
   const left=when?Math.ceil((when-now)/1000):0;
   let state,cls;
   if(o.expires<=now){state='已到期';cls='is-exp'}
-  else if(o.no){state='拒绝';cls='is-no'}
-  else if(o.ready===0){state='期限内无接受计划';cls='is-no'}
+  else if(o.no||(resolved.no&&!o.tx)){state='拒绝';cls='is-no'}
+  else if(resolved.no||resolved.ready===0){state='期限内无接受计划';cls='is-no'}
   else if(!when){state='无本地日程';cls='is-exp'}
   else if(left>0){state='预计接受';cls='is-ok'}
   else{state='待游戏结算';cls='is-wait'}
+  const startAt=o.createdAt||o.at;
   let prog=0;
   if(cls==='is-wait'||cls==='is-exp') prog=100;
-  else if(when&&o.createdAt&&when>o.createdAt) prog=Math.max(4,Math.min(100,Math.round(((now-o.createdAt)/(when-o.createdAt))*100)));
+  else if(when&&startAt&&when>startAt) prog=Math.max(4,Math.min(100,Math.round(((now-startAt)/(when-startAt))*100)));
   else if(left>0) prog=Math.max(6,Math.min(96,Math.round((1-Math.min(1,left/86400))*100)));
   const timeText=when?(refused?'到期 ':'预计 ')+new Date(when).toLocaleString():'—';
   const cdText=left>0?'剩余 '+fmtCountdown(left):(cls==='is-wait'?'已到达结算时间':'—');
@@ -588,7 +602,7 @@ function trades(){
     el(root,'div','v-empty','当前存档暂无交易挂单');
     return;
   }
-  const sig=JSON.stringify(offers.map(o=>[o.mon?.id??null,Boolean(o.mon?.shiny),o.anyId||o.want||null,Boolean(o.no),o.ready??null,o.expires??null]));
+  const sig=JSON.stringify(offers.map(o=>[o.id??null,o.mon?.id??null,Boolean(o.mon?.shiny),o.anyId||o.want||null,Boolean(o.no),o.ready??null,o.at??null,o.tx??null,o.expires??null]));
   const now=Date.now();
   const existingList=root.firstElementChild;
   if(existingList&&existingList.classList.contains('v-trade-list')&&existingList.dataset.sig===sig){
@@ -644,21 +658,49 @@ function trades(){
   }
 }
 
+function collectOwnedMons(s){
+  const seen=new Set();
+  const out=[];
+  const add=(m,loc)=>{
+    if(!m||typeof m!=='object') return;
+    if(m.uid&&seen.has(m.uid)) return;
+    if(m.uid) seen.add(m.uid);
+    out.push({mon:m,loc});
+  };
+  for(const m of s.mons||[]) add(m,'');
+  for(const slot of s.pension?.mons||[]) add(slot?.mon||slot,'培育屋');
+  for(const slot of s.under?.slots||[]){
+    for(const m of slot?.mons||[]) add(m,'地下探险');
+  }
+  return out;
+}
+function matchesMonQuery(id,q){
+  if(!q) return true;
+  const baseId=resolveBaseId(id)||id;
+  const fullCn=name(id).toLowerCase();
+  const baseCn=(species[baseId-1]?.[1]||'').toLowerCase();
+  const en=(species[baseId-1]?.[2]||'').toLowerCase();
+  const num=Number(q.replace('#',''));
+  return fullCn.includes(q)||baseCn.includes(q)||en.includes(q)||id===num||baseId===num;
+}
 function taste(){
   const q=$('search').value.trim().toLowerCase();
-  const mons=save.mons.filter(m=>m.shiny&&matches([m.id,name(m.id),species[m.id-1]?.[2]||''],q));
-  const stock=save.bag?.['mystery-candy']??save.items?.['mystery-candy'];
+  const owned=collectOwnedMons(save);
+  const entries=owned.filter(({mon})=>mon.shiny&&matchesMonQuery(mon.id,q));
+  const baseStock=save.bag?.['mystery-candy']??save.items?.['mystery-candy'];
+  const stashStock=save.link?.stash?.items?.['mystery-candy']||0;
+  const stock=baseStock==null&&!stashStock?null:(Number(baseStock)||0)+(Number(stashStock)||0);
   put('stock',stock==null?'':'彩虹糖果库存 '+stock);
-  put('matchInfo','匹配 '+mons.length+' 只闪光个体');
+  put('matchInfo','匹配 '+entries.length+' 只闪光个体');
   const container=$('cards');
   container.replaceChildren();
-  if(!mons.length){
+  if(!entries.length){
     el(container,'div','v-empty','没有匹配的闪光个体');
     return;
   }
   let offset=0;
   function more(){
-    for(const m of mons.slice(offset,offset+10)){
+    for(const {mon:m,loc} of entries.slice(offset,offset+10)){
       const monName=name(m.id);
       const card=el(container,'article','v-taste-card');
       const head=el(card,'div','v-taste-head');
@@ -667,6 +709,7 @@ function taste(){
       el(title,'strong','',monName);
       const meta=el(title,'div','v-taste-meta');
       el(meta,'span','','Lv.'+(m.level??'?'));
+      if(loc) el(meta,'span','',loc);
       el(meta,'span','',m.uid!=null?'#'+m.uid+(m.td?' · 已喂 '+m.td+' 颗':''):'缺少个体编号');
       el(meta,'span','v-shiny-tag','✦ 闪光');
       if(m.uid!=null){
@@ -680,20 +723,32 @@ function taste(){
       }
     }
     offset+=10;
-    if(offset<mons.length){
-      const btn=el(container,'button','v-more-btn','继续显示（已显示 '+offset+' / '+mons.length+'）');
+    if(offset<entries.length){
+      const btn=el(container,'button','v-more-btn','继续显示（已显示 '+offset+' / '+entries.length+'）');
       btn.type='button';
       btn.onclick=()=>{btn.remove();more()};
     }
   }
   more();
 }
+const SESSION_FIELDS=['lastTick','updatedAt','trainer','mons','pension','under','link','buffs','wildN','stats','casino','money','tradeOut','worldOuts','bag','items'];
+let lastLoadedText='';
 const render={home:()=>{},wild,eggs,slots:casino,trades,taste}[page];
 function load(text,label){
+  if(typeof text==='string'&&text!==''&&text===lastLoadedText&&save){
+    put('fileName',label);
+    $('results').hidden=false;
+    $('error').hidden=true;
+    return;
+  }
   let raw=JSON.parse(text);
   const wrapped=raw?.localStorage?.['gachamon-save-v1'];
   if(wrapped) raw=typeof wrapped==='string'?JSON.parse(wrapped):wrapped;
-  if(raw.fmt===2&&raw.mz?.m) raw.mons=raw.mz.m.map(row=>Array.isArray(row)?{uid:row[0],id:row[1],level:row[2],...row[7]}:row);
+  if(raw.fmt===2&&raw.mz?.m){
+    const regs=Array.isArray(raw.mz.r)?raw.mz.r:[];
+    const wheres=Array.isArray(raw.mz.w)?raw.mz.w:[];
+    raw.mons=raw.mz.m.map(row=>Array.isArray(row)?{shiny:false,uid:row[0],id:row[1],level:row[2],xp:row[3],reg:regs[row[4]],where:wheres[row[5]],...row[7]}:row);
+  }
   if(!raw.trainer||!Array.isArray(raw.mons)) throw Error('请导入完整游戏存档');
   if(!['home','trades'].includes(page)&&raw.trainer.id==null&&raw.trainer.since==null) throw Error('缺少训练家标识，无法计算固定序列');
   if(page==='slots'){
@@ -701,12 +756,14 @@ function load(text,label){
     slotState.zoomTo=0;
   }
   save=raw;
+  lastLoadedText=typeof text==='string'?text:'';
   roll=rolls(raw.trainer);
   clearInterval(timer);
   render();
   if(page==='trades') timer=setInterval(trades,1000);
   put('fileName',label);
-  put('saveTime','仓库 '+raw.mons.length+' 只');
+  const totalOwned=collectOwnedMons(raw).length;
+  put('saveTime','持有 '+totalOwned+' 只');
   $('results').hidden=false;
   $('error').hidden=true;
 }
@@ -721,9 +778,7 @@ async function read(file){
     const text=await file.text();
     sessionStorage.removeItem(key);
     load(text,file.name);
-    // Retain only fields required by the five tools in this tab.
-    const fields=['trainer','mons','pension','wildN','stats','casino','money','tradeOut','worldOuts','bag','items'];
-    sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(fields.map(k=>[k,save[k]]))));
+    saveSessionSubset(save);
   }catch(e){fail(e)}
 }
 $('file').onchange=e=>read(e.target.files[0]);
@@ -745,12 +800,23 @@ const isEmbedded=(()=>{
   try{return Boolean(window.parent&&window.parent!==window)}catch{return true}
 })();
 function saveSessionSubset(data){
-  const fields=['trainer','mons','pension','wildN','stats','casino','money','tradeOut','worldOuts','bag','items'];
-  try{sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(fields.map(k=>[k,data[k]]))))}catch{}
+  try{sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(SESSION_FIELDS.map(k=>[k,data[k]]))))}catch{}
+}
+function extractSaveTick(jsonText){
+  if(!jsonText||typeof jsonText!=='string') return 0;
+  try{
+    let obj=JSON.parse(jsonText);
+    const wrapped=obj?.localStorage?.['gachamon-save-v1'];
+    if(wrapped) obj=typeof wrapped==='string'?JSON.parse(wrapped):wrapped;
+    return +(obj?.lastTick||obj?.updatedAt||0);
+  }catch{
+    return 0;
+  }
 }
 function resetViewer(){
   save=undefined;
   roll=undefined;
+  lastLoadedText='';
   clearInterval(timer);
   timer=undefined;
   try{sessionStorage.removeItem(key)}catch{}
@@ -769,7 +835,7 @@ if(isEmbedded){
     'html.is-embedded{--line:#dce3ec;--ink:#111c2d;--muted:#475569;--soft:#64748b;--border-strong:#cbd5e1;--surface:#f1f4f8;--card:#ffffff;--accent:#0051d5;--accent-hover:#003fa8;--focus:#0051d5;color:var(--ink);background:transparent;font-family:"Plus Jakarta Sans","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif}',
     'html.is-embedded body{background:transparent;color:var(--ink);margin:0}',
     'html.is-embedded main{width:100%;max-width:100%;margin:0;padding:18px 20px 24px}',
-    'html.is-embedded main>a[href="../index.html"],html.is-embedded main>nav.page-nav{display:none!important}',
+    'html.is-embedded main>a[href="../index.html"],html.is-embedded main>nav.page-nav,html.is-embedded .upload{display:none!important}',
     'html.is-embedded h1{margin:0 0 6px;font-size:1.35rem;font-weight:750;letter-spacing:-0.02em;color:var(--ink)}',
     'html.is-embedded h2{margin:0 0 4px;font-size:1.05rem;font-weight:700;color:var(--ink)}',
     'html.is-embedded h3{margin:16px 0 6px;font-size:0.96rem;font-weight:680;color:var(--ink)}',
@@ -819,10 +885,35 @@ if(isEmbedded){
   });
 }
 try{
-  const own=sessionStorage.getItem(key);
-  const text=own||localStorage.getItem('pokecatch_guide_cached_save_v1');
-  if(text) load(text,own?'查看器暂存':'攻略站存档');
+  const cached=localStorage.getItem('pokecatch_guide_cached_save_v1');
+  if(isEmbedded){
+    if(cached) load(cached,'攻略站存档');
+  }else{
+    const own=sessionStorage.getItem(key);
+    const useCached=Boolean(cached)&&(!own||extractSaveTick(cached)>=extractSaveTick(own));
+    const text=useCached?cached:own;
+    if(text){
+      load(text,useCached?'攻略站存档':'查看器暂存');
+      if(useCached&&save) saveSessionSubset(save);
+    }
+  }
 }catch(e){fail(e)}
+if(!isEmbedded){
+  window.addEventListener('storage',event=>{
+    if(event.key==='pokecatch_guide_cached_save_v1'){
+      if(!event.newValue){resetViewer();return}
+      try{load(event.newValue,'攻略站存档');if(save)saveSessionSubset(save)}catch(e){fail(e)}
+    }
+  });
+  window.addEventListener('message',event=>{
+    if(window.location.origin!=='null'&&event.origin!==window.location.origin) return;
+    const msg=event.data;
+    if(!msg||typeof msg!=='object'||msg.type!=='pokecatch-save-sync') return;
+    const raw=msg.raw??msg.saveJson;
+    if(typeof raw!=='string'||!raw) return;
+    try{load(raw,'油猴同步');if(save)saveSessionSubset(save)}catch(e){fail(e)}
+  });
+}
 if(isEmbedded){
   try{
     const targetOrigin=window.location.origin!=='null'?window.location.origin:'*';

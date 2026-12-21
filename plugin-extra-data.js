@@ -1,5 +1,5 @@
 // Supplemental static data extracted from Phase 1 plugin dumps (read-only sources).
-// Authoritative core game tables remain in model-data.js (v0.6.231, build 2df7d0f5fb).
+// Authoritative core game tables remain in model-data.js (v0.6.292, build 34d9d7d808).
 (function (root, factory) {
   "use strict";
   const data = factory();
@@ -11,8 +11,8 @@
   "meta": {
     "sourceAntiDisconnect": "伊布助手 v1.226 (build c8fb8b2e96 / underground app.73dc76a357.js v0.6.01)",
     "sourceHelper": "PokeCatch-Helper v2.6.4 (tracks up to v0.6.0 + live bundle reader)",
-    "repoModelVersion": "0.6.231 (build 2df7d0f5fb, 2026-12-12)",
-    "generatedNote": "Read-only supplemental reference extracted from Phase 1 plugin dumps. Does NOT override newer repo model-data.js v0.6.231 mega/species tables.",
+    "repoModelVersion": "0.6.292 (build 34d9d7d808, 2026-12-21)",
+    "generatedNote": "Read-only supplemental reference extracted from Phase 1 plugin dumps + v0.6.292 Kalos fixes. Does NOT override authoritative repo model-data.js tables.",
     "excludedPluginBugs": [
       "AD/items-data.js itemFr leaked 2 non-item type keys (fr: \"Normal\", color: \"#A8A77A\") — excluded.",
       "AD/items-data.js SOUL mismatch: once=\"spiritomb\" (#442 花岩怪) vs mon=479 (Rotom/洛托姆) — excluded.",
@@ -20,7 +20,7 @@
     ]
   },
   "missingEvolutions": {
-    "count": 89,
+    "count": 90,
     "list": [
       {
         "from": 172,
@@ -859,7 +859,7 @@
         "toName": "芳香精",
         "level": 0,
         "item": "sachet",
-        "itemZh": "sachet",
+        "itemZh": "香袋",
         "party": 0
       },
       {
@@ -869,7 +869,7 @@
         "toName": "胖甜妮",
         "level": 0,
         "item": "whipped-dream",
-        "itemZh": "whipped-dream",
+        "itemZh": "泡沫奶油",
         "party": 0
       },
       {
@@ -880,6 +880,16 @@
         "level": 0,
         "item": "sun-stone",
         "itemZh": "日之石",
+        "party": 0
+      },
+      {
+        "from": 133,
+        "fromName": "伊布",
+        "to": 700,
+        "toName": "仙子伊布",
+        "level": 0,
+        "item": "shiny-stone",
+        "itemZh": "光之石",
         "party": 0
       },
       {
@@ -913,7 +923,7 @@
         "party": 0
       }
     ],
-    "evoItemsCount": 32,
+    "evoItemsCount": 34,
     "evoItems": {
       "thunder-stone": "雷之石",
       "moon-stone": "月之石",
@@ -946,7 +956,9 @@
       "master-ball": "大师球",
       "great-ball": "超级球",
       "rare-candy": "神奇糖果",
-      "ultra-ball": "高级球"
+      "ultra-ball": "高级球",
+      "sachet": "香袋",
+      "whipped-dream": "泡沫奶油"
     }
   },
   "missingRoutes": {

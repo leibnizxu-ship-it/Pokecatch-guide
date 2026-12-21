@@ -20,12 +20,15 @@
         (mon.id === 64602 && other.id === 643) || (mon.id === 643 && other.id === 64602)));
   }
 
-  // Shield power deliberately excludes tastes and the regional shiny dex.
+  const canBeShiny = id => (typeof engine.canBeShiny === "function" ? engine.canBeShiny(id) : Number(id) !== 90225);
+
+  // Shield power deliberately excludes tastes and the regional shiny dex (fixed +10% for any shiny incl. Shiny Legendaries).
   function shieldPower(mon) {
     const base = monInfo(mon.id)?.b;
     if (!base) return 0;
     const rank = Math.max(0, Math.min(rankRules.RANK_MAX, Math.floor(mon.rank || 0)));
-    const scale = (mon.shiny ? 1 + combat.SHINY_STAT_BONUS : 1) * rankRules.RANK_STAT ** rank;
+    const isShiny = Boolean(mon.shiny) && canBeShiny(mon.id);
+    const scale = (isShiny ? 1 + combat.SHINY_STAT_BONUS : 1) * rankRules.RANK_STAT ** rank;
     return Math.floor((Math.floor(2 * Math.max(base[1], base[3]) * mon.level / 100) + 5) * scale);
   }
 
@@ -41,6 +44,7 @@
   function shieldPlan(roster, boost = 1) {
     const used = new Set();
     const sorted = roster.filter(mon => {
+      if (mon.activity) return false;
       if (mon.uid != null && used.has(mon.uid)) return false;
       used.add(mon.uid);
       return monInfo(mon.id);
@@ -185,7 +189,7 @@
     const scored = [];
     for (const mon of mons) {
       const region = mon.reg === "kanto2" ? "johto" : mon.reg || "kanto";
-      if (!monInfo(mon.id) || region === linkTo) continue;
+      if (mon.activity || !monInfo(mon.id) || region === linkTo) continue;
       let score = 0;
       for (const id of bosses) {
         const { stats, move, attacks } = blocMember(mon, id);
@@ -212,8 +216,8 @@
     return hash >>> 0;
   }
 
-  function blocSeed(day, team) {
-    return blocFnv(day + "|" + team.map(mon => mon.uid).join(","));
+  function blocSeed(day, team, run = 1) {
+    return blocFnv(day + "|" + team.map(mon => mon.uid).join(",") + (run > 1 ? "|" + run : ""));
   }
 
   // Weekend multi-flavor block rewards rotate across the 5 flavors starting at blocFnv("blocall|" + day) % 5.
