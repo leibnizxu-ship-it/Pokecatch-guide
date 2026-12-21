@@ -69,7 +69,7 @@
   }
 
   function collection(save, regions) {
-    const dexOwnedSet = new Set(), shinyIds = new Set(), shinyProgress = {}, ownedById = new Map();
+    const dexOwnedSet = new Set(), shinyIds = new Set(), shinyProgress = {}, ownedById = new Map(), ownedByVariant = new Map();
     for (const [key, entry] of Object.entries(save.dex || {})) {
       const id = Number(key);
       if (!entry || !Number.isInteger(id)) continue;
@@ -206,6 +206,7 @@
         best,
         score: Math.max(prev?.score || 0, score),
         count: (prev?.count || 0) + 1,
+        availableCount: (prev?.availableCount || 0) + (activityMeta ? 0 : 1),
         maxLevel: Math.max(prev?.maxLevel || 0, level),
         maxRank: Math.max(prev?.maxRank || 0, rank),
         hasShiny: !!(isShiny || prev?.hasShiny),
@@ -215,9 +216,26 @@
         inPension: !!(isPen || prev?.inPension),
         inTrade: !!(isTrade || prev?.inTrade)
       });
+      const varKey = `${id}:${isShiny ? 1 : 0}`;
+      const prevVar = ownedByVariant.get(varKey);
+      const bestVar = prevVar && prevVar.score >= score ? prevVar.best : mon;
+      ownedByVariant.set(varKey, {
+        best: bestVar,
+        score: Math.max(prevVar?.score || 0, score),
+        count: (prevVar?.count || 0) + 1,
+        availableCount: (prevVar?.availableCount || 0) + (activityMeta ? 0 : 1),
+        maxLevel: Math.max(prevVar?.maxLevel || 0, level),
+        maxRank: Math.max(prevVar?.maxRank || 0, rank),
+        shiny: isShiny,
+        bestTaste: bestVar.taste || null,
+        inUnderground: !!(isUg || prevVar?.inUnderground),
+        undergroundTheme: (isUg ? activityMeta.activityTheme : prevVar?.undergroundTheme) || "",
+        inPension: !!(isPen || prevVar?.inPension),
+        inTrade: !!(isTrade || prevVar?.inTrade)
+      });
       return mon;
     });
-    return { dexOwnedSet, shinyProgress, mons, ownedById, underActiveSlots, pensionMons, tradingMons };
+    return { dexOwnedSet, shinyProgress, mons, ownedById, ownedByVariant, underActiveSlots, pensionMons, tradingMons };
   }
 
   function acquisition(id, name) {

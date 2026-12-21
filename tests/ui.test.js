@@ -326,19 +326,19 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261222b cache-busting", () => {
+test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261222c cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34d9d7d808/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222b"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222c"/);
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222b"), `Expected ?v=20261222b on ${src}`);
+    assert.ok(src.endsWith("?v=20261222c"), `Expected ?v=20261222c on ${src}`);
   }
 });
 
@@ -754,4 +754,59 @@ test("importing or syncing a save with an active boss battle does not override u
   api.applySaveText(JSON.stringify(saveWithActiveBoss), { source: "userscript", live: true }, true, false, true);
   assert.equal(byId.get("opt-target").value, "384");
   assert.equal(byId.get("opt-pool").value, "live");
+});
+
+test("shiny legendary in pension does not leak 培育中 badge onto PC normal legendary (Zekrom #644)", () => {
+  const { window, byId } = bootAppSandbox();
+  const api = window.__POKECATCH_UI_API;
+
+  const save = {
+    trainer: { name: "ZekromTester", tag: "6440" },
+    money: 500000,
+    stats: { playMs: 3600000 },
+    dex: { 644: { caught: 2, shiny: 1 }, 382: { caught: 1 } },
+    mons: [
+      { id: 644, uid: "zek_norm", level: 100, rank: 4, shiny: false, reg: "unova" },
+      { id: 462, uid: "mag_1", level: 100, rank: 4, shiny: false, reg: "sinnoh" },
+      { id: 466, uid: "ele_1", level: 100, rank: 4, shiny: false, reg: "sinnoh" },
+      { id: 407, uid: "ros_1", level: 100, rank: 4, shiny: false, reg: "sinnoh" },
+      { id: 591, uid: "amo_1", level: 100, rank: 4, shiny: false, reg: "unova" },
+      { id: 445, uid: "gar_1", level: 100, rank: 4, shiny: false, reg: "sinnoh" }
+    ],
+    pension: {
+      mons: [
+        { mon: { id: 644, uid: "zek_shiny", level: 100, rank: 5, shiny: true, reg: "unova" }, candy: 12 }
+      ]
+    },
+    team: ["zek_norm"],
+    adv: { badges: ["Maître", "Maître Johto", "Maître Hoenn", "Maître Sinnoh", "Maître Unys", "Maître Kalos"] }
+  };
+
+  api.applySaveText(JSON.stringify(save), { source: "file" }, true, false, true);
+  const st = api.getState().importedSave;
+  const normVar = st.ownedByVariant.get("644:0");
+  const shinyVar = st.ownedByVariant.get("644:1");
+  assert.ok(normVar && shinyVar, "ownedByVariant must separate normal (644:0) and shiny (644:1)");
+  assert.equal(normVar.inPension, false);
+  assert.equal(normVar.best.activity, undefined);
+  assert.equal(shinyVar.inPension, true);
+  assert.equal(shinyVar.best.activity, "pension");
+
+  // Save mode Boss (#382 Kyogre): PC Normal Zekrom is selected and MUST NOT show 🥚 培育中 or shiny sprite
+  api.switchWorkspace("optimizer", "boss", false);
+  byId.get("opt-target").value = "382";
+  byId.get("opt-boss-tier").value = "4";
+  byId.get("opt-pool").value = "save";
+  api.renderOptimizer();
+  const saveTeamHtml = byId.get("opt-best-team").innerHTML;
+  assert.ok(saveTeamHtml.includes('data-qdex-id="644"'), "Normal Zekrom should be in the Kyogre save team");
+  assert.ok(!saveTeamHtml.includes("培育中"), "PC Normal Zekrom must NOT inherit Shiny Zekrom's 培育中 badge");
+  assert.ok(!saveTeamHtml.includes("/sprites/pokemon/shiny/644.png"), "Normal Zekrom must use normal sprite");
+
+  // Live mode Full-Dex R5★ Boss (#382 Kyogre): Shiny Zekrom IS shiny -> uses shiny sprite, ★ 闪光 tag, and matches 644:1 pension status
+  byId.get("opt-pool").value = "live";
+  api.renderOptimizer();
+  const liveTeamHtml = byId.get("opt-best-team").innerHTML;
+  assert.ok(liveTeamHtml.includes("★ 闪光"), "Full-dex shiny cards must display ★ 闪光 badge");
+  assert.ok(liveTeamHtml.includes("/sprites/pokemon/shiny/"), "Full-dex shiny cards must use shiny sprite URL");
 });

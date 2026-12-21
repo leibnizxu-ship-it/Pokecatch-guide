@@ -524,21 +524,27 @@
 
   function formatActivityBadge(monOrInfo, compact) {
     if (!monOrInfo) return "";
-    const act = monOrInfo.activity || monOrInfo.best?.activity || (monOrInfo.inUnderground ? "underground" : monOrInfo.inPension ? "pension" : "");
+    // For aggregate summaries (ownedById / ownedByVariant), inspect the summary's best individual (or only when zero idle copies exist);
+    // for individual mons, inspect ONLY that exact individual's activity so normal & shiny copies never cross-contaminate.
+    const isAggregate = Boolean(monOrInfo.best && typeof monOrInfo.best === "object");
+    const targetMon = isAggregate ? monOrInfo.best : monOrInfo;
+    const act = targetMon.activity || (isAggregate && monOrInfo.availableCount === 0
+      ? (monOrInfo.inUnderground ? "underground" : monOrInfo.inPension ? "pension" : "")
+      : "");
     if (act === "underground") {
-      const themeKey = monOrInfo.activityTheme || monOrInfo.best?.activityTheme || monOrInfo.undergroundTheme || "";
+      const themeKey = targetMon.activityTheme || (isAggregate ? monOrInfo.undergroundTheme : "") || "";
       const themeCn = getUndergroundThemeCn(themeKey);
       const label = compact ? "⛏️ 挖矿中" : `⛏️ 挖矿中·${themeCn}`;
-      return `<span class="tag tag-gold" title="正在地下洞窟（${esc(themeCn)}）挖矿，已自动计入仓库与配队">${esc(label)}</span>`;
+      return `<span class="tag tag-gold" title="正在地下洞窟（${esc(themeCn)}）挖矿">${esc(label)}</span>`;
     }
     if (act === "pension") {
-      return `<span class="tag tag-purple" title="正在培育屋寄养，已自动计入仓库与配队">${compact ? "🥚 培育中" : "🥚 培育屋寄养中"}</span>`;
+      return `<span class="tag tag-purple" title="正在培育屋寄养">${compact ? "🥚 培育中" : "🥚 培育屋寄养中"}</span>`;
     }
     return "";
   }
 
   function buildSaveState(saveObj, meta) {
-    const { dexOwnedSet, shinyProgress, mons, ownedById, underActiveSlots, pensionMons } = window.GuideModels.collection(saveObj, dexData.regions);
+    const { dexOwnedSet, shinyProgress, mons, ownedById, ownedByVariant, underActiveSlots, pensionMons } = window.GuideModels.collection(saveObj, dexData.regions);
     const monsByUid = new Map(mons.map(m => [m.uid, m]));
     const teamMons = (saveObj.team || []).map(uid => monsByUid.get(uid)).filter(Boolean);
     const dexCount = [...dexOwnedSet].filter(id => id >= 1 && id <= 721).length;
@@ -613,6 +619,7 @@
       },
       teamMons,
       ownedById,
+      ownedByVariant,
       dexOwnedSet,
       items: saveObj.items || {},
       zoneDoors: saveObj.zoneDoors || {},
@@ -1460,10 +1467,12 @@
   };
   const RARITY_ZH = { supreme: "至尊", legendary: "传说", mega: "Mega", unique: "唯一", rare: "稀有", uncommon: "罕见", regular: "普通" };
 
-  function getPokeSpriteUrl(id) {
+  function getPokeSpriteUrl(id, shiny = false) {
     const numId = Number(id) || 0;
     const sid = FORM_SPRITE_ID[numId] || baseSpeciesId(numId);
-    return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${sid}.png`;
+    return shiny
+      ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/shiny/${sid}.png`
+      : `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${sid}.png`;
   }
 
   function getPokeRichMeta(id, fallbackName) {
@@ -1642,13 +1651,14 @@
     return res;
   }
 
-  function renderRichPokeCard({ id, name, slotLabel, slotTone = "", badgeHtml = "", shiny = false, flavorOverride = "", reason = "", metaLeft = "", metaRight = "" }) {
+  function renderRichPokeCard({ id, name, slotLabel, slotTone = "", badgeHtml = "", shiny = false, mon = null, fromSave = false, flavorOverride = "", reason = "", metaLeft = "", metaRight = "" }) {
     const pm = getPokeRichMeta(id, name);
     const dispName = name || pm.n;
     const dexNum = baseSpeciesId(id);
     const rarityLbl = RARITY_ZH[pm.c] || "";
     const typesHtml = (pm.t || []).map((t) => typePillHtml(t)).join(" ");
-    const spriteUrl = getPokeSpriteUrl(id);
+    const normalSpriteUrl = getPokeSpriteUrl(id, false);
+    const spriteUrl = getPokeSpriteUrl(id, Boolean(shiny));
     const tr = pm.tr;
     const mainFlavor = flavorOverride || tr?.[1] || "";
     const subFlavor = tr?.[2] || "";
@@ -1684,20 +1694,30 @@
       ${jobCounts.length ? `<button type="button" class="pk-name-link" style="font-size:0.71rem;color:var(--cobalt);margin-left:auto;" data-qdex-id="${id}">排班：${jobCounts.join("/")} ↗</button>` : `<button type="button" class="pk-name-link" style="font-size:0.71rem;color:var(--cobalt);margin-left:auto;" data-qdex-id="${id}">深度解析 ↗</button>`}
     </div>`;
 
-    const ownActBadge = importedSave ? formatActivityBadge(importedSave.ownedById.get(id), true) : "";
+    let ownActBadge = "";
+    if (mon || fromSave) {
+      ownActBadge = formatActivityBadge(mon, true);
+    } else if (importedSave) {
+      const varInfo = importedSave.ownedByVariant?.get(`${id}:${shiny ? 1 : 0}`);
+      ownActBadge = varInfo ? formatActivityBadge(varInfo, true) : "";
+    }
+    const shinyTagHtml = shiny && !/闪光/.test(badgeHtml) ? `<span class="tag tag-gold">★ 闪光</span>` : "";
+    const spriteOnError = shiny
+      ? `if(!this.dataset.fb){this.dataset.fb='1';this.src='${normalSpriteUrl}';}else{this.style.opacity='0.2';}`
+      : `this.style.opacity='0.2'`;
 
     return `
       <div class="opt-squad-card${shiny ? " is-shiny" : ""}">
         <div class="pk-card-top">
           <button type="button" class="pk-sprite-btn" data-qdex-id="${id}" title="点击查看 ${esc(dispName)} 种族值 / 技能 / 克制 / 就业深度解析">
             <span class="pk-slot-num ${slotTone}">${esc(slotLabel)}</span>
-            <img class="pk-sprite-img" src="${spriteUrl}" alt="${esc(dispName)}" loading="lazy" onerror="this.style.opacity='0.2'" />
+            <img class="pk-sprite-img" src="${spriteUrl}" alt="${esc(dispName)}" loading="lazy" onerror="${spriteOnError}" />
             ${shiny ? `<span class="pk-shiny-dot" title="异色">★</span>` : ""}
           </button>
           <div class="pk-title-col">
             <div class="pk-name-row">
               <button type="button" class="pk-name-link" data-qdex-id="${id}">${esc(dispName)}</button>
-              <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">${badgeHtml}${ownActBadge}</div>
+              <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">${shinyTagHtml}${badgeHtml}${ownActBadge}</div>
             </div>
             <div class="pk-id-genus">#${String(dexNum).padStart(3, "0")}${pm.g ? ` · ${esc(pm.g)}` : ""}${rarityLbl ? ` · ${rarityLbl}` : ""}</div>
             <div class="pk-badges-row">${typesHtml}</div>
@@ -1773,16 +1793,28 @@
 
     const regular = window.GuideModels.capture(id);
     const captureNote = regular ? `<p class="region-summary">普通野外单球 · 无树果 ${(regular*100).toFixed(2)}% · 蔓莓果 ${(100*window.GuideModels.capture(id,"razz-berry")).toFixed(2)}% · 金色蔓莓果 ${(100*window.GuideModels.capture(id,"golden-razz-berry")).toFixed(2)}%。仅在该物种可正常野生遭遇时适用。</p>` : "";
-    const qdexActBadge = own ? formatActivityBadge(own, false) : "";
+    const ownNormal = importedSave?.ownedByVariant?.get(`${id}:0`) || null;
+    const ownShiny = importedSave?.ownedByVariant?.get(`${id}:1`) || null;
+    const qdexOwnParts = [];
+    if (ownNormal) {
+      qdexOwnParts.push(`<span class="tag tag-teal">普通 Lv.${ownNormal.maxLevel}${ownNormal.maxRank ? ` R${ownNormal.maxRank}` : ""}</span>${formatActivityBadge(ownNormal, false)}`);
+    }
+    if (ownShiny) {
+      qdexOwnParts.push(`<span class="tag tag-gold">★ 闪光 Lv.${ownShiny.maxLevel}${ownShiny.maxRank ? ` R${ownShiny.maxRank}` : ""}</span>${formatActivityBadge(ownShiny, false)}`);
+    }
+    if (!qdexOwnParts.length && own) {
+      qdexOwnParts.push(`<span class="tag tag-teal">存档已有 Lv.${own.maxLevel}${own.maxRank ? ` R${own.maxRank}` : ""}</span>${formatActivityBadge(own, false)}`);
+    }
+    const qdexOwnHtml = qdexOwnParts.join("");
     dlg.innerHTML = `
       <div class="qdex-head">
-        <div class="qdex-sprite-lg"><img src="${getPokeSpriteUrl(id)}" alt="${esc(pm.n)}" onerror="this.style.opacity='0.2'" /></div>
+        <div class="qdex-sprite-lg"><img src="${getPokeSpriteUrl(id, Boolean(ownShiny && !ownNormal))}" alt="${esc(pm.n)}" onerror="this.style.opacity='0.2'" /></div>
         <div style="flex:1;min-width:0;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <strong style="font-size:1.15rem;">${esc(pm.n)} <span style="font-size:0.84rem;color:var(--ink-soft);font-weight:600;">#${String(dexNum).padStart(3, "0")}</span></strong>
             <button type="button" class="btn btn-secondary" id="qdex-close-btn" style="padding:4px 12px;font-size:0.78rem;">关闭</button>
           </div>
-          <div style="font-size:0.8rem;color:var(--ink-soft);margin:3px 0 6px;display:flex;align-items:center;flex-wrap:wrap;gap:5px;"><span>${pm.g ? `${esc(pm.g)} · ` : ""}${RARITY_ZH[pm.c] || "宝可梦"}${pm.b ? ` · 总种族值 <strong>${pm.b}</strong>` : ""}${own ? ` · <span style="color:var(--teal);font-weight:700;">存档已有 Lv.${own.maxLevel}${own.maxRank ? ` R${own.maxRank}` : ""}</span>` : ""}</span>${qdexActBadge}</div>
+          <div style="font-size:0.8rem;color:var(--ink-soft);margin:3px 0 6px;display:flex;align-items:center;flex-wrap:wrap;gap:5px;"><span>${pm.g ? `${esc(pm.g)} · ` : ""}${RARITY_ZH[pm.c] || "宝可梦"}${pm.b ? ` · 总种族值 <strong>${pm.b}</strong>` : ""}</span>${qdexOwnHtml}</div>
           <div class="pk-badges-row">${(pm.t || []).map((t) => typePillHtml(t)).join(" ")}</div>
         </div>
       </div>
@@ -2228,7 +2260,7 @@
         const moves = simMoves !== null ? simMoves : rMon.moves;
         if (!moves || !moves.length) continue;
         const tier = simInfo?.l ? "传说" : rMon.tier;
-        list.push({ ...rMon, tier, moves, level, shinyBonus, shiny, rank, saveTaste, uid: rawMon.uid, reg: rawMon.reg, fromSave: true });
+        list.push({ ...rMon, tier, moves, level, shinyBonus, shiny, rank, saveTaste, uid: rawMon.uid, reg: rawMon.reg, activity: rawMon.activity, activityTheme: rawMon.activityTheme, fromSave: true });
         continue;
       }
       const base = simInfo?.b || dm?.b || dm?.base;
@@ -2251,6 +2283,8 @@
         saveTaste,
         uid: rawMon.uid,
         reg: rawMon.reg,
+        activity: rawMon.activity,
+        activityTheme: rawMon.activityTheme,
         fromSave: true
       });
     }
@@ -2296,6 +2330,8 @@
           saveTaste,
           uid: rawMon.uid,
           reg: rawMon.reg,
+          activity: rawMon.activity,
+          activityTheme: rawMon.activityTheme,
           instanceKey,
           fromSave: true
         });
@@ -2321,6 +2357,8 @@
         saveTaste,
         uid: rawMon.uid,
         reg: rawMon.reg,
+        activity: rawMon.activity,
+        activityTheme: rawMon.activityTheme,
         instanceKey,
         fromSave: true
       });
@@ -3283,8 +3321,9 @@
           .map((item, i) => {
             const mId = item.mon.id;
             const bLbl = item.buildLbl || "裸R0";
-            const ownBadge = importedSave && importedSave.ownedById.get(mId)
-              ? `<span class="tag tag-teal">已有 Lv.${importedSave.ownedById.get(mId).maxLevel}</span>`
+            const ownVar = importedSave?.ownedByVariant?.get(`${mId}:${item.mon.shiny ? 1 : 0}`) || null;
+            const ownBadge = ownVar
+              ? `<span class="tag tag-teal">${item.mon.shiny ? "已有闪" : "已有"} Lv.${ownVar.maxLevel}</span>`
               : "";
             const buildBadge = `<span class="tag tag-cobalt">${esc(bLbl)}</span>`;
             return renderRichPokeCard({
@@ -3337,6 +3376,8 @@
               slotTone: "is-red",
               badgeHtml: `<span class="tag tag-cobalt">${monBadge}</span>`,
               shiny: item.mon.shiny,
+              mon: item.mon.fromSave ? item.mon : null,
+              fromSave: Boolean(item.mon.fromSave),
               reason: bossReason(item),
               metaLeft: `输出 <strong>${item.totalDmg.toLocaleString("zh-CN")}</strong> · 单发 ${item.hit}(×${item.eff})`,
               metaRight: `站场 <strong>${item.simTurns}回</strong> · 存${item.simSurvPct}%(-${item.simTaken})`
@@ -3829,8 +3870,10 @@
               name: item.mon.name,
               slotLabel: `队${activeIdx + 1}#${i + 1}`,
               slotTone: activeIdx === 0 ? "" : "is-gold",
-              badgeHtml: `<span class="tag tag-cobalt">Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}</span>`,
+              badgeHtml: `<span class="tag tag-cobalt">Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}${item.mon.shiny ? " ★" : ""}</span>`,
               shiny: item.mon.shiny,
+              mon: item.mon,
+              fromSave: true,
               flavorOverride: item.sim?.flavor ? `${item.sim.flavor}（主攻 +20%）` : "",
               reason: item.sim
                 ? `单刷 R0 ${item.sim.r0}F → R5 ${item.sim.r5}F · 第 ${activeIdx + 1} 队模拟均 ${activeSim?.avgFloor || item.estFloor}F`
@@ -3898,7 +3941,7 @@
             : null;
           const liveCardsList = ugOpt?.squad?.length
             ? ugOpt.squad.map((sp) => {
-                return scored.find((x) => x.mon.id === sp.id) || {
+                return scored.find((x) => x.mon.id === sp.id && Boolean(x.mon.shiny) === Boolean(sp.shiny)) || scored.find((x) => x.mon.id === sp.id) || {
                   mon: candidates.find((c) => c.id === sp.id) || { id: sp.id, name: getMonName(sp.id), level: sp.level, rank: sp.rank, shiny: sp.shiny, types: [] },
                   sim: soloMap.get(sp.id),
                   estFloor: ugOpt.sim?.avgFloor || 0,
@@ -4148,6 +4191,8 @@
             slotTone: "is-gold",
             badgeHtml: `<span class="tag tag-cobalt">${item.mon.fromSave ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}${item.mon.shiny ? " ★" : ""}` : `Lv.${item.mon.level || 100} R${item.mon.rank ?? 5}${item.mon.shiny ? " ★" : ""}`}</span>`,
             shiny: item.mon.shiny,
+            mon: item.mon.fromSave ? item.mon : null,
+            fromSave: Boolean(item.mon.fromSave),
             reason: cReason,
             metaLeft: `均伤 <strong>${item.hit}</strong> · 最佳一击 ×${item.eff}`,
             metaRight: `5 次对位掉血 ${item.loss5Pct}%`
@@ -4292,6 +4337,7 @@
           const mv = engine.getMove(sc.moveKey);
           return renderRichPokeCard({
             id: m.id, name: names(m.id), slotLabel: `#${i + 1}`, shiny: m.shiny,
+            mon: saveMode ? m : null, fromSave: saveMode,
             badgeHtml: `<span class="tag tag-teal">${badge(m)}</span>`,
             reason: `${typeNameMap[mv?.t] || "普通"}系攻击 · 效果 ×${sc.eff} · ${engine.monInfo(m.id).t.includes("ghost") ? "可免疫一般系" : "按该队练度模拟"}`,
             metaLeft: `预计单次伤害 ${sc.dps}`, metaRight: `估计站场 ${sc.survTurns} 回合`
@@ -4406,13 +4452,14 @@
         });
         optBestTeamEl.innerHTML = members.map(({ mon, stats, move, type, profile }, i) => renderRichPokeCard({
           id: mon.id, name: names(mon.id), slotLabel: `#${i + 1}`, shiny: mon.shiny,
+          mon: saveMode ? mon : null, fromSave: saveMode,
           badgeHtml: `<span class="tag tag-teal">${badge(mon)}</span>`,
           reason: move ? `${type} · 威力 ${Number(move.power.toFixed(1))}${move.stab > 1 ? " · 本系 ×1.5" : ""}` : "通用站位，招式随首领属性改变",
           metaLeft: profile, metaRight: `HP ${stats.hp}`
         })).join("");
         optTableHeadEl.innerHTML = "<th>站位</th><th>成员</th><th>练度</th><th>HP</th><th>主攻</th><th>招式效果</th><th>双防</th>";
         optTableBodyEl.innerHTML = members.map(({ mon, stats, type, profile }, i) =>
-          `<tr><td>#${i + 1}</td><td>${esc(names(mon.id))}</td><td>${badge(mon)}</td><td>${stats.hp}</td>
+          `<tr><td>#${i + 1}</td><td>${esc(names(mon.id))}${mon.shiny ? " ★" : ""}</td><td>${badge(mon)}</td><td>${stats.hp}</td>
           <td>${profile}</td><td>${type}</td><td>${stats.def} / ${stats.spd}</td></tr>`).join("");
       }
     } else if (activeOptMode === "league") {
@@ -4673,10 +4720,10 @@
       optBestTeamEl.innerHTML = activeSquad
         .map((sp, i) => {
           const m = sp._mon || { id: sp.id, name: getMonName(sp.id), tier: "普通" };
-          const owned = importedSave?.ownedById?.get(sp.id);
+          const owned = importedSave?.ownedByVariant?.get(`${sp.id}:${sp.shiny ? 1 : 0}`) || null;
           const badge = sp._mon?.fromSave
             ? `<span class="tag tag-teal">Lv.${sp.level}${sp.rank ? ` R${sp.rank}` : ""}${sp.shiny ? " ★" : ""}</span>`
-            : `<span class="tag tag-cobalt">Lv.${sp.level || 100} R${sp.rank || 0}${sp.shiny ? " ★" : ""}</span>${owned ? `<span class="tag tag-teal">已有 Lv.${owned.best.level}</span>` : ""}`;
+            : `<span class="tag tag-cobalt">Lv.${sp.level || 100} R${sp.rank || 0}${sp.shiny ? " ★" : ""}</span>${owned ? `<span class="tag tag-teal">${sp.shiny ? "已有闪" : "已有"} Lv.${owned.best.level}</span>` : ""}`;
           return renderRichPokeCard({
             id: sp.id,
             name: m.name || getMonName(sp.id),
@@ -4684,6 +4731,8 @@
             slotTone: "is-gold",
             badgeHtml: badge,
             shiny: Boolean(sp.shiny),
+            mon: sp._mon?.fromSave ? sp._mon : null,
+            fromSave: Boolean(sp._mon?.fromSave),
             reason: `1v1 车轮换人主力 · 覆盖 ${esc(league.name)} 高压关`,
             metaLeft: `全连战 <strong>${activeSim.winRate}%</strong>`,
             metaRight: `场均倒 <strong>${avgKOsPerBattle}只</strong>`
@@ -6427,6 +6476,8 @@
               name: item.name,
               slotLabel: `#${item.rank}`,
               slotTone,
+              mon: own?.best || null,
+              fromSave: Boolean(own),
               badgeHtml: `<span class="tag ${tierCls}">${esc(item.tier)} · ${item.score}分</span>${own ? `<span class="tag tag-teal">已有 Lv.${own.maxLevel}</span>` : ""}`,
               flavorOverride: item.main,
               reason: (item.scenes || []).join(" · "),
