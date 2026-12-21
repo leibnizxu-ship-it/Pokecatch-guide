@@ -5654,6 +5654,903 @@ body.sidebar-collapsed .sidebar-nav .ws-tab:is(.is-active, [aria-selected="true"
   }
 }
 
+/* ===== v0.6.292 Live Save-Synced Bay Dispatcher & Transparent Matchup Chips ===== */
+.cave-mode-pill.is-live.is-active {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+
+.cave-refresh-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(21, 128, 61, 0.34);
+  background: var(--teal-soft);
+  color: var(--teal);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  margin-left: auto;
+  white-space: nowrap;
+  transition: background 0.14s var(--ease), border-color 0.14s var(--ease);
+}
+
+.cave-refresh-inline:hover {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+
+.cave-live-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px dashed var(--cobalt);
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+}
+
+.cave-live-preview-btn:hover {
+  border-style: solid;
+  background: var(--cobalt);
+  color: #ffffff;
+}
+
+.cave-live-preview-btn.is-active {
+  border-style: solid;
+  background: var(--purple);
+  border-color: var(--purple);
+  color: #ffffff;
+}
+
+.cave-bay-card.is-active-mining {
+  border-color: rgba(180, 83, 9, 0.38);
+  background: linear-gradient(180deg, rgba(180, 83, 9, 0.045) 0%, var(--bg-elevated) 48%);
+}
+
+.cave-bay-card.is-ready-claim {
+  border-color: rgba(21, 128, 61, 0.45);
+  background: linear-gradient(180deg, rgba(21, 128, 61, 0.06) 0%, var(--bg-elevated) 48%);
+}
+
+.cave-bay-card.is-idle-ready {
+  border-color: rgba(37, 99, 235, 0.28);
+}
+
+.cave-bay-card.is-preview-wave {
+  border-color: rgba(109, 40, 217, 0.36);
+  background: linear-gradient(180deg, rgba(109, 40, 217, 0.04) 0%, var(--bg-elevated) 48%);
+}
+
+.cave-bay-card.is-active {
+  border-color: var(--cobalt);
+  box-shadow: 0 0 0 1.5px var(--cobalt), var(--shadow-sm);
+}
+
+.cave-bay-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.cave-bay-status.is-idle {
+  background: var(--teal-soft);
+  color: var(--teal);
+  border: 1px solid rgba(21, 128, 61, 0.25);
+}
+
+.cave-bay-status.is-mining {
+  background: var(--gold-soft);
+  color: var(--gold);
+  border: 1px solid rgba(180, 83, 9, 0.28);
+}
+
+.cave-bay-status.is-ready {
+  background: var(--teal);
+  color: #ffffff;
+}
+
+.cave-bay-status.is-preview {
+  background: var(--purple-soft);
+  color: var(--purple);
+  border: 1px solid rgba(109, 40, 217, 0.28);
+}
+
+.cave-bay-head-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  justify-content: flex-end;
+}
+
+.cave-bay-countdown {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: var(--gold-soft);
+  color: var(--gold);
+  white-space: nowrap;
+}
+
+.cave-bay-countdown.is-ready {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.cave-bay-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.72rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.cave-bay-progress-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  min-width: 60px;
+}
+
+.cave-bay-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gold);
+  transition: width 0.3s var(--ease);
+}
+
+.cave-bay-progress-fill.is-ready {
+  background: var(--teal);
+}
+
+.cave-bay-nextwave {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px dashed rgba(37, 99, 235, 0.35);
+  background: var(--surface-tint);
+}
+
+.cave-nextwave-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 0.73rem;
+  color: var(--ink-muted);
+}
+
+.cave-nextwave-head strong {
+  color: var(--ink);
+}
+
+.cave-nextwave-mons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cave-nextwave-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 3px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--ink);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cave-nextwave-chip.is-shiny {
+  border-color: rgba(180, 83, 9, 0.38);
+  background: linear-gradient(135deg, rgba(254, 243, 199, 0.35), var(--bg-elevated));
+}
+
+.cave-nextwave-chip img {
+  width: 24px;
+  height: 24px;
+  image-rendering: pixelated;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.cave-nextwave-lv {
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.cave-member-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 1px;
+}
+
+.cave-member-types .type-pill {
+  font-size: 0.58rem;
+  padding: 0 5px;
+  line-height: 1.4;
+}
+
+.cave-member-chip.has-mu {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+
+.cave-member-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Matchup Reasoning Chips (Compact on Squad Cards + Detailed on Rich Cards) */
+.cave-mu-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.cave-mu-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.63rem;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.cave-mu-chip.is-immune {
+  background: var(--purple-soft);
+  color: var(--purple);
+}
+
+.cave-mu-chip.is-resist {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.cave-mu-chip.is-offense {
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+}
+
+.cave-mu-chip.is-neutral {
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+  border: 1px solid var(--border);
+}
+
+.cave-mu-chip.is-warn {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.cave-mu-chip.is-danger {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 800;
+}
+
+.cave-mu-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+}
+
+.cave-mu-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.cave-mu-verdict {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+}
+
+.cave-mu-verdict.is-excellent {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.cave-mu-verdict.is-good {
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+}
+
+.cave-mu-verdict.is-mixed {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.cave-mu-verdict.is-risky {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.cave-mu-banner .cave-mu-chip {
+  font-size: 0.68rem;
+  padding: 1px 6px;
+  white-space: normal;
+}
+
+.cave-live-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 22px 16px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-tint);
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: 0.86rem;
+}
+
+.cave-live-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* Custom 3-Mon Comparison Drawer */
+.cave-compare-wrap {
+  margin-top: 12px;
+}
+
+.cave-compare-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.cave-compare-details > summary {
+  cursor: pointer;
+  padding: 9px 13px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--bg-subtle);
+  user-select: none;
+}
+
+.cave-compare-body {
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.cave-compare-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.cave-compare-controls select {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 135px;
+  font-size: 0.78rem;
+  padding: 5px 8px;
+}
+
+.cave-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cave-compare-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 11px;
+  background: var(--surface-tint);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cave-compare-card.is-winner {
+  border-color: var(--teal);
+  background: rgba(21, 128, 61, 0.045);
+}
+
+.cave-compare-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.cave-compare-mon-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cave-compare-mon-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font-size: 0.74rem;
+}
+
+@media (max-width: 760px) {
+  .cave-compare-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .cave-refresh-inline {
+    margin-left: 0;
+  }
+  .cave-bay-head-right {
+    justify-content: flex-start;
+  }
+}
+
+/* =========================================================
+   UNIFIED EMPLOYMENT-DRIVEN GEMS PROGRESSION & DRILL-DOWNS
+   ========================================================= */
+.gr-unified-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 10px;
+}
+
+.gr-unified-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  min-width: 0;
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+
+.gr-unified-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.gr-unified-card.is-t0 { border-left: 3px solid var(--accent); }
+.gr-unified-card.is-t1 { border-left: 3px solid var(--cobalt); }
+.gr-unified-card.is-t2 { border-left: 3px solid var(--teal); }
+.gr-unified-card.is-t3 { border-left: 3px solid var(--ink-muted); }
+
+.gr-uni-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gr-uni-sprite-btn {
+  position: relative;
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+}
+
+.gr-uni-sprite-btn img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+
+.gr-uni-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gr-uni-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gr-uni-name-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.gr-uni-name-btn:hover {
+  color: var(--cobalt);
+  text-decoration: underline;
+}
+
+.gr-uni-scene-summary {
+  font-size: 0.76rem;
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.4;
+  background: var(--surface-tint);
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+.gr-dual-gem-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-soft);
+  border: 1px solid var(--border);
+}
+
+.gr-dual-gem-pill.is-ready {
+  background: var(--teal-soft);
+  color: var(--teal);
+  border-color: var(--teal);
+}
+
+.gr-scene-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.gr-scene-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.71rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s var(--ease), border-color 0.14s var(--ease), color 0.14s var(--ease);
+}
+
+.gr-scene-btn:hover {
+  border-color: var(--cobalt);
+  color: var(--cobalt);
+}
+
+.gr-scene-btn.is-boss {
+  background: var(--accent-soft);
+  border-color: rgba(217, 45, 32, 0.25);
+  color: var(--accent-ink);
+}
+
+.gr-scene-btn.is-cave {
+  background: var(--teal-soft);
+  border-color: rgba(15, 118, 110, 0.25);
+  color: var(--teal);
+}
+
+.gr-scene-btn.is-open {
+  border-color: var(--cobalt);
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+  box-shadow: 0 0 0 1px var(--cobalt);
+}
+
+.gr-scene-static {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.gr-drill-drawer {
+  margin-top: 2px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--bg);
+  border: 1px dashed var(--cobalt);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gr-drill-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.gr-drill-close {
+  background: none;
+  border: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0 4px;
+}
+
+.gr-drill-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.gr-drill-grp-lbl {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  margin-right: 2px;
+}
+
+.gr-drill-grp-lbl.is-t0 { background: var(--accent-soft); color: var(--accent-ink); }
+.gr-drill-grp-lbl.is-t1 { background: var(--gold-soft); color: var(--gold); }
+.gr-drill-grp-lbl.is-t2 { background: var(--bg-subtle); color: var(--ink-muted); }
+
+.gr-boss-jump-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.71rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gr-boss-jump-chip:hover {
+  border-color: var(--cobalt);
+  color: var(--cobalt);
+}
+
+.gr-boss-jump-chip.is-t0 { border-color: rgba(217, 45, 32, 0.35); }
+.gr-boss-jump-chip.is-t1 { border-color: rgba(180, 83, 9, 0.3); }
+
+/* Tab 2: Boss Priority -> Counter Reverse Progression Loop */
+.p2d-loop-banner {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.p2d-loop-step {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.p2d-loop-step strong {
+  display: block;
+  color: var(--ink);
+  font-size: 0.84rem;
+  margin-bottom: 3px;
+}
+
+.p2d-boss-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+}
+
+.p2d-boss-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  min-width: 0;
+}
+
+.p2d-boss-card.is-t0 { border-left: 3px solid var(--accent); }
+.p2d-boss-card.is-t1 { border-left: 3px solid var(--gold); }
+.p2d-boss-card.is-t2 { border-left: 3px solid var(--ink-muted); opacity: 0.92; }
+
+.p2d-boss-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.p2d-boss-usage {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--teal);
+  background: var(--teal-soft);
+  padding: 4px 8px;
+  border-radius: 7px;
+  line-height: 1.4;
+}
+
+.p2d-boss-card.is-t2 .p2d-boss-usage {
+  color: var(--ink-muted);
+  background: var(--bg-subtle);
+}
+
+.p2d-boss-note {
+  font-size: 0.72rem;
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+
+.p2d-counter-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.p2d-counter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.p2d-counter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.p2d-counter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.71rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.p2d-counter-chip:hover {
+  border-color: var(--cobalt);
+  color: var(--cobalt);
+}
+
+.p2d-counter-chip img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.gr-batch-badge.is-b4 {
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+  border: 1px solid var(--border);
+}
+
+@media (max-width: 760px) {
+  .gr-unified-grid,
+  .p2d-boss-grid,
+  .p2d-loop-banner {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 
 
 

@@ -326,19 +326,19 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261222e cache-busting", () => {
+test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261222g cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34d9d7d808/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222e"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222g"/);
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222e"), `Expected ?v=20261222e on ${src}`);
+    assert.ok(src.endsWith("?v=20261222g"), `Expected ?v=20261222g on ${src}`);
   }
 });
 
@@ -350,6 +350,7 @@ test("styles.css defines missing UI utility classes & fixes desktop clipping bre
   assert.match(CSS, /\.gr-alts\s*\{[^}]*minmax\(148px\s*,\s*1fr\)/);
   assert.match(CSS, /@media\s*\(max-width:\s*1460px\)\s*\{[\s\S]*?\.gr-row\s*\{/);
   assert.match(CSS, /\.sidebar-head\s+\.brand\s*\{[^}]*flex:\s*1;/);
+  assert.match(CSS, /\.cave-mu-chip\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
 });
 
 test("app.js has zero undefined CSS variables and zero dead removed-calculator DOM queries", () => {
@@ -824,7 +825,7 @@ test("#view-gems Tab 1 (18系宝石升阶表): 5 pools, multi-batch lineups, fil
   api.applyHashRoute();
   assert.equal(byId.get("gems-sub-priority").hidden, false);
   assert.equal(byId.get("gems-sub-rankup").hidden, true);
-  assert.match(HTML, /data-gems-sub="priority">多批次 Box 养成梯队<\/button>/);
+  assert.match(HTML, /data-gems-sub="priority">神兽靶标与反推路线<\/button>/);
 
   window.location.hash = "#gems/taste";
   api.applyHashRoute();
@@ -834,34 +835,52 @@ test("#view-gems Tab 1 (18系宝石升阶表): 5 pools, multi-batch lineups, fil
   api.applyHashRoute();
   assert.equal(byId.get("gems-sub-rankup").hidden, false);
 
-  // Pool tabs: 5 pools including Mega & 18系总览矩阵
+  // Pool tabs: 6 pools including nonLegend unified default, Mega & 18系清仓速查矩阵
   const tabsHtml = byId.get("gem-rankup-tabs").innerHTML;
-  for (const pool of ["rare", "legendary", "mega", "common", "byType"]) {
+  for (const pool of ["nonLegend", "rare", "common", "legendary", "mega", "byType"]) {
     assert.ok(tabsHtml.includes(`data-gem-rank-tab="${pool}"`), `Missing gem rank pool tab ${pool}`);
   }
   assert.match(tabsHtml, /Mega 超级进化池/);
-  assert.match(tabsHtml, /18系总览矩阵/);
+  assert.match(tabsHtml, /18系清仓速查矩阵/);
 
-  // Default Rare pool: rich multi-batch lineup with clickable data-qdex-id candidate cards & no duplicate mode-count badges
-  const rareHtml = byId.get("gem-rankup-content").innerHTML;
-  const rareQdexCount = (rareHtml.match(/class="gr-cand-card /g) || []).length;
-  assert.ok(rareQdexCount >= 120, `Expected deep multi-batch rare candidate cards (>=120 across 18 types), got ${rareQdexCount}`);
-  assert.match(rareHtml, /T0 核心主力/);
-  assert.match(rareHtml, /T1 多队扩充/);
-  assert.match(rareHtml, /T2 深度轮换/);
-  const slakingCard = rareHtml.match(/<button[^>]*data-qdex-id="289"[\s\S]*?<\/button>/);
-  assert.ok(slakingCard, "Slaking (#289) card should render in Rare pool");
-  assert.doesNotMatch(slakingCard[0], /洞窟\d+ · 联盟\d+/, "Mode count fallback must NOT duplicate c.modes tags");
-  assert.doesNotMatch(slakingCard[0], /宝石:一般/, "Single-type card must not repeat redundant gem type label");
+  // Default unified nonLegend pool: deduplicated T0..T3 bands, zero abstract scores, dual-type shown ONCE
+  const uniHtml = byId.get("gem-rankup-content").innerHTML;
+  const uniCardCount = (uniHtml.match(/class="gr-unified-card /g) || []).length;
+  assert.ok(uniCardCount >= 50, `Expected deep deduplicated nonLegend pool (>=50), got ${uniCardCount}`);
+  assert.match(uniHtml, /T0 核心必练/);
+  assert.match(uniHtml, /T1 多队扩充/);
+  assert.match(uniHtml, /T2 针对补强/);
+  assert.doesNotMatch(uniHtml, /class="gr-cand-score/, "Unified employment cards must NOT display abstract numeric scores");
+  // Garchomp (#445, dragon+ground) appears ONCE with both gem types combined!
+  assert.equal((uniHtml.match(/data-gem-mon-id="445"/g) || []).length, 1, "Dual-type Garchomp (#445) must appear ONCE (no 18-type split)");
+  const garchompCard = uniHtml.match(/<article[^>]*data-gem-mon-id="445"[\s\S]*?<\/article>/);
+  assert.ok(garchompCard, "Garchomp (#445) card should render in unified nonLegend pool");
+  assert.match(garchompCard[0], /双系通用：龙 \+ 地面宝石/);
+  assert.match(garchompCard[0], /data-gem-drill="445:boss"/, "Garchomp must have clickable boss drill-down button");
 
-  // Batch filter to Batch 1 only
-  const fakeBatch1 = { dataset: { gemBatchFilter: "1" }, closest: (s) => (s === "[data-gem-batch-filter]" ? fakeBatch1 : null) };
-  byId.get("gem-rankup-content").dispatchEvent({ type: "click", target: fakeBatch1 });
-  assert.equal(api.getState().activeGemBatchFilter, "1");
-  const b1Html = byId.get("gem-rankup-content").innerHTML;
-  assert.match(b1Html, /T0 核心主力/);
-  assert.doesNotMatch(b1Html, /T1 多队扩充/);
-  assert.doesNotMatch(b1Html, /T2 深度轮换/);
+  // Clicking Garchomp's boss drill-down expands exact Bosses grouped by T0/T1/T2 priority!
+  const fakeDrillBoss = { dataset: { gemDrill: "445:boss" }, closest: (s) => (s === "[data-gem-drill]" ? fakeDrillBoss : null) };
+  byId.get("gem-rankup-content").dispatchEvent({ type: "click", target: fakeDrillBoss });
+  assert.equal(api.getState().openGemDrillKey, "445:boss");
+  const drillHtml = byId.get("gem-rankup-content").innerHTML;
+  assert.match(drillHtml, /data-drill-panel="boss"/, "Boss drill-down drawer must expand");
+  assert.match(drillHtml, /🔥 T0 必刷必闪/, "Boss drill-down must highlight T0 must-farm bosses");
+  assert.match(drillHtml, /data-bench-jump="boss:\d+"/, "Boss chips inside drill-down must jump to boss optimizer");
+
+  // Tier filter to T0 only
+  const fakeTierT0 = { dataset: { gemBatchFilter: "T0" }, closest: (s) => (s === "[data-gem-batch-filter]" ? fakeTierT0 : null) };
+  byId.get("gem-rankup-content").dispatchEvent({ type: "click", target: fakeTierT0 });
+  assert.equal(api.getState().activeGemBatchFilter, "T0");
+  const t0Html = byId.get("gem-rankup-content").innerHTML;
+  assert.match(t0Html, /data-gem-tier-band="T0"/);
+  assert.doesNotMatch(t0Html, /data-gem-tier-band="T1"/);
+  assert.doesNotMatch(t0Html, /data-gem-tier-band="T2"/);
+
+  // Scene filter -> cave
+  const fakeSceneCave = { dataset: { gemSceneFilter: "cave" }, closest: (s) => (s === "[data-gem-scene-filter]" ? fakeSceneCave : null) };
+  byId.get("gem-rankup-content").dispatchEvent({ type: "click", target: fakeSceneCave });
+  assert.equal(api.getState().activeGemSceneFilter, "cave");
+  assert.match(byId.get("gem-rankup-content").innerHTML, /⛏️ 洞窟/);
 
   // Switch to Mega pool
   const fakeMegaTab = { dataset: { gemRankTab: "mega" }, closest: (s) => (s === "[data-gem-rank-tab]" ? fakeMegaTab : null) };
@@ -869,16 +888,17 @@ test("#view-gems Tab 1 (18系宝石升阶表): 5 pools, multi-batch lineups, fil
   assert.equal(api.getState().activeGemRankTab, "mega");
   assert.equal(api.getState().activeGemBatchFilter, "all");
   const megaHtml = byId.get("gem-rankup-content").innerHTML;
-  assert.ok(megaHtml.includes('data-qdex-id="71502"') || megaHtml.includes('data-qdex-id="73821"'), "Mega pool must render Mega/Primal mons");
+  assert.ok(megaHtml.includes('data-gem-mon-id="71501"') || megaHtml.includes('data-gem-mon-id="73821"'), "Mega pool must render Mega/Primal mons");
 
-  // Switch to 18系总览矩阵 (byType)
+  // Switch to 18系清仓速查矩阵 (byType) - zero numeric scores
   const fakeByTypeTab = { dataset: { gemRankTab: "byType" }, closest: (s) => (s === "[data-gem-rank-tab]" ? fakeByTypeTab : null) };
   byId.get("gem-rankup-tabs").dispatchEvent({ type: "click", target: fakeByTypeTab });
   const matrixHtml = byId.get("gem-rankup-content").innerHTML;
   assert.match(matrixHtml, /Mega 超级进化池/);
   assert.match(matrixHtml, /gr-matrix-chip/);
+  assert.doesNotMatch(matrixHtml, /gr-matrix-score/, "Matrix chips must not show abstract numeric scores");
 
-  // Import save with PC Normal Zekrom (#644 R4 idle) & Pension Shiny Zekrom (#644 R5 pension) + R5 Primal Kyogre (#73821)
+  // Import save with PC Normal Zekrom (#644 R4 idle) & Pension Shiny Zekrom (#644 R5 pension) + dual-type gem stock
   const fakeLegTab = { dataset: { gemRankTab: "legendary" }, closest: (s) => (s === "[data-gem-rank-tab]" ? fakeLegTab : null) };
   byId.get("gem-rankup-tabs").dispatchEvent({ type: "click", target: fakeLegTab });
 
@@ -886,18 +906,19 @@ test("#view-gems Tab 1 (18系宝石升阶表): 5 pools, multi-batch lineups, fil
     trainer: { name: "GemsTester", tag: "2026" },
     money: 500000,
     stats: { playMs: 3600000 },
-    dex: { 644: { caught: 2, shiny: 1 }, 73821: { caught: 1 }, 483: { caught: 1 } },
+    dex: { 644: { caught: 2, shiny: 1 }, 73821: { caught: 1 }, 483: { caught: 1 }, 445: { caught: 1 } },
     mons: [
       { id: 644, uid: "z_norm", level: 100, rank: 4, shiny: false, reg: "unova", taste: { up: { atk: 10 } } },
       { id: 73821, uid: "pk_1", level: 100, rank: 5, shiny: false, reg: "hoenn", taste: { up: { spa: 25 } } },
-      { id: 483, uid: "dia_1", level: 100, rank: 2, shiny: false, reg: "sinnoh", taste: { up: { spa: 5 }, h: "spa" } }
+      { id: 483, uid: "dia_1", level: 100, rank: 2, shiny: false, reg: "sinnoh", taste: { up: { spa: 5 }, h: "spa" } },
+      { id: 445, uid: "gar_1", level: 100, rank: 0, shiny: false, reg: "sinnoh" }
     ],
     pension: {
       mons: [
         { mon: { id: 644, uid: "z_shiny", level: 100, rank: 5, shiny: true, reg: "unova", taste: { up: { atk: 25 } } }, candy: 5 }
       ]
     },
-    under: { gems: { "electric:3": 12, "water:4": 6 } },
+    under: { gems: { "electric:3": 12, "dragon:3": 4, "dragon:2": 10, "ground:2": 8, "water:4": 6 } },
     team: ["z_norm", "pk_1"],
     adv: { badges: ["Maître", "Maître Kalos"] }
   };
@@ -909,10 +930,9 @@ test("#view-gems Tab 1 (18系宝石升阶表): 5 pools, multi-batch lineups, fil
   const legElecHtml = byId.get("gem-rankup-content").innerHTML;
   assert.match(legElecHtml, /存档 Box 扩充进度/, "Save mode must render Box expansion progress strip");
   assert.match(legElecHtml, /下一推荐升阶/, "Save mode must highlight next rank-up targets");
-  assert.match(legElecHtml, /传说石 12/, "Type card header should surface gem inventory");
 
-  // Extract Zekrom (#644) button snippet and verify strict normal vs shiny isolation
-  const zMatch = legElecHtml.match(/<button[^>]*data-qdex-id="644"[\s\S]*?<\/button>/);
+  // Extract Zekrom (#644) card and verify strict normal vs shiny isolation
+  const zMatch = legElecHtml.match(/<article[^>]*data-gem-mon-id="644"[\s\S]*?<\/article>/);
   assert.ok(zMatch, "Zekrom (#644) card must appear in legendary electric lineup");
   const zNormalSpan = zMatch[0].match(/<span class="gems-var-group is-normal"[^>]*>[\s\S]*?<\/span><\/span>/);
   const zShinySpan = zMatch[0].match(/<span class="gems-var-group is-shiny"[^>]*>[\s\S]*?<\/span><\/span>/);
@@ -921,6 +941,14 @@ test("#view-gems Tab 1 (18系宝石升阶表): 5 pools, multi-batch lineups, fil
   assert.doesNotMatch(zNormalSpan[0], /培育中/, "Normal PC Zekrom must NOT inherit shiny pension 培育中 badge");
   assert.match(zShinySpan[0], /★ Lv\.100 R5/);
   assert.match(zShinySpan[0], /培育中/, "Shiny Pension Zekrom MUST show 培育中 badge in its own variant group");
+
+  // Dual-type combined gem stock on Garchomp (#445): dragon:2 (10) + ground:2 (8) = 18 >= 15 -> 可直升 R5 ✓
+  const fakeNLTab = { dataset: { gemRankTab: "nonLegend" }, closest: (s) => (s === "[data-gem-rank-tab]" ? fakeNLTab : null) };
+  byId.get("gem-rankup-tabs").dispatchEvent({ type: "click", target: fakeNLTab });
+  const nlSaveHtml = byId.get("gem-rankup-content").innerHTML;
+  const garchompSaveCard = nlSaveHtml.match(/<article[^>]*data-gem-mon-id="445"[\s\S]*?<\/article>/);
+  assert.ok(garchompSaveCard, "Garchomp (#445) should appear in nonLegend save view");
+  assert.match(garchompSaveCard[0], /龙\+地面稀有石合计 18 颗 · 可直升 R5 ✓/, "Dual-type card must sum BOTH gem types from save");
 
   // Mega pool next-targets must label owned base species (e.g. #383 Groudon R1) as 本体R1·待Mega, NOT 待获取
   save.mons.push({ id: 383, uid: "grd_base", level: 100, rank: 1, shiny: false, reg: "hoenn" });
@@ -932,18 +960,39 @@ test("#view-gems Tab 1 (18系宝石升阶表): 5 pools, multi-batch lineups, fil
   assert.match(primalGrdNext[0], /本体R1·待Mega/, "Owned base mon in Mega next-targets must show 本体R#·待Mega instead of 待获取");
 });
 
-test("#view-gems Tab 2 (多批次 Box 养成梯队) & Tab 3 (口味与能量方块): scenarios, pools, batches, unmaxed filters & shiny isolation", () => {
+test("#view-gems Tab 2 (神兽靶标与反推路线 + 分场景扩充) & Tab 3 (口味与能量方块): zero scores, boss-counter loop, filters & shiny isolation", () => {
   const { window, byId } = bootAppSandbox("#gems/priority");
   const api = window.__POKECATCH_UI_API;
 
-  // Tab 2: default overall + all renders 3 batch sections with 18 cards
+  // Tab 2 default view: Boss Priority -> Counter Reverse Progression Loop (T0/T1/T2)
   const p2dEl = byId.get("gems-priority-2d");
+  const bossLoopHtml = p2dEl.innerHTML;
+  assert.equal(api.getState().activeP2dView, "bossLoop");
+  assert.match(bossLoopHtml, /神兽优先刷取与克制主力反推路线/);
+  assert.match(bossLoopHtml, /data-boss-tier-section="T0"/);
+  assert.match(bossLoopHtml, /data-boss-tier-section="T1"/);
+  assert.match(bossLoopHtml, /data-boss-tier-section="T2"/);
+  assert.match(bossLoopHtml, /反推推荐：打它精英 I–V 先练这些非传说 \/ Mega 主力/);
+  assert.match(bossLoopHtml, /data-bench-jump="boss:64602"/);
+
+  // Filter boss priority to T0 only
+  const fakeBossT0 = { dataset: { p2dBossTier: "T0" }, closest: (s) => (s === "[data-p2d-boss-tier]" ? fakeBossT0 : null) };
+  p2dEl.dispatchEvent({ type: "click", target: fakeBossT0 });
+  assert.equal(api.getState().activeP2dBossTier, "T0");
+  assert.match(p2dEl.innerHTML, /data-boss-tier-section="T0"/);
+  assert.doesNotMatch(p2dEl.innerHTML, /data-boss-tier-section="T2"/);
+
+  // Switch Tab 2 to 分场景多批次扩充 (scenarios) -> zero numeric scores/bars, 18 cards
+  const fakeScView = { dataset: { p2dView: "scenarios" }, closest: (s) => (s === "[data-p2d-view]" ? fakeScView : null) };
+  p2dEl.dispatchEvent({ type: "click", target: fakeScView });
+  assert.equal(api.getState().activeP2dView, "scenarios");
   const initHtml = p2dEl.innerHTML;
-  assert.match(initHtml, /多批次 Box 养成梯队/);
+  assert.match(initHtml, /分场景多批次 Box 养成梯队/);
   assert.match(initHtml, /第 1 批 · 核心开荒 \(#1–#5\)/);
   assert.match(initHtml, /第 2 批 · 多队扩充 \(#6–#10\)/);
   assert.match(initHtml, /第 3 批 · 深度补强 \(#11–#18\)/);
   assert.equal((initHtml.match(/class="p2d-tier-card"/g) || []).length, 18);
+  assert.doesNotMatch(initHtml, /class="p2d-tier-score-col"/, "Scenario cards must not show abstract numeric scores");
 
   // Switch scenario -> cave, pool -> mega
   const fakeCave = { dataset: { p2dScenario: "cave" }, closest: (s) => (s === "[data-p2d-scenario]" ? fakeCave : null) };
@@ -990,13 +1039,14 @@ test("#view-gems Tab 2 (多批次 Box 养成梯队) & Tab 3 (口味与能量方�
   assert.ok(!unmaxedTopHtml.includes('data-qdex-id="73821"'), "R5 Primal Kyogre must be hidden under 仅看未满阶待养成");
   assert.ok(unmaxedTopHtml.includes('data-qdex-id="483"'), "R2 Dialga must remain visible under 仅看未满阶待养成");
 
-  // Tab 3: Taste Priority V2 (legend 28, mega 28, nonleg 30) including v2 sub & hate overrides
+  // Tab 3: Taste Priority V2 (legend 28, mega 28, nonleg 30), zero abstract score, v2 sub & hate overrides
   const tasteEl = byId.get("gems-taste-section");
   const tLegHtml = tasteEl.innerHTML;
   assert.match(tLegHtml, /传说\/至尊 Top 28/);
   assert.match(tLegHtml, /Mega Top 28/);
   assert.match(tLegHtml, /非传说 Top 30/);
   assert.equal((tLegHtml.match(/class="opt-squad-card/g) || []).length, 28);
+  assert.doesNotMatch(tLegHtml, /第\d批 [S+A]+ · \d+\.\d分/, "Taste cards must not display abstract numeric score");
   assert.match(tLegHtml, /⚠嫌主攻/, "Dialga hating recommended spa must display ⚠嫌主攻");
   const dialgaTasteCard = tLegHtml.split('<div class="opt-squad-card').find((chunk) => chunk.includes('data-qdex-id="483"'));
   assert.ok(dialgaTasteCard, "Dialga (#483) should appear in Taste legend Top 28");
@@ -1022,7 +1072,7 @@ test("#view-gems Tab 2 (多批次 Box 养成梯队) & Tab 3 (口味与能量方�
   const fakeTB1 = { dataset: { tasteBatch: "1" }, closest: (s) => (s === "[data-taste-batch]" ? fakeTB1 : null) };
   tasteEl.dispatchEvent({ type: "click", target: fakeTB1 });
   assert.equal(api.getState().activeTasteBatch, "1");
-  assert.doesNotMatch(tasteEl.innerHTML, /第2批 S ·/);
+  assert.doesNotMatch(tasteEl.innerHTML, /第2批 S<\/span>/);
 
   // Reset batch to all, switch to Mega pool, then enable 仅看存档已有未满味/待培养
   const fakeTMega = { dataset: { tastePool: "mega" }, closest: (s) => (s === "[data-taste-pool]" ? fakeTMega : null) };
@@ -1117,14 +1167,18 @@ test("Underground Cave global multi-squad coordinator (auto_batch): save mode, c
   assert.equal(api.getState().importedSave.underNext["0"], "tunnels", "under.next galleries must normalize to tunnels");
   assert.equal(api.getState().importedSave.underNext["1"], "shadowy", "under.next dark must normalize to shadowy");
 
-  // Switch to Cave -> defaults to auto_batch (全局多队统筹分配)
+  // Switch to Cave -> defaults to live_bays when save has underNext/underActiveSlots, then switch to auto_batch
   api.switchWorkspace("optimizer", "cave", false);
   const targetEl = byId.get("opt-target");
-  assert.equal(targetEl.value, "auto_batch", "Cave mode should default to auto_batch");
+  const ctrlEl = byId.get("opt-cave-controls");
+  assert.equal(targetEl.value, "live_bays", "Cave mode with live save bays should default to live_bays");
+
+  const fakeAutoBatch = { dataset: { caveTarget: "auto_batch" }, closest: (s) => (s === "[data-cave-target]" ? fakeAutoBatch : null) };
+  ctrlEl.dispatchEvent({ type: "click", target: fakeAutoBatch });
+  assert.equal(targetEl.value, "auto_batch", "Clicking 自由跨主题联排 pill must switch to auto_batch");
   assert.equal(api.getState().caveBatchAllowDupThemes, false, "Must default to v0.6.292 distinct-theme rule");
 
   // Controls panel shows live save status strip (3 bays, 2 idle, 1 active mining, 7/10 runs, 1 cooldown, normalized next)
-  const ctrlEl = byId.get("opt-cave-controls");
   assert.equal(ctrlEl.hidden, false);
   assert.match(ctrlEl.innerHTML, /解锁槽位 <strong>3 槽<\/strong>（空闲 2 · 挖矿中 1）/);
   assert.match(ctrlEl.innerHTML, /今日剩余趟数 <strong>7\/10<\/strong>/);
@@ -1233,4 +1287,214 @@ test("Underground Cave global multi-squad coordinator (auto_batch): save mode, c
   assert.equal(targetEl.value, "volcanic");
   assert.equal(multiEl.hidden, true, "Single-theme live mode should hide multi-squad grid");
   assert.match(byId.get("opt-summary").innerHTML, /熔岩洞窟|火山/);
+});
+
+test("Underground Cave live save-synced bay lifecycle: active mining -> bay returns -> auto-replan + transparent matchup chips", () => {
+  const { window, byId } = bootAppSandbox();
+  const api = window.__POKECATCH_UI_API;
+
+  const todayParis = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Paris",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(Date.now());
+  const nowMs = Date.now();
+
+  const miningMons = [
+    { id: 384, uid: "mine_ray", level: 100, rank: 4, shiny: true, reg: "hoenn" },
+    { id: 249, uid: "mine_lug", level: 100, rank: 4, shiny: false, reg: "johto" },
+    { id: 250, uid: "mine_hooh", level: 100, rank: 4, shiny: false, reg: "johto" }
+  ];
+  const basePcMons = [
+    // 3 already-used mons today (must be excluded in Step 1 AND Step 2)
+    { id: 382, uid: "used_kyo", level: 100, rank: 5, shiny: true, reg: "hoenn" },
+    { id: 150, uid: "used_m2", level: 100, rank: 5, shiny: true, reg: "kanto" },
+    { id: 74451, uid: "used_mgarch", level: 100, rank: 5, shiny: true, reg: "sinnoh" },
+    // Available strong roster for idle & next-wave optimization
+    { id: 64602, uid: "pc_wkyu", level: 100, rank: 4, shiny: false, reg: "unova" },
+    { id: 644, uid: "pc_zek_norm", level: 100, rank: 4, shiny: false, reg: "unova" },
+    { id: 483, uid: "pc_dia", level: 100, rank: 4, shiny: false, reg: "sinnoh" },
+    { id: 484, uid: "pc_pal", level: 100, rank: 4, shiny: false, reg: "sinnoh" },
+    { id: 383, uid: "pc_grd", level: 100, rank: 4, shiny: false, reg: "hoenn" },
+    { id: 248, uid: "pc_ttar", level: 100, rank: 4, shiny: false, reg: "johto" },
+    { id: 376, uid: "pc_meta", level: 100, rank: 4, shiny: false, reg: "hoenn" },
+    { id: 445, uid: "pc_garch", level: 100, rank: 4, shiny: false, reg: "sinnoh" },
+    { id: 635, uid: "pc_hyd", level: 100, rank: 4, shiny: false, reg: "unova" },
+    { id: 637, uid: "pc_volc", level: 100, rank: 4, shiny: false, reg: "unova" },
+    { id: 149, uid: "pc_dnite", level: 100, rank: 3, shiny: false, reg: "kanto" },
+    { id: 373, uid: "pc_sala", level: 100, rank: 3, shiny: false, reg: "hoenn" },
+    { id: 130, uid: "pc_gyara", level: 100, rank: 3, shiny: false, reg: "kanto" },
+    { id: 212, uid: "pc_sciz", level: 100, rank: 3, shiny: false, reg: "johto" },
+    { id: 464, uid: "pc_rhy", level: 100, rank: 3, shiny: false, reg: "sinnoh" }
+  ];
+
+  // STEP 1: Bay 0 active (galleries -> tunnels, 3 mons mining, next[0] = volcanic) + Bay 1 idle (next[1] = flooded) + 3 mons in under.used
+  const saveStep1 = {
+    trainer: { name: "LiveBayTester", tag: "2026" },
+    money: 900000,
+    stats: { playMs: 7200000 },
+    dex: { 644: { caught: 2, shiny: 1 }, 64602: { caught: 1 }, 483: { caught: 1 }, 384: { caught: 1, shiny: 1 } },
+    mons: basePcMons.map((m) => ({ ...m })),
+    pension: {
+      mons: [
+        { mon: { id: 644, uid: "pen_zek_shiny", level: 100, rank: 5, shiny: true, reg: "unova" }, candy: 8 }
+      ]
+    },
+    team: ["pc_wkyu", "pc_zek_norm", "pc_dia"],
+    adv: { badges: ["Maître", "Maître Johto", "Maître Hoenn", "Maître Sinnoh", "Maître Unys", "Maître Kalos"] },
+    under: {
+      best: 160,
+      extra: 1, // 2 unlocked bays (Bay 0 & Bay 1)
+      day: todayParis,
+      sent: 2,
+      used: { used_kyo: 1, used_m2: 1, used_mgarch: 1 },
+      next: { "0": "volcanic", "1": "flooded" },
+      plates: { water: 1 },
+      slots: [
+        {
+          theme: "galleries",
+          bay: 0,
+          from: 100,
+          start: nowMs - 600000,
+          end: nowMs + 900000,
+          mons: miningMons.map((m) => ({ ...m }))
+        }
+      ]
+    }
+  };
+
+  api.applySaveText(JSON.stringify(saveStep1), { source: "userscript", live: true }, true, false, true);
+  api.switchWorkspace("optimizer", "cave", false);
+
+  const targetEl = byId.get("opt-target");
+  const ctrlEl = byId.get("opt-cave-controls");
+  const multiEl = byId.get("opt-cave-multisquad");
+  const lootEl = byId.get("opt-cave-loot");
+  const teamEl = byId.get("opt-best-team");
+  const cmpEl = byId.get("opt-cave-compare");
+
+  assert.equal(targetEl.value, "live_bays", "Must default to live_bays when save has underNext / underActiveSlots");
+  assert.match(ctrlEl.innerHTML, /📡 实机槽位实况续配/);
+  assert.match(ctrlEl.innerHTML, /🎯 自由跨主题联排/);
+  assert.match(ctrlEl.innerHTML, /⏭️ 预演：收完当前在洞队伍后的下一批续配/);
+  assert.match(ctrlEl.innerHTML, /🔄 刷新存档续配/);
+
+  // Verify Bay 0 (active mining tunnels) & Bay 1 (idle flooded) cards render cleanly
+  const multiHtml1 = multiEl.innerHTML;
+  assert.equal((multiHtml1.match(/data-cave-live-bay="/g) || []).length, 2, "Must render exactly 2 bay cards (Bay 0 & Bay 1)");
+  assert.equal((multiHtml1.match(/data-cave-bay-state="active"/g) || []).length, 1, "Bay 0 must be active");
+  assert.equal((multiHtml1.match(/data-cave-bay-state="idle"/g) || []).length, 1, "Bay 1 must be idle");
+  assert.match(multiHtml1, /⛏️ 挖矿中/);
+  assert.match(multiHtml1, /🟢 空闲待派/);
+  assert.match(multiHtml1, /data-cave-countdown-end="/);
+  assert.match(multiHtml1, /烈空坐 ★/);
+  assert.match(multiHtml1, /洛奇亚/);
+  assert.match(multiHtml1, /凤王/);
+  assert.match(multiHtml1, /本槽下波排队主题：<strong>火山/);
+  assert.match(multiHtml1, /预计带回/);
+  assert.match(multiHtml1, /cave-mu-chip/, "Squad cards must display transparent matchup chips");
+
+  // Inspect live bays solver snapshot for Step 1: zero banned/duplicate UIDs!
+  const snap1 = window._caveLiveBaysLast;
+  assert.ok(snap1, "Live bays snapshot should be populated");
+  const step1Banned = new Set(["used_kyo", "used_m2", "used_mgarch", "mine_ray", "mine_lug", "mine_hooh", "pen_zek_shiny"]);
+  const bay1Sq = snap1.dispatchByBay.get(1);
+  const bay0NextSq = snap1.nextWaveByBay.get(0);
+  assert.ok(bay1Sq && bay1Sq.theme === "flooded" && bay1Sq.squad.length === 3, "Bay 1 idle squad must solve flooded with 3 mons");
+  assert.ok(bay0NextSq && bay0NextSq.theme === "volcanic" && bay0NextSq.squad.length === 3, "Bay 0 next-wave preview must solve volcanic with 3 mons");
+  const step1CombinedUids = [
+    ...bay1Sq.squad.map((sp) => sp.uid),
+    ...bay0NextSq.squad.map((sp) => sp.uid)
+  ];
+  assert.equal(new Set(step1CombinedUids).size, 6, "Bay 1 idle + Bay 0 next-wave preview must have 6/6 strictly unique UIDs");
+  for (const uid of step1CombinedUids) {
+    assert.ok(!step1Banned.has(uid), `UID ${uid} (used/mining/pension) must be excluded in Step 1`);
+  }
+
+  // Detail cards for default inspected Bay 1 (flooded) must show transparent matchup banner & no pension badge leak on normal Zekrom
+  assert.match(teamEl.innerHTML, /对【水淹】属性防御与推荐依据/);
+  assert.match(teamEl.innerHTML, /cave-mu-banner/);
+  if (bay1Sq.squad.some((sp) => sp.uid === "pc_zek_norm")) {
+    assert.ok(!teamEl.innerHTML.includes("培育中"), "PC Normal Zekrom in Bay 1 must NOT leak shiny pension 培育中 badge");
+  }
+
+  // Click Bay 0 active card -> details switch to active mining squad & show next-wave summary
+  const fakeBay0Click = { dataset: { caveLiveBay: "0" }, closest: (s) => (s === "[data-cave-live-bay]" ? fakeBay0Click : null) };
+  multiEl.dispatchEvent({ type: "click", target: fakeBay0Click });
+  assert.equal(api.getState().caveLiveInspectBay, 0);
+  assert.match(teamEl.innerHTML, /槽 #1（⛏️ 在洞挖矿中）→ 隧道/);
+  assert.match(teamEl.innerHTML, /对【隧道】属性防御与推荐依据/);
+  assert.match(teamEl.innerHTML, /本槽收完后下波推荐/);
+
+  // Toggle next-wave preview ON -> jointly solves both Bay 0 (volcanic) and Bay 1 (flooded) excluding used + mining
+  const fakePreviewBtn = { dataset: { caveLivePreview: "1" }, closest: (s) => (s === "[data-cave-live-preview]" ? fakePreviewBtn : null) };
+  ctrlEl.dispatchEvent({ type: "click", target: fakePreviewBtn });
+  assert.equal(api.getState().caveLivePreviewNext, true);
+  assert.equal((multiEl.innerHTML.match(/data-cave-bay-state="preview"/g) || []).length, 2, "Preview mode must render both bays as next-wave previews");
+  const prevSnap = window._caveLiveBaysLast;
+  const prevUids = [...prevSnap.dispatchByBay.get(0).squad, ...prevSnap.dispatchByBay.get(1).squad].map((sp) => sp.uid);
+  assert.equal(new Set(prevUids).size, 6, "Next-wave preview must assign 6 unique UIDs across Bay 0 & Bay 1");
+  for (const uid of prevUids) assert.ok(!step1Banned.has(uid), `Preview UID ${uid} must exclude used & mining mons`);
+
+  // Toggle preview back OFF
+  ctrlEl.dispatchEvent({ type: "click", target: fakePreviewBtn });
+  assert.equal(api.getState().caveLivePreviewNext, false);
+
+  // Completed active bay (end in the past) must display ✅ 已完成可收取
+  const saveReadyClaim = JSON.parse(JSON.stringify(saveStep1));
+  saveReadyClaim.under.slots[0].end = nowMs - 5000;
+  api.applySaveText(JSON.stringify(saveReadyClaim), { source: "userscript", live: true }, true, false, true);
+  assert.match(multiEl.innerHTML, /✅ 已完成可收取/);
+
+  // STEP 2: Bay 0 finishes & returns! Its 3 mons move back into save.mons AND into under.used; Bay 0 becomes idle with next[0]="volcanic"
+  const saveStep2 = {
+    ...saveStep1,
+    mons: [...basePcMons.map((m) => ({ ...m })), ...miningMons.map((m) => ({ ...m }))],
+    under: {
+      best: 165,
+      extra: 1,
+      day: todayParis,
+      sent: 3,
+      used: {
+        used_kyo: 1,
+        used_m2: 1,
+        used_mgarch: 1,
+        mine_ray: 1,
+        mine_lug: 1,
+        mine_hooh: 1
+      },
+      next: { "0": "volcanic", "1": "flooded" },
+      plates: { water: 1 },
+      slots: []
+    }
+  };
+  api.applySaveText(JSON.stringify(saveStep2), { source: "userscript", live: true }, true, false, true);
+
+  assert.equal(targetEl.value, "live_bays", "Save refresh must stay on live_bays");
+  const multiHtml2 = multiEl.innerHTML;
+  assert.equal((multiHtml2.match(/data-cave-bay-state="active"/g) || []).length, 0, "Bay 0 must no longer be active after returning");
+  assert.equal((multiHtml2.match(/data-cave-bay-state="idle"/g) || []).length, 2, "Both Bay 0 & Bay 1 must now be idle ready to dispatch");
+  assert.match(ctrlEl.innerHTML, /已排除今日冷却 \(6 只\)/);
+  assert.match(lootEl.innerHTML, /待派 2 槽/);
+
+  const snap2 = window._caveLiveBaysLast;
+  const s2Bay0 = snap2.dispatchByBay.get(0);
+  const s2Bay1 = snap2.dispatchByBay.get(1);
+  assert.ok(s2Bay0 && s2Bay0.theme === "volcanic" && s2Bay0.squad.length === 3, "Bay 0 must auto-plan brand-new optimal volcanic team");
+  assert.ok(s2Bay1 && s2Bay1.theme === "flooded" && s2Bay1.squad.length === 3, "Bay 1 must jointly optimize flooded team");
+  const step2AllUids = [...s2Bay0.squad, ...s2Bay1.squad].map((sp) => sp.uid);
+  assert.equal(new Set(step2AllUids).size, 6, "Step 2 Bay 0 + Bay 1 must have 6/6 strictly unique UIDs");
+  for (const uid of step2AllUids) {
+    assert.ok(!step1Banned.has(uid), `Step 2 UID ${uid} must exclude all 6 used/returning mons + pension mon`);
+  }
+  assert.doesNotMatch(multiHtml2 + lootEl.innerHTML + teamEl.innerHTML, /\bNaN\b|\bundefined\b/);
+
+  // STEP 3: Custom 3-mon compare preset verifies transparent 74451 4x Ice hazard & [64602+644+483] flooded matchup
+  const fakeCmpPreset = { dataset: { caveCmpPreset: "garchomp_flooded" }, closest: (s) => (s === "[data-cave-cmp-preset]" ? fakeCmpPreset : null) };
+  cmpEl.dispatchEvent({ type: "click", target: fakeCmpPreset });
+  assert.match(cmpEl.innerHTML, /超级烈咬陆鲨/);
+  assert.match(cmpEl.innerHTML, /4×弱冰/);
+  assert.match(cmpEl.innerHTML, /免疫电/);
+  assert.match(cmpEl.innerHTML, /焰白酋雷姆/);
 });

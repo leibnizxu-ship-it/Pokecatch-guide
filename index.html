@@ -11,7 +11,7 @@
       content="Poke'Catch v0.6.292 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、历史榜单、18 系宝石升阶、全图鉴补全与闪光/老虎机预测。"
     />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23d94834' stroke='%23161e2e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="styles.css?v=20261222e" />
+    <link rel="stylesheet" href="styles.css?v=20261222g" />
   </head>
   <body class="layout-sidebar">
     <div class="app-shell">
@@ -343,6 +343,7 @@
             <div id="opt-cave-multisquad" class="cave-multisquad" hidden></div>
             <div id="opt-cave-loot" class="cave-loot-panel" hidden></div>
             <div id="opt-best-team" class="opt-squad-grid"></div>
+            <div id="opt-cave-compare" class="cave-compare-wrap" hidden></div>
 
             <details id="opt-details-drawer" class="collapsible" style="margin-top: 14px;">
               <summary>展开本队估算站场 / 承伤 / 输出明细与替补对比（存档模式默认展开）</summary>
@@ -385,17 +386,17 @@
         <section id="view-gems" class="workspace-view" data-view="gems" hidden>
           <div class="view-header">
             <p class="view-kicker">Growth Priority &amp; Gem Upgrades</p>
-            <h2>养成优先级与 18 系宝石升阶总表</h2>
+            <h2>养成优先级与宝石升阶总表</h2>
             <div class="ed-pills">
-              <span class="ed-pill is-accent"><strong>宝石单价</strong>：普通 100 · 罕见 170 · 稀有 340 · 传说 1,000 · 至尊晶洞</span>
-              <span class="ed-pill">每阶 <strong>×1.15</strong> · R5 <strong>×2.01</strong>（15 颗）· 含 50 Mega</span>
-              <span class="ed-pill is-teal">v0.6.292 全 6 场景实机求解 · 多批次 Box 扩充</span>
+              <span class="ed-pill is-accent"><strong>养成闭环</strong>：先选洞窟/糖果高优神兽 → 再反推练克制主力打精英与闪光</span>
+              <span class="ed-pill"><strong>双系宝石通用</strong>：双属性精灵可合并消耗双系库存，统一按出场率排 T0~T3</span>
+              <span class="ed-pill is-teal">v0.6.292 实机联算 · 点击场景标签可展开具体神兽与主题</span>
             </div>
           </div>
 
           <div id="gems-sub-tabs" class="tabs" role="tablist" aria-label="养成与宝石子模块">
-            <button type="button" class="tab-btn is-active" data-gems-sub="rankup">18系宝石升阶表</button>
-            <button type="button" class="tab-btn" data-gems-sub="priority">多批次 Box 养成梯队</button>
+            <button type="button" class="tab-btn is-active" data-gems-sub="rankup">按出场率养成总榜</button>
+            <button type="button" class="tab-btn" data-gems-sub="priority">神兽靶标与反推路线</button>
             <button type="button" class="tab-btn" data-gems-sub="taste">口味与能量方块</button>
           </div>
 
@@ -829,18 +830,18 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261222e"></script>
-    <script src="dex-data.js?v=20261222e"></script>
-    <script src="secrets-data.js?v=20261222e"></script>
-    <script src="edison-data.js?v=20261222e"></script>
-    <script src="edison-extra-data.js?v=20261222e"></script>
-    <script src="kalos-data.js?v=20261222e"></script>
-    <script src="model-data.js?v=20261222e"></script>
-    <script src="plugin-extra-data.js?v=20261222e"></script>
-    <script src="sim-engine.js?v=20261222e"></script>
-    <script src="guide-models.js?v=20261222e"></script>
-    <script src="raid-model.js?v=20261222e"></script>
-    <script src="offline-predictor.js?v=20261222e"></script>
-    <script src="app.js?v=20261222e"></script>
+    <script src="data.js?v=20261222g"></script>
+    <script src="dex-data.js?v=20261222g"></script>
+    <script src="secrets-data.js?v=20261222g"></script>
+    <script src="edison-data.js?v=20261222g"></script>
+    <script src="edison-extra-data.js?v=20261222g"></script>
+    <script src="kalos-data.js?v=20261222g"></script>
+    <script src="model-data.js?v=20261222g"></script>
+    <script src="plugin-extra-data.js?v=20261222g"></script>
+    <script src="sim-engine.js?v=20261222g"></script>
+    <script src="guide-models.js?v=20261222g"></script>
+    <script src="raid-model.js?v=20261222g"></script>
+    <script src="offline-predictor.js?v=20261222g"></script>
+    <script src="app.js?v=20261222g"></script>
   </body>
 </html>

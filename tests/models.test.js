@@ -389,4 +389,42 @@ test("v0.6.292 deep gems rankings (generalRankUp, gemTypeOverview, priority2D, t
       assert.ok(item.main && item.sub && item.hate && item.target && Array.isArray(item.scenes) && item.scenes.length >= 1);
     }
   }
+
+  // 4. growthProgression (Boss farm priority -> reverse-derived unified deduplicated pools)
+  const gp = gd.growthProgression;
+  assert.ok(gp && Array.isArray(gp.bossPriority) && gp.bossPriority.length >= 50, "growthProgression.bossPriority missing");
+  const bossTiers = new Set(gp.bossPriority.map((b) => b.tier));
+  assert.ok(bossTiers.has("T0") && bossTiers.has("T1") && bossTiers.has("T2"), "bossPriority must cover T0/T1/T2");
+  const bossPrioIds = new Set();
+  for (const b of gp.bossPriority) {
+    assert.ok(engine.hasBoss(b.id), `Invalid bossPriority id ${b.id}`);
+    assert.ok(!bossPrioIds.has(b.id), `Duplicate bossPriority id ${b.id}`);
+    bossPrioIds.add(b.id);
+    assert.ok(Array.isArray(b.topCounters) && b.topCounters.length >= 1, `Boss ${b.id} must have topCounters`);
+    for (const c of b.topCounters) assert.ok(engine.hasMon(c.id));
+  }
+  for (const pk of ["nonLegend", "rare", "common", "legendary", "mega"]) {
+    const list = gp.unifiedPools?.[pk];
+    assert.ok(Array.isArray(list) && list.length >= 30, `unifiedPools.${pk} length ${list?.length}`);
+    const seenIds = new Set();
+    for (const item of list) {
+      assert.ok(engine.hasMon(item.id), `Invalid unifiedPools.${pk} id ${item.id}`);
+      assert.ok(!seenIds.has(item.id), `Duplicate id ${item.id} in unifiedPools.${pk}`);
+      seenIds.add(item.id);
+      assert.ok(["T0", "T1", "T2", "T3"].includes(item.tier));
+      assert.equal(item.rarity, tierOf(item.id));
+      assert.ok(Array.isArray(item.gemTypes) && item.gemTypes.length >= 1);
+      assert.ok(typeof item.sceneSummary === "string" && item.sceneSummary.length > 0);
+      assert.ok(Array.isArray(item.bossTargets));
+      for (const bt of item.bossTargets) {
+        assert.ok(bossPrioIds.has(bt.id), `bossTarget ${bt.id} must exist in bossPriority`);
+        assert.ok(["T0", "T1", "T2"].includes(bt.prio));
+      }
+      if (pk === "nonLegend") assert.ok(!engine.monInfo(item.id).l && !model.megaStats[item.id]);
+      if (pk === "rare") assert.ok(tierOf(item.id) === 2 && !model.megaStats[item.id]);
+      if (pk === "common") assert.ok(tierOf(item.id) <= 1 && !model.megaStats[item.id]);
+      if (pk === "legendary") assert.ok(engine.monInfo(item.id).l && !model.megaStats[item.id]);
+      if (pk === "mega") assert.ok(Boolean(model.megaStats[item.id]));
+    }
+  }
 });

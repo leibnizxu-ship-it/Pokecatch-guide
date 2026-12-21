@@ -697,3 +697,287 @@ test("optimizeUndergroundBatch completes in <500ms on real 90-mon save with zero
     );
   }
 });
+
+test("v0.6.292 tunnels wild pool excludes #137 Porygon at cap>=251 and flooded optimizer discovers [64602, 644, 483] over 74451/73831", () => {
+  // Live v0.6.292 parity: #137 Porygon evolves to #233 Porygon2 once Johto (cap>=251) is unlocked
+  assert.equal(engine.ugThemePool("tunnels", { maxWildDex: 151 }).wild.includes(137), true);
+  for (const cap of [251, 386, 493, 649, 721]) {
+    const th = engine.ugThemePool("tunnels", { maxWildDex: cap });
+    assert.equal(th.wild.includes(137), false, `tunnels wild@${cap} must exclude #137 Porygon`);
+  }
+  assert.equal(engine.ugThemePool("tunnels", { maxWildDex: 721 }).wild.length, 110);
+  assert.equal(engine.ugThemePool("tunnels", { maxWildDex: 649 }).wild.length, 102);
+
+  // Full-dex R5 Shiny flooded head-to-head: [64602, 644, 483] vs Mega Garchomp (74451) & Primal Groudon (73831)
+  const viable = engine.combatDexIds({ viableOnly: true });
+  const makeR5 = (tastePct) => viable.map((id) => {
+    const info = engine.monInfo(id);
+    const sh = engine.canBeShiny(id);
+    return {
+      id,
+      level: 100,
+      rank: 5,
+      shiny: sh,
+      shinyBonus: sh ? 0.2 : 0,
+      tastePct,
+      tasteStat: info.b[1] >= info.b[3] ? "atk" : "spa"
+    };
+  });
+
+  const makeTeam = (ids, tastePct) => ids.map((id) => {
+    const info = engine.monInfo(id);
+    return { id, level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct, tasteStat: info.b[1] >= info.b[3] ? "atk" : "spa" };
+  });
+
+  const userSim = engine.simulateUndergroundSquad("flooded", makeTeam([64602, 644, 483], 0.2), 40, { fromFloor: 150, maxWildDex: 721, seed: 2026 });
+  const garchompSim = engine.simulateUndergroundSquad("flooded", makeTeam([74451, 644, 483], 0.2), 40, { fromFloor: 150, maxWildDex: 721, seed: 2026 });
+  const groudonSim = engine.simulateUndergroundSquad("flooded", makeTeam([73831, 64602, 483], 0.2), 40, { fromFloor: 150, maxWildDex: 721, seed: 2026 });
+  assert.ok(userSim.avgFloor > garchompSim.avgFloor + 15, `Expected [64602,644,483] (${userSim.avgFloor}F) >> [74451,644,483] (${garchompSim.avgFloor}F)`);
+  assert.ok(userSim.avgFloor > groudonSim.avgFloor + 5, `Expected [64602,644,483] (${userSim.avgFloor}F) > [73831,64602,483] (${groudonSim.avgFloor}F)`);
+
+  // Optimizer must discover [64602, 644, 483] (and never field 74451 or 73831) across both cap=721 and cap=649
+  for (const [cap, tp] of [[721, 0], [721, 0.2], [649, 0.2]]) {
+    const opt = engine.optimizeUndergroundSquad("flooded", makeR5(tp), { fromFloor: 150, runs: 16, maxWildDex: cap });
+    const ids = opt.squad.map((m) => m.id).sort((a, b) => a - b);
+    assert.deepEqual(ids, [483, 644, 64602], `Expected flooded opt cap=${cap} t=${tp} to select [483, 644, 64602], got ${JSON.stringify(ids)}`);
+    assert.ok(!ids.includes(74451) && !ids.includes(73831));
+    assert.equal(opt.matchups.length, 3);
+    assert.ok(opt.matchups.every((m) => m && m.verdict === "excellent"));
+  }
+});
+
+test("getUndergroundMatchupSummary reports exact defensive multipliers, coverage hazards (4x Ice in flooded), and live theme aliases", () => {
+  // Mega Garchomp (74451, Dragon/Ground) in flooded: Water 1x, Grass 1x, Electric 0x immune, 4x weak to Ice (Abomasnow + 11 wilds)
+  const mg = engine.getUndergroundMatchupSummary(74451, "flooded", { maxWildDex: 721 });
+  assert.ok(mg);
+  assert.equal(mg.monId, 74451);
+  assert.equal(mg.theme, "flooded");
+  assert.deepEqual(mg.defensiveByType, { water: 1, grass: 1, electric: 0 });
+  assert.deepEqual(mg.immunities, ["electric"]);
+  assert.deepEqual(mg.neutrals, ["water", "grass"]);
+  assert.deepEqual(mg.weaknesses, []);
+  assert.equal(mg.verdict, "mixed");
+  const iceHazard = mg.hazards.find((h) => h.type === "ice");
+  assert.ok(iceHazard, "Expected 4x Ice coverage hazard for Mega Garchomp in flooded");
+  assert.equal(iceHazard.mult, 4);
+  assert.equal(iceHazard.guardCount, 1);
+  assert.ok(iceHazard.guardIds.includes(460));
+  assert.equal(iceHazard.wildCount, 11);
+  assert.ok(mg.summaryText.includes("对水/草 1×"));
+  assert.ok(mg.summaryText.includes("免疫电(0×)"));
+  assert.ok(mg.summaryText.includes("4×弱冰"));
+
+  // White Kyurem (64602), Zekrom (644), Dialga (483) all resist all 3 flooded types with verdict "excellent"
+  for (const id of [64602, 644, 483]) {
+    const ms = engine.getUndergroundMatchupSummary(id, "flooded", { maxWildDex: 721 });
+    assert.ok(ms);
+    assert.equal(ms.verdict, "excellent");
+    assert.equal(ms.weaknesses.length, 0);
+    assert.equal(ms.neutrals.length, 0);
+    assert.ok(Object.values(ms.defensiveByType).every((v) => v <= 0.5));
+    assert.ok(ms.summaryText.includes("全抗"));
+  }
+
+  // Primal Groudon (73831, Ground/Fire) in flooded is flagged "risky" with 4x Water theme hazard
+  const pg = engine.getUndergroundMatchupSummary(73831, "flooded", { maxWildDex: 721 });
+  assert.ok(pg);
+  assert.equal(pg.defensiveByType.water, 4);
+  assert.equal(pg.verdict, "risky");
+  assert.equal(pg.hazards[0].type, "water");
+  assert.equal(pg.hazards[0].mult, 4);
+  assert.equal(pg.hazards[0].isThemeType, true);
+
+  // Live aliases & invalid inputs
+  const darkSum = engine.getUndergroundMatchupSummary({ id: 248, level: 100 }, "dark");
+  assert.equal(darkSum.theme, "shadowy");
+  assert.equal(engine.getUndergroundMatchupSummary(74451, "galleries").theme, "tunnels");
+  assert.equal(engine.getUndergroundMatchupSummary(999999, "flooded"), null);
+  assert.equal(engine.getUndergroundMatchupSummary(74451, "unknown"), null);
+});
+
+test("evaluateActiveUndergroundSlot simulates in-flight, ready, and recalled bays with monsByUid enrichment and timing metadata", () => {
+  const nowMs = 1_760_000_000_000;
+  const monsByUid = new Map([
+    ["u1", { id: 64602, uid: "u1", level: 100, rank: 3, shiny: true, shinyBonus: 0.2, taste: { up: { spa: 25 } } }],
+    ["u2", { id: 644, uid: "u2", level: 100, rank: 3, shiny: false, shinyBonus: 0 }],
+    ["u3", { id: 483, uid: "u3", level: 100, rank: 3, shiny: false, shinyBonus: 0 }]
+  ]);
+
+  // 1. Actively mining slot with live alias "galleries" -> "tunnels"
+  const activeRes = engine.evaluateActiveUndergroundSlot(
+    {
+      id: "slot-0",
+      bay: 0,
+      theme: "galleries",
+      from: 150,
+      start: nowMs - 20 * 60_000,
+      end: nowMs + 10 * 60_000,
+      mons: [
+        { id: 64602, uid: "u1", level: 100, rank: 3, shiny: true },
+        { id: 644, uid: "u2", level: 100, rank: 3, shiny: false },
+        { id: 483, uid: "u3", level: 100, rank: 3, shiny: false }
+      ]
+    },
+    { nowMs, monsByUid, runs: 10, maxWildDex: 721, kalosDone: true }
+  );
+  assert.equal(activeRes.valid, true);
+  assert.equal(activeRes.bay, 0);
+  assert.equal(activeRes.theme, "tunnels");
+  assert.equal(activeRes.rawTheme, "galleries");
+  assert.equal(activeRes.fromFloor, 150);
+  assert.equal(activeRes.status, "mining");
+  assert.equal(activeRes.isComplete, false);
+  assert.equal(activeRes.progressPct, 67);
+  assert.equal(activeRes.remainingMin, 10);
+  assert.equal(activeRes.squad.length, 3);
+  assert.equal(activeRes.squad[0].shinyBonus, 0.2, "Should inherit shinyBonus from monsByUid");
+  assert.deepEqual(activeRes.squad[0].types, ["dragon", "ice"]);
+  assert.equal(activeRes.matchups.length, 3);
+  assert.ok(activeRes.avgFloor >= 200 && activeRes.maxFloor >= activeRes.avgFloor);
+  assert.ok(activeRes.shardEq > 0 && activeRes.sph > 0 && activeRes.durationMin > 0);
+  assert.ok(activeRes.loot && activeRes.loot.money > 0);
+
+  // 2. Ready-to-claim slot (end <= nowMs) with live alias "dark" -> "shadowy"
+  const readyRes = engine.evaluateActiveUndergroundSlot(
+    {
+      bay: 1,
+      theme: "dark",
+      from: 100,
+      start: nowMs - 40 * 60_000,
+      end: nowMs - 1_000,
+      mons: [{ id: 248, uid: "t1", level: 100, rank: 1 }, { id: 250, uid: "t2", level: 100, rank: 1 }, { id: 483, uid: "t3", level: 100, rank: 1 }]
+    },
+    { nowMs, runs: 8, maxWildDex: 649 }
+  );
+  assert.equal(readyRes.valid, true);
+  assert.equal(readyRes.theme, "shadowy");
+  assert.equal(readyRes.status, "ready");
+  assert.equal(readyRes.isComplete, true);
+  assert.equal(readyRes.progressPct, 100);
+  assert.equal(readyRes.remainingMin, 0);
+
+  // 3. Recalled slot & invalid slot
+  const recalledRes = engine.evaluateActiveUndergroundSlot(
+    { bay: 2, theme: "volcanic", from: 100, start: nowMs - 5 * 60_000, end: nowMs + 30 * 60_000, recalled: true, mons: [{ id: 382, level: 100, rank: 2 }] },
+    { nowMs, runs: 6 }
+  );
+  assert.equal(recalledRes.status, "recalled");
+  assert.equal(recalledRes.isComplete, true);
+  assert.equal(recalledRes.progressPct, 100);
+
+  const invalidRes = engine.evaluateActiveUndergroundSlot(null);
+  assert.equal(invalidRes.valid, false);
+  assert.equal(invalidRes.status, "invalid");
+});
+
+test("optimizeUndergroundBatch assignedBays bay-locked joint optimization, excludeUids, previewNextBays, and multi-wave return lifecycle", () => {
+  const roster = [
+    { id: 64602, uid: "u_wkyu", level: 100, rank: 2, shiny: true, shinyBonus: 0.2 },
+    { id: 644, uid: "u_zek", level: 100, rank: 2, shiny: false },
+    { id: 483, uid: "u_dia", level: 100, rank: 2, shiny: false },
+    { id: 382, uid: "u_kyo", level: 100, rank: 2, shiny: false },
+    { id: 73821, uid: "u_pkyo", level: 100, rank: 2, shiny: false },
+    { id: 260, uid: "u_swamp", level: 100, rank: 2, shiny: false },
+    { id: 73831, uid: "u_pgro", level: 100, rank: 2, shiny: false },
+    { id: 73841, uid: "u_mray", level: 100, rank: 2, shiny: false },
+    { id: 71502, uid: "u_mmy", level: 100, rank: 2, shiny: false },
+    { id: 643, uid: "u_resh", level: 100, rank: 2, shiny: false },
+    { id: 250, uid: "u_hooh", level: 100, rank: 2, shiny: false },
+    { id: 484, uid: "u_palk", level: 100, rank: 2, shiny: false },
+    { id: 248, uid: "u_ttar", level: 100, rank: 2, shiny: false },
+    { id: 376, uid: "u_meta", level: 100, rank: 2, shiny: false },
+    { id: 445, uid: "u_gar", level: 100, rank: 2, shiny: false },
+    { id: 149, uid: "u_dnite", level: 100, rank: 2, shiny: false }
+  ];
+  const rosterByUid = new Map(roster.map((m) => [m.uid, m]));
+
+  // Wave 1: Bay 0 is actively mining (u_mray, u_mmy, u_dnite) with next[0]="volcanic";
+  // Bay 1 is IDLE with next[1]="flooded"; plus 3 mons already in under.used (u_resh, u_hooh, u_ttar).
+  const usedWave1 = ["u_resh", "u_hooh", "u_ttar"];
+  const miningBay0 = ["u_mray", "u_mmy", "u_dnite"];
+  const wave1Excluded = new Set([...usedWave1, ...miningBay0]);
+
+  const wave1 = engine.optimizeUndergroundBatch(roster, {
+    assignedBays: [{ bay: 1, theme: "flooded" }],
+    excludeUids: wave1Excluded,
+    previewNextBays: [{ bay: 0, theme: "volcanic" }],
+    fromFloor: 150,
+    runs: 10,
+    allowDupSpecies: true
+  });
+
+  assert.equal(wave1.bayLocked, true);
+  assert.equal(wave1.summary.bayLocked, true);
+  assert.equal(wave1.squads.length, 1);
+  assert.equal(wave1.squads[0].bay, 1);
+  assert.equal(wave1.squads[0].theme, "flooded");
+  assert.equal(wave1.squads[0].bayLocked, true);
+  assert.equal(wave1.squads[0].matchups.length, 3);
+  const wave1IdleUids = wave1.squads[0].squad.map((m) => m.uid);
+  assert.equal(new Set(wave1IdleUids).size, 3);
+  for (const uid of wave1IdleUids) {
+    assert.ok(!wave1Excluded.has(uid), `Wave 1 idle bay must exclude used & mining UID ${uid}`);
+    assert.strictEqual(wave1.squads[0].squad.find((m) => m.uid === uid), rosterByUid.get(uid));
+  }
+
+  // Next-wave preview for Bay 0 returning ("volcanic") must exclude used, mining, AND Wave 1 idle picks!
+  assert.ok(wave1.nextWavePreview);
+  assert.equal(wave1.nextWavePreview.bayLocked, true);
+  assert.equal(wave1.nextWavePreview.squads.length, 1);
+  assert.equal(wave1.nextWavePreview.squads[0].bay, 0);
+  assert.equal(wave1.nextWavePreview.squads[0].theme, "volcanic");
+  const previewUids = wave1.nextWavePreview.squads[0].squad.map((m) => m.uid);
+  assert.equal(new Set(previewUids).size, 3);
+  for (const uid of previewUids) {
+    assert.ok(!wave1Excluded.has(uid), `Preview must exclude used/mining UID ${uid}`);
+    assert.ok(!wave1IdleUids.includes(uid), `Preview must exclude Wave 1 idle-assigned UID ${uid}`);
+  }
+
+  // Wave 2: Bay 0 returns -> miningBay0 move into under.used; now Bay 0 ("volcanic") and Bay 1 ("flooded") are BOTH idle!
+  const usedWave2 = new Set([...usedWave1, ...miningBay0]);
+  const wave2 = engine.optimizeUndergroundBatch(roster, {
+    assignedBays: [
+      { bay: 0, theme: "volcanic" },
+      { bay: 1, theme: "flooded" }
+    ],
+    excludeUids: usedWave2,
+    fromFloor: 150,
+    runs: 10,
+    allowDupSpecies: true
+  });
+  assert.equal(wave2.bayLocked, true);
+  assert.equal(wave2.squads.length, 2);
+  // Strict bay order preserved (not re-sorted by score)
+  assert.equal(wave2.squads[0].bay, 0);
+  assert.equal(wave2.squads[0].theme, "volcanic");
+  assert.equal(wave2.squads[1].bay, 1);
+  assert.equal(wave2.squads[1].theme, "flooded");
+  const wave2Uids = wave2.squads.flatMap((s) => s.squad.map((m) => m.uid));
+  assert.equal(new Set(wave2Uids).size, 6, "Zero duplicate UIDs across Bay 0 and Bay 1");
+  for (const uid of wave2Uids) {
+    assert.ok(!usedWave2.has(uid), `Wave 2 must exclude returned/used UID ${uid}`);
+  }
+  assert.ok(wave2.baselineComparison && wave2.baselineComparison.shardEqDelta >= 0);
+
+  // Live aliases in assignedBays ("galleries" -> "tunnels", "dark" -> "shadowy") & assignedThemes shorthand
+  const aliasBays = engine.optimizeUndergroundBatch(roster, {
+    assignedBays: [{ bay: 0, theme: "galleries" }, { bay: 2, theme: "dark" }],
+    fromFloor: 150,
+    runs: 6
+  });
+  assert.equal(aliasBays.squads.length, 2);
+  assert.equal(aliasBays.squads[0].bay, 0);
+  assert.equal(aliasBays.squads[0].theme, "tunnels");
+  assert.equal(aliasBays.squads[1].bay, 2);
+  assert.equal(aliasBays.squads[1].theme, "shadowy");
+
+  const themeShorthand = engine.optimizeUndergroundBatch(roster.slice(0, 5), {
+    assignedThemes: ["volcanic", "flooded"],
+    fromFloor: 150,
+    runs: 6
+  });
+  assert.equal(themeShorthand.squads.length, 1);
+  assert.equal(themeShorthand.squads[0].bay, 0);
+  assert.equal(themeShorthand.squads[0].theme, "volcanic");
+  assert.equal(themeShorthand.summary.clampedReason, "insufficient_roster");
+});
