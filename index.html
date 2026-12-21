@@ -56,6 +56,9 @@
             <button type="button" class="ws-tab" role="tab" data-ws="predict" aria-selected="false">
               <span class="nav-ico" aria-hidden="true">⟐</span><span class="nav-label">老虎机与预测</span>
             </button>
+            <button type="button" class="ws-tab" role="tab" data-ws="offline" aria-selected="false">
+              <span class="nav-ico" aria-hidden="true">⏱</span><span class="nav-label">离线预测</span>
+            </button>
           </div>
         </nav>
 
@@ -247,7 +250,7 @@
                 <h2 class="module-band-title">闪光与预测</h2>
                 <span class="module-band-note">内嵌本地预测器 · 存档自动同步</span>
               </div>
-              <div class="module-band-grid">
+              <div class="module-band-grid is-cols-3">
                 <button type="button" class="module-card" data-ws-jump="shiny">
                   <div class="module-card-head">
                     <span class="module-card-title">闪光与蛋闪</span>
@@ -261,6 +264,13 @@
                     <span class="tag tag-purple">3 工具</span>
                   </div>
                   <p class="module-card-desc">游乐厅老虎机、交易日程与口味王走势查看</p>
+                </button>
+                <button type="button" class="module-card" data-ws-jump="offline">
+                  <div class="module-card-head">
+                    <span class="module-card-title">离线预测</span>
+                    <span class="tag tag-teal">8 小时</span>
+                  </div>
+                  <p class="module-card-desc">调用游戏引擎模拟未来 8 小时离线挂机，预测闪光与神兽时间</p>
                 </button>
               </div>
             </section>
@@ -656,6 +666,49 @@
 
           <iframe id="predict-viewer-frame" class="viewer-frame" src="viewer/老虎机.html" loading="lazy" title="老虎机与预测工具"></iframe>
         </section>
+
+        <!-- =========================================================
+             VIEW 9: OFFLINE PREDICTOR (PORTED FROM EXTENSION v1.1.3)
+             ========================================================= -->
+        <section id="view-offline" class="workspace-view" data-view="offline" hidden>
+          <div class="view-header">
+            <p class="view-kicker">Offline Hang-up Predictor · v1.1.3</p>
+            <h2>离线预测</h2>
+            <div class="ed-pills">
+              <span class="ed-pill is-accent">模拟关窗后 <strong>8 小时</strong> 离线挂机</span>
+              <span id="offpred-seed-pill" class="ed-pill">未检测到存档</span>
+              <span class="ed-pill">纯本地只读 · 零上传</span>
+            </div>
+          </div>
+
+          <div class="panel offpred-panel">
+            <div id="offpred-status" class="offpred-status" role="status" aria-live="polite">
+              <span id="offpred-status-text">读取存档中…</span>
+              <div id="offpred-progress-wrap" class="offpred-progress-wrap" hidden>
+                <div id="offpred-progress-bar" class="offpred-progress-bar"></div>
+              </div>
+            </div>
+
+            <div class="offpred-controls">
+              <label class="offpred-fastwrap" for="offpred-fast">
+                <input type="checkbox" id="offpred-fast" checked />
+                <span>快速模式：遇到第一只神兽就停（普通闪光不停）</span>
+              </label>
+              <div class="offpred-actions">
+                <button id="offpred-go-btn" type="button" class="btn btn-primary">现在就算（按当前存档）</button>
+                <button id="offpred-stop-btn" type="button" class="btn btn-secondary" hidden>停止计算</button>
+                <button type="button" class="btn btn-secondary" data-ws-jump="overview">前往导入 / 同步存档</button>
+              </div>
+            </div>
+
+            <div id="offpred-body" class="offpred-body"></div>
+
+            <div class="offpred-note">
+              <p><strong>使用说明：</strong>种子 = 关窗那一刻的存档时间（<code>lastTick</code>）。结果会自动加上 <strong>3 分钟缓冲</strong>，建议到点之后再进游戏；早几分钟进去还抓不到，刷新一次即可结算。</p>
+              <p><strong>多形态与精英战：</strong>神兽识别复用游戏自身 <code>isLegend()</code>，支持多形态与原始/超级形态中文后缀；传说区域精英战不计入离线结算，仅作状态提示。算完又玩了一会儿的话，建议时间要顺延同样的时长。</p>
+            </div>
+          </div>
+        </section>
           </div>
         </main>
 
@@ -776,6 +829,7 @@
     <script src="sim-engine.js?v=20261220"></script>
     <script src="guide-models.js?v=20261220d"></script>
     <script src="raid-model.js?v=20261220"></script>
+    <script src="offline-predictor.js?v=20261221"></script>
     <script src="app.js?v=20261220d"></script>
   </body>
 </html>

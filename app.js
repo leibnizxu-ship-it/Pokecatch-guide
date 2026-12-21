@@ -111,6 +111,9 @@
         syncSaveToViewerFrame(frame);
       }
     }
+    if (window.PokecatchOfflinePredictor && typeof window.PokecatchOfflinePredictor.syncSave === "function") {
+      window.PokecatchOfflinePredictor.syncSave(getCachedSaveRaw());
+    }
   }
 
   function switchViewerSub(frame, standaloneEl, tabs, urlMap, dataKey, subId) {
@@ -185,7 +188,9 @@
     predict: ["predict", "slot"],
     slot: ["predict", "slot"],
     trade: ["predict", "trade"],
-    "taste-predict": ["predict", "taste"]
+    "taste-predict": ["predict", "taste"],
+    offline: ["offline"],
+    "offline-predict": ["offline"]
   };
 
   function switchGuideSub(subId) {
@@ -231,6 +236,9 @@
     }
     if (targetWs === "predict") {
       switchPredictSub(subId || activePredictSub);
+    }
+    if (targetWs === "offline" && window.PokecatchOfflinePredictor) {
+      window.PokecatchOfflinePredictor.syncSave(getCachedSaveRaw());
     }
     if (updateHash) {
       history.replaceState(null, "", `#${targetWs}`);
