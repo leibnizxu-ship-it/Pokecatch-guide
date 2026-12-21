@@ -326,19 +326,19 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261222 cache-busting", () => {
+test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261222b cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34d9d7d808/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222b"/);
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222"), `Expected ?v=20261222 on ${src}`);
+    assert.ok(src.endsWith("?v=20261222b"), `Expected ?v=20261222b on ${src}`);
   }
 });
 
@@ -717,4 +717,41 @@ test("boss tier ladder always displays monotonic enemy rank 敌 R0..R5 and v0.6.
     /<span class="tier-step-sub">参考门槛/,
     "Stale v0.6.231 minTier must not appear on ladder cards"
   );
+});
+
+test("importing or syncing a save with an active boss battle does not override user's selected boss", () => {
+  const { window, byId } = bootAppSandbox();
+  const api = window.__POKECATCH_UI_API;
+  api.switchWorkspace("optimizer", "boss", false);
+
+  // User manually selects Rayquaza (#384)
+  byId.get("opt-target").value = "384";
+  api.renderOptimizer();
+  assert.equal(byId.get("opt-target").value, "384");
+
+  // Save has an active battle against Entei (#244) in adv.zone.foe
+  const saveWithActiveBoss = {
+    trainer: { name: "BossTester", tag: "9999" },
+    money: 10000,
+    stats: { playMs: 3600000 },
+    dex: { 150: { caught: 1 } },
+    mons: [{ id: 150, uid: "m1", level: 100, rank: 5, shiny: true, reg: "kanto" }],
+    team: ["m1"],
+    adv: { badges: ["Maître"], zone: { foe: 244 } }
+  };
+
+  api.applySaveText(JSON.stringify(saveWithActiveBoss), { source: "userscript", live: true }, true, false, true);
+  assert.equal(api.getState().importedSave.currentFoeId, 244);
+  assert.equal(
+    byId.get("opt-target").value,
+    "384",
+    "Boss optimizer must keep user's chosen boss (#384) instead of jumping to save's active battle (#244)"
+  );
+
+  // Switching to live full-dex pool and receiving another live sync must also preserve user's pool & boss
+  byId.get("opt-pool").value = "live";
+  saveWithActiveBoss.adv.zone.foe = 382;
+  api.applySaveText(JSON.stringify(saveWithActiveBoss), { source: "userscript", live: true }, true, false, true);
+  assert.equal(byId.get("opt-target").value, "384");
+  assert.equal(byId.get("opt-pool").value, "live");
 });

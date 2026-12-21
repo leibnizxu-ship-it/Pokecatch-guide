@@ -997,6 +997,7 @@
     const unchanged = sanitizedJson === lastAppliedSig && Boolean(importedSave);
     if (unchanged && !force) return;
 
+    const hadSave = Boolean(importedSave);
     const finalMeta = { source: meta?.source || "file", at: meta?.at || new Date().toISOString() };
     importedSave = buildSaveState(saveObj, finalMeta);
     lastAppliedSig = sanitizedJson;
@@ -1011,13 +1012,10 @@
       localStorage.setItem(CACHE_META_KEY, JSON.stringify(finalMeta));
     } catch (_) {}
 
-    // Auto-select user's current boss & save-first mode in optimizer
+    // Default to save-first pool on first import; never override the user's chosen Boss with save's active battle
     window._caveMultiCache?.clear();
     window._activeCaveSquadIdx = 0;
-    if (optPoolEl) optPoolEl.value = "save";
-    if (importedSave.currentFoeId && data.bossProfiles.some((b) => b.id === importedSave.currentFoeId)) {
-      if (activeOptMode === "boss" && optTargetEl) optTargetEl.value = String(importedSave.currentFoeId);
-    }
+    if (!hadSave && optPoolEl) optPoolEl.value = "save";
 
     renderSaveSummary();
     syncAllViewerFrames();
