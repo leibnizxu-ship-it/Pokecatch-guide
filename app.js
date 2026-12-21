@@ -3109,7 +3109,15 @@
             if (disabled) {
               return `<button type="button" class="tier-step-btn is-disabled" disabled><span class="tier-step-name">${lbl}</span><span class="tier-step-rank">${idx === 0 && isMegaBoss ? "无普通模式" : "无独立精英"}</span><span class="tier-step-meta">—</span></button>`;
             }
-            const rankStr = info?.minTier || (idx === 0 ? "×1.00 · 不限传说" : `敌 R${idx} · 限1传说`);
+            const rankStr = `敌 R${idx}`;
+            const tierMultStr = `×${Math.pow(1.15, idx).toFixed(2)}`;
+            const tierRewardStr = idx === 0
+              ? "不限传说"
+              : isMegaBoss
+                ? (GAME_RULES_V61.MEGA_RAID_FRAME_TIERS.includes(idx) ? "专属边框" : "至尊宝石")
+                : (GAME_RULES_V61.ELITE_FRAME_TIERS.includes(idx) ? "专属边框" : "传说宝石");
+            const subStr = `${tierMultStr} · ${tierRewardStr}`;
+            const tipStr = `${lbl}（敌 R${idx} · ${tierMultStr} · ${idx === 0 ? "不限传说" : "限1传说"} · ${tierRewardStr}${info?.minTier ? ` · 历史无Mega参考门槛：${info.minTier}` : ""}）`;
             let metaCls = "";
             let metaText = "";
             if (useSaveTierRates) {
@@ -3131,9 +3139,10 @@
             } else {
               metaText = idx === 0 ? "普通难度" : `精英 ${idx} 阶`;
             }
-            return `<button type="button" class="tier-step-btn ${isAct ? "is-active" : ""}" data-tier-step="${idx}">
+            return `<button type="button" class="tier-step-btn ${isAct ? "is-active" : ""}" data-tier-step="${idx}" title="${esc(tipStr)}">
               <span class="tier-step-name">${lbl}</span>
               <span class="tier-step-rank">${esc(rankStr)}</span>
+              <span class="tier-step-sub">${esc(subStr)}</span>
               <span class="tier-step-meta ${metaCls}">${metaText}</span>
             </button>`;
           })

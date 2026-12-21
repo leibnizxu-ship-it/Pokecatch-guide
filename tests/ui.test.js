@@ -326,19 +326,19 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261221 cache-busting", () => {
+test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261222 cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34d9d7d808/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261221"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222"/);
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261221"), `Expected ?v=20261221 on ${src}`);
+    assert.ok(src.endsWith("?v=20261222"), `Expected ?v=20261222 on ${src}`);
   }
 });
 
@@ -681,4 +681,40 @@ test("save mode preserves Shiny Legendaries & Shiny Mega Legendaries in cave 72-
   api.applySaveText(JSON.stringify(save), { source: "file" }, false, false, true);
   const sig2 = api.computeSaveSig();
   assert.notEqual(sig1, sig2, "computeSaveSig must invalidate when mon rank changes");
+});
+
+test("boss tier ladder always displays monotonic enemy rank 敌 R0..R5 and v0.6.292 tier rules", () => {
+  const { window, byId } = bootAppSandbox();
+  const api = window.__POKECATCH_UI_API;
+  api.switchWorkspace("optimizer", "boss", false);
+  // Kyogre (#382) has historical Edison minTier = "R5" on Elite IV; ladder must show 敌 R4 and real v0.6.292 tier info
+  byId.get("opt-target").value = "382";
+  byId.get("opt-boss-tier").value = "4";
+  api.renderOptimizer();
+  const ladderHtml = byId.get("opt-tested-tiers").innerHTML;
+  for (let idx = 0; idx <= 5; idx++) {
+    assert.ok(
+      ladderHtml.includes(`data-tier-step="${idx}"`),
+      `tier ladder should include step ${idx}`
+    );
+    assert.ok(
+      ladderHtml.includes(`<span class="tier-step-rank">敌 R${idx}</span>`),
+      `tier ladder step ${idx} must display enemy rank 敌 R${idx}`
+    );
+  }
+  assert.match(
+    ladderHtml,
+    /data-tier-step="4"[\s\S]*?<span class="tier-step-rank">敌 R4<\/span>\s*<span class="tier-step-sub">×1\.75 · 传说宝石<\/span>/,
+    "Elite IV must display 敌 R4 and v0.6.292 ×1.75 · 传说宝石 (not stale minTier R5)"
+  );
+  assert.match(
+    ladderHtml,
+    /data-tier-step="5"[\s\S]*?<span class="tier-step-rank">敌 R5<\/span>\s*<span class="tier-step-sub">×2\.01 · 专属边框<\/span>/,
+    "Elite V must display 敌 R5 and v0.6.292 ×2.01 · 专属边框"
+  );
+  assert.doesNotMatch(
+    ladderHtml,
+    /<span class="tier-step-sub">参考门槛/,
+    "Stale v0.6.231 minTier must not appear on ladder cards"
+  );
 });
