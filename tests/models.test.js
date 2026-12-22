@@ -428,3 +428,20 @@ test("v0.6.292 deep gems rankings (generalRankUp, gemTypeOverview, priority2D, t
     }
   }
 });
+
+test("scoreMonForBoss & optimizeBossSquad reflect Normal Boss Aura advantage and shiny tie-breaking at 0% shinyBonus", () => {
+  const normR4 = { id: 644, uid: "norm_644", level: 100, rank: 4, shiny: false, shinyBonus: 0 };
+  const shinyR4 = { id: 644, uid: "shiny_644", level: 100, rank: 4, shiny: true, shinyBonus: 0 };
+
+  // Normal Boss (tier 0): shiny avoids Boss Aura scaling -> strictly higher score even at 0% regional shiny bonus
+  const scNormT0 = engine.scoreMonForBoss(382, 0, normR4);
+  const scShinyT0 = engine.scoreMonForBoss(382, 0, shinyR4);
+  assert.ok(scShinyT0.value > scNormT0.value, `Shiny R4 (${scShinyT0.value}) must beat Normal R4 (${scNormT0.value}) in Normal Boss due to Aura`);
+  assert.ok(scShinyT0.survTurns > scNormT0.survTurns, "Shiny R4 must survive longer in Normal Boss due to lower Aura power");
+
+  // Elite V (tier 5): equal stats at 0% shinyBonus -> optimizeBossSquad tie-breaker must pick Shiny over Normal regardless of input order
+  const fillers = [462, 466, 407, 591, 445, 248].map((id, i) => ({ id, uid: `f${i}`, level: 100, rank: 4, shiny: false, shinyBonus: 0 }));
+  const optT5 = engine.optimizeBossSquad(382, 5, [normR4, shinyR4, ...fillers], { maxLeg: 1 });
+  assert.ok(optT5.squad.some((m) => m.uid === "shiny_644"), "optimizeBossSquad must prefer equal-rank Shiny Legendary over Normal at 0% shinyBonus");
+  assert.ok(!optT5.squad.some((m) => m.uid === "norm_644"), "Elite maxLeg=1 must not include both copies");
+});

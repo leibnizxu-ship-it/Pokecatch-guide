@@ -326,19 +326,20 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261222g cache-busting", () => {
+test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261222j cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34d9d7d808/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222g"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222j"/);
+  assert.match(HTML, /id="opt-cave-custom-diag"/);
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222g"), `Expected ?v=20261222g on ${src}`);
+    assert.ok(src.endsWith("?v=20261222j"), `Expected ?v=20261222j on ${src}`);
   }
 });
 
@@ -351,6 +352,13 @@ test("styles.css defines missing UI utility classes & fixes desktop clipping bre
   assert.match(CSS, /@media\s*\(max-width:\s*1460px\)\s*\{[\s\S]*?\.gr-row\s*\{/);
   assert.match(CSS, /\.sidebar-head\s+\.brand\s*\{[^}]*flex:\s*1;/);
   assert.match(CSS, /\.cave-mu-chip\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
+  assert.match(CSS, /\.cave-custom-slot-grid\s*\{/);
+  assert.match(CSS, /\.cave-milestone-grid\s*\{/);
+  assert.match(CSS, /\.cave-killer-strip\s*\{/);
+  const definedVars = new Set([...CSS.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)].map((m) => m[1]));
+  const usedCssVars = [...CSS.matchAll(/var\((--[a-zA-Z0-9_-]+)\s*\)/g)].map((m) => m[1]);
+  const undefinedCssVars = [...new Set(usedCssVars.filter((v) => !definedVars.has(v)))];
+  assert.deepEqual(undefinedCssVars, [], "styles.css must have zero undefined CSS variables");
 });
 
 test("app.js has zero undefined CSS variables and zero dead removed-calculator DOM queries", () => {
@@ -468,6 +476,35 @@ test("hash routes activate sub-modes, canonical caves dedup, Mega Boss clamps ti
   assert.equal(darkHits.filter((r) => r.badge === "地下洞窟").length, 1);
   const tunnelHits = api.buildSearchMatches("坑道");
   assert.equal(tunnelHits.filter((r) => r.badge === "地下洞窟").length, 1);
+
+  // Global search: nicknames, English names, form/Mega/special IDs, cave themes, types, empty state & Enter key
+  assert.ok(api.buildSearchMatches("白冰").some((r) => r.id === 64602), "白冰 must match White Kyurem #64602");
+  assert.ok(api.buildSearchMatches("黑冰").some((r) => r.id === 64601), "黑冰 must match Black Kyurem #64601");
+  assert.ok(api.buildSearchMatches("64602").some((r) => r.id === 64602), "Form ID 64602 must match");
+  assert.ok(api.buildSearchMatches("火钢").some((r) => r.id === 485), "火钢 must match Heatran #485");
+  assert.ok(api.buildSearchMatches("超烈咬").some((r) => r.id === 74451), "超烈咬 must match Mega Garchomp #74451");
+  assert.ok(api.buildSearchMatches("Zekrom").some((r) => r.id === 644), "English name Zekrom must match #644");
+  assert.ok(api.buildSearchMatches("90225").some((r) => r.id === 90225), "Special ID 90225 must match");
+  assert.ok(api.buildSearchMatches("水淹").some((r) => r.badge === "地下洞窟"), "水淹 must match Flooded cave theme");
+  assert.ok(api.buildSearchMatches("龙系").some((r) => r.badge === "属性配队" || r.badge === "宝石升阶"), "龙系 must match type shortcuts");
+
+  const gsInput = byId.get("global-search-input");
+  const gsResults = byId.get("global-search-results");
+  gsInput.value = "白冰";
+  gsInput.dispatchEvent({ type: "input" });
+  assert.equal(gsResults.hidden, false);
+  assert.match(gsResults.innerHTML, /焰白酋雷姆/);
+  // Pressing Enter activates first match -> opens QuickDex with 升阶用石 info
+  gsInput.dispatchEvent({ type: "keydown", key: "Enter", preventDefault() {} });
+  assert.equal(byId.get("quickdex-modal").hidden, false);
+  assert.match(byId.get("quickdex-dialog").innerHTML, /焰白酋雷姆/);
+  assert.match(byId.get("quickdex-dialog").innerHTML, /升阶用石/);
+  byId.get("quickdex-modal").hidden = true;
+  // Unmatched query must show clear empty-state message instead of silent hidden dropdown
+  gsInput.value = "不存在的xyz999";
+  gsInput.dispatchEvent({ type: "input" });
+  assert.equal(gsResults.hidden, false);
+  assert.match(gsResults.innerHTML, /未找到/);
 
   // #world-boss, #bloc-boss, #elite, #legendary, #mega
   window.location.hash = "#world-boss";
@@ -714,8 +751,8 @@ test("boss tier ladder always displays monotonic enemy rank 敌 R0..R5 and v0.6.
   );
   assert.match(
     ladderHtml,
-    /data-tier-step="5"[\s\S]*?<span class="tier-step-rank">敌 R5<\/span>\s*<span class="tier-step-sub">×2\.01 · 专属边框<\/span>/,
-    "Elite V must display 敌 R5 and v0.6.292 ×2.01 · 专属边框"
+    /data-tier-step="5"[\s\S]*?<span class="tier-step-rank">敌 R5<\/span>\s*<span class="tier-step-sub">×2\.01 · 专属边框·1%闪<\/span>/,
+    "Elite V must display 敌 R5 and v0.6.292 ×2.01 · 专属边框·1%闪"
   );
   assert.doesNotMatch(
     ladderHtml,
@@ -761,11 +798,11 @@ test("importing or syncing a save with an active boss battle does not override u
   assert.equal(byId.get("opt-pool").value, "live");
 });
 
-test("shiny legendary in pension does not leak 培育中 badge onto PC normal legendary (Zekrom #644)", () => {
+test("boss optimizer displays shiny legendaries (pension, underground, PC 0%-bonus tie, Normal Aura) while isolating normal vs shiny badges", () => {
   const { window, byId } = bootAppSandbox();
   const api = window.__POKECATCH_UI_API;
 
-  const save = {
+  const baseSave = {
     trainer: { name: "ZekromTester", tag: "6440" },
     money: 500000,
     stats: { playMs: 3600000 },
@@ -787,7 +824,7 @@ test("shiny legendary in pension does not leak 培育中 badge onto PC normal le
     adv: { badges: ["Maître", "Maître Johto", "Maître Hoenn", "Maître Sinnoh", "Maître Unys", "Maître Kalos"] }
   };
 
-  api.applySaveText(JSON.stringify(save), { source: "file" }, true, false, true);
+  api.applySaveText(JSON.stringify(baseSave), { source: "file" }, true, false, true);
   const st = api.getState().importedSave;
   const normVar = st.ownedByVariant.get("644:0");
   const shinyVar = st.ownedByVariant.get("644:1");
@@ -797,18 +834,100 @@ test("shiny legendary in pension does not leak 培育中 badge onto PC normal le
   assert.equal(shinyVar.inPension, true);
   assert.equal(shinyVar.best.activity, "pension");
 
-  // Save mode Boss (#382 Kyogre): PC Normal Zekrom is selected and MUST NOT show 🥚 培育中 or shiny sprite
+  // 1) Default bossIncludeBusy=true: Pension Shiny Zekrom R5★ IS included and beats PC Normal R4 in Elite IV (#382 Kyogre)
   api.switchWorkspace("optimizer", "boss", false);
   byId.get("opt-target").value = "382";
   byId.get("opt-boss-tier").value = "4";
   byId.get("opt-pool").value = "save";
   api.renderOptimizer();
-  const saveTeamHtml = byId.get("opt-best-team").innerHTML;
-  assert.ok(saveTeamHtml.includes('data-qdex-id="644"'), "Normal Zekrom should be in the Kyogre save team");
-  assert.ok(!saveTeamHtml.includes("培育中"), "PC Normal Zekrom must NOT inherit Shiny Zekrom's 培育中 badge");
-  assert.ok(!saveTeamHtml.includes("/sprites/pokemon/shiny/644.png"), "Normal Zekrom must use normal sprite");
+  assert.equal(api.getState().bossIncludeBusy, true);
+  const busyOnHtml = byId.get("opt-best-team").innerHTML;
+  assert.ok(busyOnHtml.includes("/sprites/pokemon/shiny/644.png"), "Pension Shiny Zekrom R5★ must show up with shiny sprite when includeBusy is ON");
+  assert.ok(busyOnHtml.includes("★ 闪光"), "Pension Shiny Zekrom must display ★ 闪光 badge");
+  assert.ok(busyOnHtml.includes("培育中"), "Pension Shiny Zekrom itself should show 🥚 培育中 badge");
+  assert.ok(byId.get("boss-sprite-grid").innerHTML.includes('data-boss-pick="644"') && byId.get("boss-sprite-grid").innerHTML.includes("boss-chip-shiny"), "Boss picker must mark owned shiny legendary");
 
-  // Live mode Full-Dex R5★ Boss (#382 Kyogre): Shiny Zekrom IS shiny -> uses shiny sprite, ★ 闪光 tag, and matches 644:1 pension status
+  // 2) Normal Boss (tier 0) with bossIncludeBusy=true: BOTH Shiny Zekrom (培育中) and PC Normal Zekrom (no 培育中) appear cleanly separated
+  byId.get("opt-boss-tier").value = "0";
+  api.renderOptimizer();
+  const tier0Html = byId.get("opt-best-team").innerHTML;
+  const zekCards = [...tier0Html.matchAll(/<div class="opt-squad-card([^"]*)">[\s\S]*?data-qdex-id="644"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/g)];
+  assert.equal(zekCards.length, 2, "Normal Boss tier 0 should allow both Shiny Zekrom and Normal Zekrom");
+  const shinyCardHtml = zekCards.find((m) => m[1].includes("is-shiny"))?.[0] || "";
+  const normCardHtml = zekCards.find((m) => !m[1].includes("is-shiny"))?.[0] || "";
+  assert.ok(shinyCardHtml.includes("培育中") && shinyCardHtml.includes("/sprites/pokemon/shiny/644.png"), "Shiny Zekrom card must show shiny sprite + 培育中");
+  assert.ok(!normCardHtml.includes("培育中") && !normCardHtml.includes("/sprites/pokemon/shiny/644.png"), "PC Normal Zekrom card must NOT inherit Shiny Zekrom's 培育中 badge or shiny sprite");
+
+  // 3) Toggle bossIncludeBusy -> false (仅电脑闲置): PC Normal Zekrom is selected with NO 培育中 and NO shiny sprite
+  byId.get("opt-boss-tier").value = "4";
+  const fakeBusyBtn = { dataset: { bossBusyToggle: "1" }, closest: (s) => (s === "[data-boss-busy-toggle]" ? fakeBusyBtn : null) };
+  byId.get("boss-region-tabs").dispatchEvent({ type: "click", target: fakeBusyBtn });
+  assert.equal(api.getState().bossIncludeBusy, false);
+  const idleOnlyHtml = byId.get("opt-best-team").innerHTML;
+  assert.ok(idleOnlyHtml.includes('data-qdex-id="644"'), "PC Normal Zekrom should be selected in idle-only mode");
+  assert.ok(!idleOnlyHtml.includes("培育中"), "PC Normal Zekrom must NOT inherit Shiny Zekrom's 培育中 badge");
+  assert.ok(!idleOnlyHtml.includes("/sprites/pokemon/shiny/644.png"), "PC Normal Zekrom must use normal sprite");
+
+  // Toggle back ON for subsequent tests
+  byId.get("boss-region-tabs").dispatchEvent({ type: "click", target: fakeBusyBtn });
+  assert.equal(api.getState().bossIncludeBusy, true);
+
+  // 4) Equal-rank PC Normal R4 vs PC Shiny R4 when regional shiny dex bonus is 0%: Shiny R4★ MUST beat Normal R4 in Elite V
+  const tieSave = {
+    ...baseSave,
+    mons: [
+      ...baseSave.mons,
+      { id: 644, uid: "zek_shiny_pc", level: 100, rank: 4, shiny: true, reg: "unova" }
+    ],
+    pension: { mons: [] }
+  };
+  api.applySaveText(JSON.stringify(tieSave), { source: "file" }, true, false, true);
+  byId.get("opt-target").value = "382";
+  byId.get("opt-boss-tier").value = "5";
+  byId.get("opt-pool").value = "save";
+  api.renderOptimizer();
+  const tieHtml = byId.get("opt-best-team").innerHTML;
+  assert.ok(tieHtml.includes("/sprites/pokemon/shiny/644.png"), "Equal-rank Shiny Zekrom R4★ must beat Normal Zekrom R4 even when shinyBonus=0%");
+  assert.ok(tieHtml.includes("★ 闪光"));
+
+  // 5) PC Normal R4 vs Pension Shiny R0 in Elite IV: PC Normal R4 wins with NO 培育中 leak, while Pension Shiny R0★ still appears in table
+  const r0PenSave = {
+    ...baseSave,
+    pension: {
+      mons: [
+        { mon: { id: 644, uid: "zek_shiny_r0", level: 100, rank: 0, shiny: true, reg: "unova" }, candy: 5 }
+      ]
+    }
+  };
+  api.applySaveText(JSON.stringify(r0PenSave), { source: "file" }, true, false, true);
+  byId.get("opt-target").value = "382";
+  byId.get("opt-boss-tier").value = "4";
+  byId.get("opt-pool").value = "save";
+  api.renderOptimizer();
+  const r0TeamHtml = byId.get("opt-best-team").innerHTML;
+  const r0TableHtml = byId.get("opt-table-body").innerHTML;
+  assert.ok(r0TeamHtml.includes('data-qdex-id="644"') && !r0TeamHtml.includes("培育中") && !r0TeamHtml.includes("/sprites/pokemon/shiny/644.png"), "Stronger PC Normal R4 must win without leaking Pension Shiny R0's 培育中 badge");
+  assert.ok(r0TableHtml.includes("捷克罗姆 ★") && r0TableHtml.includes("培育中"), "Pension Shiny Zekrom R0★ must still appear in the candidate table with 培育中");
+
+  // 6) Underground mining Shiny Zekrom R5★ shows up with ⛏️ 挖矿中 when includeBusy is ON
+  const ugShinySave = {
+    ...baseSave,
+    pension: { mons: [] },
+    under: {
+      slots: [
+        { id: "ug1", theme: "flooded", from: 150, start: Date.now() - 1000, end: Date.now() + 60000, mons: [{ id: 644, uid: "zek_shiny_ug", level: 100, rank: 5, shiny: true, reg: "unova" }] }
+      ]
+    }
+  };
+  api.applySaveText(JSON.stringify(ugShinySave), { source: "file" }, true, false, true);
+  byId.get("opt-target").value = "382";
+  byId.get("opt-boss-tier").value = "5";
+  byId.get("opt-pool").value = "save";
+  api.renderOptimizer();
+  const ugHtml = byId.get("opt-best-team").innerHTML;
+  assert.ok(ugHtml.includes("/sprites/pokemon/shiny/644.png") && ugHtml.includes("挖矿中"), "Underground Shiny Zekrom R5★ must show up with shiny sprite and 挖矿中");
+
+  // 7) Live mode Full-Dex R5★ Boss (#382 Kyogre): Shiny Zekrom IS shiny -> uses shiny sprite & ★ 闪光 tag
   byId.get("opt-pool").value = "live";
   api.renderOptimizer();
   const liveTeamHtml = byId.get("opt-best-team").innerHTML;
@@ -1490,11 +1609,240 @@ test("Underground Cave live save-synced bay lifecycle: active mining -> bay retu
   }
   assert.doesNotMatch(multiHtml2 + lootEl.innerHTML + teamEl.innerHTML, /\bNaN\b|\bundefined\b/);
 
-  // STEP 3: Custom 3-mon compare preset verifies transparent 74451 4x Ice hazard & [64602+644+483] flooded matchup
-  const fakeCmpPreset = { dataset: { caveCmpPreset: "garchomp_flooded" }, closest: (s) => (s === "[data-cave-cmp-preset]" ? fakeCmpPreset : null) };
-  cmpEl.dispatchEvent({ type: "click", target: fakeCmpPreset });
-  assert.match(cmpEl.innerHTML, /超级烈咬陆鲨/);
-  assert.match(cmpEl.innerHTML, /4×弱冰/);
-  assert.match(cmpEl.innerHTML, /免疫电/);
-  assert.match(cmpEl.innerHTML, /焰白酋雷姆/);
+  // STEP 3: Redundant bottom #opt-cave-compare is retired; 1-click handoff jumps cleanly into custom_sim with exact squad & theme
+  assert.equal(cmpEl.hidden, true, "Old bottom #opt-cave-compare drawer should remain hidden");
+  assert.match(teamEl.innerHTML, /🔬 载入此队去自选预测微调/);
+  const fakeHandoffBtn = { dataset: { caveLoadCustom: "inspected" }, closest: (s) => (s === "[data-cave-load-custom]" ? fakeHandoffBtn : null) };
+  teamEl.dispatchEvent({ type: "click", target: fakeHandoffBtn });
+  assert.equal(targetEl.value, "custom_sim", "1-click handoff must switch #opt-target to custom_sim");
+  assert.equal(api.getState().caveCustomSource, "save", "Handoff from live_bays must load into Save Mode");
+  assert.equal(api.getState().caveCustomTheme, "volcanic", "Handoff from inspected Bay 0 must preserve exact theme volcanic");
+  assert.ok(window._caveCustomLast?.pred?.valid, "Handoff into custom_sim must immediately run a valid prediction");
+});
+
+test("Underground Cave Custom Squad Predictor (custom_sim): full-dex tuning, search filter, legality warnings, save mode & cross-mode handoffs", () => {
+  const { window, byId } = bootAppSandbox("#optimizer/cave");
+  const api = window.__POKECATCH_UI_API;
+
+  const targetEl = byId.get("opt-target");
+  const fromEl = byId.get("opt-cave-from");
+  const ctrlEl = byId.get("opt-cave-controls");
+  const sumEl = byId.get("opt-summary");
+  const diagEl = byId.get("opt-cave-custom-diag");
+  const lootEl = byId.get("opt-cave-loot");
+  const teamEl = byId.get("opt-best-team");
+
+  const mkTarget = (dataset, extra = {}) => {
+    const obj = {
+      dataset,
+      ...extra,
+      closest: (sel) => {
+        const m = sel.match(/^\[data-([a-z0-9-]+)\]$/);
+        if (!m) return null;
+        const camel = m[1].replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+        return camel in dataset ? obj : null;
+      }
+    };
+    return obj;
+  };
+
+  // 1) Entry points: #opt-target option + top mode strip pill
+  assert.ok(
+    targetEl.options.some((o) => o.value === "custom_sim"),
+    "#opt-target cave options must include custom_sim"
+  );
+  assert.match(ctrlEl.innerHTML, /data-cave-target="custom_sim"/, "Top mode strip must render 🔬 自选配队预测 mode pill");
+  assert.match(ctrlEl.innerHTML, /🔬 自选配队预测/);
+
+  // Click mode pill -> enters custom_sim in Full-Dex mode (no save imported yet)
+  ctrlEl.dispatchEvent({ type: "click", target: mkTarget({ caveTarget: "custom_sim" }) });
+  assert.equal(targetEl.value, "custom_sim");
+  assert.equal(api.getState().caveCustomTheme, "flooded");
+  assert.equal(api.getState().caveCustomRuns, 50);
+
+  // Default flooded 3-dragon squad [64602, 644, 483] Lv.100 R5★ +20% runs immediately
+  const dragonsSnap = window._caveCustomLast;
+  assert.ok(dragonsSnap?.pred?.valid, "Initial custom_sim flooded prediction must be valid");
+  assert.ok(dragonsSnap.pred.avgFloorExact >= 360, `Expected flooded dragons >=360F, got ${dragonsSnap.pred.avgFloorExact}`);
+  assert.ok(dragonsSnap.pred.milestones.length >= 4, "Milestones must be populated");
+  for (let i = 1; i < dragonsSnap.pred.milestones.length; i++) {
+    assert.ok(dragonsSnap.pred.milestones[i].pct <= dragonsSnap.pred.milestones[i - 1].pct, "Milestone pct must be monotonic");
+  }
+  assert.ok(dragonsSnap.pred.comparison?.sim?.valid, "CRN comparison against optimal squad must be active by default");
+
+  // Verify Top 4 KPIs, Milestone bars, Top 5 killers, Brought-back loot, Rich cards
+  assert.match(sumEl.innerHTML, /预测平均到达层数/);
+  assert.match(sumEl.innerHTML, /稳定区间 P25–P75/);
+  assert.match(sumEl.innerHTML, /单趟预计带回等效碎片/);
+  assert.match(sumEl.innerHTML, /翻车归因统计/);
+  assert.match(sumEl.innerHTML, /同种子对照/);
+  assert.equal(diagEl.hidden, false);
+  assert.match(diagEl.innerHTML, /cave-milestone-grid/);
+  assert.match(diagEl.innerHTML, /cave-killer-strip/);
+  assert.match(diagEl.innerHTML, /同种子对照/);
+  assert.equal(lootEl.hidden, false);
+  assert.match(lootEl.innerHTML, /自选配队 · 水淹/);
+  assert.match(teamEl.innerHTML, /焰白酋雷姆/);
+  assert.match(teamEl.innerHTML, /捷克罗姆/);
+  assert.match(teamEl.innerHTML, /帝牙卢卡/);
+  assert.match(teamEl.innerHTML, /cave-mu-banner/);
+
+  // 2) Search filter in slot 1 ("烈咬") -> quick-pick 超级烈咬陆鲨 (74451) -> lower floor + 4×弱冰 + Guard killers
+  ctrlEl.dispatchEvent({ type: "input", target: mkTarget({ caveCustomSearch: "1" }, { value: "烈咬" }) });
+  assert.match(ctrlEl.innerHTML, /data-cave-custom-pick-val="74451"/, "Searching 烈咬 must surface 超级烈咬陆鲨 quick-pick chip");
+  ctrlEl.dispatchEvent({ type: "click", target: mkTarget({ caveCustomPickSlot: "1", caveCustomPickVal: "74451" }) });
+
+  const garchompSnap = window._caveCustomLast;
+  assert.ok(garchompSnap?.pred?.valid);
+  assert.ok(
+    garchompSnap.pred.avgFloorExact < dragonsSnap.pred.avgFloorExact - 3,
+    `Swapping Zekrom -> Mega Garchomp should drop flooded floor (${garchompSnap.pred.avgFloorExact} vs ${dragonsSnap.pred.avgFloorExact})`
+  );
+  assert.match(teamEl.innerHTML, /超级烈咬陆鲨/);
+  assert.match(teamEl.innerHTML, /4×弱冰/);
+  assert.ok(garchompSnap.pred.wipeStats.topKillers.length > 0, "Top killers must list wipe threats");
+  assert.match(diagEl.innerHTML, /守卫 2×|野怪/);
+
+  // 3) Custom Lv / R / Shiny / Taste inline controls in Full-Dex mode
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomLv: "0" }, { value: "75" }) });
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomRank: "0" }, { value: "0" }) });
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomShiny: "0" }, { checked: false }) });
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomTaste: "0" }, { value: "" }) });
+  const weakenedSlot0 = api.getState().caveCustomSlots[0];
+  assert.equal(weakenedSlot0.level, 75);
+  assert.equal(weakenedSlot0.rank, 0);
+  assert.equal(weakenedSlot0.shiny, false);
+  assert.equal(weakenedSlot0.tasteStat, "");
+  assert.ok(
+    window._caveCustomLast.pred.avgFloorExact < garchompSnap.pred.avgFloorExact,
+    "Lowering slot 0 to Lv.75 R0 non-shiny no-taste must lower predicted floor"
+  );
+
+  // 4) #90225 shiny auto-disabled check
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "2" }, { value: "90225" }) });
+  assert.equal(api.getState().caveCustomSlots[2].shiny, false, "#90225 must force shiny=false");
+  assert.match(ctrlEl.innerHTML, /不可闪光/);
+
+  // 5) Legality warning: 暗黑酋雷姆 (64601) + 焰白酋雷姆 (64602) single-form conflict
+  ctrlEl.dispatchEvent({ type: "click", target: mkTarget({ caveCustomQuick: "flooded_dragons" }) });
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "1" }, { value: "64601" }) });
+  assert.equal(window._caveCustomLast.pred.legality.valid, false, "64601 + 64602 must fail legality check");
+  assert.equal(window._caveCustomLast.pred.valid, true, "Conflict squad must still simulate");
+  assert.match(ctrlEl.innerHTML, /data-cave-legality-banner="1"/);
+  assert.match(ctrlEl.innerHTML, /646/);
+
+  // 6) Precision (30 / 100 runs) + #opt-cave-from sync
+  ctrlEl.dispatchEvent({ type: "click", target: mkTarget({ caveCustomRuns: "30" }) });
+  assert.equal(api.getState().caveCustomRuns, 30);
+  assert.equal(window._caveCustomLast.pred.runs, 30);
+  fromEl.value = "100";
+  fromEl.dispatchEvent({ type: "change", target: fromEl });
+  assert.equal(window._caveCustomLast.fromFloor, 100, "#opt-cave-from change must sync into custom_sim");
+
+  // 7) Clear all 3 slots -> clean empty state (no NaN / undefined)
+  ctrlEl.dispatchEvent({ type: "click", target: mkTarget({ caveCustomQuick: "clear" }) });
+  assert.equal(window._caveCustomLast.pred.valid, false);
+  assert.equal(diagEl.hidden, true);
+  assert.equal(lootEl.hidden, true);
+  assert.doesNotMatch(sumEl.innerHTML + teamEl.innerHTML + ctrlEl.innerHTML, /\bNaN\b|\bundefined\b/);
+
+  // 8) Save Mode: normal vs shiny separation, busy badges (⛏️挖矿中 / 🥚培育中 / 今日已派), duplicate UID warning, active_save quick-fill
+  const todayParis = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Paris",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(Date.now());
+  const nowMs = Date.now();
+  const testSave = {
+    trainer: { name: "SandboxSave", tag: "7777" },
+    money: 500000,
+    stats: { playMs: 3600000 },
+    dex: { 644: { caught: 2, shiny: 1 }, 64602: { caught: 1 }, 483: { caught: 1 }, 384: { caught: 1, shiny: 1 }, 382: { caught: 1 } },
+    mons: [
+      { id: 64602, uid: "sv_wkyu", level: 100, rank: 4, shiny: false, reg: "unova", taste: { up: { spa: 25 }, h: "atk" } },
+      { id: 644, uid: "sv_zek_norm", level: 100, rank: 4, shiny: false, reg: "unova", taste: { up: { atk: 25 } } },
+      { id: 483, uid: "sv_dia", level: 100, rank: 3, shiny: false, reg: "sinnoh" },
+      { id: 382, uid: "sv_used_kyo", level: 100, rank: 4, shiny: true, reg: "hoenn" },
+      { id: 383, uid: "sv_grd", level: 100, rank: 4, shiny: false, reg: "hoenn" },
+      { id: 248, uid: "sv_ttar", level: 100, rank: 3, shiny: false, reg: "johto" }
+    ],
+    pension: {
+      mons: [
+        { mon: { id: 644, uid: "sv_pen_zek_shiny", level: 100, rank: 5, shiny: true, reg: "unova", taste: { up: { atk: 25 } } }, candy: 5 }
+      ]
+    },
+    team: ["sv_wkyu", "sv_zek_norm", "sv_dia"],
+    adv: { badges: ["Maître", "Maître Johto", "Maître Hoenn", "Maître Sinnoh", "Maître Unys", "Maître Kalos"] },
+    under: {
+      best: 150,
+      extra: 1,
+      day: todayParis,
+      sent: 1,
+      used: { sv_used_kyo: 1 },
+      next: { "0": "volcanic", "1": "flooded" },
+      slots: [
+        {
+          theme: "volcanic",
+          bay: 0,
+          from: 100,
+          start: nowMs - 300000,
+          end: nowMs + 600000,
+          mons: [
+            { id: 384, uid: "sv_mine_ray", level: 100, rank: 4, shiny: true, reg: "hoenn" },
+            { id: 249, uid: "sv_mine_lug", level: 100, rank: 3, shiny: false, reg: "johto" },
+            { id: 250, uid: "sv_mine_hooh", level: 100, rank: 3, shiny: false, reg: "johto" }
+          ]
+        }
+      ]
+    }
+  };
+  api.applySaveText(JSON.stringify(testSave), { source: "file" }, true, false, true);
+  // Switch into custom_sim and Save source
+  ctrlEl.dispatchEvent({ type: "click", target: mkTarget({ caveTarget: "custom_sim" }) });
+  ctrlEl.dispatchEvent({ type: "click", target: mkTarget({ caveCustomSource: "save" }) });
+  assert.equal(api.getState().caveCustomSource, "save");
+  // Verify picker includes BOTH normal Zekrom & shiny pension Zekrom separately, plus busy badges (挖矿中 / 培育中 / 今日已派)
+  assert.match(ctrlEl.innerHTML, /uid:sv_zek_norm/);
+  assert.match(ctrlEl.innerHTML, /uid:sv_pen_zek_shiny/);
+  assert.match(ctrlEl.innerHTML, /⛏️挖矿中/);
+  assert.match(ctrlEl.innerHTML, /🥚培育中/);
+  assert.match(ctrlEl.innerHTML, /今日已派/);
+
+  // Pick PC normal Zekrom + White Kyurem + Dialga -> NO 培育中 leakage onto PC normal Zekrom!
+  ctrlEl.dispatchEvent({ type: "click", target: mkTarget({ caveCustomTheme: "flooded" }) });
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "0" }, { value: "uid:sv_wkyu" }) });
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "1" }, { value: "uid:sv_zek_norm" }) });
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "2" }, { value: "uid:sv_dia" }) });
+  assert.ok(!teamEl.innerHTML.includes("培育中"), "Normal PC Zekrom must NOT leak shiny pension 培育中 badge");
+  assert.match(ctrlEl.innerHTML, /涩\+20%/, "Real save taste must be displayed on save slot");
+
+  // Pick pension shiny Zekrom in slot 1 -> shows ★ & 🥚 培育中 while still simulating cleanly!
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "1" }, { value: "uid:sv_pen_zek_shiny" }) });
+  assert.match(teamEl.innerHTML, /培育中/);
+  assert.ok(window._caveCustomLast.pred.valid);
+
+  // Duplicate UID check: pick uid:sv_wkyu in slot 1 as well -> legality warning banner
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "1" }, { value: "uid:sv_wkyu" }) });
+  assert.equal(window._caveCustomLast.pred.legality.valid, false, "Duplicate save UID must trigger legality warning");
+  assert.match(ctrlEl.innerHTML, /重复个体/);
+
+  // Quick-fill: 📥 载入存档在洞队
+  ctrlEl.dispatchEvent({ type: "click", target: mkTarget({ caveCustomQuick: "active_save" }) });
+  assert.equal(api.getState().caveCustomTheme, "volcanic");
+  assert.equal(api.getState().caveCustomSlots[0].uid, "sv_mine_ray");
+
+  // 9) Cross-mode handoff from single theme (volcanic) & auto_batch
+  ctrlEl.dispatchEvent({ type: "click", target: mkTarget({ caveTarget: "volcanic" }) });
+  assert.match(teamEl.innerHTML, /🔬 载入此队去自选预测微调/);
+  teamEl.dispatchEvent({ type: "click", target: mkTarget({ caveLoadCustom: "inspected" }) });
+  assert.equal(targetEl.value, "custom_sim");
+  assert.equal(api.getState().caveCustomTheme, "volcanic");
+
+  ctrlEl.dispatchEvent({ type: "click", target: mkTarget({ caveTarget: "auto_batch" }) });
+  assert.match(teamEl.innerHTML, /🔬 载入此队去自选预测微调/);
+  teamEl.dispatchEvent({ type: "click", target: mkTarget({ caveLoadCustom: "inspected" }) });
+  assert.equal(targetEl.value, "custom_sim");
+  assert.ok(window._caveCustomLast?.pred?.valid);
+  assert.doesNotMatch(sumEl.innerHTML + diagEl.innerHTML + lootEl.innerHTML + teamEl.innerHTML + ctrlEl.innerHTML, /\bNaN\b|\bundefined\b/);
 });

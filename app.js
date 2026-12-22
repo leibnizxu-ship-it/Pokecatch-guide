@@ -303,72 +303,242 @@
   window.addEventListener("hashchange", applyHashRoute);
 
   // =========================================================
-  // 1. Global Quick Search
+  // 1. Global Quick Search (Full-Dex + Forms + Megas + Aliases + Keyboard UX)
   // =========================================================
   const gsInputEl = document.getElementById("global-search-input");
   const gsResultsEl = document.getElementById("global-search-results");
 
-  function buildSearchMatches(query) {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    const results = [];
-    for (const key of Object.keys(model.tiers)) {
-      const id = Number(key);
+  const SEARCH_MON_ALIASES = {
+    3: ["venusaur", "妙蛙"], 6: ["charizard", "喷火", "老喷"], 9: ["blastoise", "水箭"],
+    25: ["pikachu", "皮神"], 65: ["alakazam"], 68: ["machamp"], 94: ["gengar"],
+    130: ["gyarados", "暴鲤", "红暴"], 131: ["lapras"], 132: ["ditto", "生蛋"],
+    143: ["snorlax"], 144: ["articuno", "冰鸟"], 145: ["zapdos", "电鸟"], 146: ["moltres", "火鸟"],
+    149: ["dragonite"], 150: ["mewtwo"], 151: ["mew"],
+    212: ["scizor", "螳螂"], 214: ["heracross"], 242: ["blissey"],
+    243: ["raikou"], 244: ["entei"], 245: ["suicune"], 248: ["tyranitar", "老班", "班吉拉"],
+    249: ["lugia"], 250: ["ho-oh", "hooh"], 251: ["celebi"],
+    254: ["sceptile"], 257: ["blaziken"], 260: ["swampert"], 282: ["gardevoir"],
+    289: ["slaking", "懒人王"], 350: ["milotic"], 373: ["salamence", "血翼飞龙"], 376: ["metagross", "巨金"],
+    380: ["latias", "红水都"], 381: ["latios", "蓝水都"], 382: ["kyogre", "海皇牙", "胖头鱼"],
+    383: ["groudon", "古拉顿"], 384: ["rayquaza", "裂空"], 385: ["jirachi"], 386: ["deoxys", "代欧"],
+    38601: ["deoxys-attack", "攻代欧"], 38602: ["deoxys-defense", "防代欧"], 38603: ["deoxys-speed", "速代欧"],
+    407: ["roserade"], 409: ["rampardos", "头盖龙"], 445: ["garchomp", "地龙", "烈咬"], 448: ["lucario"],
+    460: ["abomasnow"], 461: ["weavile"], 462: ["magnezone", "磁怪"], 464: ["rhyperior", "超铁暴龙", "重甲暴龙"],
+    466: ["electivire"], 471: ["glaceon"], 473: ["mamoswine"], 475: ["gallade"], 479: ["rotom", "洛托姆"],
+    483: ["dialga", "钢龙", "时间龙"], 484: ["palkia", "水龙", "空间龙"], 485: ["heatran", "火钢", "蟑螂"],
+    486: ["regigigas", "圣柱王"], 487: ["giratina", "鬼龙", "冥王龙"], 48701: ["giratina-origin", "起源鬼龙"],
+    488: ["cresselia", "美梦神"], 491: ["darkrai", "噩梦神"], 492: ["shaymin"], 49201: ["shaymin-sky", "天空谢米"],
+    493: ["arceus", "创世神", "羊驼"], 494: ["victini"],
+    530: ["excadrill", "鼹鼠", "龙头"], 534: ["conkeldurr", "民工"], 553: ["krookodile", "鳄鱼"],
+    569: ["garbodor"], 589: ["escavalier"], 591: ["amoonguss", "盾菇"], 598: ["ferrothorn", "草钢", "坚果"],
+    609: ["chandelure", "鬼灯"], 635: ["hydreigon", "三头龙"], 637: ["volcarona", "火蛾", "火神虫"],
+    638: ["cobalion"], 639: ["terrakion", "岩牛"], 640: ["virizion"],
+    641: ["tornadus"], 64101: ["tornadus-therian", "灵兽龙卷云"],
+    642: ["thundurus"], 64201: ["thundurus-therian", "灵兽雷电云"],
+    643: ["reshiram", "白龙"], 644: ["zekrom", "黑龙"],
+    645: ["landorus"], 64501: ["landorus-therian", "灵兽土地云", "土猫"],
+    646: ["kyurem", "冰龙"], 64601: ["black kyurem", "kyurem-black", "黑冰", "黑酋", "暗黑冰"],
+    64602: ["white kyurem", "kyurem-white", "白冰", "白酋", "焰白冰"],
+    647: ["keldeo", "水马"], 648: ["meloetta"], 64801: ["meloetta-pirouette"],
+    649: ["genesect", "虫神", "盖诺"],
+    652: ["chesnaught"], 658: ["greninja", "忍蛙"], 681: ["aegislash", "鬼剑"], 697: ["tyrantrum"], 699: ["aurorus"],
+    709: ["trevenant"], 716: ["xerneas", "x鹿", "哲尔"], 717: ["yveltal", "y鸟", "伊裴"],
+    718: ["zygarde", "z神", "基格"], 719: ["diancie"], 720: ["hoopa"], 72001: ["hoopa-unbound", "大胡帕", "解放胡帕"],
+    721: ["volcanion", "水火"],
+    71501: ["mega mewtwo x", "超梦x", "x梦"], 71502: ["mega mewtwo y", "超梦y", "y梦"],
+    72121: ["mega scizor", "超螳螂"], 72141: ["mega heracross", "超赫拉"], 72481: ["mega tyranitar", "超班", "超老班"],
+    72541: ["mega sceptile", "超蜥蜴"], 72571: ["mega blaziken", "超火鸡"], 72601: ["mega swampert", "超巨沼"],
+    72821: ["mega gardevoir", "超沙奈朵"], 73761: ["mega metagross", "超巨金"],
+    73801: ["mega latias", "超拉帝亚斯"], 73811: ["mega latios", "超拉帝欧斯"],
+    73821: ["primal kyogre", "原盖", "原始盖", "原海皇"], 73831: ["primal groudon", "原固", "原始固", "原古拉"],
+    73841: ["mega rayquaza", "超裂空", "m裂空"], 74451: ["mega garchomp", "超烈咬", "超地龙", "m烈咬"],
+    74481: ["mega lucario", "超路卡"], 74601: ["mega abomasnow", "超暴雪"], 77191: ["mega diancie", "超蒂安希"],
+    17201: ["spiky-eared pichu", "刺刺耳皮丘"], 90225: ["illustrator pikachu", "插画皮", "插画家"]
+  };
+
+  const CAVE_SEARCH_ALIASES = {
+    flooded: ["水淹", "淹水", "淹没", "flooded", "水草电"],
+    volcanic: ["火山", "熔岩", "volcanic", "molten", "火岩地"],
+    crystal: ["水晶", "结晶", "crystal", "冰超钢"],
+    shadowy: ["幽暗", "暗影", "shadowy", "dark", "shadowed", "幽恶毒"],
+    ancient: ["古迹", "远古", "遗迹", "ancient", "龙格妖"],
+    tunnels: ["隧道", "坑道", "矿道", "幽邃", "tunnels", "galleries", "一般虫飞"]
+  };
+
+  const TIER_ZH_SEARCH = ["普通", "罕见", "稀有", "传说", "至尊"];
+  let _globalSearchDexCache = null;
+
+  function isSubsequenceMatch(needle, haystack) {
+    if (!needle || !haystack || needle.length > haystack.length) return false;
+    let ni = 0;
+    for (let hi = 0; hi < haystack.length && ni < needle.length; hi++) {
+      if (haystack[hi] === needle[ni]) ni++;
+    }
+    return ni === needle.length;
+  }
+
+  function getGlobalSearchDexIndex() {
+    if (_globalSearchDexCache) return _globalSearchDexCache;
+    const SIM = window.POKECATCH_SIM_ENGINE;
+    const idSet = new Set();
+    for (const k of Object.keys(model.tiers || {})) idSet.add(Number(k));
+    if (SIM && typeof SIM.allDexIds === "function") {
+      for (const id of SIM.allDexIds()) idSet.add(Number(id));
+    }
+    for (const b of data.bossProfiles || []) idSet.add(Number(b.id));
+    for (const m of data.optimizerRoster || []) idSet.add(Number(m.id));
+    for (const idStr of Object.keys(SEARCH_MON_ALIASES)) idSet.add(Number(idStr));
+
+    const out = [];
+    const sortedIds = [...idSet].filter((id) => Number.isInteger(id) && id > 0).sort((a, b) => a - b);
+    for (const id of sortedIds) {
+      // Skip 27 cosmetic Unown letter sub-forms and redundant Arceus plate entries from fuzzy text noise (still reachable by exact ID)
+      const isCosmetic = (id > 20100 && id < 20128) || (id > 49300 && id <= 49317) || (id >= 66601 && id <= 66619) || (id >= 66901 && id <= 67104) || (id >= 67601 && id <= 67609);
       const name = getMonName(id);
-      if (name.toLowerCase() !== q && key !== q.replace(/^#0*/, "")) continue;
-      results.push({title: `#${id} ${name}`, sub: "查看当前稀有度、升阶用石和属性", badge: "图鉴", action: () => openQuickDex(id)});
+      if (!name || name === `#${id}`) continue;
+      const baseId = baseSpeciesId(id);
+      const pm = getPokeRichMeta(id, name);
+      const types = pm.t || [];
+      const typesZh = types.map((t) => typeNameMap[t] || t);
+      const tierIdx = id >= 90000 ? 3 : (model.tiers?.[id] ?? model.tiers?.[baseId] ?? 0);
+      const tierLbl = TIER_ZH_SEARCH[tierIdx] || "常规";
+      const aliases = (SEARCH_MON_ALIASES[id] || []).map((a) => a.toLowerCase());
+      const baseName = baseId !== id ? getMonName(baseId).toLowerCase() : "";
+      const isMega = Boolean(model.megaStats?.[id]);
+      const isLeg = Boolean(SIM?.monInfo?.(id)?.l || tierIdx === 3 || tierIdx === 4);
+      const gemPrice = tierIdx === 4 ? null : 15 * (model.UNDERGROUND?.GEM_PRICE?.[tierIdx] || 100);
+      const gemHint = `${tierLbl} · R5需15颗${typesZh.join("/")}石${gemPrice == null ? "（团本/晶洞）" : `（${gemPrice.toLocaleString("zh-CN")}碎）`}`;
+      out.push({
+        id,
+        idStr: String(id),
+        baseId,
+        baseIdStr: String(baseId),
+        name,
+        nameLower: name.toLowerCase(),
+        baseName,
+        aliases,
+        types,
+        typesZh,
+        tierLbl,
+        gemHint,
+        bst: pm.b || 0,
+        isMega,
+        isLeg,
+        isCosmetic
+      });
     }
+    _globalSearchDexCache = out;
+    return out;
+  }
 
-    for (const b of data.bossProfiles) {
-      if (b.name.toLowerCase().includes(q)) {
-        results.push({
-          title: `神兽挑战：${b.name}`,
-          sub: "跳转至「公式配队」计算最优 6 人阵容",
-          badge: "公式配队",
-          action: () => {
-            activeOptMode = "boss";
-            syncOptModeButtons();
-            populateOptTargets();
-            optTargetEl.value = String(b.id);
-            renderOptimizer();
-            switchWorkspace("optimizer");
-          }
-        });
+  function buildSearchMatches(query) {
+    const raw = String(query || "").trim();
+    const q = raw.toLowerCase();
+    if (!q) return [];
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const numQ = q.replace(/^#0*/, "");
+    const isDigits = /^\d+$/.test(numQ);
+    const scored = [];
+    const seenKeys = new Set();
+    const pushItem = (key, score, item) => {
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      scored.push({ score, item });
+    };
+
+    // 1. Full Pokédex + Forms + Megas + Specials (exact ID, base ID, prefix ID, Chinese name, alias, English name, subsequence)
+    const dexIndex = getGlobalSearchDexIndex();
+    const matchedMonIds = new Set();
+    for (let i = 0; i < dexIndex.length; i++) {
+      const m = dexIndex[i];
+      if (m.isCosmetic && !(isDigits && m.idStr === numQ)) continue;
+      let sc = 0;
+      if (isDigits) {
+        if (m.idStr === numQ) sc = 1200;
+        else if (m.baseIdStr === numQ) sc = 980;
+        else if (m.idStr.startsWith(numQ)) sc = 760;
+        else if (m.baseIdStr.startsWith(numQ)) sc = 640;
+      } else {
+        if (m.nameLower === q || m.aliases.includes(q)) sc = 1150;
+        else if (m.nameLower.startsWith(q) || m.aliases.some((a) => a.startsWith(q))) sc = 960;
+        else if (m.nameLower.includes(q) || m.aliases.some((a) => a.includes(q))) sc = 840;
+        else if (tokens.length > 1) {
+          const hay = `${m.nameLower} ${m.baseName} ${m.aliases.join(" ")} ${m.types.join(" ")} ${m.typesZh.join(" ")} ${m.isMega ? "mega 超级 原始" : ""}`;
+          if (tokens.every((tk) => hay.includes(tk))) sc = 790;
+        } else if (q.length >= 2 && isSubsequenceMatch(q, m.nameLower)) {
+          sc = 720;
+        }
       }
+      if (sc <= 0) continue;
+      matchedMonIds.add(m.id);
+      const prioBonus = (m.isLeg ? 18 : 0) + (m.isMega ? 12 : 0) + Math.min(10, m.bst / 80);
+      const dispNum = m.id > 1000 ? `#${m.id}` : `#${String(m.id).padStart(3, "0")}`;
+      pushItem(`mon:${m.id}`, sc + prioBonus, {
+        id: m.id,
+        title: `${dispNum} ${m.name}`,
+        sub: `${m.typesZh.join(" / ")} · ${m.gemHint}`,
+        badge: m.isMega ? "Mega图鉴" : m.isLeg ? "传说图鉴" : "图鉴",
+        action: () => openQuickDex(m.id)
+      });
     }
 
-    const seenMon = new Set();
-    for (const m of data.optimizerRoster) {
-      if (m.name.toLowerCase().includes(q) && !seenMon.has(m.name)) {
-        seenMon.add(m.name);
-        results.push({
-          title: `${m.name} (${m.tier})`,
-          sub: `属性：${m.types.map((t) => typeNameMap[t] || t).join(" / ")} · 查看速查卡`,
-          badge: "速查",
-          action: () => openQuickDex(m.id)
-        });
+    // 2. Boss Challenges (matches boss name, ID, base ID, or alias)
+    for (const b of data.bossProfiles || []) {
+      const bLower = b.name.toLowerCase();
+      const bAliases = SEARCH_MON_ALIASES[b.id] || [];
+      const bBaseId = baseSpeciesId(b.id);
+      let sc = 0;
+      if (isDigits) {
+        if (String(b.id) === numQ) sc = 1050;
+        else if (String(bBaseId) === numQ) sc = 860;
+      } else if (
+        bLower.includes(q) ||
+        bAliases.some((a) => a.toLowerCase().includes(q)) ||
+        (q.length >= 2 && isSubsequenceMatch(q, bLower)) ||
+        (tokens.length > 1 && tokens.every((tk) => `${bLower} ${bAliases.join(" ")}`.toLowerCase().includes(tk)))
+      ) {
+        sc = matchedMonIds.has(b.id) ? 880 : 810;
       }
+      if (sc <= 0) continue;
+      pushItem(`boss:${b.id}`, sc, {
+        id: b.id,
+        title: `神兽挑战：${b.name}`,
+        sub: "跳转至「公式配队 · 神兽挑战」求解最优 6 人阵容",
+        badge: "公式配队",
+        action: () => {
+          activeOptMode = "boss";
+          syncOptModeButtons();
+          populateOptTargets();
+          optTargetEl.value = String(b.id);
+          renderOptimizer();
+          switchWorkspace("optimizer");
+        }
+      });
     }
 
-    const ugThemes = Object.entries(window.POKECATCH_EDISON_DATA?.underground || {})
-      .filter(([ck]) => CANONICAL_CAVE_IDS.has(ck))
-      .map(([, cv]) => cv);
-    for (const c of ugThemes) {
-      const dispZh = formatCaveThemeZh(c.key, c.zh);
-      const themeObj = caveThemeTargets.find((t) => t.id === c.key);
-      const typesLabel = themeObj
-        ? themeObj.enemyTypes.map((t) => typeNameMap[t] || t).join(" / ")
-        : (c.typesZh || []).join(" / ");
-      if (dispZh.toLowerCase().includes(q) || c.key.toLowerCase().includes(q)) {
-        results.push({
+    // 3. Underground Cave Themes (all 6 canonical themes + every Chinese/English alias, strictly deduplicated)
+    const edUg = window.POKECATCH_EDISON_DATA?.underground || {};
+    for (const themeObj of caveThemeTargets) {
+      const ck = themeObj.id;
+      const cv = edUg[ck] || { key: ck, zh: themeObj.name };
+      const dispZh = formatCaveThemeZh(ck, cv.zh);
+      const typesLabel = themeObj.enemyTypes.map((t) => typeNameMap[t] || t).join(" / ");
+      const aliases = CAVE_SEARCH_ALIASES[ck] || [];
+      const hay = `${dispZh} ${themeObj.name} ${ck} ${aliases.join(" ")} ${typesLabel} 地下洞窟 洞窟`.toLowerCase();
+      if (
+        hay.includes(q) ||
+        (tokens.length > 1 && tokens.every((tk) => hay.includes(tk)))
+      ) {
+        const exactCave = aliases.some((a) => a.toLowerCase() === q) || ck === q;
+        pushItem(`cave:${ck}`, exactCave ? 1080 : 830, {
           title: `地下洞窟主题：${dispZh}`,
-          sub: `敌方属性：${typesLabel} · 跳转至公式配队全局 36 人排班`,
+          sub: `敌方属性：${typesLabel} · 跳转至地下洞窟配队与实机层数预测`,
           badge: "地下洞窟",
           action: () => {
             activeOptMode = "cave";
             syncOptModeButtons();
             populateOptTargets();
-            optTargetEl.value = c.key;
+            optTargetEl.value = ck;
             renderOptimizer();
             switchWorkspace("optimizer");
           }
@@ -376,8 +546,57 @@
       }
     }
 
+    // 4. 18 Type Quick Lookups (e.g. 龙 / 龙系 / dragon / 水系 / 妖精系)
+    const strippedTypeQ = q.replace(/系$/u, "");
+    for (const t of data.types || []) {
+      const tZh = (t.name || "").toLowerCase();
+      const tEn = (t.id || "").toLowerCase();
+      if (strippedTypeQ && (tZh === strippedTypeQ || tEn === strippedTypeQ || q === `${tZh}系`)) {
+        pushItem(`type-candy:${t.id}`, 940, {
+          title: `${t.name}系 · 糖果塔 6 人冲层配队`,
+          sub: `跳转至「公式配队 · 糖果塔」查看今日 ${t.name}系最优阵容`,
+          badge: "属性配队",
+          action: () => {
+            activeOptMode = "candy";
+            syncOptModeButtons();
+            populateOptTargets();
+            optTargetEl.value = t.id;
+            renderOptimizer();
+            switchWorkspace("optimizer");
+          }
+        });
+        pushItem(`type-gem:${t.id}`, 920, {
+          title: `${t.name}系 · 宝石升阶与主力总榜`,
+          sub: `跳转至「养成与宝石」筛选所有消耗 ${t.name}系宝石的主力`,
+          badge: "宝石升阶",
+          action: () => {
+            activeGemRankTab = "byType";
+            activeGemTypeFilter = t.id;
+            switchWorkspace("gems", "rankup");
+            renderGemRankUp();
+          }
+        });
+        // Also surface top 3 strongest Pokémon of that type
+        const topTypeMons = dexIndex
+          .filter((m) => !m.isCosmetic && m.types.includes(t.id))
+          .sort((a, b) => b.bst - a.bst)
+          .slice(0, 3);
+        for (const m of topTypeMons) {
+          const dispNum = m.id > 1000 ? `#${m.id}` : `#${String(m.id).padStart(3, "0")}`;
+          pushItem(`mon:${m.id}`, 700 + m.bst / 100, {
+            id: m.id,
+            title: `${dispNum} ${m.name}`,
+            sub: `${m.typesZh.join(" / ")} · ${m.gemHint}`,
+            badge: `${t.name}系主力`,
+            action: () => openQuickDex(m.id)
+          });
+        }
+      }
+    }
+
+    // 5. Secrets & Hidden Puzzles
     const secData = window.POKECATCH_SECRETS_DATA;
-    if (secData) {
+    if (secData && !isDigits) {
       for (const d of secData.doors || []) {
         if (
           d.name.toLowerCase().includes(q) ||
@@ -385,7 +604,7 @@
           d.cipher.toLowerCase().includes(q) ||
           d.answer.toLowerCase().includes(q)
         ) {
-          results.push({
+          pushItem(`door:${d.name}`, 750, {
             title: `石碑谜题：${d.name}`,
             sub: `${d.location} · ${d.cipher}`,
             badge: "神兽解密",
@@ -395,7 +614,7 @@
       }
       for (const h of secData.hiddenSecrets || []) {
         if (h.title.toLowerCase().includes(q) || h.detail.toLowerCase().includes(q)) {
-          results.push({
+          pushItem(`secret:${h.title}`, 740, {
             title: `隐藏机关：${h.title}`,
             sub: `${h.region} · 跳转至神兽解密与解锁大全`,
             badge: "隐藏解密",
@@ -405,52 +624,103 @@
       }
     }
 
-    if (results.length < 8) {
-      for (const key of Object.keys(model.tiers)) {
-        const id = Number(key);
-        const name = getMonName(id);
-        if (!name.toLowerCase().includes(q) || name.toLowerCase() === q || seenMon.has(name)) continue;
-        results.push({title: `#${id} ${name}`, sub: "查看当前稀有度、升阶用石和属性", badge:"图鉴",action:()=>openQuickDex(id)});
-        if (results.length === 8) break;
-      }
-    }
-    return results.slice(0, 8);
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, 10).map((x) => x.item);
   }
 
   let currentGsMatches = [];
-  gsInputEl.addEventListener("input", () => {
-    currentGsMatches = buildSearchMatches(gsInputEl.value);
-    if (!currentGsMatches.length) {
+  let activeGsIdx = -1;
+
+  function renderGlobalSearchDropdown() {
+    if (!gsInputEl || !gsResultsEl) return;
+    const rawQ = String(gsInputEl.value || "").trim();
+    if (!rawQ) {
+      currentGsMatches = [];
+      activeGsIdx = -1;
       gsResultsEl.hidden = true;
       gsResultsEl.innerHTML = "";
       return;
     }
+    currentGsMatches = buildSearchMatches(rawQ);
+    activeGsIdx = currentGsMatches.length ? 0 : -1;
     gsResultsEl.hidden = false;
+    if (!currentGsMatches.length) {
+      gsResultsEl.innerHTML = `<div class="gs-empty">未找到「<strong>${esc(rawQ)}</strong>」— 可搜中文名、常用简称（白冰/黑冰/火钢/超烈咬）、英文名、编号（644/64602）、属性（龙系）或洞窟（水淹）</div>`;
+      return;
+    }
     gsResultsEl.innerHTML = currentGsMatches
-      .map(
-        (m, idx) => `
-        <button type="button" class="gs-item" data-gs-idx="${idx}">
-          <div>
-            <div class="gs-title">${esc(m.title)}</div>
-            <div class="gs-sub">${esc(m.sub)}</div>
+      .map((m, idx) => {
+        const spriteHtml = m.id
+          ? `<img class="gs-sprite" src="${getPokeSpriteUrl(m.id, false)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
+          : "";
+        return `
+        <button type="button" class="gs-item${idx === activeGsIdx ? " is-active" : ""}" data-gs-idx="${idx}">
+          <div class="gs-item-main">
+            ${spriteHtml}
+            <div class="gs-item-text">
+              <div class="gs-title">${esc(m.title)}</div>
+              <div class="gs-sub">${esc(m.sub)}</div>
+            </div>
           </div>
           <span class="tag tag-cobalt">${esc(m.badge)}</span>
-        </button>`
-      )
+        </button>`;
+      })
       .join("");
-  });
+  }
 
-  gsResultsEl.addEventListener("click", (e) => {
-    const item = e.target.closest("[data-gs-idx]");
-    if (!item) return;
-    const match = currentGsMatches[Number(item.dataset.gsIdx)];
-    if (match) match.action();
-    gsResultsEl.hidden = true;
-    gsInputEl.value = "";
-  });
+  function runGlobalSearchMatch(idx) {
+    const match = currentGsMatches[idx];
+    if (!match) return;
+    match.action();
+    if (gsResultsEl) gsResultsEl.hidden = true;
+    if (gsInputEl) gsInputEl.value = "";
+    currentGsMatches = [];
+    activeGsIdx = -1;
+  }
+
+  if (gsInputEl && gsResultsEl) {
+    gsInputEl.addEventListener("input", renderGlobalSearchDropdown);
+    gsInputEl.addEventListener("compositionend", renderGlobalSearchDropdown);
+    gsInputEl.addEventListener("focus", () => {
+      if (String(gsInputEl.value || "").trim()) renderGlobalSearchDropdown();
+    });
+    gsInputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        gsResultsEl.hidden = true;
+        return;
+      }
+      if (!currentGsMatches.length) {
+        if (e.key === "Enter" && String(gsInputEl.value || "").trim()) {
+          e.preventDefault();
+          renderGlobalSearchDropdown();
+          if (currentGsMatches.length) runGlobalSearchMatch(0);
+        }
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const delta = e.key === "ArrowDown" ? 1 : -1;
+        activeGsIdx = (activeGsIdx + delta + currentGsMatches.length) % currentGsMatches.length;
+        const btns = gsResultsEl.querySelectorAll?.(".gs-item") || [];
+        btns.forEach((b, i) => {
+          b.classList?.toggle?.("is-active", i === activeGsIdx);
+          if (i === activeGsIdx) b.scrollIntoView?.({ block: "nearest" });
+        });
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        runGlobalSearchMatch(activeGsIdx >= 0 ? activeGsIdx : 0);
+      }
+    });
+
+    gsResultsEl.addEventListener("click", (e) => {
+      const item = e.target.closest("[data-gs-idx]");
+      if (!item) return;
+      runGlobalSearchMatch(Number(item.dataset.gsIdx));
+    });
+  }
 
   document.addEventListener("click", (e) => {
-    if (!e.target.closest(".global-search-wrap")) {
+    if (!e.target.closest(".global-search-wrap") && gsResultsEl) {
       gsResultsEl.hidden = true;
     }
   });
@@ -1094,11 +1364,15 @@
     window._caveMultiCache?.clear();
     window._caveBatchCache?.clear();
     window._caveLiveBaysCache?.clear();
+    window._caveCustomOptRefCache?.clear();
     window._activeCaveSquadIdx = 0;
-    caveCompareRes = null;
     if (!hadSave) {
       caveLiveInspectBay = null;
       caveLivePreviewNext = false;
+      if (!caveCustomUserEdited) {
+        caveCustomSlots = [];
+        caveCustomSource = "auto";
+      }
       if (optPoolEl) optPoolEl.value = "save";
       if (activeOptMode === "cave" && optTargetEl && optTargetEl.value === CAVE_AUTO_BATCH_ID && saveHasLiveBays(importedSave)) {
         optTargetEl.value = CAVE_LIVE_BAYS_ID;
@@ -1239,11 +1513,13 @@
     window._caveMultiCache?.clear();
     window._caveBatchCache?.clear();
     window._caveLiveBaysCache?.clear();
+    window._caveCustomOptRefCache?.clear();
     window._activeCaveSquadIdx = 0;
     caveLivePreviewNext = false;
     caveLiveInspectBay = null;
     caveLiveLootView = "idle";
-    caveCompareRes = null;
+    caveCustomSource = "dex";
+    caveCustomSlots = caveCustomSlots.map((sl) => (sl && !sl.empty && sl.id ? createCustomDexSlot(sl.id, { level: sl.level, rank: sl.rank, shiny: sl.shiny, shinyBonus: sl.shinyBonus }) : sl));
     errorEl.hidden = true;
     if (optPoolEl) optPoolEl.value = "live";
     if (activeOptMode === "cave" && optTargetEl && optTargetEl.value === CAVE_LIVE_BAYS_ID) {
@@ -1442,6 +1718,7 @@
   const optTestedTiersEl = document.getElementById("opt-tested-tiers");
   const optCaveControlsEl = document.getElementById("opt-cave-controls");
   const optCaveMultiSquadEl = document.getElementById("opt-cave-multisquad");
+  const optCaveCustomDiagEl = document.getElementById("opt-cave-custom-diag");
   const optCaveLootEl = document.getElementById("opt-cave-loot");
   const optBestTeamEl = document.getElementById("opt-best-team");
   const optCaveCompareEl = document.getElementById("opt-cave-compare");
@@ -1477,6 +1754,7 @@
     { key: "special", label: "特殊形态" }
   ];
   let activeBossRegion = "all";
+  let bossIncludeBusy = true;
 
   function getBossPickerRegion(bossId) {
     const n = Number(bossId) || 0;
@@ -1509,7 +1787,11 @@
     }
 
     const curPool = importedSave && normalizePoolMode(optPoolEl?.value) === "save" ? "save" : "live";
+    const busyToggleHtml = importedSave && curPool === "save"
+      ? `<button type="button" class="boss-pool-pill boss-busy-pill ${bossIncludeBusy ? "is-active" : ""}" data-boss-busy-toggle="1" aria-pressed="${bossIncludeBusy}" title="切换是否纳入培育屋/地下洞窟中的精灵（含闪光神兽，各独立显示状态标签）">${bossIncludeBusy ? "含培育/挖矿" : "仅电脑闲置"}</button>`
+      : "";
     const poolToggleHtml = `<span class="boss-pool-toggle" role="group" aria-label="候选池切换">
+      ${busyToggleHtml}
       <button type="button" class="boss-pool-pill ${curPool === "save" ? "is-active" : ""}" data-boss-pool="save" aria-pressed="${curPool === "save"}" title="使用我的存档最优解">存档最优</button>
       <button type="button" class="boss-pool-pill ${curPool === "live" ? "is-active" : ""}" data-boss-pool="live" aria-pressed="${curPool === "live"}" title="使用全图鉴满配最优解（Lv.100 R5 全异色 · 含闪光神兽 & Mega）">全图鉴 R5★</button>
     </span>`;
@@ -1532,7 +1814,9 @@
         const shortName = b.name.split(" (")[0];
         const typesHtml = (b.types || []).map((t) => typePillHtml(t)).join("");
         const sprite = getPokeSpriteUrl(b.id);
-        return `<button type="button" class="boss-chip ${active ? "is-active" : ""}" role="option" aria-selected="${active}" data-boss-pick="${b.id}" title="${esc(b.name)}">
+        const ownsShiny = Boolean(importedSave?.ownedByVariant?.get(`${b.id}:1`));
+        return `<button type="button" class="boss-chip ${active ? "is-active" : ""}${ownsShiny ? " has-shiny" : ""}" role="option" aria-selected="${active}" data-boss-pick="${b.id}" title="${esc(b.name)}${ownsShiny ? "（存档已拥有闪光）" : ""}">
+          ${ownsShiny ? `<span class="boss-chip-shiny" title="存档已拥有闪光">★</span>` : ""}
           <img class="boss-chip-sprite" src="${sprite}" alt="${esc(shortName)}" loading="lazy" onerror="this.style.opacity='0.2'" />
           <span class="boss-chip-name">${esc(shortName)}</span>
           <span class="boss-chip-types">${typesHtml}</span>
@@ -1898,6 +2182,21 @@
 
     const regular = window.GuideModels.capture(id);
     const captureNote = regular ? `<p class="region-summary">普通野外单球 · 无树果 ${(regular*100).toFixed(2)}% · 蔓莓果 ${(100*window.GuideModels.capture(id,"razz-berry")).toFixed(2)}% · 金色蔓莓果 ${(100*window.GuideModels.capture(id,"golden-razz-berry")).toFixed(2)}%。仅在该物种可正常野生遭遇时适用。</p>` : "";
+    let gemNote = "";
+    try {
+      const ownMaxR = own ? Math.min(5, Math.max(0, Number(own.maxRank) || 0)) : 0;
+      const bFull = window.GuideModels.budget(id, 0, 5, importedSave?.underGems || {});
+      const bRem = importedSave ? window.GuideModels.budget(id, ownMaxR, 5, importedSave.underGems || {}) : null;
+      const tierName = ["普通", "罕见", "稀有", "传说", "至尊"][bFull.tier] || "常规";
+      const gemTypesZh = (bFull.types || []).map((t) => typeNameMap[t] || t).join(" / ");
+      const fullCost = bFull.price == null ? "不可碎片购买（晶洞/团本掉落）" : `R0→R5 共 15 颗 · ${bFull.price.toLocaleString("zh-CN")} 碎片`;
+      const saveStock = bRem
+        ? (ownMaxR >= 5
+          ? ` ｜ 存档已达 R5（双系可用库存 ${bRem.have} 颗）`
+          : ` ｜ 存档 R${ownMaxR}→R5 需 ${bRem.need} 颗 · 可用库存 ${bRem.have} 颗${bRem.missing > 0 ? `（缺 ${bRem.missing} 颗）` : "（已凑齐 ✓）"}`)
+        : "";
+      gemNote = `<p class="region-summary"><strong>升阶用石：</strong>${esc(tierName)}品质 · 消耗 <strong>${esc(gemTypesZh)}系</strong>宝石（双系通用）· ${esc(fullCost)}${esc(saveStock)}</p>`;
+    } catch (_) {}
     const ownNormal = importedSave?.ownedByVariant?.get(`${id}:0`) || null;
     const ownShiny = importedSave?.ownedByVariant?.get(`${id}:1`) || null;
     const qdexOwnParts = [];
@@ -1925,6 +2224,7 @@
       </div>
 
       <div class="qdex-section">
+        ${gemNote}
         ${captureNote}
         <div class="qdex-section-title"><span>1. 种族值与定位解析</span><span class="tag tag-muted">总和 ${pm.b || "-"}</span></div>
         ${roleTags.length ? `<div class="qdex-role-tags">${roleTags.map((rt) => `<span class="tag ${rt.cls}">${rt.txt}</span>`).join("")}</div>` : ""}
@@ -2046,6 +2346,7 @@
 
   const CAVE_LIVE_BAYS_ID = "live_bays";
   const CAVE_AUTO_BATCH_ID = "auto_batch";
+  const CAVE_CUSTOM_SIM_ID = "custom_sim";
   const CAVE_ALL_THEMES = caveThemeTargets.map((c) => c.id);
   const CAVE_HARD_THEMES = new Set(["shadowy", "ancient"]);
   const CAVE_THEME_SHORT = {
@@ -2062,6 +2363,15 @@
     { id: "loot", label: "单批总奖励最高", short: "单批总奖励", desc: "最大化整批预计带回总等效碎片与金币" },
     { id: "sph", label: "碎片/小时最高", short: "碎片/小时", desc: "最大化整批每小时总碎片产出效率" }
   ];
+  const CUSTOM_TASTE_OPTIONS = [
+    { id: "", label: "无口味 (+0%)", short: "无口味" },
+    { id: "atk", label: "辣 · 物攻 +20%", short: "辣+20%" },
+    { id: "spa", label: "涩 · 特攻 +20%", short: "涩+20%" },
+    { id: "def", label: "酸 · 物防 +20%", short: "酸+20%" },
+    { id: "spd", label: "苦 · 特防 +20%", short: "苦+20%" },
+    { id: "spe", label: "甜 · 速度 +20%", short: "甜+20%" }
+  ];
+  const TASTE_STAT_CN_SHORT = { atk: "辣", spa: "涩", def: "酸", spd: "苦", spe: "甜" };
   let caveBatchSquadMode = "auto";
   let caveBatchObjective = "floor";
   let caveBatchAllowedThemes = [...CAVE_ALL_THEMES];
@@ -2071,10 +2381,395 @@
   let caveLivePreviewNext = false;
   let caveLiveInspectBay = null;
   let caveLiveLootView = "idle";
-  let caveCompareOpen = false;
-  let caveCompareTheme = "flooded";
-  let caveCompareIds = [64602, 644, 483];
-  let caveCompareRes = null;
+  let caveCustomTheme = "flooded";
+  let caveCustomSource = "auto";
+  let caveCustomRuns = 50;
+  let caveCustomCompareOpt = true;
+  let caveCustomSlots = [];
+  let caveCustomSlotQueries = ["", "", ""];
+  let caveCustomUserEdited = false;
+  let caveDisplayedSquad = null;
+  let _customDexCatalogCache = null;
+
+  function formatSaveTasteShort(taste) {
+    if (!taste || typeof taste !== "object") return "无口味";
+    const parts = [];
+    for (const statKey of ["atk", "spa", "def", "spd", "spe"]) {
+      const m = getSaveTasteStatMult(taste, statKey);
+      const pct = Math.round((m - 1) * 100);
+      if (pct > 0) parts.push(`${TASTE_STAT_CN_SHORT[statKey]}+${pct}%`);
+      else if (pct < 0) parts.push(`厌${TASTE_STAT_CN_SHORT[statKey]}${pct}%`);
+    }
+    return parts.length ? parts.join(" / ") : "无口味";
+  }
+
+  function dominantTasteStatFromSave(taste) {
+    if (!taste || typeof taste !== "object") return "";
+    let bestStat = "";
+    let bestLv = 0;
+    for (const statKey of ["atk", "spa", "def", "spd", "spe"]) {
+      const lv = Number(taste.up?.[statKey] || 0);
+      if (lv > bestLv) {
+        bestLv = lv;
+        bestStat = statKey;
+      }
+    }
+    return bestStat;
+  }
+
+  function defaultTasteStatForId(id) {
+    const info = window.POKECATCH_SIM_ENGINE?.monInfo?.(Number(id));
+    const b = info?.b || getPokeRichMeta(Number(id))?.s;
+    if (Array.isArray(b) && b.length >= 4) {
+      return (Number(b[1]) || 0) >= (Number(b[3]) || 0) ? "atk" : "spa";
+    }
+    return "atk";
+  }
+
+  function createEmptyCustomSlot() {
+    return {
+      empty: true,
+      id: null,
+      uid: null,
+      instanceKey: null,
+      level: 100,
+      rank: 5,
+      shiny: false,
+      shinyBonus: 0,
+      tasteStat: "",
+      tastePct: 0,
+      saveTaste: null,
+      ban: null,
+      fromSave: false,
+      saveActivity: "",
+      saveActivityTheme: "",
+      saveUsedToday: false
+    };
+  }
+
+  function createCustomDexSlot(id, overrides = {}) {
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || !window.POKECATCH_SIM_ENGINE?.hasMon?.(numId)) {
+      return createEmptyCustomSlot();
+    }
+    const allowSh = canMonBeShiny(numId);
+    const level = Math.max(1, Math.min(100, Math.round(Number(overrides.level ?? 100) || 100)));
+    const rank = Math.max(0, Math.min(5, Math.round(Number(overrides.rank ?? 5))));
+    const shiny = allowSh ? (overrides.shiny !== undefined ? Boolean(overrides.shiny) : true) : false;
+    const rawSb = overrides.shinyBonus !== undefined ? Number(overrides.shinyBonus) : (shiny ? 0.20 : 0);
+    const shinyBonus = shiny ? (rawSb >= 0.15 ? 0.20 : rawSb >= 0.05 ? 0.10 : 0) : 0;
+    const tasteStat = overrides.tasteStat !== undefined ? String(overrides.tasteStat || "") : defaultTasteStatForId(numId);
+    const tastePct = tasteStat ? (overrides.tastePct !== undefined ? Number(overrides.tastePct) : 0.20) : 0;
+    return {
+      empty: false,
+      id: numId,
+      uid: null,
+      instanceKey: null,
+      level,
+      rank,
+      shiny,
+      shinyBonus,
+      tasteStat,
+      tastePct,
+      saveTaste: null,
+      ban: null,
+      fromSave: false,
+      saveActivity: "",
+      saveActivityTheme: "",
+      saveUsedToday: false
+    };
+  }
+
+  function createCustomSaveSlot(saveMon, usedTodaySet) {
+    if (!saveMon || !saveMon.id) return createEmptyCustomSlot();
+    const numId = Number(saveMon.id);
+    if (!window.POKECATCH_SIM_ENGINE?.hasMon?.(numId)) return createEmptyCustomSlot();
+    const shiny = Boolean(saveMon.shiny) && canMonBeShiny(numId);
+    const shinyBonus = shiny ? Number(saveMon.shinyBonus || 0) : 0;
+    const saveTaste = saveMon.taste || saveMon.saveTaste || null;
+    const domStat = dominantTasteStatFromSave(saveTaste);
+    const uid = saveMon.uid ? String(saveMon.uid) : null;
+    const instanceKey = saveMon.instanceKey || (uid ? `uid:${uid}` : `id:${numId}:${shiny ? 1 : 0}`);
+    return {
+      empty: false,
+      id: numId,
+      uid,
+      instanceKey,
+      level: Math.max(1, Math.min(100, Math.round(Number(saveMon.level || 1)))),
+      rank: Math.max(0, Math.min(5, Math.round(Number(saveMon.rank || 0)))),
+      shiny,
+      shinyBonus,
+      tasteStat: domStat,
+      tastePct: domStat ? 0.20 : 0,
+      saveTaste,
+      ban: saveMon.ban || null,
+      fromSave: true,
+      saveActivity: saveMon.activity || "",
+      saveActivityTheme: saveMon.activityTheme || "",
+      saveUsedToday: Boolean(uid && usedTodaySet?.has(uid))
+    };
+  }
+
+  function getCustomDexCatalog() {
+    if (_customDexCatalogCache) return _customDexCatalogCache;
+    const SIM = window.POKECATCH_SIM_ENGINE;
+    const baseList = getFullLiveRoster({ viableOnly: false }).map((m) => {
+      const bst = (m.base || []).reduce((a, b) => a + (Number(b) || 0), 0);
+      const isLeg = m.tier === "传说";
+      const isMega = m.tier === "Mega" || Boolean(model.megaStats?.[m.id]);
+      const typeZh = (m.types || []).map((t) => typeNameMap[t] || t).join("/");
+      const baseId = baseSpeciesId(m.id);
+      return {
+        val: String(m.id),
+        id: m.id,
+        baseId,
+        name: m.name,
+        types: m.types || ["normal"],
+        typeZh,
+        tier: m.tier || "常规",
+        bst,
+        isLeg,
+        isMega,
+        searchKey: `${m.name} #${m.id} ${m.id} ${baseId} ${typeZh} ${(m.types || []).join(" ")} ${m.tier || ""}`.toLowerCase()
+      };
+    });
+    const seen = new Set(baseList.map((x) => x.id));
+    if (SIM?.hasMon?.(90225) && !seen.has(90225)) {
+      const info = SIM.monInfo?.(90225);
+      const nm = getMonName(90225);
+      const types = info?.t || ["electric"];
+      const typeZh = types.map((t) => typeNameMap[t] || t).join("/");
+      const bst = (info?.b || [35, 55, 40, 50, 50, 90]).reduce((a, b) => a + (Number(b) || 0), 0);
+      baseList.push({
+        val: "90225",
+        id: 90225,
+        baseId: 25,
+        name: nm,
+        types,
+        typeZh,
+        tier: "限定",
+        bst,
+        isLeg: false,
+        isMega: false,
+        searchKey: `${nm} #90225 90225 25 ${typeZh} ${types.join(" ")} 限定 插画家皮卡丘`.toLowerCase()
+      });
+    }
+    baseList.sort((a, b) => {
+      const sa = a.bst + (a.isLeg ? 140 : 0) + (a.isMega ? 110 : 0);
+      const sb = b.bst + (b.isLeg ? 140 : 0) + (b.isMega ? 110 : 0);
+      return (sb - sa) || (a.id - b.id);
+    });
+    _customDexCatalogCache = baseList;
+    return _customDexCatalogCache;
+  }
+
+  function getAllSaveCustomInstances(usedTodaySet) {
+    if (!importedSave || !Array.isArray(importedSave.mons)) return [];
+    const SIM = window.POKECATCH_SIM_ENGINE;
+    const list = [];
+    importedSave.mons.forEach((rawMon, idx) => {
+      if (!rawMon || !rawMon.id) return;
+      const id = Number(rawMon.id);
+      if (!SIM?.hasMon?.(id)) return;
+      const info = SIM.monInfo?.(id);
+      const level = Math.max(1, Math.min(100, Math.round(Number(rawMon.level || 1))));
+      const rank = Math.max(0, Math.min(5, Math.round(Number(rawMon.rank || 0))));
+      const shiny = Boolean(rawMon.shiny) && canMonBeShiny(id);
+      const shinyBonus = shiny ? Number(rawMon.shinyBonus || 0) : 0;
+      const uid = rawMon.uid ? String(rawMon.uid) : null;
+      const instanceKey = uid ? `uid:${uid}` : `idx:${idx}`;
+      const name = getMonName(id);
+      const types = info?.t || ["normal"];
+      const typeZh = types.map((t) => typeNameMap[t] || t).join("/");
+      const bst = (info?.b || []).reduce((a, b) => a + (Number(b) || 0), 0);
+      const activity = rawMon.activity || "";
+      const activityTheme = rawMon.activityTheme || "";
+      const usedToday = Boolean(uid && usedTodaySet?.has(uid));
+      const tasteShort = formatSaveTasteShort(rawMon.taste || null);
+      const busyParts = [];
+      if (activity === "underground") busyParts.push(`⛏️挖矿中·${CAVE_THEME_SHORT[normalizeCaveThemeKey(activityTheme)] || "洞窟"}`);
+      else if (activity === "pension") busyParts.push("🥚培育中");
+      else if (activity === "trade") busyParts.push("🔄交易中");
+      if (usedToday) busyParts.push("今日已派");
+      const busyTag = busyParts.length ? ` [${busyParts.join("/")}]` : "";
+      const label = `${name}${shiny ? " ★" : ""} · Lv.${level} R${rank}${tasteShort !== "无口味" ? ` · ${tasteShort}` : ""}${busyTag}`;
+      const baseId = baseSpeciesId(id);
+      list.push({
+        val: instanceKey,
+        instanceKey,
+        uid,
+        id,
+        baseId,
+        name,
+        types,
+        typeZh,
+        level,
+        rank,
+        shiny,
+        shinyBonus,
+        taste: rawMon.taste || null,
+        tasteShort,
+        ban: rawMon.ban || null,
+        activity,
+        activityTheme,
+        usedToday,
+        busyParts,
+        label,
+        bst,
+        rawMon,
+        searchKey: `${name} #${id} ${id} ${baseId} ${typeZh} ${types.join(" ")} ${shiny ? "闪光 ★ shiny" : "普通"} r${rank} lv${level} ${tasteShort} ${busyParts.join(" ")}`.toLowerCase()
+      });
+    });
+    const powerOf = (m) => (m.level >= 100 ? 1e8 : 0) + m.rank * 1e6 + m.level * 5e3 + (m.shiny ? 2000 : 0) + m.bst;
+    list.sort((a, b) => (powerOf(b) - powerOf(a)) || (a.id - b.id));
+    return list;
+  }
+
+  function filterCustomPickerItems(items, query) {
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) return items;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return items.filter((it) => tokens.every((tk) => it.searchKey.includes(tk)));
+  }
+
+  function buildCustomPickerOptionsAndPicks(slotIdx, slot, effectiveSource, poolItems, query) {
+    const isSave = effectiveSource === "save";
+    const curVal = (!slot || slot.empty || !slot.id)
+      ? ""
+      : (isSave ? (slot.instanceKey || (slot.uid ? `uid:${slot.uid}` : "")) : String(slot.id));
+    const trimmedQ = String(query || "").trim();
+    const filtered = filterCustomPickerItems(poolItems, trimmedQ);
+    const limited = filtered.slice(0, 160);
+    const hasCur = Boolean(curVal && limited.some((it) => it.val === curVal));
+    const pinnedCur = (!hasCur && curVal) ? poolItems.find((it) => it.val === curVal) : null;
+
+    const fmtOptLabel = (it) => (
+      isSave
+        ? it.label
+        : `#${String(it.baseId).padStart(3, "0")} ${it.name}（${it.typeZh}${it.isLeg ? " · 传说" : it.isMega ? " · Mega" : ""}）`
+    );
+
+    const optLines = [`<option value=""${!curVal ? " selected" : ""}>— 空槽位（不选）—</option>`];
+    if (pinnedCur) {
+      optLines.push(`<option value="${esc(pinnedCur.val)}" selected>${esc(fmtOptLabel(pinnedCur))}</option>`);
+    }
+    for (let i = 0; i < limited.length; i++) {
+      const it = limited[i];
+      optLines.push(`<option value="${esc(it.val)}"${it.val === curVal ? " selected" : ""}>${esc(fmtOptLabel(it))}</option>`);
+    }
+    if (filtered.length > limited.length) {
+      optLines.push(`<option value="" disabled>… 还有 ${filtered.length - limited.length} 项，请输入关键字缩小范围</option>`);
+    }
+
+    let picksHtml = "";
+    if (trimmedQ) {
+      if (filtered.length) {
+        picksHtml = filtered.slice(0, 6).map((it) => {
+          const isSh = isSave ? Boolean(it.shiny) : false;
+          const sprUrl = getPokeSpriteUrl(it.id, isSh);
+          const normUrl = getPokeSpriteUrl(it.id, false);
+          const onErr = isSh
+            ? `if(!this.dataset.fb){this.dataset.fb='1';this.src='${normUrl}';}else{this.style.opacity='0.2';}`
+            : `this.style.opacity='0.2'`;
+          const meta = isSave ? `Lv.${it.level} R${it.rank}${it.busyParts.length ? ` · ${it.busyParts[0]}` : ""}` : it.typeZh;
+          return `<button type="button" class="cave-slot-pick-chip" data-cave-custom-pick-slot="${slotIdx}" data-cave-custom-pick-val="${esc(it.val)}">
+            <img src="${sprUrl}" alt="${esc(it.name)}" loading="lazy" onerror="${onErr}" />
+            <span>${esc(it.name)}${isSh ? " ★" : ""}</span>
+            <span class="cave-nextwave-lv">${esc(meta)}</span>
+          </button>`;
+        }).join("");
+      } else {
+        picksHtml = `<span class="cave-ctrl-hint">无匹配宝可梦，试试输入中文名 / 编号 / 属性</span>`;
+      }
+    }
+
+    return {
+      optionsHtml: optLines.join(""),
+      picksHtml,
+      matchCount: filtered.length
+    };
+  }
+
+  function resolveCustomSource(isSavePool) {
+    if (!importedSave) return "dex";
+    if (caveCustomSource === "save") return "save";
+    if (caveCustomSource === "dex") return "dex";
+    return isSavePool ? "save" : "dex";
+  }
+
+  function customSlotToUgSpec(slot, effectiveSource) {
+    if (!slot || slot.empty || !slot.id) return null;
+    const id = Number(slot.id);
+    const allowSh = canMonBeShiny(id);
+    const shiny = allowSh && Boolean(slot.shiny);
+    const shinyBonus = shiny ? Number(slot.shinyBonus || 0) : 0;
+    if (effectiveSource === "save" && slot.fromSave) {
+      return {
+        id,
+        uid: slot.uid || null,
+        _instanceKey: slot.instanceKey || (slot.uid ? `uid:${slot.uid}` : null),
+        level: slot.level || 100,
+        rank: slot.rank || 0,
+        shiny,
+        shinyBonus,
+        taste: slot.saveTaste || null,
+        ban: slot.ban || null
+      };
+    }
+    return {
+      id,
+      level: slot.level || 100,
+      rank: slot.rank || 0,
+      shiny,
+      shinyBonus,
+      taste: null,
+      tasteStat: slot.tasteStat || null,
+      tastePct: slot.tasteStat ? (slot.tastePct || 0.20) : 0
+    };
+  }
+
+  function loadSquadIntoCustomSim(payload) {
+    if (!payload || !Array.isArray(payload.specs) || !payload.specs.length) return;
+    const normTheme = normalizeCaveThemeKey(payload.theme) || "flooded";
+    if (CAVE_ALL_THEMES.includes(normTheme)) caveCustomTheme = normTheme;
+    const useSave = Boolean(payload.fromSave && importedSave);
+    caveCustomSource = useSave ? "save" : "dex";
+    const todayParis = getParisSchedule().date;
+    const sameUnderDay = Boolean(importedSave && todayParis && importedSave.underDay === todayParis);
+    const usedTodaySet = new Set(sameUnderDay ? (importedSave.underUsed || []) : []);
+    const savePool = useSave ? getAllSaveCustomInstances(usedTodaySet) : [];
+    const nextSlots = [createEmptyCustomSlot(), createEmptyCustomSlot(), createEmptyCustomSlot()];
+    payload.specs.slice(0, 3).forEach((sp, idx) => {
+      if (!sp || !sp.id) return;
+      if (useSave) {
+        const hit =
+          (sp.uid && savePool.find((x) => x.uid === String(sp.uid))) ||
+          (sp._instanceKey && savePool.find((x) => x.instanceKey === sp._instanceKey)) ||
+          savePool.find((x) => x.id === Number(sp.id) && x.shiny === Boolean(sp.shiny) && x.rank === Number(sp.rank || 0)) ||
+          savePool.find((x) => x.id === Number(sp.id) && x.shiny === Boolean(sp.shiny)) ||
+          savePool.find((x) => x.id === Number(sp.id));
+        if (hit) {
+          nextSlots[idx] = createCustomSaveSlot({ ...hit.rawMon, instanceKey: hit.instanceKey, shinyBonus: hit.shinyBonus }, usedTodaySet);
+          return;
+        }
+      }
+      const domStat = sp.taste ? dominantTasteStatFromSave(sp.taste) : (sp.tasteStat || defaultTasteStatForId(sp.id));
+      nextSlots[idx] = createCustomDexSlot(sp.id, {
+        level: sp.level ?? 100,
+        rank: sp.rank ?? 5,
+        shiny: sp.shiny !== undefined ? Boolean(sp.shiny) : canMonBeShiny(sp.id),
+        shinyBonus: sp.shinyBonus !== undefined ? Number(sp.shinyBonus) : (sp.shiny ? 0.20 : 0),
+        tasteStat: domStat,
+        tastePct: domStat ? (sp.tastePct ?? 0.20) : 0
+      });
+    });
+    caveCustomSlots = nextSlots;
+    caveCustomSlotQueries = ["", "", ""];
+    caveCustomUserEdited = true;
+    if (optTargetEl) optTargetEl.value = CAVE_CUSTOM_SIM_ID;
+    renderOptimizer();
+    showToast(`已载入【${CAVE_THEME_SHORT[caveCustomTheme] || caveCustomTheme}】3人队至自选预测，可自由微调`);
+  }
 
   function saveHasLiveBays(sv) {
     return Boolean(
@@ -2153,6 +2848,7 @@
       optTargetEl.innerHTML =
         `<option value="${CAVE_LIVE_BAYS_ID}"${hasLiveBays ? " selected" : ""}>📡 实机槽位实况续配（同步存档槽位）</option>` +
         `<option value="${CAVE_AUTO_BATCH_ID}"${hasLiveBays ? "" : " selected"}>🎯 自由跨主题联排（跨主题最优联排）</option>` +
+        `<option value="${CAVE_CUSTOM_SIM_ID}">🔬 自选配队预测（实机模型）</option>` +
         caveThemeTargets.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
       optTargetEl.value = hasLiveBays ? CAVE_LIVE_BAYS_ID : CAVE_AUTO_BATCH_ID;
     } else if (activeOptMode === "world") {
@@ -2371,23 +3067,34 @@
     return list;
   }
 
-  function getCandidateRoster(poolMode) {
+  function getCandidateRoster(poolMode, opts) {
     const mode = normalizePoolMode(poolMode);
     if (mode !== "save") {
       return getFullLiveRoster({ viableOnly: true });
     }
     if (!importedSave || !Array.isArray(importedSave.mons)) return [];
+    const includeBusy = opts?.includeBusy !== false;
     const SIM = window.POKECATCH_SIM_ENGINE || null;
     const rosterById = new Map();
     for (const mon of data.optimizerRoster) {
       if (!rosterById.has(mon.id)) rosterById.set(mon.id, mon);
     }
     const monDex = window.POKECATCH_EDISON_DATA?.monDex || {};
-    const scoreRaw = (m) => (m.rank || 0) * 1e6 + (m.level || 0) * 1e3 + (m.shiny ? 500 : 0) + (m.shinyBonus || 0) * 100;
-    // Keep best PC-available normal copy AND best PC-available shiny copy per exact species id
+    const tasteSum = (m) => (m?.taste?.up ? Object.values(m.taste.up).reduce((s, v) => s + (Number(v) || 0), 0) : 0);
+    const idleBonus = (m) => (!m.activity ? 200 : m.activity === "pension" ? 100 : 0);
+    const scoreRaw = (m) =>
+      (m.rank || 0) * 1e7 +
+      (m.level || 0) * 1e4 +
+      Math.round((m.shinyBonus || 0) * 1e3) +
+      tasteSum(m) * 10 +
+      idleBonus(m) +
+      (m.shiny ? 5 : 0);
+    // Keep best normal copy AND best shiny copy per exact species id (including pension/underground when includeBusy is enabled; trade is always excluded)
     const bestByVariant = new Map();
     for (const rawMon of importedSave.mons) {
-      if (!rawMon || !rawMon.id || rawMon.activity) continue;
+      if (!rawMon || !rawMon.id) continue;
+      if (rawMon.activity === "trade") continue;
+      if (!includeBusy && rawMon.activity) continue;
       const id = Number(rawMon.id);
       const isShiny = Boolean(rawMon.shiny) && canMonBeShiny(id);
       const key = `${id}:${isShiny ? 1 : 0}`;
@@ -2410,7 +3117,7 @@
         const moves = simMoves !== null ? simMoves : rMon.moves;
         if (!moves || !moves.length) continue;
         const tier = simInfo?.l ? "传说" : rMon.tier;
-        list.push({ ...rMon, tier, moves, level, shinyBonus, shiny, rank, saveTaste, uid: rawMon.uid, reg: rawMon.reg, activity: rawMon.activity, activityTheme: rawMon.activityTheme, fromSave: true });
+        list.push({ ...rMon, tier, moves, level, shinyBonus, shiny, rank, saveTaste, ban: rawMon.ban || null, uid: rawMon.uid, reg: rawMon.reg, activity: rawMon.activity, activityTheme: rawMon.activityTheme, fromSave: true });
         continue;
       }
       const base = simInfo?.b || dm?.b || dm?.base;
@@ -2592,6 +3299,10 @@
       optCaveMultiSquadEl.hidden = true;
       optCaveMultiSquadEl.innerHTML = "";
     }
+    if (optCaveCustomDiagEl && activeOptMode !== "cave") {
+      optCaveCustomDiagEl.hidden = true;
+      optCaveCustomDiagEl.innerHTML = "";
+    }
     if (optCaveLootEl && activeOptMode !== "cave") {
       optCaveLootEl.hidden = true;
       optCaveLootEl.innerHTML = "";
@@ -2607,7 +3318,10 @@
     if (optDetailsDrawerEl) optDetailsDrawerEl.open = poolMode === "save";
     if (optTestedTiersEl) optTestedTiersEl.innerHTML = "";
 
-    const candidates = getCandidateRoster(poolMode);
+    const candidates = getCandidateRoster(
+      poolMode,
+      activeOptMode === "boss" && poolMode === "save" ? { includeBusy: bossIncludeBusy } : undefined
+    );
 
     if (activeOptMode === "boss") {
       const EDISON = window.POKECATCH_EDISON_DATA || null;
@@ -2795,7 +3509,7 @@
         }
       }
 
-      scored.sort((a, b) => b.staticScore - a.staticScore);
+      scored.sort((a, b) => (b.staticScore - a.staticScore) || ((b.mon.shiny ? 1 : 0) - (a.mon.shiny ? 1 : 0)));
       for (const item of scored) {
         if (top6Set.has(item)) continue;
         const isLeg = item.mon.tier === "传说";
@@ -3027,10 +3741,13 @@
         if (mon.fromSave) {
           return {
             id: mon.id,
+            uid: mon.uid,
             level: mon.level || 100,
             rank: mon.rank || 0,
             shiny: Boolean(mon.shiny), shinyBonus: mon.shinyBonus,
             taste: mon.saveTaste || null,
+            ban: mon.ban || null,
+            _busy: Boolean(mon.activity),
             _mon: mon
           };
         }
@@ -3060,9 +3777,11 @@
         return null;
       };
       const bossSaveSig = computeSaveSig();
+      const bossBusyKey = bossIncludeBusy ? 1 : 0;
       const makeBossOptKey = (targetTier, cacheTag, candLen) => {
         const tierMaxLeg = targetTier >= 1 ? model.ELITE.LEGENDS : 6;
-        return `${boss.id}:${targetTier}:${cacheTag}:${candLen}:${tierMaxLeg}:${tasteMult}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${bossSaveSig}`;
+        const busyTag = cacheTag === "save" ? `:b${bossBusyKey}` : "";
+        return `${boss.id}:${targetTier}:${cacheTag}:${candLen}:${tierMaxLeg}:${tasteMult}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${bossSaveSig}${busyTag}`;
       };
       const solveExactBossTeam = (candMons, cacheTag, targetTier = eliteTier) => {
         if (!window.POKECATCH_SIM_ENGINE?.optimizeBossSquad || !window.POKECATCH_SIM_ENGINE.hasBoss(boss.id) || !candMons.length) {
@@ -3093,8 +3812,15 @@
         exactOptRes = solveExactBossTeam(legalCandidates, poolMode);
         if (exactOptRes && exactOptRes.squad?.length) {
           const byMon = new Map(scored.map((it) => [it.mon, it]));
+          const byUid = new Map(scored.filter((it) => it.mon.uid).map((it) => [it.mon.uid, it]));
           const optItems = exactOptRes.squad
-            .map((sp) => byMon.get(sp._mon) || scored.find((it) => it.mon.id === sp.id && Boolean(it.mon.shiny) === Boolean(sp.shiny)) || scored.find((it) => it.mon.id === sp.id))
+            .map((sp) =>
+              byMon.get(sp._mon) ||
+              (sp.uid ? byUid.get(sp.uid) : null) ||
+              scored.find((it) => it.mon.id === sp.id && Boolean(it.mon.shiny) === Boolean(sp.shiny) && Number(it.mon.rank || 0) === Number(sp.rank || 0)) ||
+              scored.find((it) => it.mon.id === sp.id && Boolean(it.mon.shiny) === Boolean(sp.shiny)) ||
+              scored.find((it) => it.mon.id === sp.id)
+            )
             .filter(Boolean);
           if (optItems.length) {
             top6.length = 0;
@@ -3183,8 +3909,8 @@
         item.survTurns = Math.min(sim.avgTurns, surv).toFixed(1);
       }
 
-      top6.sort((a, b) => b.totalDmg - a.totalDmg);
-      scored.sort((a, b) => b.totalDmg - a.totalDmg);
+      top6.sort((a, b) => (b.totalDmg - a.totalDmg) || ((b.mon.shiny ? 1 : 0) - (a.mon.shiny ? 1 : 0)));
+      scored.sort((a, b) => (b.totalDmg - a.totalDmg) || ((b.mon.shiny ? 1 : 0) - (a.mon.shiny ? 1 : 0)));
 
       const ratePrefix = poolMode === "save" ? "存档胜率" : "100局胜率";
       let verdictHtml = "";
@@ -3246,7 +3972,7 @@
       if (statusNote) bossBottomNotes.push(`<p class="region-summary">异常策略：${statusNote.replace(/^ · /, "")}</p>`);
       if (bossBottomNotes.length) setOptBottomNotes(bossBottomNotes.join(""));
 
-      let tableRowsSource = scored;
+      let tableRowsSource = [...top6, ...scored.filter((x) => !top6Set.has(x))];
       let tablePickedSet = top6Set;
       let tableRealRounds = realRounds;
 
@@ -3264,7 +3990,7 @@
             return { winRate: Math.round(optHit.sim.winRate || 0), avgTurns: Number(optHit.sim.avgTurns || 0).toFixed(1) };
           }
           const tierCache = (window._bossSaveTierCache ||= new Map());
-          const tKey = `${boss.id}:${idx}:${bossSaveSig}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}`;
+          const tKey = `${boss.id}:${idx}:${bossSaveSig}:b${bossBusyKey}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}`;
           if (tierCache.has(tKey)) return tierCache.get(tKey);
           if (!window.POKECATCH_SIM_ENGINE?.hasBoss(boss.id) || !legalCandidates.length) return null;
 
@@ -3311,8 +4037,8 @@
             const tierRewardStr = idx === 0
               ? "不限传说"
               : isMegaBoss
-                ? (GAME_RULES_V61.MEGA_RAID_FRAME_TIERS.includes(idx) ? "专属边框" : "至尊宝石")
-                : (GAME_RULES_V61.ELITE_FRAME_TIERS.includes(idx) ? "专属边框" : "传说宝石");
+                ? (idx === 5 ? "至尊宝石·1%闪" : GAME_RULES_V61.MEGA_RAID_FRAME_TIERS.includes(idx) ? "专属边框" : "至尊宝石")
+                : (idx === 5 ? "专属边框·1%闪" : GAME_RULES_V61.ELITE_FRAME_TIERS.includes(idx) ? "专属边框" : "传说宝石");
             const subStr = `${tierMultStr} · ${tierRewardStr}`;
             const tipStr = `${lbl}（敌 R${idx} · ${tierMultStr} · ${idx === 0 ? "不限传说" : "限1传说"} · ${tierRewardStr}${info?.minTier ? ` · 历史无Mega参考门槛：${info.minTier}` : ""}）`;
             let metaCls = "";
@@ -3352,7 +4078,7 @@
           let svSim = sim;
           if (poolMode !== "save") {
             const svLinkTo = importedSave?.link?.to || null;
-            const svCands = getCandidateRoster("save").filter((m) =>
+            const svCands = getCandidateRoster("save", { includeBusy: bossIncludeBusy }).filter((m) =>
               !svLinkTo || !bossGenReg || (svLinkTo === bossGenReg) === (groupOfReg(m.reg) === svLinkTo)
             );
             if (svCands.length) {
@@ -3549,7 +4275,7 @@
 
       optTableHeadEl.innerHTML = `<th>排名</th><th>宝可梦 / 配置</th><th>推荐口味</th><th>最佳招式 / 倍率</th><th>单发期望</th><th>承伤 (反击/普攻/全力)</th><th>均 ${tableRealRounds} 回合站场 / 存活率</th><th>场均实战输出</th>`;
       optTableBodyEl.innerHTML = tableRowsSource
-        .slice(0, 14)
+        .slice(0, 16)
         .map(
           (item, idx) => {
             const picked = tablePickedSet.has(item);
@@ -3567,6 +4293,8 @@
               : item.mon.fromSave
                 ? `Lv.${item.mon.level}${item.mon.rank ? ` R${item.mon.rank}` : ""}${item.mon.shiny ? " ★" : ""}`
                 : `Lv.${item.mon.level || 100} R${item.mon.rank ?? 5}${item.mon.shiny ? " ★" : ""}`;
+            const rowShinyTag = item.mon.shiny ? `<span class="tag tag-gold">★ 闪光</span> ` : "";
+            const rowActTag = item.mon.fromSave ? formatActivityBadge(item.mon, true) : "";
             let survCell = "";
             if (picked && item.simSurvPct != null) {
               const cls = item.simSurvPct >= 75 ? "tag-teal" : item.simSurvPct >= 35 ? "tag-gold" : "tag-red";
@@ -3582,7 +4310,7 @@
             return `
           <tr>
             <td class="boss-id">#${idx + 1}</td>
-            <td class="boss-name">${esc(item.mon.name)}${item.mon.shiny ? " ★" : ""} <span class="tag tag-muted">${esc(cfgBadge)}</span> ${statusTag}</td>
+            <td class="boss-name">${esc(item.mon.name)}${item.mon.shiny ? " ★" : ""} ${rowShinyTag}<span class="tag tag-muted">${esc(cfgBadge)}</span> ${rowActTag}${statusTag}</td>
             <td><span class="tag tag-cobalt">${item.tasteRec.primary}</span> <span style="font-size:0.76rem;color:var(--ink-soft);">副:${item.tasteRec.secondary}</span></td>
             <td>${esc(item.moveLabel)} <span class="tag ${item.eff >= 2 ? "tag-teal" : "tag-muted"}">×${item.eff}</span></td>
             <td><strong>${item.hit}</strong></td>
@@ -3600,11 +4328,21 @@
       const targetVal = optTargetEl.value || defaultCaveTarget;
       const isLiveBays = targetVal === CAVE_LIVE_BAYS_ID;
       const isAutoBatch = targetVal === CAVE_AUTO_BATCH_ID;
+      const isCustomSim = targetVal === CAVE_CUSTOM_SIM_ID;
       const theme = caveThemeTargets.find((c) => c.id === targetVal) || caveThemeTargets[0];
       const EDISON_UG = window.POKECATCH_EDISON_DATA?.underground?.[theme.id] || null;
       const UG_SUM = window.POKECATCH_EDISON_DATA?.undergroundSummary || null;
       const SIM = window.POKECATCH_SIM_ENGINE || null;
       const themeById = new Map(caveThemeTargets.map((c) => [c.id, c]));
+      if (optCaveCompareEl) {
+        optCaveCompareEl.hidden = true;
+        optCaveCompareEl.innerHTML = "";
+      }
+      if (optCaveCustomDiagEl && !isCustomSim) {
+        optCaveCustomDiagEl.hidden = true;
+        optCaveCustomDiagEl.innerHTML = "";
+      }
+      caveDisplayedSquad = null;
 
       const fmtDrop = (n) => {
         if (!n || n <= 0) return "0";
@@ -3691,13 +4429,175 @@
         return `<img src="${spriteUrl}" alt="${esc(name)}" loading="lazy" onerror="${onErr}" />`;
       };
 
+      const customEffectiveSource = resolveCustomSource(isSavePool);
+      const customSameUnderDay = Boolean(importedSave && todayParis && importedSave.underDay === todayParis);
+      const customUsedTodaySet = new Set(customSameUnderDay ? (importedSave.underUsed || []) : []);
+      const customFromFloor = customEffectiveSource === "save"
+        ? resolveFromFloor(importedSave?.underBest || 1, 1)
+        : resolveFromFloor(null, 150);
+      const customMaxWildDex = customEffectiveSource === "save" ? (importedSave?.maxWildDex || 649) : 721;
+      const customKalosDone = customEffectiveSource === "save" ? Boolean(importedSave?.kalosDone) : true;
+      const customArceusUnlocked = customEffectiveSource === "save" ? Boolean(importedSave?.arceusUnlocked) : true;
+      const customStoneDry = customEffectiveSource === "save" ? (importedSave?.underStoneDry || 0) : 0;
+      const customRemStones = customEffectiveSource === "save" ? Math.max(0, 6 - (importedSave?.underFoundStones || 0)) : 6;
+      const customRemPlates = customEffectiveSource === "save" ? Math.max(0, 17 - (importedSave?.underPlates?.length || 0)) : 17;
+
+      const resolveOptimalCustomSquad = (themeKey, effSrc, fromF) => {
+        const optCache = (window._caveCustomOptRefCache ||= new Map());
+        const mwd = effSrc === "save" ? (importedSave?.maxWildDex || 649) : 721;
+        const cKey = `${themeKey}:${effSrc}:${fromF}:${mwd}:${effSrc === "save" ? computeSaveSig() : "live"}`;
+        if (optCache.has(cKey)) return optCache.get(cKey);
+        const thShort = CAVE_THEME_SHORT[themeKey] || themeKey;
+        let out = { squad: [], label: `${effSrc === "save" ? "存档" : "全图鉴"}【${thShort}】最优队` };
+        if (SIM?.optimizeUndergroundSquad) {
+          if (effSrc === "save" && importedSave) {
+            const idlePool = getSaveCaveInstances();
+            const srcPool = idlePool.length >= 3 ? idlePool : getAllSaveCustomInstances(customUsedTodaySet).map((x) => ({
+              id: x.id, uid: x.uid, instanceKey: x.instanceKey, level: x.level, rank: x.rank,
+              shiny: x.shiny, shinyBonus: x.shinyBonus, saveTaste: x.taste, ban: x.ban,
+              base: SIM.monInfo?.(x.id)?.b || []
+            }));
+            const pwr = (m) => (m.level >= 100 ? 1e8 : 0) + (m.rank || 0) * 1e6 + (m.level || 1) * 5e3 + (m.shiny ? 2000 : 0) + (m.base || []).reduce((a, b) => a + (Number(b) || 0), 0);
+            const sorted = srcPool.slice().sort((a, b) => pwr(b) - pwr(a)).slice(0, 90);
+            const specs = sorted.map((m) => ({
+              id: m.id, uid: m.uid || null, _instanceKey: m.instanceKey || (m.uid ? `uid:${m.uid}` : null),
+              level: m.level || 100, rank: m.rank || 0, shiny: Boolean(m.shiny), shinyBonus: m.shinyBonus || 0,
+              taste: m.saveTaste || null, ban: m.ban || null
+            }));
+            const res = SIM.optimizeUndergroundSquad(themeKey, specs, {
+              fromFloor: fromF, runs: 14, megaUnlocked: true, kalosDone: Boolean(importedSave.kalosDone),
+              arceusUnlocked: Boolean(importedSave.arceusUnlocked), stoneDry: importedSave.underStoneDry || 0,
+              remainingMegaStones: Math.max(0, 6 - (importedSave.underFoundStones || 0)),
+              remainingPlates: Math.max(0, 17 - (importedSave.underPlates?.length || 0)),
+              maxWildDex: mwd, allowMultiMega: true, allowDupSpecies: true
+            });
+            out = { squad: res?.squad || [], label: `存档【${thShort}】最优队` };
+          } else {
+            const liveSpecs = getFullLiveRoster({ viableOnly: true }).map((m) => ({
+              id: m.id, level: 100, rank: 5, shiny: Boolean(m.shiny), shinyBonus: m.shinyBonus,
+              tastePct: 0.20, tasteStat: (m.base?.[1] || 0) >= (m.base?.[3] || 0) ? "atk" : "spa"
+            }));
+            const res = SIM.optimizeUndergroundSquad(themeKey, liveSpecs, {
+              fromFloor: fromF, runs: 16, megaUnlocked: true, kalosDone: true, arceusUnlocked: true,
+              remainingMegaStones: 6, remainingPlates: 17, maxWildDex: 721, allowMultiMega: true
+            });
+            out = { squad: res?.squad || [], label: `全图鉴【${thShort}】最优队` };
+          }
+        }
+        if (optCache.size > 24) optCache.clear();
+        optCache.set(cKey, out);
+        return out;
+      };
+      window._caveCustomResolveOpt = resolveOptimalCustomSquad;
+
+      let customSimBundle = null;
+      if (isCustomSim) {
+        const customThemeObj = themeById.get(caveCustomTheme) || caveThemeTargets[0];
+        caveCustomTheme = customThemeObj.id;
+        const customSavePool = importedSave ? getAllSaveCustomInstances(customUsedTodaySet) : [];
+        const customDexCatalog = getCustomDexCatalog();
+        const activePickerPool = customEffectiveSource === "save" ? customSavePool : customDexCatalog;
+        window._caveCustomPickerCache = {
+          effectiveSource: customEffectiveSource,
+          savePool: customSavePool,
+          dexCatalog: customDexCatalog,
+          usedTodaySet: customUsedTodaySet
+        };
+
+        if (caveCustomSlots.length !== 3) {
+          if (customEffectiveSource === "save" && customSavePool.length) {
+            const optInit = resolveOptimalCustomSquad(caveCustomTheme, "save", customFromFloor);
+            const initSpecs = optInit?.squad?.length ? optInit.squad : customSavePool.slice(0, 3);
+            caveCustomSlots = [0, 1, 2].map((i) => {
+              const sp = initSpecs[i];
+              if (!sp) return createEmptyCustomSlot();
+              const hit =
+                (sp.uid && customSavePool.find((x) => x.uid === String(sp.uid))) ||
+                (sp._instanceKey && customSavePool.find((x) => x.instanceKey === sp._instanceKey)) ||
+                customSavePool.find((x) => x.id === Number(sp.id) && x.shiny === Boolean(sp.shiny)) ||
+                customSavePool[i];
+              return hit ? createCustomSaveSlot({ ...hit.rawMon, instanceKey: hit.instanceKey, shinyBonus: hit.shinyBonus }, customUsedTodaySet) : createEmptyCustomSlot();
+            });
+          } else {
+            const defIds = caveCustomTheme === "flooded"
+              ? [64602, 644, 483]
+              : (resolveOptimalCustomSquad(caveCustomTheme, "dex", customFromFloor)?.squad?.map((s) => s.id) || [64602, 644, 483]);
+            caveCustomSlots = [0, 1, 2].map((i) => (defIds[i] ? createCustomDexSlot(defIds[i]) : createEmptyCustomSlot()));
+          }
+        } else if (customEffectiveSource === "save" && customSavePool.length) {
+          // Keep save-sourced slots refreshed with latest save stats & activity badges
+          caveCustomSlots = caveCustomSlots.map((sl) => {
+            if (!sl || sl.empty || !sl.id) return sl || createEmptyCustomSlot();
+            const hit =
+              (sl.uid && customSavePool.find((x) => x.uid === String(sl.uid))) ||
+              (sl.instanceKey && customSavePool.find((x) => x.instanceKey === sl.instanceKey));
+            if (hit) {
+              return createCustomSaveSlot({ ...hit.rawMon, instanceKey: hit.instanceKey, shinyBonus: hit.shinyBonus }, customUsedTodaySet);
+            }
+            return sl;
+          });
+        }
+
+        const customSpecs = [];
+        const customSlotMeta = [];
+        caveCustomSlots.forEach((sl, idx) => {
+          const sp = customSlotToUgSpec(sl, customEffectiveSource);
+          if (sp) {
+            customSpecs.push(sp);
+            customSlotMeta.push({ slotIdx: idx, slot: sl, spec: sp });
+          }
+        });
+
+        const optRef = caveCustomCompareOpt
+          ? resolveOptimalCustomSquad(caveCustomTheme, customEffectiveSource, customFromFloor)
+          : null;
+
+        const pred = SIM?.predictUndergroundCustomSquad
+          ? SIM.predictUndergroundCustomSquad(caveCustomTheme, customSpecs, {
+              runs: caveCustomRuns,
+              fromFloor: customFromFloor,
+              maxWildDex: customMaxWildDex,
+              megaUnlocked: true,
+              kalosDone: customKalosDone,
+              arceusUnlocked: customArceusUnlocked,
+              stoneDry: customStoneDry,
+              remainingMegaStones: customRemStones,
+              remainingPlates: customRemPlates,
+              allowDupSpecies: customEffectiveSource === "save",
+              allowMultiMega: true,
+              compareSquad: caveCustomCompareOpt && optRef?.squad?.length ? optRef.squad : undefined
+            })
+          : null;
+
+        customSimBundle = {
+          themeObj: customThemeObj,
+          themeShort: CAVE_THEME_SHORT[customThemeObj.id] || customThemeObj.id,
+          effectiveSource: customEffectiveSource,
+          savePool: customSavePool,
+          dexCatalog: customDexCatalog,
+          pickerPool: activePickerPool,
+          slotMeta: customSlotMeta,
+          optRef,
+          pred
+        };
+        window._caveCustomLast = {
+          pred,
+          theme: customThemeObj.id,
+          source: customEffectiveSource,
+          fromFloor: customFromFloor,
+          runs: caveCustomRuns,
+          optLabel: optRef?.label || ""
+        };
+      }
+
       const renderCaveControlsPanel = () => {
         if (!optCaveControlsEl) return;
         const modePills = [
           `<button type="button" class="cave-mode-pill is-live ${isLiveBays ? "is-active" : ""}" data-cave-target="${CAVE_LIVE_BAYS_ID}">📡 实机槽位实况续配</button>`,
           `<button type="button" class="cave-mode-pill is-batch ${isAutoBatch ? "is-active" : ""}" data-cave-target="${CAVE_AUTO_BATCH_ID}">🎯 自由跨主题联排</button>`,
+          `<button type="button" class="cave-mode-pill is-custom ${isCustomSim ? "is-active" : ""}" data-cave-target="${CAVE_CUSTOM_SIM_ID}">🔬 自选配队预测</button>`,
           ...caveThemeTargets.map((c) => {
-            const act = !isLiveBays && !isAutoBatch && theme.id === c.id;
+            const act = !isLiveBays && !isAutoBatch && !isCustomSim && theme.id === c.id;
             return `<button type="button" class="cave-mode-pill ${act ? "is-active" : ""}" data-cave-target="${c.id}">${esc(CAVE_THEME_SHORT[c.id] || c.id)}</button>`;
           })
         ].join("");
@@ -3846,12 +4746,193 @@
             </div>`;
         }
 
+        let customControlsHtml = "";
+        if (isCustomSim && customSimBundle) {
+          const { themeObj: cThemeObj, themeShort: cThemeShort, effectiveSource: effSrc, pickerPool, savePool, pred: cPred } = customSimBundle;
+          const isSrcSave = effSrc === "save";
+          const hasSaveActiveSlots = Boolean(importedSave && Array.isArray(importedSave.underActiveSlots) && importedSave.underActiveSlots.length > 0);
+
+          const themePillsHtml = caveThemeTargets.map((c) => {
+            const on = c.id === cThemeObj.id;
+            const hard = CAVE_HARD_THEMES.has(c.id);
+            const tZh = c.enemyTypes.map((t) => typeNameMap[t] || t).join("/");
+            return `<button type="button" class="cave-custom-theme-pill ${hard ? "is-hard" : ""} ${on ? "is-active" : ""}" data-cave-custom-theme="${c.id}" aria-pressed="${on}">
+              <span>${esc(CAVE_THEME_SHORT[c.id] || c.id)}</span>
+              <small>${esc(tZh)}</small>
+            </button>`;
+          }).join("");
+
+          const runsBtnsHtml = [
+            { n: 30, label: "30 局 (极速)" },
+            { n: 50, label: "50 局 (推荐)" },
+            { n: 100, label: "100 局 (高精度)" }
+          ].map((r) => `<button type="button" class="cave-ctrl-btn ${caveCustomRuns === r.n ? "is-active" : ""}" data-cave-custom-runs="${r.n}">${esc(r.label)}</button>`).join("");
+
+          const slotCardsHtml = [0, 1, 2].map((idx) => {
+            const sl = caveCustomSlots[idx] || createEmptyCustomSlot();
+            const isEmpty = Boolean(sl.empty || !sl.id);
+            const q = caveCustomSlotQueries[idx] || "";
+            const { optionsHtml, picksHtml } = buildCustomPickerOptionsAndPicks(idx, sl, effSrc, pickerPool, q);
+            const nm = isEmpty ? "未选择宝可梦" : getMonName(sl.id);
+            const info = isEmpty ? null : SIM?.monInfo?.(sl.id);
+            const typesHtml = info?.t ? info.t.map((t) => typePillHtml(t)).join("") : "";
+            const allowSh = isEmpty ? true : canMonBeShiny(sl.id);
+            const spriteHtml = isEmpty
+              ? `<span class="cave-slot-sprite-empty">+</span>`
+              : `${renderMemberSpriteHtml(sl.id, nm, sl.shiny)}${sl.shiny ? `<span class="pk-shiny-dot" title="闪光">★</span>` : ""}`;
+
+            let busyTagsHtml = "";
+            if (!isEmpty && isSrcSave && sl.fromSave) {
+              const bTags = [];
+              if (sl.saveActivity === "underground") {
+                const thCn = CAVE_THEME_SHORT[normalizeCaveThemeKey(sl.saveActivityTheme)] || "洞窟";
+                bTags.push(`<span class="tag tag-gold">⛏️ 挖矿中·${esc(thCn)}</span>`);
+              } else if (sl.saveActivity === "pension") {
+                bTags.push(`<span class="tag tag-purple">🥚 培育中</span>`);
+              } else if (sl.saveActivity === "trade") {
+                bTags.push(`<span class="tag tag-muted">🔄 交易中</span>`);
+              }
+              if (sl.saveUsedToday) {
+                bTags.push(`<span class="tag tag-red">今日已派</span>`);
+              }
+              busyTagsHtml = bTags.join("");
+            }
+
+            let buildControlsHtml = "";
+            if (!isEmpty) {
+              if (isSrcSave && sl.fromSave) {
+                const shText = sl.shiny ? `★ 闪光 (+${Math.round((sl.shinyBonus || 0) * 100)}%)` : "普通个体";
+                const tShort = formatSaveTasteShort(sl.saveTaste);
+                buildControlsHtml = `<div class="cave-slot-save-meta">
+                  <div class="cave-slot-save-row">
+                    <span>练度 <strong>Lv.${sl.level} R${sl.rank}</strong></span>
+                    <span>·</span>
+                    <span><strong>${esc(shText)}</strong></span>
+                  </div>
+                  <div class="cave-slot-save-row">
+                    <span>实机口味：<strong>${esc(tShort)}</strong></span>
+                    ${busyTagsHtml ? `${busyTagsHtml}<span class="cave-ctrl-hint">（仍可测试）</span>` : `<span class="tag tag-teal">空闲可派</span>`}
+                  </div>
+                </div>`;
+              } else {
+                const rankOpts = [0, 1, 2, 3, 4, 5].map((r) => `<option value="${r}"${sl.rank === r ? " selected" : ""}>R${r}</option>`).join("");
+                const sbVal = sl.shiny ? (sl.shinyBonus >= 0.15 ? "0.2" : sl.shinyBonus >= 0.05 ? "0.1" : "0") : "0";
+                const sbOpts = [
+                  { v: "0", lbl: "闪图 0%" },
+                  { v: "0.1", lbl: "闪图 +10%" },
+                  { v: "0.2", lbl: "闪图 +20%" }
+                ].map((o) => `<option value="${o.v}"${sbVal === o.v ? " selected" : ""}>${o.lbl}</option>`).join("");
+                const tasteOpts = CUSTOM_TASTE_OPTIONS.map((t) => `<option value="${t.id}"${(sl.tasteStat || "") === t.id ? " selected" : ""}>${esc(t.label)}</option>`).join("");
+                buildControlsHtml = `<div class="cave-slot-tuning">
+                  <label class="cave-tune-field">
+                    <span>Lv.</span>
+                    <input type="number" class="cave-tune-input" min="1" max="100" value="${sl.level}" data-cave-custom-lv="${idx}" aria-label="槽位 ${idx + 1} 等级" />
+                  </label>
+                  <label class="cave-tune-field">
+                    <span>阶数</span>
+                    <select class="cave-tune-select" data-cave-custom-rank="${idx}" aria-label="槽位 ${idx + 1} 升阶">${rankOpts}</select>
+                  </label>
+                  <label class="cave-tune-check ${!allowSh ? "is-disabled" : ""}" title="${allowSh ? "切换异色闪光" : "#90225 实机不可闪光"}">
+                    <input type="checkbox" data-cave-custom-shiny="${idx}" ${sl.shiny ? "checked" : ""} ${!allowSh ? "disabled" : ""} />
+                    <span>${allowSh ? "★ 闪光" : "不可闪光"}</span>
+                  </label>
+                  <label class="cave-tune-field">
+                    <select class="cave-tune-select" data-cave-custom-sbonus="${idx}" ${!sl.shiny || !allowSh ? "disabled" : ""} aria-label="槽位 ${idx + 1} 闪光图鉴加成">${sbOpts}</select>
+                  </label>
+                  <label class="cave-tune-field is-full">
+                    <span>口味</span>
+                    <select class="cave-tune-select" data-cave-custom-taste="${idx}" aria-label="槽位 ${idx + 1} 主攻口味">${tasteOpts}</select>
+                  </label>
+                </div>`;
+              }
+            }
+
+            const slotSpec = customSlotToUgSpec(sl, effSrc);
+            const slotMu = slotSpec ? getMatchup(slotSpec, cThemeObj.id, customMaxWildDex) : null;
+            const slotMuHtml = slotMu ? renderCaveMatchupChips(slotMu, true) : "";
+
+            return `<div class="cave-custom-slot ${sl.shiny ? "is-shiny" : ""} ${isEmpty ? "is-empty" : ""}" data-cave-custom-slot-card="${idx}">
+              <div class="cave-slot-head">
+                <div class="cave-slot-sprite">${spriteHtml}</div>
+                <div class="cave-slot-title">
+                  <div class="cave-slot-name-row">
+                    <span class="cave-slot-idx">槽位 #${idx + 1}</span>
+                    <span class="cave-slot-name" title="${esc(nm)}">${esc(nm)}${sl.shiny ? " ★" : ""}</span>
+                  </div>
+                  ${typesHtml ? `<div class="cave-slot-types">${typesHtml}</div>` : `<span class="cave-ctrl-hint">搜索或下拉选择宝可梦</span>`}
+                </div>
+                ${!isEmpty ? `<button type="button" class="cave-slot-clear" data-cave-custom-clear-slot="${idx}" title="清空槽位 #${idx + 1}" aria-label="清空槽位 ${idx + 1}">✕</button>` : ""}
+              </div>
+              <div class="cave-slot-picker">
+                <input type="search" class="cave-slot-search" data-cave-custom-search="${idx}" value="${esc(q)}" placeholder="搜中文名 / 编号 / 属性（如 焰白 / 烈咬 / 644）" aria-label="搜索槽位 ${idx + 1} 宝可梦" autocomplete="off" />
+                <select class="select-input cave-slot-select" data-cave-custom-select="${idx}" aria-label="选择槽位 ${idx + 1} 宝可梦">${optionsHtml}</select>
+                <div class="cave-slot-picks" data-cave-custom-picks="${idx}">${picksHtml}</div>
+              </div>
+              ${buildControlsHtml}
+              ${slotMuHtml}
+            </div>`;
+          }).join("");
+
+          const warnings = cPred?.legality?.warnings || [];
+          const isLegalityErr = cPred ? !cPred.legality.valid : false;
+          const legalityHtml = warnings.length
+            ? `<div class="cave-legality-banner ${isLegalityErr ? "is-error" : ""}" role="alert" data-cave-legality-banner="1">
+                <div class="cave-legality-title">${isLegalityErr ? "⚠️ 实机合规性冲突警告（仍可查看模拟参考）" : "ℹ️ 阵容提示"}</div>
+                <ul class="cave-legality-list">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
+              </div>`
+            : "";
+
+          customControlsHtml = `
+            <div class="cave-custom-builder">
+              <div class="cave-ctrl-row">
+                <span class="cave-ctrl-label">洞窟主题</span>
+                <div class="cave-ctrl-group">${themePillsHtml}</div>
+              </div>
+              <div class="cave-ctrl-row">
+                <span class="cave-ctrl-label">选宠来源</span>
+                <div class="cave-ctrl-group">
+                  <button type="button" class="cave-ctrl-btn ${isSrcSave ? "is-active" : ""}" data-cave-custom-source="save" ${!importedSave ? `disabled title="请先同步或导入游戏存档"` : ""}>📦 从我的存档挑选个体${importedSave ? ` (${savePool.length}只)` : "（未同步存档）"}</button>
+                  <button type="button" class="cave-ctrl-btn ${!isSrcSave ? "is-active" : ""}" data-cave-custom-source="dex">📖 全图鉴自由配装（可改练度）</button>
+                  ${isSrcSave ? `<button type="button" class="cave-ctrl-btn is-preset" data-cave-custom-to-dex="1" title="保留当前3只宝可梦并切到全图鉴自由改练度（如测试升到 R5★ 效果）">✏️ 转为自由改练度</button>` : ""}
+                </div>
+              </div>
+              <div class="cave-ctrl-row">
+                <span class="cave-ctrl-label">模拟精度</span>
+                <div class="cave-ctrl-group">
+                  ${runsBtnsHtml}
+                  <span class="cave-status-chip is-teal">起始层 <strong>${customFromFloor}F</strong>（联动上方起步层下拉框）</span>
+                </div>
+              </div>
+              <div class="cave-ctrl-row">
+                <span class="cave-ctrl-label">一键快捷填充</span>
+                <div class="cave-ctrl-group">
+                  <button type="button" class="cave-ctrl-btn is-preset" data-cave-custom-quick="optimal">📥 载入该主题最优队</button>
+                  ${hasSaveActiveSlots ? `<button type="button" class="cave-ctrl-btn is-preset" data-cave-custom-quick="active_save">📥 载入存档在洞队</button>` : ""}
+                  <button type="button" class="cave-ctrl-btn is-preset" data-cave-custom-quick="flooded_dragons">🐉 水淹三龙示例(焰白+捷克+帝牙)</button>
+                  <button type="button" class="cave-ctrl-btn is-preset" data-cave-custom-quick="flooded_garchomp">⚠️ 4×弱冰对照(含超烈咬)</button>
+                  <button type="button" class="cave-ctrl-btn" data-cave-custom-quick="clear">🗑️ 清空</button>
+                </div>
+              </div>
+              <div class="cave-custom-slot-grid">${slotCardsHtml}</div>
+              ${legalityHtml}
+              <div class="cave-custom-actions">
+                <button type="button" class="btn btn-primary cave-custom-run-btn" data-cave-custom-run="1">▶ 实机模拟预测层数（${caveCustomRuns} 局）</button>
+                <label class="opt-check-pill">
+                  <input type="checkbox" data-cave-custom-cmp-opt="1" ${caveCustomCompareOpt ? "checked" : ""} />
+                  <span>同种子对照【${esc(cThemeShort)}】最优推荐队</span>
+                </label>
+                <span class="cave-ctrl-hint">v0.6.292 实机战斗引擎 · 换宠/调练度即实时预测，点按钮可手动重算</span>
+              </div>
+            </div>`;
+        }
+
         optCaveControlsEl.hidden = false;
         optCaveControlsEl.innerHTML = `
           <div class="cave-mode-strip" role="tablist" aria-label="地下洞窟模式与主题切换">${modePills}</div>
-          ${saveStatusHtml}
+          ${!isCustomSim ? saveStatusHtml : ""}
           ${liveControlsHtml}
           ${batchControlsHtml}
+          ${customControlsHtml}
         `;
       };
 
@@ -4077,118 +5158,256 @@
         };
       };
 
-      const renderCaveCompareDrawer = () => {
-        if (!optCaveCompareEl) return;
-        const cmpThemeObj = themeById.get(caveCompareTheme) || caveThemeTargets[0];
-        const cmpThemeShort = CAVE_THEME_SHORT[cmpThemeObj.id] || cmpThemeObj.id;
-
-        // Build selectable pool for custom 3-mon testing
-        let cmpOptions = [];
-        if (isSavePool) {
-          const svInsts = getSaveCaveInstances();
-          const pwr = (m) => (m.level >= 100 ? 1e8 : 0) + (m.rank || 0) * 1e6 + (m.level || 1) * 5e3 + (m.shiny ? 2000 : 0) + (m.base || []).reduce((a, b) => a + (Number(b) || 0), 0);
-          svInsts.sort((a, b) => pwr(b) - pwr(a));
-          const seenCmp = new Set();
-          for (const m of svInsts) {
-            const k = `${m.id}:${m.shiny ? 1 : 0}:${m.rank || 0}`;
-            if (seenCmp.has(k)) continue;
-            seenCmp.add(k);
-            cmpOptions.push({
-              val: String(m.id),
-              id: m.id,
-              label: `${m.name}${m.shiny ? " ★" : ""} (Lv.${m.level}${m.rank ? ` R${m.rank}` : ""})`,
-              mon: m
-            });
-            if (cmpOptions.length >= 80) break;
-          }
+      if (isCustomSim && customSimBundle) {
+        if (optCaveMultiSquadEl) {
+          optCaveMultiSquadEl.hidden = true;
+          optCaveMultiSquadEl.innerHTML = "";
         }
-        if (cmpOptions.length < 3) {
-          const iconicIds = [
-            64602, 644, 483, 643, 64601, 74451, 73831, 73821, 73841, 70031, 71502, 71501,
-            72541, 71811, 72481, 73761, 70941, 74481, 73731, 73801, 73811, 72121, 71301,
-            484, 487, 48701, 493, 49303, 49317, 249, 250, 382, 383, 384, 150, 716, 717, 718, 72001,
-            445, 248, 376, 635, 637, 149, 373, 212, 130
-          ];
-          const seenId = new Set();
-          for (const id of iconicIds) {
-            if (!SIM?.hasMon?.(id) || seenId.has(id)) continue;
-            seenId.add(id);
-            cmpOptions.push({
-              val: String(id),
-              id,
-              label: `${getMonName(id)} (Lv.100 R5★)`,
-              mon: null
-            });
-          }
-        }
-        for (let s = 0; s < 3; s++) {
-          if (!cmpOptions.some((o) => o.id === caveCompareIds[s])) {
-            const fallbackOpt = cmpOptions[s % cmpOptions.length];
-            if (fallbackOpt) caveCompareIds[s] = fallbackOpt.id;
-          }
-        }
+        const { themeObj: cThemeObj, themeShort: cThemeShort, effectiveSource: effSrc, slotMeta, optRef, pred } = customSimBundle;
+        const cEnemyPills = cThemeObj.enemyTypes.map((t) => typePillHtml(t)).join(" ");
 
-        const themeOptsHtml = caveThemeTargets
-          .map((c) => `<option value="${c.id}" ${c.id === cmpThemeObj.id ? "selected" : ""}>${esc(CAVE_THEME_SHORT[c.id])}（${esc(c.enemyTypes.map((t) => typeNameMap[t] || t).join("/"))}）</option>`)
-          .join("");
-        const slotSelectsHtml = [0, 1, 2].map((slotIdx) => {
-          const curId = caveCompareIds[slotIdx];
-          return `<select class="select-input" data-cave-cmp-slot="${slotIdx}" aria-label="对比阵容第 ${slotIdx + 1} 只">
-            ${cmpOptions.map((o) => `<option value="${o.id}" ${o.id === curId ? "selected" : ""}>${esc(o.label)}</option>`).join("")}
-          </select>`;
-        }).join("");
+        if (!pred || !pred.valid) {
+          optSummaryEl.innerHTML = `
+            <div class="opt-kpi-row">
+              <div class="opt-kpi-box">
+                <div class="opt-kpi-label">自选配队预测 · ${esc(cThemeShort)}</div>
+                <div class="opt-kpi-val">等待选择阵容</div>
+                <div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap;">${cEnemyPills}</div>
+              </div>
+              <div class="opt-kpi-box">
+                <div class="opt-kpi-label">快速开始</div>
+                <div class="opt-kpi-val">支持 1–3 只自由组合</div>
+                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">上方选满 1–3 只宝可梦或点快捷填充即可实时跑实机预测</div>
+              </div>
+            </div>`;
+          if (optCaveCustomDiagEl) {
+            optCaveCustomDiagEl.hidden = true;
+            optCaveCustomDiagEl.innerHTML = "";
+          }
+          if (optCaveLootEl) {
+            optCaveLootEl.hidden = true;
+            optCaveLootEl.innerHTML = "";
+          }
+          optBestTeamEl.innerHTML = `<div class="cave-live-empty">
+            <div>请至少在上方选择 1 只宝可梦，即可调用 v0.6.292 实机引擎预测精确到达层数、关键层达标概率、翻车杀手榜与预计带回掉落。</div>
+            <div class="cave-live-empty-actions">
+              <button type="button" class="btn btn-primary" data-cave-custom-quick="optimal">📥 载入【${esc(cThemeShort)}】最优队</button>
+              <button type="button" class="btn btn-secondary" data-cave-custom-quick="flooded_dragons">🐉 水淹三龙示例(焰白+捷克+帝牙)</button>
+            </div>
+          </div>`;
+          optTableHeadEl.innerHTML = "";
+          optTableBodyEl.innerHTML = "";
+        } else {
+          const ws = pred.wipeStats || { totalWipes: 0, guardWipes: 0, wildWipes: 0, guardWipePct: 0, wildWipePct: 0, topKillers: [] };
+          const cmp = pred.comparison;
+          let cmpKpiVal = `<span class="tag tag-muted">未开启对照</span>`;
+          let cmpKpiSub = "勾选上方「同种子对照最优推荐队」可同种子直比";
+          if (cmp && cmp.sim?.valid) {
+            const fDelta = Number(cmp.avgFloorDelta || 0);
+            const deltaCls = fDelta > 0.05 ? "is-up" : fDelta < -0.05 ? "is-down" : "is-flat";
+            const deltaTxt = `${fDelta >= 0 ? "+" : ""}${fDelta.toFixed(1)}F`;
+            const sDelta = Number(cmp.shardEqDelta || 0);
+            const optNames = (cmp.squad || []).map((s) => `${getMonName(s.id)}${s.shiny ? "★" : ""}`).join(" + ");
+            cmpKpiVal = `<strong>${cmp.sim.avgFloorExact}F</strong> <span class="cave-delta ${deltaCls}">${esc(deltaTxt)}</span>`;
+            cmpKpiSub = `${esc(optNames || optRef?.label || "推荐最优队")}（碎片 ${sDelta >= 0 ? "+" : ""}${sDelta.toLocaleString("zh-CN")}）`;
+          }
 
-        let cmpResultHtml = "";
-        if (caveCompareRes && caveCompareRes.theme === cmpThemeObj.id) {
-          const { customSim, customSquad, customMatchups, recSim, recSquad, recMatchups } = caveCompareRes;
-          const customWins = customSim?.valid && recSim?.valid && (customSim.avgFloor > recSim.avgFloor || (customSim.avgFloor === recSim.avgFloor && customSim.shardEq >= recSim.shardEq));
-          const recWins = customSim?.valid && recSim?.valid && !customWins;
-          const renderSide = (title, simObj, sqSpecs, mus, isWinner) => {
-            const rows = (sqSpecs || []).map((sp, i) => {
-              const nm = getMonName(sp.id);
-              const mu = mus?.[i] || getMatchup(sp, cmpThemeObj.id, maxWildDexForPool);
-              return `<div class="cave-compare-mon-row">
-                <div><strong>${esc(nm)}${sp.shiny ? " ★" : ""}</strong> <span class="cave-nextwave-lv">Lv.${sp.level || 100}${sp.rank ? ` R${sp.rank}` : ""}</span></div>
-                ${renderCaveMatchupChips(mu, false)}
+          optSummaryEl.innerHTML = `
+            <div class="opt-kpi-row">
+              <div class="opt-kpi-box">
+                <div class="opt-kpi-label">预测平均到达层数 · 【${esc(cThemeShort)}】</div>
+                <div class="opt-kpi-val"><span class="tag tag-teal" style="font-size:0.95rem;padding:2px 9px;">${pred.avgFloorExact}F</span> <span style="font-size:0.78rem;color:var(--ink-soft);">中位 ${pred.medianFloor}F</span></div>
+                <div style="font-size:0.74rem;color:var(--ink-soft);margin-top:2px;">稳定区间 P25–P75：<strong>${pred.p25Floor}–${pred.p75Floor}F</strong> · 极值 ${pred.minFloor}–${pred.maxFloor}F</div>
+              </div>
+              <div class="opt-kpi-box">
+                <div class="opt-kpi-label">单趟预计带回等效碎片</div>
+                <div class="opt-kpi-val"><strong>${pred.shardEq.toLocaleString("zh-CN")} 碎</strong></div>
+                <div style="font-size:0.74rem;color:var(--ink-soft);margin-top:2px;">${pred.sph.toLocaleString("zh-CN")} 碎/时 · 预计耗时 ${pred.durationMin} 分钟 · ₽${(pred.loot?.money || 0).toLocaleString("zh-CN")}</div>
+              </div>
+              <div class="opt-kpi-box">
+                <div class="opt-kpi-label">翻车归因统计（${pred.runs} 局）</div>
+                <div class="opt-kpi-val">野战 <strong>${ws.wildWipePct}%</strong> · 守卫 <strong>${ws.guardWipePct}%</strong></div>
+                <div style="font-size:0.74rem;color:var(--ink-soft);margin-top:2px;">野战消耗 ${ws.wildWipes} 次 · 守卫击杀 ${ws.guardWipes} 次${ws.totalWipes < pred.runs ? ` · 通顶 ${pred.runs - ws.totalWipes} 次` : ""}</div>
+              </div>
+              <div class="opt-kpi-box">
+                <div class="opt-kpi-label">同种子对照${esc(optRef?.label || `【${cThemeShort}】最优队`)}</div>
+                <div class="opt-kpi-val">${cmpKpiVal}</div>
+                <div style="font-size:0.74rem;color:var(--ink-soft);margin-top:2px;">${cmpKpiSub}</div>
+              </div>
+            </div>`;
+
+          // Diagnostics panel: Milestones + Top 5 Killers + CRN Strip
+          if (optCaveCustomDiagEl) {
+            const msRowsHtml = (pred.milestones || []).map((ms) => {
+              const pct = Math.max(0, Math.min(100, Number(ms.pct) || 0));
+              const cls = pct >= 75 ? "is-high" : pct >= 35 ? "is-mid" : "is-low";
+              return `<div class="cave-ms-row">
+                <span class="cave-ms-floor">≥ ${ms.floor}F</span>
+                <div class="cave-ms-track"><div class="cave-ms-fill ${cls}" style="width:${pct}%"></div></div>
+                <span class="cave-ms-pct"><strong>${pct}%</strong> <small>(${ms.count}/${pred.runs})</small></span>
               </div>`;
             }).join("");
-            return `<div class="cave-compare-card ${isWinner ? "is-winner" : ""}">
-              <div class="cave-compare-card-head">
-                <span>${esc(title)}${isWinner ? " 🏆" : ""}</span>
-                <span class="tag ${isWinner ? "tag-teal" : "tag-cobalt"}">${simObj?.valid ? `均 ${simObj.avgFloor}F · 最高 ${simObj.maxFloor}F` : "—"}</span>
+
+            const killersHtml = (ws.topKillers && ws.topKillers.length)
+              ? ws.topKillers.map((k, kIdx) => {
+                  const kName = getMonName(k.id);
+                  const kInfo = SIM?.monInfo?.(k.id);
+                  const kTypes = (kInfo?.t || []).map((t) => typePillHtml(t)).join(" ");
+                  const sprUrl = getPokeSpriteUrl(k.id, false);
+                  return `<div class="cave-killer-row ${kIdx === 0 ? "is-top" : ""}">
+                    <span class="cave-killer-rank">${kIdx + 1}</span>
+                    <img class="cave-killer-sprite" src="${sprUrl}" alt="${esc(kName)}" loading="lazy" onerror="this.style.opacity='0.2'" />
+                    <div class="cave-killer-info">
+                      <button type="button" class="pk-name-link" data-qdex-id="${k.id}">${esc(kName)}</button>
+                      <span class="tag ${k.isGuard ? "tag-red" : "tag-muted"}">${k.isGuard ? "守卫 2×" : "野怪"}</span>
+                      ${kTypes}
+                    </div>
+                    <div class="cave-killer-stat"><strong>${k.pct}%</strong> · ${k.count}次${k.avgFloor ? ` · 均${k.avgFloor}F` : ""}</div>
+                  </div>`;
+                }).join("")
+              : `<div class="cave-ctrl-hint">🎉 本次 ${pred.runs} 局模拟全程零团灭，全部顺利通关！</div>`;
+
+            let crnStripHtml = "";
+            if (cmp && cmp.sim?.valid) {
+              const fDelta = Number(cmp.avgFloorDelta || 0);
+              const sDelta = Number(cmp.shardEqDelta || 0);
+              const sphDelta = Number(cmp.sphDelta || 0);
+              const fCls = fDelta > 0.05 ? "is-up" : fDelta < -0.05 ? "is-down" : "is-flat";
+              const sCls = sDelta > 0 ? "is-up" : sDelta < 0 ? "is-down" : "is-flat";
+              const optChips = (cmp.squad || []).map((sp) => {
+                const nm = getMonName(sp.id);
+                return `<span class="cave-crn-chip">${renderMemberSpriteHtml(sp.id, nm, sp.shiny)}<span>${esc(nm)}${sp.shiny ? "★" : ""}</span></span>`;
+              }).join("");
+              crnStripHtml = `<div class="cave-crn-strip">
+                <div class="cave-crn-left">
+                  <strong>⚔️ 同种子对照 · ${esc(optRef?.label || `【${cThemeShort}】最优队`)}</strong>
+                  <div class="cave-crn-mons">${optChips}</div>
+                </div>
+                <div class="cave-crn-metrics">
+                  <span class="tag tag-cobalt">推荐均 ${cmp.sim.avgFloorExact}F · ${cmp.sim.shardEq.toLocaleString("zh-CN")}碎 · ${cmp.sim.sph.toLocaleString("zh-CN")}/时</span>
+                  <span class="cave-delta ${fCls}">层数 ${fDelta >= 0 ? "+" : ""}${fDelta.toFixed(1)}F</span>
+                  <span class="cave-delta ${sCls}">碎片 ${sDelta >= 0 ? "+" : ""}${sDelta.toLocaleString("zh-CN")}</span>
+                  <span class="cave-delta ${sphDelta >= 0 ? "is-up" : "is-down"}">效率 ${sphDelta >= 0 ? "+" : ""}${sphDelta.toLocaleString("zh-CN")}/时</span>
+                  <button type="button" class="cave-ctrl-btn is-preset" data-cave-custom-quick="optimal">📥 载入此最优队</button>
+                </div>
+              </div>`;
+            }
+
+            optCaveCustomDiagEl.hidden = false;
+            optCaveCustomDiagEl.innerHTML = `
+              <div class="cave-custom-diag-grid">
+                <div class="cave-milestone-card">
+                  <div class="cave-diag-card-head">
+                    <span>📊 关键层数达标概率</span>
+                    <span class="cave-diag-card-sub">起步 ${pred.fromFloor}F · ${pred.runs} 局分布 · 种子 #${pred.seed}</span>
+                  </div>
+                  <div class="cave-milestone-grid">${msRowsHtml}</div>
+                </div>
+                <div class="cave-killer-card">
+                  <div class="cave-diag-card-head">
+                    <span>💀 翻车杀手榜 Top 5</span>
+                    <span class="cave-diag-card-sub">共 ${ws.totalWipes} 次团灭（野战 ${ws.wildWipePct}% / 守卫 ${ws.guardWipePct}%）</span>
+                  </div>
+                  <div class="cave-killer-strip">${killersHtml}</div>
+                </div>
               </div>
-              <div style="font-size:0.73rem;color:var(--ink-soft);">${simObj?.valid ? `预计 ${simObj.shardEq.toLocaleString("zh-CN")} 碎 · ${simObj.sph.toLocaleString("zh-CN")}/时 · 约 ${simObj.durationMin}m` : "无结果"}</div>
-              <div class="cave-compare-mon-list">${rows}</div>
-            </div>`;
-          };
-          cmpResultHtml = `<div class="cave-compare-grid">
-            ${renderSide("自选测试阵容", customSim, customSquad, customMatchups, customWins)}
-            ${renderSide(`求解器【${cmpThemeShort}】推荐阵容`, recSim, recSquad, recMatchups, recWins)}
+              ${crnStripHtml}
+            `;
+          }
+
+          renderCaveLootCard(
+            pred.sim,
+            `自选配队 · ${cThemeShort}`,
+            { megaUnlocked: true, kalosDone: customKalosDone, arceusUnlocked: customArceusUnlocked },
+            { isBatchView: false, enemyTypes: cThemeObj.enemyTypes }
+          );
+
+          const customBanner = `<div class="cave-selected-banner">
+            <span>自选配队成员详细解析 · <strong>【${esc(cThemeShort)}】</strong>（敌方：${cEnemyPills}）</span>
+            <span>${effSrc === "save" ? "按存档真实个体练度与口味模拟（普通/闪光严格隔离）" : "按全图鉴自定义练度与口味模拟"}</span>
           </div>`;
+
+          const customCardsHtml = (pred.squad || []).map((sp, i) => {
+            const meta = slotMeta[i];
+            const sl = meta?.slot;
+            const nm = getMonName(sp.id);
+            const mu = pred.matchups?.[i] || getMatchup(sp, cThemeObj.id, customMaxWildDex);
+            let monObj = null;
+            if (effSrc === "save" && sl?.fromSave) {
+              monObj = {
+                id: sp.id,
+                uid: sp.uid || null,
+                level: sp.level,
+                rank: sp.rank,
+                shiny: Boolean(sp.shiny),
+                shinyBonus: sp.shinyBonus,
+                taste: sp.taste || null,
+                activity: sl.saveActivity || "",
+                activityTheme: sl.saveActivityTheme || ""
+              };
+            }
+            const tasteDisp = sp.taste
+              ? formatSaveTasteShort(sp.taste)
+              : (sp.tasteStat ? (CUSTOM_TASTE_OPTIONS.find((t) => t.id === sp.tasteStat)?.label || "主攻 +20%") : "无口味加成");
+            const sbTag = sp.shiny ? ` ★+${Math.round((sp.shinyBonus || 0) * 100)}%` : "";
+            const usedBadge = (effSrc === "save" && sl?.saveUsedToday) ? `<span class="tag tag-red">今日已派</span>` : "";
+            return renderRichPokeCard({
+              id: sp.id,
+              name: nm,
+              slotLabel: `自选#${(meta?.slotIdx ?? i) + 1}`,
+              slotTone: i === 0 ? "" : "is-gold",
+              badgeHtml: `<span class="tag tag-teal">${esc(cThemeShort)}</span><span class="tag tag-cobalt">Lv.${sp.level} R${sp.rank}${esc(sbTag)}</span>${usedBadge}`,
+              shiny: Boolean(sp.shiny),
+              mon: monObj,
+              fromSave: Boolean(monObj),
+              flavorOverride: tasteDisp,
+              extraBannerHtml: renderCaveMatchupBanner(mu, cThemeShort),
+              reason: `自选槽 #${(meta?.slotIdx ?? i) + 1} · 本队 ${pred.runs} 局均 ${pred.avgFloorExact}F（中位 ${pred.medianFloor}F · P25–P75 ${pred.p25Floor}–${pred.p75Floor}F）${mu?.summaryText ? ` · ${mu.summaryText}` : ""}`,
+              metaLeft: `本队均 <strong>${pred.avgFloorExact}F</strong> · ${pred.shardEq.toLocaleString("zh-CN")}碎`,
+              metaRight: `${pred.sph.toLocaleString("zh-CN")}/时 · ${pred.durationMin}m`
+            });
+          }).join("");
+
+          optBestTeamEl.innerHTML = customBanner + customCardsHtml;
+
+          optTableHeadEl.innerHTML = `<th>队伍 / 槽位</th><th>宝可梦</th><th>练度与口味</th><th>属性</th><th>主题防御与依据</th><th>均层 / 稳定区间</th><th>单趟碎片 / 效率</th>`;
+          const customRows = (pred.squad || []).map((sp, i) => {
+            const nm = getMonName(sp.id);
+            const mu = pred.matchups?.[i] || getMatchup(sp, cThemeObj.id, customMaxWildDex);
+            const types = SIM?.monInfo?.(sp.id)?.t || [];
+            const tDisp = sp.taste
+              ? formatSaveTasteShort(sp.taste)
+              : (sp.tasteStat ? (CUSTOM_TASTE_OPTIONS.find((t) => t.id === sp.tasteStat)?.short || "+20%") : "无口味");
+            return `<tr>
+              <td class="boss-id"><span class="tag tag-purple">自选 #${i + 1}</span></td>
+              <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${sp.id}">${esc(nm)}</button>${sp.shiny ? " ★" : ""}</td>
+              <td><span class="tag tag-cobalt">Lv.${sp.level} R${sp.rank}${sp.shiny ? ` ★+${Math.round((sp.shinyBonus || 0) * 100)}%` : ""}</span> <span class="tag tag-muted">${esc(tDisp)}</span></td>
+              <td>${types.map((t) => typePillHtml(t)).join(" ")}</td>
+              <td>${renderCaveMatchupChips(mu, false) || "—"}</td>
+              <td><span class="tag tag-teal">${pred.avgFloorExact}F</span> · ${pred.p25Floor}–${pred.p75Floor}F</td>
+              <td><strong>${pred.shardEq.toLocaleString("zh-CN")} 碎</strong> · ${pred.sph.toLocaleString("zh-CN")}/时</td>
+            </tr>`;
+          });
+          const cmpRows = (cmp?.squad || []).map((sp, i) => {
+            const nm = getMonName(sp.id);
+            const mu = getMatchup(sp, cThemeObj.id, customMaxWildDex);
+            const types = SIM?.monInfo?.(sp.id)?.t || [];
+            const tDisp = sp.taste
+              ? formatSaveTasteShort(sp.taste)
+              : (sp.tasteStat ? (CUSTOM_TASTE_OPTIONS.find((t) => t.id === sp.tasteStat)?.short || "+20%") : "无口味");
+            return `<tr>
+              <td class="boss-id"><span class="tag tag-gold">推荐最优 #${i + 1}</span></td>
+              <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${sp.id}">${esc(nm)}</button>${sp.shiny ? " ★" : ""}</td>
+              <td><span class="tag tag-cobalt">Lv.${sp.level} R${sp.rank}${sp.shiny ? ` ★+${Math.round((sp.shinyBonus || 0) * 100)}%` : ""}</span> <span class="tag tag-muted">${esc(tDisp)}</span></td>
+              <td>${types.map((t) => typePillHtml(t)).join(" ")}</td>
+              <td>${renderCaveMatchupChips(mu, false) || "—"}</td>
+              <td><span class="tag tag-cobalt">${cmp.sim.avgFloorExact}F</span> · ${cmp.sim.minFloor}–${cmp.sim.maxFloor}F</td>
+              <td><strong>${cmp.sim.shardEq.toLocaleString("zh-CN")} 碎</strong> · ${cmp.sim.sph.toLocaleString("zh-CN")}/时</td>
+            </tr>`;
+          });
+          optTableBodyEl.innerHTML = [...customRows, ...cmpRows].join("");
         }
-
-        optCaveCompareEl.hidden = false;
-        optCaveCompareEl.innerHTML = `
-          <details class="cave-compare-details" data-cave-cmp-details="1" ${caveCompareOpen ? "open" : ""}>
-            <summary>🔬 自选 3 人阵容实机对比验证（同种子 20 局对比层数、碎片与属性防御依据）</summary>
-            <div class="cave-compare-body">
-              <div class="cave-compare-controls">
-                <select class="select-input" data-cave-cmp-theme="1" aria-label="对比洞窟主题">${themeOptsHtml}</select>
-                ${slotSelectsHtml}
-                <button type="button" class="btn btn-primary" style="min-height:32px;padding:4px 12px;font-size:0.78rem;" data-cave-cmp-run="1">▶ 实机模拟对比</button>
-              </div>
-              <div class="cave-ctrl-group">
-                <span class="cave-ctrl-hint">快速验证（全图鉴/同练度对比）：</span>
-                <button type="button" class="cave-ctrl-btn" data-cave-cmp-preset="user_flooded">水淹：焰白+捷克+帝牙</button>
-                <button type="button" class="cave-ctrl-btn" data-cave-cmp-preset="garchomp_flooded">水淹：含超级烈咬陆鲨 (4×弱冰对照)</button>
-              </div>
-              ${cmpResultHtml}
-            </div>
-          </details>
-        `;
-      };
-
-      if (isLiveBays) {
+      } else if (isLiveBays) {
         if (!isSavePool) {
           optSummaryEl.innerHTML = `
             <div class="opt-kpi-row">
@@ -4769,9 +5988,17 @@
 
           // Render Rich Detail Cards for Inspected Bay
           const inspStateLbl = inspIsActive ? "⛏️ 在洞挖矿中" : (isPreviewMode ? "⏭️ 下波预演" : "🟢 空闲待派");
+          if (inspIsActive && inspEval?.squad?.length) {
+            caveDisplayedSquad = { theme: inspThemeId, fromSave: true, specs: inspEval.squad.map((m) => ({ id: m.id, uid: m.uid || null, level: m.level || 100, rank: m.rank || 0, shiny: Boolean(m.shiny), shinyBonus: m.shinyBonus || 0, taste: m.taste || m.saveTaste || null })) };
+          } else if (inspSq?.squad?.length) {
+            caveDisplayedSquad = { theme: inspThemeId, fromSave: true, specs: inspSq.squad.map((sp) => ({ id: sp.id, uid: sp.uid || null, _instanceKey: sp._instanceKey || null, level: sp.level || 100, rank: sp.rank || 0, shiny: Boolean(sp.shiny), shinyBonus: sp.shinyBonus || 0, taste: sp.taste || null })) };
+          }
+          const liveHandoffBtn = caveDisplayedSquad
+            ? `<button type="button" class="cave-handoff-btn" data-cave-load-custom="inspected">🔬 载入此队去自选预测微调</button>`
+            : `<span>点击上方任意槽位卡切换查看 3 只属性防御与推荐依据</span>`;
           const inspBanner = `<div class="cave-selected-banner">
             <span>当前展开明细：<strong>槽 #${inspectedBay + 1}（${inspStateLbl}）→ ${esc(inspThemeShort)}</strong>（敌方：${inspThemeObj.enemyTypes.map((t) => typePillHtml(t)).join(" ")}）</span>
-            <span>点击上方任意槽位卡切换查看 3 只属性防御与推荐依据</span>
+            ${liveHandoffBtn}
           </div>`;
 
           if (inspIsActive && inspEval) {
@@ -5170,9 +6397,21 @@
 
         if (activeSquad) {
           const actSim = activeSquad.sim;
+          if (activeSquad.squad?.length) {
+            caveDisplayedSquad = {
+              theme: activeSquad.theme,
+              fromSave: isSavePool,
+              specs: activeSquad.squad.map((sp) => ({
+                id: sp.id, uid: sp.uid || null, _instanceKey: sp._instanceKey || null,
+                level: sp.level || 100, rank: sp.rank ?? (isSavePool ? 0 : 5),
+                shiny: Boolean(sp.shiny), shinyBonus: sp.shinyBonus ?? (sp.shiny ? 0.20 : 0),
+                taste: sp.taste || null, tasteStat: sp.tasteStat || null, tastePct: sp.tastePct || 0
+              }))
+            };
+          }
           const actBanner = `<div class="cave-selected-banner">
             <span>当前展开明细：<strong>第 ${activeIdx + 1} 队 → ${esc(activeThemeShort)}</strong>（敌方：${activeThemeObj.enemyTypes.map((t) => typePillHtml(t)).join(" ")}）</span>
-            <span>点击上方任意队卡切换查看 3 只属性防御与推荐依据</span>
+            ${caveDisplayedSquad ? `<button type="button" class="cave-handoff-btn" data-cave-load-custom="inspected">🔬 载入此队去自选预测微调</button>` : `<span>点击上方任意队卡切换查看 3 只属性防御与推荐依据</span>`}
           </div>`;
           const actCards = (activeSquad.squad || []).map((sp, i) => {
             const it = sp._item;
@@ -5505,7 +6744,20 @@
           renderCaveLootCard(activeSim, `第 ${activeIdx + 1} 队`, { megaUnlocked, kalosDone, arceusUnlocked }, { enemyTypes: theme.enemyTypes });
 
           const displayMembers = activeSquad?.members || [];
-          optBestTeamEl.innerHTML = displayMembers
+          if (displayMembers.length) {
+            caveDisplayedSquad = {
+              theme: theme.id,
+              fromSave: true,
+              specs: displayMembers.map((it) => toUgSpec(it.mon, it))
+            };
+          }
+          const singleSaveBanner = displayMembers.length
+            ? `<div class="cave-selected-banner">
+                <span>当前展开明细：<strong>第 ${activeIdx + 1} 队 → ${esc(singleThemeShort)}</strong>（敌方：${enemyTypePills}）</span>
+                <button type="button" class="cave-handoff-btn" data-cave-load-custom="inspected">🔬 载入此队去自选预测微调</button>
+              </div>`
+            : "";
+          optBestTeamEl.innerHTML = singleSaveBanner + displayMembers
             .map((item, i) => {
               const mu = getMatchup(item.mon, theme.id, maxWildDex);
               return renderRichPokeCard({
@@ -5631,7 +6883,21 @@
 
           renderCaveLootCard(ugSim, "全图鉴满配最优队", { megaUnlocked: true, kalosDone: true, arceusUnlocked: true }, { enemyTypes: theme.enemyTypes });
 
-          optBestTeamEl.innerHTML = liveCardsList
+          if (liveCardsList.length) {
+            caveDisplayedSquad = {
+              theme: theme.id,
+              fromSave: false,
+              specs: liveCardsList.map((item) => toUgSpec(item.mon))
+            };
+          }
+          const singleLiveBanner = liveCardsList.length
+            ? `<div class="cave-selected-banner">
+                <span>全图鉴满配最优队 · <strong>${esc(singleThemeShort)}</strong>（敌方：${enemyTypePills}）</span>
+                <button type="button" class="cave-handoff-btn" data-cave-load-custom="inspected">🔬 载入此队去自选预测微调</button>
+              </div>`
+            : "";
+
+          optBestTeamEl.innerHTML = singleLiveBanner + liveCardsList
             .map((item, i) => {
               const mu = ugOpt?.matchups?.[i] || getMatchup(item.mon, theme.id, 721);
               return renderRichPokeCard({
@@ -5676,8 +6942,6 @@
             .join("");
         }
       }
-
-      renderCaveCompareDrawer();
     } else if (activeOptMode === "candy") {
       if (optEliteRefEl) optEliteRefEl.innerHTML = "";
       // Candy Factory (糖果塔): v0.5.191 Doc 05 解析评分 + 30% 补盲招式修正（避免一般系误选6幽灵）
@@ -5884,7 +7148,7 @@
       const kpi = (title, value, hint) => `<div class="opt-kpi-box">
         <div class="opt-kpi-label">${title}</div><div class="opt-kpi-val">${value}</div>
         <div class="variant-card-sum">${hint}</div></div>`;
-      const fromSave = (importedSave?.mons || []).filter(m => !m.activity && engine.monInfo(m.id));
+      const fromSave = (importedSave?.mons || []).filter(m => m.activity !== "trade" && engine.monInfo(m.id));
       const theoryIds = (viableOnly = false) =>
         typeof engine.combatDexIds === "function"
           ? engine.combatDexIds({ viableOnly })
@@ -6423,6 +7687,13 @@
 
   if (bossRegionTabsEl) {
     bossRegionTabsEl.addEventListener("click", (e) => {
+      const busyBtn = e.target.closest("[data-boss-busy-toggle]");
+      if (busyBtn) {
+        bossIncludeBusy = !bossIncludeBusy;
+        renderBossPicker(false);
+        renderOptimizer();
+        return;
+      }
       const poolBtn = e.target.closest("[data-boss-pool]");
       if (poolBtn) {
         const nextPool = poolBtn.dataset.bossPool === "save" ? "save" : "live";
@@ -6452,10 +7723,60 @@
       window._caveMultiCache?.clear();
       window._caveBatchCache?.clear();
       window._caveLiveBaysCache?.clear();
-      caveCompareRes = null;
+      window._caveCustomOptRefCache?.clear();
       renderOptimizer();
     });
   }
+  const handleCaveCustomQuickFill = (action) => {
+    const todayParis = getParisSchedule().date;
+    const sameDay = Boolean(importedSave && todayParis && importedSave.underDay === todayParis);
+    const usedSet = new Set(sameDay ? (importedSave.underUsed || []) : []);
+    if (action === "clear") {
+      caveCustomSlots = [createEmptyCustomSlot(), createEmptyCustomSlot(), createEmptyCustomSlot()];
+      caveCustomSlotQueries = ["", "", ""];
+      caveCustomUserEdited = true;
+      renderOptimizer();
+      return;
+    }
+    if (action === "flooded_dragons") {
+      caveCustomTheme = "flooded";
+      caveCustomSource = "dex";
+      caveCustomSlots = [64602, 644, 483].map((id) => createCustomDexSlot(id));
+      caveCustomSlotQueries = ["", "", ""];
+      caveCustomUserEdited = true;
+      renderOptimizer();
+      return;
+    }
+    if (action === "flooded_garchomp") {
+      caveCustomTheme = "flooded";
+      caveCustomSource = "dex";
+      caveCustomSlots = [74451, 644, 483].map((id) => createCustomDexSlot(id));
+      caveCustomSlotQueries = ["", "", ""];
+      caveCustomUserEdited = true;
+      renderOptimizer();
+      return;
+    }
+    if (action === "active_save" && importedSave && Array.isArray(importedSave.underActiveSlots) && importedSave.underActiveSlots.length) {
+      const sl = importedSave.underActiveSlots.find((s) => normalizeCaveThemeKey(s.theme) === caveCustomTheme) || importedSave.underActiveSlots[0];
+      const thKey = normalizeCaveThemeKey(sl.theme) || caveCustomTheme;
+      loadSquadIntoCustomSim({ theme: thKey, fromSave: true, specs: sl.mons || [] });
+      return;
+    }
+    if (action === "optimal") {
+      const isSavePoolNow = normalizePoolMode(optPoolEl?.value) === "save" && Boolean(importedSave);
+      const effSrc = resolveCustomSource(isSavePoolNow);
+      const fromRaw = optCaveFromEl?.value || "auto";
+      const fromF = fromRaw !== "auto" && Number.isFinite(Number(fromRaw))
+        ? Math.max(1, Number(fromRaw))
+        : (effSrc === "save" ? ([1, ...model.UNDERGROUND.START_FLOORS].filter((f) => f <= (importedSave?.underBest || 1)).pop() || 1) : 150);
+      const optRef = typeof window._caveCustomResolveOpt === "function"
+        ? window._caveCustomResolveOpt(caveCustomTheme, effSrc, fromF)
+        : null;
+      if (optRef?.squad?.length) {
+        loadSquadIntoCustomSim({ theme: caveCustomTheme, fromSave: effSrc === "save", specs: optRef.squad });
+      }
+    }
+  };
   if (optCaveControlsEl) {
     optCaveControlsEl.addEventListener("click", (e) => {
       const refreshBtn = e.target.closest("[data-cave-refresh-save]");
@@ -6478,6 +7799,139 @@
         }
         optTargetEl.value = nextTarget;
         window._activeCaveSquadIdx = 0;
+        renderOptimizer();
+        return;
+      }
+      const customThemeBtn = e.target.closest("[data-cave-custom-theme]");
+      if (customThemeBtn) {
+        const thId = customThemeBtn.dataset.caveCustomTheme;
+        if (CAVE_ALL_THEMES.includes(thId)) {
+          caveCustomTheme = thId;
+          renderOptimizer();
+        }
+        return;
+      }
+      const customSrcBtn = e.target.closest("[data-cave-custom-source]");
+      if (customSrcBtn) {
+        const nextSrc = customSrcBtn.dataset.caveCustomSource;
+        if (nextSrc === "save" && !importedSave) {
+          showToast("请先同步或导入游戏存档");
+          return;
+        }
+        if (nextSrc === "save" || nextSrc === "dex") {
+          caveCustomSource = nextSrc;
+          caveCustomUserEdited = true;
+          caveCustomSlotQueries = ["", "", ""];
+          if (nextSrc === "dex") {
+            caveCustomSlots = [0, 1, 2].map((i) => {
+              const sl = caveCustomSlots[i];
+              if (!sl || sl.empty || !sl.id) return createEmptyCustomSlot();
+              const domStat = sl.saveTaste ? (dominantTasteStatFromSave(sl.saveTaste) || defaultTasteStatForId(sl.id)) : (sl.tasteStat || defaultTasteStatForId(sl.id));
+              return createCustomDexSlot(sl.id, {
+                level: sl.level,
+                rank: sl.rank,
+                shiny: sl.shiny,
+                shinyBonus: sl.shiny ? (sl.shinyBonus || 0.20) : 0,
+                tasteStat: domStat
+              });
+            });
+          } else if (importedSave) {
+            const todayParis = getParisSchedule().date;
+            const sameDay = Boolean(todayParis && importedSave.underDay === todayParis);
+            const usedSet = new Set(sameDay ? (importedSave.underUsed || []) : []);
+            const savePool = getAllSaveCustomInstances(usedSet);
+            const pickedKeys = new Set();
+            caveCustomSlots = [0, 1, 2].map((i) => {
+              const sl = caveCustomSlots[i];
+              let hit = null;
+              if (sl && !sl.empty && sl.id) {
+                hit =
+                  savePool.find((x) => !pickedKeys.has(x.instanceKey) && x.id === Number(sl.id) && x.shiny === Boolean(sl.shiny)) ||
+                  savePool.find((x) => !pickedKeys.has(x.instanceKey) && x.id === Number(sl.id));
+              }
+              if (!hit) {
+                hit = savePool.find((x) => !pickedKeys.has(x.instanceKey)) || null;
+              }
+              if (!hit) return createEmptyCustomSlot();
+              pickedKeys.add(hit.instanceKey);
+              return createCustomSaveSlot({ ...hit.rawMon, instanceKey: hit.instanceKey, shinyBonus: hit.shinyBonus }, usedSet);
+            });
+          }
+          renderOptimizer();
+        }
+        return;
+      }
+      const toDexBtn = e.target.closest("[data-cave-custom-to-dex]");
+      if (toDexBtn) {
+        caveCustomSource = "dex";
+        caveCustomUserEdited = true;
+        caveCustomSlotQueries = ["", "", ""];
+        caveCustomSlots = [0, 1, 2].map((i) => {
+          const sl = caveCustomSlots[i];
+          if (!sl || sl.empty || !sl.id) return createEmptyCustomSlot();
+          const domStat = sl.saveTaste ? (dominantTasteStatFromSave(sl.saveTaste) || defaultTasteStatForId(sl.id)) : (sl.tasteStat || defaultTasteStatForId(sl.id));
+          return createCustomDexSlot(sl.id, {
+            level: sl.level,
+            rank: sl.rank,
+            shiny: sl.shiny,
+            shinyBonus: sl.shiny ? (sl.shinyBonus || 0.20) : 0,
+            tasteStat: domStat
+          });
+        });
+        renderOptimizer();
+        showToast("已转为自由改练度模式，可任意调整 Lv / R / ★ / 口味对比效果");
+        return;
+      }
+      const runsBtn = e.target.closest("[data-cave-custom-runs]");
+      if (runsBtn) {
+        const n = Number(runsBtn.dataset.caveCustomRuns);
+        if (n === 30 || n === 50 || n === 100) {
+          caveCustomRuns = n;
+          renderOptimizer();
+        }
+        return;
+      }
+      const quickBtn = e.target.closest("[data-cave-custom-quick]");
+      if (quickBtn) {
+        handleCaveCustomQuickFill(quickBtn.dataset.caveCustomQuick);
+        return;
+      }
+      const clearSlotBtn = e.target.closest("[data-cave-custom-clear-slot]");
+      if (clearSlotBtn) {
+        const idx = Number(clearSlotBtn.dataset.caveCustomClearSlot);
+        if (idx >= 0 && idx < 3) {
+          caveCustomSlots[idx] = createEmptyCustomSlot();
+          caveCustomSlotQueries[idx] = "";
+          caveCustomUserEdited = true;
+          renderOptimizer();
+        }
+        return;
+      }
+      const pickBtn = e.target.closest("[data-cave-custom-pick-slot]");
+      if (pickBtn) {
+        const idx = Number(pickBtn.dataset.caveCustomPickSlot);
+        const val = pickBtn.dataset.caveCustomPickVal;
+        if (idx >= 0 && idx < 3 && val) {
+          const cache = window._caveCustomPickerCache;
+          const effSrc = cache?.effectiveSource || resolveCustomSource(normalizePoolMode(optPoolEl?.value) === "save" && Boolean(importedSave));
+          if (effSrc === "save") {
+            const hit = (cache?.savePool || []).find((x) => x.val === val);
+            if (hit) {
+              caveCustomSlots[idx] = createCustomSaveSlot({ ...hit.rawMon, instanceKey: hit.instanceKey, shinyBonus: hit.shinyBonus }, cache?.usedTodaySet);
+            }
+          } else {
+            const idNum = Number(val);
+            const prev = caveCustomSlots[idx];
+            caveCustomSlots[idx] = createCustomDexSlot(idNum, prev && !prev.empty ? { level: prev.level, rank: prev.rank, shiny: prev.shiny, shinyBonus: prev.shinyBonus } : {});
+          }
+          caveCustomSlotQueries[idx] = "";
+          caveCustomUserEdited = true;
+          renderOptimizer();
+        }
+        return;
+      }
+      const runBtn = e.target.closest("[data-cave-custom-run]");
+      if (runBtn) {
         renderOptimizer();
         return;
       }
@@ -6544,6 +7998,139 @@
         renderOptimizer();
       }
     });
+    optCaveControlsEl.addEventListener("change", (e) => {
+      const selEl = e.target.closest("[data-cave-custom-select]");
+      if (selEl) {
+        const idx = Number(selEl.dataset.caveCustomSelect);
+        const val = selEl.value;
+        if (idx >= 0 && idx < 3) {
+          if (!val) {
+            caveCustomSlots[idx] = createEmptyCustomSlot();
+          } else {
+            const cache = window._caveCustomPickerCache;
+            const effSrc = cache?.effectiveSource || resolveCustomSource(normalizePoolMode(optPoolEl?.value) === "save" && Boolean(importedSave));
+            if (effSrc === "save") {
+              const hit = (cache?.savePool || []).find((x) => x.val === val);
+              if (hit) {
+                caveCustomSlots[idx] = createCustomSaveSlot({ ...hit.rawMon, instanceKey: hit.instanceKey, shinyBonus: hit.shinyBonus }, cache?.usedTodaySet);
+              }
+            } else {
+              const idNum = Number(val);
+              const prev = caveCustomSlots[idx];
+              caveCustomSlots[idx] = createCustomDexSlot(idNum, prev && !prev.empty ? { level: prev.level, rank: prev.rank, shiny: prev.shiny, shinyBonus: prev.shinyBonus } : {});
+            }
+          }
+          caveCustomUserEdited = true;
+          renderOptimizer();
+        }
+        return;
+      }
+      const lvEl = e.target.closest("[data-cave-custom-lv]");
+      if (lvEl) {
+        const idx = Number(lvEl.dataset.caveCustomLv);
+        if (idx >= 0 && idx < 3 && caveCustomSlots[idx] && !caveCustomSlots[idx].empty) {
+          const lv = Math.max(1, Math.min(100, Math.round(Number(lvEl.value) || 100)));
+          caveCustomSlots[idx].level = lv;
+          caveCustomUserEdited = true;
+          renderOptimizer();
+        }
+        return;
+      }
+      const rankEl = e.target.closest("[data-cave-custom-rank]");
+      if (rankEl) {
+        const idx = Number(rankEl.dataset.caveCustomRank);
+        if (idx >= 0 && idx < 3 && caveCustomSlots[idx] && !caveCustomSlots[idx].empty) {
+          caveCustomSlots[idx].rank = Math.max(0, Math.min(5, Math.round(Number(rankEl.value) || 0)));
+          caveCustomUserEdited = true;
+          renderOptimizer();
+        }
+        return;
+      }
+      const shEl = e.target.closest("[data-cave-custom-shiny]");
+      if (shEl) {
+        const idx = Number(shEl.dataset.caveCustomShiny);
+        if (idx >= 0 && idx < 3 && caveCustomSlots[idx] && !caveCustomSlots[idx].empty) {
+          const allowSh = canMonBeShiny(caveCustomSlots[idx].id);
+          const isSh = allowSh && Boolean(shEl.checked);
+          caveCustomSlots[idx].shiny = isSh;
+          caveCustomSlots[idx].shinyBonus = isSh ? (caveCustomSlots[idx].shinyBonus || 0.20) : 0;
+          caveCustomUserEdited = true;
+          renderOptimizer();
+        }
+        return;
+      }
+      const sbEl = e.target.closest("[data-cave-custom-sbonus]");
+      if (sbEl) {
+        const idx = Number(sbEl.dataset.caveCustomSbonus);
+        if (idx >= 0 && idx < 3 && caveCustomSlots[idx] && !caveCustomSlots[idx].empty) {
+          const sb = Number(sbEl.value) || 0;
+          caveCustomSlots[idx].shinyBonus = caveCustomSlots[idx].shiny ? Math.max(0, Math.min(0.20, sb)) : 0;
+          caveCustomUserEdited = true;
+          renderOptimizer();
+        }
+        return;
+      }
+      const tasteEl = e.target.closest("[data-cave-custom-taste]");
+      if (tasteEl) {
+        const idx = Number(tasteEl.dataset.caveCustomTaste);
+        if (idx >= 0 && idx < 3 && caveCustomSlots[idx] && !caveCustomSlots[idx].empty) {
+          const tVal = String(tasteEl.value || "");
+          caveCustomSlots[idx].tasteStat = tVal;
+          caveCustomSlots[idx].tastePct = tVal ? 0.20 : 0;
+          caveCustomUserEdited = true;
+          renderOptimizer();
+        }
+        return;
+      }
+      const cmpOptEl = e.target.closest("[data-cave-custom-cmp-opt]");
+      if (cmpOptEl) {
+        caveCustomCompareOpt = Boolean(cmpOptEl.checked);
+        renderOptimizer();
+      }
+    });
+    optCaveControlsEl.addEventListener("input", (e) => {
+      const searchEl = e.target.closest("[data-cave-custom-search]");
+      if (!searchEl) return;
+      const idx = Number(searchEl.dataset.caveCustomSearch);
+      if (idx < 0 || idx >= 3) return;
+      const q = String(searchEl.value || "");
+      caveCustomSlotQueries[idx] = q;
+      const cache = window._caveCustomPickerCache;
+      if (!cache) return;
+      const effSrc = cache.effectiveSource;
+      const poolItems = effSrc === "save" ? cache.savePool : cache.dexCatalog;
+      const sl = caveCustomSlots[idx] || createEmptyCustomSlot();
+      const { optionsHtml, picksHtml } = buildCustomPickerOptionsAndPicks(idx, sl, effSrc, poolItems, q);
+      if (typeof window.HTMLElement === "function" && optCaveControlsEl instanceof window.HTMLElement) {
+        const selNode = optCaveControlsEl.querySelector(`[data-cave-custom-select="${idx}"]`);
+        const picksNode = optCaveControlsEl.querySelector(`[data-cave-custom-picks="${idx}"]`);
+        if (selNode) selNode.innerHTML = optionsHtml;
+        if (picksNode) picksNode.innerHTML = picksHtml;
+      } else {
+        renderOptimizer();
+      }
+    });
+  }
+  if (optCaveCustomDiagEl) {
+    optCaveCustomDiagEl.addEventListener("click", (e) => {
+      const quickBtn = e.target.closest("[data-cave-custom-quick]");
+      if (quickBtn) {
+        handleCaveCustomQuickFill(quickBtn.dataset.caveCustomQuick);
+      }
+    });
+  }
+  if (optBestTeamEl) {
+    optBestTeamEl.addEventListener("click", (e) => {
+      const handoffBtn = e.target.closest("[data-cave-load-custom]");
+      if (handoffBtn && caveDisplayedSquad) {
+        loadSquadIntoCustomSim(caveDisplayedSquad);
+        return;
+      }
+      const quickBtn = e.target.closest("[data-cave-custom-quick]");
+      if (quickBtn) {
+        handleCaveCustomQuickFill(quickBtn.dataset.caveCustomQuick);
+      }
+    });
   }
   if (optCaveLootEl) {
     optCaveLootEl.addEventListener("click", (e) => {
@@ -6605,119 +8192,6 @@
           e.preventDefault();
           activateCaveCard(card);
         }
-      }
-    });
-  }
-  if (optCaveCompareEl) {
-    const runCaveCustomCompare = (forceLiveSpecs = false) => {
-      const SIM = window.POKECATCH_SIM_ENGINE;
-      if (!SIM?.simulateUndergroundSquad) return;
-      const useSave = !forceLiveSpecs && normalizePoolMode(optPoolEl?.value) === "save" && Boolean(importedSave);
-      const fromRaw = optCaveFromEl?.value || "auto";
-      const fromF = fromRaw !== "auto" && Number.isFinite(Number(fromRaw))
-        ? Math.max(1, Number(fromRaw))
-        : (useSave ? ([1, ...model.UNDERGROUND.START_FLOORS].filter((f) => f <= (importedSave.underBest || 1)).pop() || 1) : 150);
-      const maxWildDex = useSave ? (importedSave.maxWildDex || 649) : 721;
-      const kalosDone = useSave ? Boolean(importedSave.kalosDone) : true;
-      const arceusUnlocked = useSave ? Boolean(importedSave.arceusUnlocked) : true;
-      const svInsts = useSave ? getSaveCaveInstances() : [];
-      const toSpec = (id) => {
-        if (useSave) {
-          const hit = svInsts.find((m) => m.id === id);
-          if (hit) {
-            return {
-              id: hit.id,
-              uid: hit.uid || null,
-              level: hit.level || 100,
-              rank: hit.rank || 0,
-              shiny: Boolean(hit.shiny),
-              shinyBonus: hit.shinyBonus,
-              taste: hit.saveTaste || null,
-              ban: hit.ban || null
-            };
-          }
-        }
-        const info = SIM.monInfo?.(id);
-        const isSh = canMonBeShiny(id);
-        return {
-          id,
-          level: 100,
-          rank: 5,
-          shiny: isSh,
-          shinyBonus: isSh ? 0.20 : 0,
-          tastePct: 0.20,
-          tasteStat: (info?.b?.[1] || 0) >= (info?.b?.[3] || 0) ? "atk" : "spa"
-        };
-      };
-      const customSquad = caveCompareIds.filter((id) => SIM.hasMon?.(id)).map(toSpec);
-      const sharedSeed = (caveCompareTheme.charCodeAt(0) * 19937 + fromF * 173) >>> 0;
-      const simOpts = { fromFloor: fromF, maxWildDex, megaUnlocked: true, kalosDone, arceusUnlocked, seed: sharedSeed };
-      const customSim = SIM.simulateUndergroundSquad(caveCompareTheme, customSquad, 20, simOpts);
-      const customMatchups = customSquad.map((sp) => SIM.getUndergroundMatchupSummary?.(sp, caveCompareTheme, { maxWildDex }) || null);
-
-      const recPool = useSave
-        ? svInsts.slice(0, 90).map((m) => ({
-            id: m.id, uid: m.uid || null, level: m.level || 100, rank: m.rank || 0,
-            shiny: Boolean(m.shiny), shinyBonus: m.shinyBonus, taste: m.saveTaste || null, ban: m.ban || null
-          }))
-        : getFullLiveRoster({ viableOnly: true }).map((m) => ({
-            id: m.id, level: 100, rank: 5, shiny: Boolean(m.shiny), shinyBonus: m.shinyBonus,
-            tastePct: 0.20, tasteStat: (m.base?.[1] || 0) >= (m.base?.[3] || 0) ? "atk" : "spa"
-          }));
-      const recOpt = SIM.optimizeUndergroundSquad
-        ? SIM.optimizeUndergroundSquad(caveCompareTheme, recPool, { ...simOpts, runs: 20, allowMultiMega: true, allowDupSpecies: useSave })
-        : null;
-      const recSquad = recOpt?.squad || [];
-      const recSim = recSquad.length ? SIM.simulateUndergroundSquad(caveCompareTheme, recSquad, 20, simOpts) : null;
-      const recMatchups = recSquad.map((sp) => SIM.getUndergroundMatchupSummary?.(sp, caveCompareTheme, { maxWildDex }) || null);
-
-      caveCompareOpen = true;
-      caveCompareRes = { theme: caveCompareTheme, customSim, customSquad, customMatchups, recSim, recSquad, recMatchups };
-      renderOptimizer();
-    };
-    optCaveCompareEl.addEventListener("change", (e) => {
-      const thSel = e.target.closest("[data-cave-cmp-theme]");
-      if (thSel && CAVE_ALL_THEMES.includes(thSel.value)) {
-        caveCompareTheme = thSel.value;
-        caveCompareRes = null;
-        caveCompareOpen = true;
-        renderOptimizer();
-        return;
-      }
-      const slSel = e.target.closest("[data-cave-cmp-slot]");
-      if (slSel) {
-        const idx = Number(slSel.dataset.caveCmpSlot);
-        const id = Number(slSel.value);
-        if (idx >= 0 && idx < 3 && Number.isInteger(id)) {
-          caveCompareIds[idx] = id;
-          caveCompareOpen = true;
-        }
-      }
-    });
-    optCaveCompareEl.addEventListener("click", (e) => {
-      const preset = e.target.closest("[data-cave-cmp-preset]");
-      if (preset) {
-        const key = preset.dataset.caveCmpPreset;
-        if (key === "user_flooded") {
-          caveCompareTheme = "flooded";
-          caveCompareIds = [64602, 644, 483];
-        } else if (key === "garchomp_flooded") {
-          caveCompareTheme = "flooded";
-          caveCompareIds = [64602, 74451, 483];
-        }
-        runCaveCustomCompare(true);
-        return;
-      }
-      const runBtn = e.target.closest("[data-cave-cmp-run]");
-      if (runBtn) {
-        runCaveCustomCompare(false);
-        return;
-      }
-      const det = e.target.closest("[data-cave-cmp-details]");
-      if (det && e.target.tagName === "SUMMARY") {
-        setTimeout(() => {
-          caveCompareOpen = Boolean(det.open);
-        }, 0);
       }
     });
   }
@@ -6906,8 +8380,13 @@
   if (optPoolEl) {
     optPoolEl.addEventListener("change", () => {
       window._bossVariantSel = null;
-      if (activeOptMode === "cave" && optTargetEl && optPoolEl.value === "live" && optTargetEl.value === CAVE_LIVE_BAYS_ID) {
-        optTargetEl.value = CAVE_AUTO_BATCH_ID;
+      if (activeOptMode === "cave" && optTargetEl) {
+        if (optPoolEl.value === "live" && optTargetEl.value === CAVE_LIVE_BAYS_ID) {
+          optTargetEl.value = CAVE_AUTO_BATCH_ID;
+        } else if (optTargetEl.value === CAVE_CUSTOM_SIM_ID) {
+          caveCustomSource = (optPoolEl.value === "save" && importedSave) ? "save" : "dex";
+          caveCustomSlots = [];
+        }
       }
       renderOptimizer();
     });
@@ -9337,6 +10816,7 @@
     getState: () => ({
       activeOptMode,
       activeSysId,
+      bossIncludeBusy,
       activeGemRankTab,
       activeGemBatchFilter,
       activeGemSceneFilter,
@@ -9359,6 +10839,11 @@
       caveLivePreviewNext,
       caveLiveInspectBay,
       caveLiveLootView,
+      caveCustomTheme,
+      caveCustomSource,
+      caveCustomRuns,
+      caveCustomCompareOpt,
+      caveCustomSlots,
       importedSave
     })
   };

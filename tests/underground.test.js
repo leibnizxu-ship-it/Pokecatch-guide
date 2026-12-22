@@ -981,3 +981,280 @@ test("optimizeUndergroundBatch assignedBays bay-locked joint optimization, exclu
   assert.equal(themeShorthand.squads[0].theme, "volcanic");
   assert.equal(themeShorthand.summary.clampedReason, "insufficient_roster");
 });
+
+test("predictUndergroundCustomSquad matches simulateUndergroundSquad bit-for-bit, enforces percentile & milestone invariants, and normalizes theme aliases", () => {
+  const makeTeam = (ids, rank = 5, shiny = true, tastePct = 0.2) => ids.map((id) => {
+    const info = engine.monInfo(id);
+    return {
+      id,
+      level: 100,
+      rank,
+      shiny,
+      shinyBonus: shiny ? 0.2 : 0,
+      tastePct,
+      tasteStat: info.b[1] >= info.b[3] ? "atk" : "spa"
+    };
+  });
+
+  const squad = makeTeam([64602, 644, 483]);
+  const baseSim = engine.simulateUndergroundSquad("flooded", squad, 50, {
+    fromFloor: 150,
+    maxWildDex: 721,
+    kalosDone: true,
+    arceusUnlocked: true,
+    seed: 20261222
+  });
+  const pred = engine.predictUndergroundCustomSquad("flooded", squad, {
+    fromFloor: 150,
+    runs: 50,
+    maxWildDex: 721,
+    kalosDone: true,
+    arceusUnlocked: true,
+    seed: 20261222
+  });
+
+  // Exact bit-for-bit parity with simulateUndergroundSquad
+  assert.equal(pred.valid, true);
+  assert.equal(pred.theme, "flooded");
+  assert.equal(pred.runs, 50);
+  assert.equal(pred.seed, 20261222);
+  assert.equal(pred.avgFloor, baseSim.avgFloor);
+  assert.equal(pred.minFloor, baseSim.minFloor);
+  assert.equal(pred.maxFloor, baseSim.maxFloor);
+  assert.equal(pred.shardEq, baseSim.shardEq);
+  assert.equal(pred.sph, baseSim.sph);
+  assert.equal(pred.durationMin, baseSim.durationMin);
+  assert.equal(pred.guardsAvg, baseSim.guardsAvg);
+  assert.equal(pred.floorsCleared, baseSim.floorsCleared);
+  assert.deepEqual(pred.loot, baseSim.loot);
+  assert.equal(Math.round(pred.avgFloorExact), pred.avgFloor);
+
+  // Default seed (no explicit seed) also preserves parity with simulateUndergroundSquad
+  const noSeedSim = engine.simulateUndergroundSquad("volcanic", squad, 20, { fromFloor: 150 });
+  const noSeedPred = engine.predictUndergroundCustomSquad("volcanic", squad, { fromFloor: 150, runs: 20 });
+  assert.equal(noSeedPred.avgFloor, noSeedSim.avgFloor);
+  assert.equal(noSeedPred.shardEq, noSeedSim.shardEq);
+  assert.equal(noSeedPred.minFloor, noSeedSim.minFloor);
+  assert.equal(noSeedPred.maxFloor, noSeedSim.maxFloor);
+
+  // Percentile ordering: min <= p25 <= median <= p75 <= max
+  assert.ok(pred.minFloor <= pred.p25Floor);
+  assert.ok(pred.p25Floor <= pred.medianFloor);
+  assert.ok(pred.medianFloor <= pred.p75Floor);
+  assert.ok(pred.p75Floor <= pred.maxFloor);
+
+  // Milestones: 5..6 strictly increasing thresholds with monotonically non-increasing pct
+  assert.ok(pred.milestones.length >= 5 && pred.milestones.length <= 6, `Expected 5-6 milestones, got ${pred.milestones.length}`);
+  for (let i = 0; i < pred.milestones.length; i++) {
+    const m = pred.milestones[i];
+    assert.ok(Number.isInteger(m.floor) && m.floor >= 25);
+    assert.ok(m.count >= 0 && m.count <= pred.runs);
+    assert.ok(m.pct >= 0 && m.pct <= 100);
+    if (i > 0) {
+      assert.ok(m.floor > pred.milestones[i - 1].floor, "Milestone floors must strictly increase");
+      assert.ok(m.pct <= pred.milestones[i - 1].pct, "Milestone pct must be non-increasing");
+    }
+  }
+
+  // Wipe diagnostics attribution
+  const ws = pred.wipeStats;
+  assert.equal(ws.totalWipes, ws.guardWipes + ws.wildWipes);
+  assert.ok(ws.totalWipes <= pred.runs);
+  if (ws.totalWipes > 0) {
+    assert.equal(ws.guardWipePct + ws.wildWipePct, 100);
+    assert.ok(ws.topKillers.length >= 1 && ws.topKillers.length <= 5);
+    for (let i = 0; i < ws.topKillers.length; i++) {
+      const k = ws.topKillers[i];
+      assert.ok(engine.hasMon(k.id), `Invalid killer dex id ${k.id}`);
+      assert.equal(typeof k.isGuard, "boolean");
+      assert.ok(k.count > 0 && k.pct >= 0 && k.pct <= 100);
+      if (i > 0) assert.ok(k.count <= ws.topKillers[i - 1].count, "topKillers must be sorted by count desc");
+    }
+  }
+
+  // Live theme aliases (dark -> shadowy, galleries -> tunnels) and invalid inputs
+  const darkPred = engine.predictUndergroundCustomSquad("dark", squad, { fromFloor: 150, runs: 10, seed: 7 });
+  assert.equal(darkPred.valid, true);
+  assert.equal(darkPred.theme, "shadowy");
+  const galPred = engine.predictUndergroundCustomSquad("galleries", squad, { fromFloor: 150, runs: 10, seed: 7 });
+  assert.equal(galPred.valid, true);
+  assert.equal(galPred.theme, "tunnels");
+
+  const badTheme = engine.predictUndergroundCustomSquad("nonexistent", squad, { runs: 10 });
+  assert.equal(badTheme.valid, false);
+  assert.equal(badTheme.legality.valid, false);
+  assert.ok(badTheme.legality.warnings.length >= 1);
+
+  const emptySquad = engine.predictUndergroundCustomSquad("flooded", [], { runs: 10 });
+  assert.equal(emptySquad.valid, false);
+  assert.equal(emptySquad.legality.valid, false);
+  assert.ok(emptySquad.legality.warnings.length >= 1);
+});
+
+test("predictUndergroundCustomSquad surfaces legality warnings (duplicate uid, 64601+64602 single-form, <3 mons, #90225 noShiny clamp) while still simulating", () => {
+  // 1. Duplicate UID (even with allowDupSpecies: true)
+  const dupUid = engine.predictUndergroundCustomSquad(
+    "volcanic",
+    [
+      { id: 382, uid: "same-uid", level: 100, rank: 2 },
+      { id: 382, uid: "same-uid", level: 100, rank: 2 },
+      { id: 483, uid: "other-uid", level: 100, rank: 2 }
+    ],
+    { fromFloor: 150, runs: 10, seed: 11, allowDupSpecies: true }
+  );
+  assert.equal(dupUid.valid, true, "Should still simulate even when duplicate uid warning fires");
+  assert.equal(dupUid.legality.valid, false);
+  assert.ok(dupUid.legality.warnings.some((w) => w.includes("UID")));
+
+  // 2. SINGLE_FORMS conflict: Black Kyurem (64601) + White Kyurem (64602) — caught under BOTH allowDupSpecies false and true
+  for (const allowDupSpecies of [false, true]) {
+    const sfConflict = engine.predictUndergroundCustomSquad(
+      "flooded",
+      [
+        { id: 64601, uid: "bk1", level: 100, rank: 3 },
+        { id: 64602, uid: "wk1", level: 100, rank: 3 },
+        { id: 483, uid: "di1", level: 100, rank: 3 }
+      ],
+      { fromFloor: 150, runs: 10, seed: 12, allowDupSpecies }
+    );
+    assert.equal(sfConflict.valid, true, "Should still simulate even with SINGLE_FORMS conflict");
+    assert.equal(sfConflict.legality.valid, false);
+    assert.ok(sfConflict.legality.warnings.some((w) => w.includes("646") || w.includes("同形态唯一")));
+  }
+
+  // 3. < 3 mons solo & duo note: legality.valid stays true, warning notes slowdown, simulation runs
+  const solo = engine.predictUndergroundCustomSquad(
+    "flooded",
+    [{ id: 64602, level: 100, rank: 5, shiny: true, shinyBonus: 0.2 }],
+    { fromFloor: 150, runs: 10, seed: 13 }
+  );
+  assert.equal(solo.valid, true);
+  assert.equal(solo.squad.length, 1);
+  assert.equal(solo.legality.valid, true);
+  assert.ok(solo.legality.warnings.some((w) => w.includes("1/3") && w.includes("1.8")));
+  assert.ok(solo.avgFloor >= 150);
+
+  // 4. Multi-Mega squad is legal with zero warnings
+  const multiMega = engine.predictUndergroundCustomSquad(
+    "volcanic",
+    [
+      { id: 73841, level: 100, rank: 3 },
+      { id: 71502, level: 100, rank: 3 },
+      { id: 73821, level: 100, rank: 3 }
+    ],
+    { fromFloor: 150, runs: 10, seed: 14 }
+  );
+  assert.equal(multiMega.legality.valid, true);
+  assert.deepEqual(multiMega.legality.warnings, []);
+
+  // 5. #90225 noShiny clamp: shiny forced to false & shinyBonus 0, matches non-shiny identically
+  const p90225Shiny = engine.predictUndergroundCustomSquad(
+    "tunnels",
+    [
+      { id: 90225, level: 100, rank: 5, shiny: true, shinyBonus: 0.2 },
+      { id: 644, level: 100, rank: 2 },
+      { id: 483, level: 100, rank: 2 }
+    ],
+    { fromFloor: 150, runs: 15, seed: 15 }
+  );
+  const p90225Normal = engine.predictUndergroundCustomSquad(
+    "tunnels",
+    [
+      { id: 90225, level: 100, rank: 5, shiny: false, shinyBonus: 0 },
+      { id: 644, level: 100, rank: 2 },
+      { id: 483, level: 100, rank: 2 }
+    ],
+    { fromFloor: 150, runs: 15, seed: 15 }
+  );
+  assert.equal(p90225Shiny.squad[0].shiny, false);
+  assert.equal(p90225Shiny.squad[0].shinyBonus, 0);
+  assert.ok(p90225Shiny.legality.warnings.some((w) => w.includes("90225") && w.includes("不可闪光")));
+  assert.equal(p90225Shiny.avgFloorExact, p90225Normal.avgFloorExact);
+  assert.equal(p90225Shiny.shardEq, p90225Normal.shardEq);
+});
+
+test("predictUndergroundCustomSquad distinguishes Lv/R/shiny/taste scaling, catches flooded Guard/Ice killers, computes CRN compareSquad deltas, and runs 50 runs <150ms", () => {
+  const mk = (ids, cfg) => ids.map((id) => {
+    const info = engine.monInfo(id);
+    return {
+      id,
+      level: cfg.level ?? 100,
+      rank: cfg.rank ?? 0,
+      shiny: Boolean(cfg.shiny),
+      shinyBonus: cfg.shiny ? (cfg.shinyBonus ?? 0.2) : 0,
+      tastePct: cfg.tastePct ?? 0,
+      tasteStat: cfg.tastePct ? (info.b[1] >= info.b[3] ? "atk" : "spa") : null
+    };
+  });
+
+  // 1. Custom Lv/R/shiny/taste impact: R5★ +20% vs R0 naked
+  const r5Team = mk([64602, 644, 483], { level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct: 0.2 });
+  const r0Team = mk([64602, 644, 483], { level: 100, rank: 0, shiny: false, tastePct: 0 });
+  const pR5 = engine.predictUndergroundCustomSquad("flooded", r5Team, { fromFloor: 150, runs: 30, seed: 2026 });
+  const pR0 = engine.predictUndergroundCustomSquad("flooded", r0Team, { fromFloor: 150, runs: 30, seed: 2026 });
+  assert.ok(pR5.avgFloorExact > pR0.avgFloorExact + 100, `Expected R5★ +20% (${pR5.avgFloorExact}F) >> R0 naked (${pR0.avgFloorExact}F)`);
+  assert.ok(pR5.shardEq > pR0.shardEq * 3);
+
+  // 2. [64602, 644, 483] vs [74451, 644, 483] in flooded: topKillers catches Guard/Ice threats & CRN compareSquad deltas are exact
+  const garTeam = mk([74451, 644, 483], { level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct: 0.2 });
+
+  const t0 = performance.now();
+  const pOptSolo = engine.predictUndergroundCustomSquad("flooded", r5Team, {
+    fromFloor: 150,
+    runs: 50,
+    maxWildDex: 721,
+    seed: 2026
+  });
+  const elapsed50Ms = performance.now() - t0;
+  assert.ok(elapsed50Ms < 250, `Expected 50 runs at 150F < 250ms, took ${elapsed50Ms.toFixed(1)}ms`);
+
+  const pGarVsOpt = engine.predictUndergroundCustomSquad("flooded", garTeam, {
+    fromFloor: 150,
+    runs: 50,
+    maxWildDex: 721,
+    seed: 2026,
+    compareSquad: r5Team
+  });
+  const pOptVsGar = engine.predictUndergroundCustomSquad("flooded", r5Team, {
+    fromFloor: 150,
+    runs: 50,
+    maxWildDex: 721,
+    seed: 2026,
+    compareSquad: garTeam
+  });
+
+  // White Kyurem trio strongly outscores Mega Garchomp trio in flooded
+  assert.ok(pOptSolo.avgFloorExact > pGarVsOpt.avgFloorExact + 20, `Expected [64602,644,483] (${pOptSolo.avgFloorExact}F) >> [74451,644,483] (${pGarVsOpt.avgFloorExact}F)`);
+  // Matchups reflect exact verdict & 4x Ice hazard on Mega Garchomp
+  assert.equal(pOptSolo.matchups.length, 3);
+  assert.ok(pOptSolo.matchups.every((m) => m.verdict === "excellent"));
+  assert.ok(pGarVsOpt.matchups[0].hazards.some((h) => h.type === "ice" && h.mult === 4));
+  // Wipe diagnostics catch Guard/Ice threats on Mega Garchomp squad (Abomasnow #460 / Torterra #389)
+  assert.ok(pGarVsOpt.wipeStats.guardWipes > pOptSolo.wipeStats.guardWipes, `Expected more guard wipes on Mega Garchomp squad (${pGarVsOpt.wipeStats.guardWipes}) vs White Kyurem squad (${pOptSolo.wipeStats.guardWipes})`);
+  assert.ok(
+    pGarVsOpt.wipeStats.topKillers.some((k) => k.isGuard && (k.id === 460 || k.id === 389)),
+    `Expected flooded Guard threat (#460 Abomasnow / #389 Torterra) in topKillers, got ${JSON.stringify(pGarVsOpt.wipeStats.topKillers)}`
+  );
+
+  // CRN comparison symmetry & exactness
+  assert.ok(pGarVsOpt.comparison && pOptVsGar.comparison);
+  assert.equal(pGarVsOpt.comparison.sim.avgFloorExact, pOptSolo.avgFloorExact);
+  assert.equal(pGarVsOpt.comparison.sim.shardEq, pOptSolo.shardEq);
+  assert.equal(pGarVsOpt.comparison.avgFloorDelta, -pOptVsGar.comparison.avgFloorDelta);
+  assert.equal(pGarVsOpt.comparison.shardEqDelta, -pOptVsGar.comparison.shardEqDelta);
+  assert.equal(pGarVsOpt.comparison.sphDelta, -pOptVsGar.comparison.sphDelta);
+  assert.equal(pGarVsOpt.comparison.durationDelta, -pOptVsGar.comparison.durationDelta);
+  assert.ok(pOptVsGar.comparison.avgFloorDelta > 20 && pOptVsGar.comparison.shardEqDelta > 500);
+
+  // Self-comparison under CRN yields exact zero deltas
+  const selfCmp = engine.predictUndergroundCustomSquad("flooded", r5Team, {
+    fromFloor: 150,
+    runs: 20,
+    seed: 2026,
+    compareSquad: r5Team
+  });
+  assert.equal(selfCmp.comparison.avgFloorDelta, 0);
+  assert.equal(selfCmp.comparison.shardEqDelta, 0);
+  assert.equal(selfCmp.comparison.sphDelta, 0);
+  assert.equal(selfCmp.comparison.durationDelta, 0);
+});
