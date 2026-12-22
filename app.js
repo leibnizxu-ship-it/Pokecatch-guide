@@ -870,7 +870,37 @@
     return UNDERGROUND_THEME_CN[themeKey] || UNDERGROUND_THEME_CN[normalizeCaveThemeKey(themeKey)] || themeKey || "地下洞窟";
   }
 
+  const UG_ASSET_BASE = "https://pokecatch-online.app/assets/";
+  const UG_GEODE_KEYS = ["common", "uncommon", "rare", "legendary", "mega"];
   const UG_GEODE_CN = ["普通晶洞", "罕见晶洞", "稀有晶洞", "传说晶洞", "至尊晶洞"];
+  const UG_FOSSIL_ITEM_ID = {
+    138: "helix-fossil",
+    140: "dome-fossil",
+    142: "old-amber",
+    345: "root-fossil",
+    347: "claw-fossil",
+    408: "skull-fossil",
+    410: "armor-fossil",
+    564: "cover-fossil",
+    566: "plume-fossil",
+    696: "jaw-fossil",
+    698: "sail-fossil"
+  };
+  function getUgGeodeIconUrl(tier) {
+    return `${UG_ASSET_BASE}ui/underground/geode-${UG_GEODE_KEYS[tier] || "common"}.png`;
+  }
+  function getUgItemIconUrl(itemId) {
+    return `${UG_ASSET_BASE}items/${itemId}.png`;
+  }
+  function getUgPlateIconUrl(typeKey) {
+    return `${UG_ASSET_BASE}items/plate-${typeKey}.png`;
+  }
+  function getUgFossilIconUrl(speciesId) {
+    return `${UG_ASSET_BASE}items/${UG_FOSSIL_ITEM_ID[speciesId] || "old-amber"}.png`;
+  }
+  function ugIconImgHtml(url, alt, cls = "ug-loot-ic") {
+    return `<img class="${cls}" src="${esc(url)}" alt="${esc(alt || "")}" loading="lazy" onerror="this.style.display='none'" />`;
+  }
   const UG_ITEM_CN = {
     "rare-candy": "神奇糖果",
     "exp-candy-big": "特大经验糖果",
@@ -926,6 +956,84 @@
       return `${fl}${UG_GEODE_CN[ev.tier] || "晶洞"}`;
     }
     return "";
+  }
+  function renderUgExactLootWall(loot, opts = {}) {
+    if (!loot || !loot.exactDetails) return "";
+    const ed = loot.exactDetails;
+    const isBatch = Boolean(opts.isBatch);
+    const compact = Boolean(opts.compact);
+    const bayPrefix = (entry) => (isBatch && Number.isInteger(entry?.bay) ? `槽#${entry.bay + 1} ` : "");
+    const tiles = [];
+
+    // 1) New Arceus Plates
+    for (const p of (ed.newPlates || [])) {
+      const tCn = typeNameMap[p.type] || p.type;
+      const lbl = `${bayPrefix(p)}${tCn}系石板 @${p.floor}F`;
+      tiles.push(`<div class="cave-loot-tile is-gold" title="${esc(lbl)}">
+        <span class="cave-loot-tile-ic">${ugIconImgHtml(getUgPlateIconUrl(p.type), `${tCn}系石板`)}<b class="cave-loot-tile-cnt">×1</b></span>
+        <span class="cave-loot-tile-name">${esc(lbl)}</span>
+      </div>`);
+    }
+    // 2) Duplicate Plates -> converted geodes
+    for (const p of (ed.dupPlates || [])) {
+      const tCn = typeNameMap[p.type] || p.type;
+      const lbl = `${bayPrefix(p)}${tCn}系石板(已有→${UG_GEODE_CN[p.convertedGeodeTier] || "晶洞"}) @${p.floor}F`;
+      tiles.push(`<div class="cave-loot-tile is-muted" title="${esc(lbl)}">
+        <span class="cave-loot-tile-ic">${ugIconImgHtml(getUgPlateIconUrl(p.type), `${tCn}系石板`)}<b class="cave-loot-tile-cnt">转</b></span>
+        <span class="cave-loot-tile-name">${esc(lbl)}</span>
+      </div>`);
+    }
+    // 3) Fossils (official fossil icon + clickable Dex)
+    for (const f of (ed.fossils || [])) {
+      const mNm = getMonName(f.id);
+      const lbl = compact ? `${bayPrefix(f)}${mNm} @${f.floor}F` : `${bayPrefix(f)}${mNm} Lv.${f.lv} @${f.floor}F`;
+      tiles.push(`<button type="button" class="cave-loot-tile is-accent" data-qdex-id="${f.id}" title="${esc(`${mNm} Lv.${f.lv} @${f.floor}F（物种与等级出发即定，异色领取时判定）`)}">
+        <span class="cave-loot-tile-ic">${ugIconImgHtml(getUgFossilIconUrl(f.id), mNm)}<b class="cave-loot-tile-cnt">×1</b></span>
+        <span class="cave-loot-tile-name">${esc(lbl)}</span>
+      </button>`);
+    }
+    // 4) All 5 Geode Tiers (highest -> lowest: 至尊 -> 传说 -> 稀有 -> 罕见 -> 普通)
+    const g = loot.geodes || [0, 0, 0, 0, 0];
+    const geodeOrder = [4, 3, 2, 1, 0];
+    const geodeTone = ["", "", "is-rare", "is-legend", "is-supreme"];
+    for (const tier of geodeOrder) {
+      const cnt = Math.round(g[tier] || 0);
+      if (cnt <= 0) continue;
+      const gName = UG_GEODE_CN[tier];
+      tiles.push(`<div class="cave-loot-tile ${geodeTone[tier]}" title="${esc(`${gName} ×${cnt}`)}">
+        <span class="cave-loot-tile-ic">${ugIconImgHtml(getUgGeodeIconUrl(tier), gName)}<b class="cave-loot-tile-cnt">×${cnt}</b></span>
+        <span class="cave-loot-tile-name">${esc(gName)} ×${cnt}</span>
+      </div>`);
+    }
+    // 5) Direct Event Shards
+    const dShards = Math.round(loot.directShards || 0);
+    if (dShards > 0) {
+      tiles.push(`<div class="cave-loot-tile is-shard" title="直接获得活动碎片 ×${dShards}">
+        <span class="cave-loot-tile-ic">${ugIconImgHtml(getUgItemIconUrl("event-shard"), "活动碎片")}<b class="cave-loot-tile-cnt">×${dShards}</b></span>
+        <span class="cave-loot-tile-name">活动碎片 ×${dShards}</span>
+      </div>`);
+    }
+    // 6) All concrete items (candies, stones, evo items, berries)
+    const rawItemEntries = Object.entries(ed.rawItems || {})
+      .filter(([, cnt]) => cnt > 0)
+      .sort((a, b) => {
+        const ia = UG_ITEM_ORDER.indexOf(a[0]);
+        const ib = UG_ITEM_ORDER.indexOf(b[0]);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return b[1] - a[1];
+      });
+    for (const [id, cnt] of rawItemEntries) {
+      const nm = getUgItemCn(id);
+      const tone = id === "rare-candy" || id === "exp-candy-big" ? "is-rare" : "";
+      tiles.push(`<div class="cave-loot-tile ${tone}" title="${esc(`${nm} ×${cnt}`)}">
+        <span class="cave-loot-tile-ic">${ugIconImgHtml(getUgItemIconUrl(id), nm)}<b class="cave-loot-tile-cnt">×${cnt}</b></span>
+        <span class="cave-loot-tile-name">${esc(nm)} ×${cnt}</span>
+      </div>`);
+    }
+    if (!tiles.length) return "";
+    return `<div class="cave-loot-icon-grid${compact ? " is-compact" : ""}">${tiles.join("")}</div>`;
   }
 
   function formatActivityBadge(monOrInfo, compact) {
@@ -5358,15 +5466,15 @@
             if (idx === 4 && !optsMeta?.megaUnlocked && !g[4]) return "";
             if (!g[idx] && idx !== 4) return "";
             const cls = idx === 4 ? "is-supreme" : idx === 3 ? "is-legend" : idx === 2 ? "is-rare" : "";
-            return `<span class="cave-loot-pill ${cls}"><span>${lbl}</span><strong>${fmtVal(g[idx])}</strong></span>`;
+            return `<span class="cave-loot-pill ${cls}">${ugIconImgHtml(getUgGeodeIconUrl(idx), lbl, "ug-loot-ic-sm")}<span>${lbl}</span><strong>${fmtVal(g[idx])}</strong></span>`;
           })
           .filter(Boolean)
           .join("");
 
         const itemChips = [
-          it.rareCandy > 0 ? `<div class="cave-loot-chip"><span>神奇糖果</span><strong>×${fmtVal(it.rareCandy)}</strong></div>` : "",
+          it.rareCandy > 0 ? `<div class="cave-loot-chip"><span class="cave-chip-lbl">${ugIconImgHtml(getUgItemIconUrl("rare-candy"), "神奇糖果", "ug-loot-ic-sm")}神奇糖果</span><strong>×${fmtVal(it.rareCandy)}</strong></div>` : "",
           expCandies > 0
-            ? `<div class="cave-loot-chip"><span>经验糖果</span><strong>×${fmtVal(expCandies)}</strong><small>${[
+            ? `<div class="cave-loot-chip"><span class="cave-chip-lbl">${ugIconImgHtml(getUgItemIconUrl("exp-candy-big"), "经验糖果", "ug-loot-ic-sm")}经验糖果</span><strong>×${fmtVal(expCandies)}</strong><small>${[
                 it.expCandyBig > 0 ? `特大 ${fmtVal(it.expCandyBig)}` : "",
                 it.expCandyXL > 0 ? `XL ${fmtVal(it.expCandyXL)}` : "",
                 it.expCandyM > 0 ? `中 ${fmtVal(it.expCandyM)}` : "",
@@ -5374,23 +5482,23 @@
               ].filter(Boolean).join(" · ")}</small></div>`
             : "",
           allBerries > 0
-            ? `<div class="cave-loot-chip"><span>树果合计</span><strong>×${fmtVal(allBerries)}</strong><small>${[
+            ? `<div class="cave-loot-chip"><span class="cave-chip-lbl">${ugIconImgHtml(getUgItemIconUrl("golden-razz-berry"), "树果", "ug-loot-ic-sm")}树果合计</span><strong>×${fmtVal(allBerries)}</strong><small>${[
                 it.berry2 > 0 ? `高阶果 ${fmtVal(it.berry2)}` : "",
                 it.starfBerry > 0 ? `星桃果 ${fmtVal(it.starfBerry)}` : "",
                 it.berry > 0 ? `常规果 ${fmtVal(it.berry)}` : ""
               ].filter(Boolean).join(" · ")}</small></div>`
             : "",
           stones + evoItems > 0
-            ? `<div class="cave-loot-chip"><span>进化石 / 道具</span><strong>×${fmtVal(stones + evoItems)}</strong><small>石 ${fmtVal(stones)} · 道具 ${fmtVal(evoItems)}</small></div>`
+            ? `<div class="cave-loot-chip"><span class="cave-chip-lbl">${ugIconImgHtml(getUgItemIconUrl("fire-stone"), "进化石", "ug-loot-ic-sm")}进化石 / 道具</span><strong>×${fmtVal(stones + evoItems)}</strong><small>石 ${fmtVal(stones)} · 道具 ${fmtVal(evoItems)}</small></div>`
             : "",
           loot.fossils > 0
-            ? `<div class="cave-loot-chip is-accent"><span>化石宝可梦</span><strong>×${fmtVal(loot.fossils)}</strong><small>${isExact ? "物种与等级已确定 · 异色领取时判定" : "75F+ 掉落 · 含异色判定"}</small></div>`
+            ? `<div class="cave-loot-chip is-accent"><span class="cave-chip-lbl">${ugIconImgHtml(getUgItemIconUrl("old-amber"), "化石", "ug-loot-ic-sm")}化石宝可梦</span><strong>×${fmtVal(loot.fossils)}</strong><small>${isExact ? "物种与等级已确定 · 异色领取时判定" : "75F+ 掉落 · 含异色判定"}</small></div>`
             : "",
           loot.plates > 0
-            ? `<div class="cave-loot-chip is-gold"><span>阿尔宙斯石板</span><strong>×${fmtVal(loot.plates)}</strong><small>${isExact ? "本趟已锁定新石板（见下方明细）" : (themeTypeText ? `${esc(themeTypeText)}系石板权重 ×4` : "受主题属性 ×4 加权")}</small></div>`
+            ? `<div class="cave-loot-chip is-gold"><span class="cave-chip-lbl">${ugIconImgHtml(getUgPlateIconUrl(plateTypes[0] || "dragon"), "石板", "ug-loot-ic-sm")}阿尔宙斯石板</span><strong>×${fmtVal(loot.plates)}</strong><small>${isExact ? "本趟已锁定新石板（见下方明细）" : (themeTypeText ? `${esc(themeTypeText)}系石板权重 ×4` : "受主题属性 ×4 加权")}</small></div>`
             : "",
           optsMeta?.kalosDone && loot.megaStoneChance > 0 && g[4] > 0
-            ? `<div class="cave-loot-chip is-purple"><span>地下专属 Mega 石</span><strong>${(loot.megaStoneChance * 100).toFixed(1)}%</strong><small>${isBatchView ? "整批合并至少出 1 颗概率" : "开至尊晶洞时判定（10%，10 颗起保底）"}</small></div>`
+            ? `<div class="cave-loot-chip is-purple"><span class="cave-chip-lbl">${ugIconImgHtml(getUgGeodeIconUrl(4), "至尊晶洞", "ug-loot-ic-sm")}地下专属 Mega 石</span><strong>${(loot.megaStoneChance * 100).toFixed(1)}%</strong><small>${isBatchView ? "整批合并至少出 1 颗概率" : "开至尊晶洞时判定（10%，10 颗起保底）"}</small></div>`
             : ""
         ].filter(Boolean).join("");
 
@@ -5398,7 +5506,6 @@
         let exactDetailHtml = "";
         if (isExact && loot.exactDetails) {
           const ed = loot.exactDetails;
-          const bayPrefix = (entry) => (isBatchView && Number.isInteger(entry?.bay) ? `槽#${entry.bay + 1} ` : "");
           const blocks = [];
 
           // 1) In-flight recall comparison for single active mining bay
@@ -5408,7 +5515,14 @@
             const finGeoAll = g.reduce((a, b) => a + b, 0);
             const upRares = exactRes.upcomingRareDrops || [];
             const upRareText = upRares.length
-              ? `<div class="cave-recall-warn">⏳ <strong>前方还有高价值掉落（切勿提前召回）：</strong>${upRares.map((ev) => `<span class="cave-exact-pill ${ev.kind === "plate" ? "is-gold" : ev.kind === "fossil" ? "is-accent" : ev.tier === 4 ? "is-supreme" : "is-legend"}">${esc(formatUgRareEventShort(ev))}</span>`).join("")}</div>`
+              ? `<div class="cave-recall-warn">⏳ <strong>前方还有高价值掉落（切勿提前召回）：</strong>${upRares.map((ev) => {
+                  const icUrl = ev.kind === "plate"
+                    ? getUgPlateIconUrl(ev.type)
+                    : ev.kind === "fossil"
+                      ? getUgFossilIconUrl(ev.id)
+                      : getUgGeodeIconUrl(ev.tier);
+                  return `<span class="cave-exact-pill ${ev.kind === "plate" ? "is-gold" : ev.kind === "fossil" ? "is-accent" : ev.tier === 4 ? "is-supreme" : "is-legend"}">${ugIconImgHtml(icUrl, "", "ug-loot-ic-xs")}${esc(formatUgRareEventShort(ev))}</span>`;
+                }).join("")}</div>`
               : `<div class="cave-recall-safe">✓ 当前层之后暂无石板 / 化石 / 传说及以上晶洞（剩余为常规金币、碎片与低阶晶洞）</div>`;
             blocks.push(`
               <div class="cave-recall-compare">
@@ -5430,39 +5544,21 @@
             `);
           }
 
-          // 2) Named Plates (new + duplicate-converted)
-          const platePills = [
-            ...(ed.newPlates || []).map((p) => `<span class="cave-exact-pill is-gold">🏅 ${esc(bayPrefix(p))}${esc(typeNameMap[p.type] || p.type)}系石板 @${p.floor}F</span>`),
-            ...(ed.dupPlates || []).map((p) => `<span class="cave-exact-pill is-muted">♻️ ${esc(bayPrefix(p))}${esc(typeNameMap[p.type] || p.type)}系石板(已有→${esc(UG_GEODE_CN[p.convertedGeodeTier] || "晶洞")}) @${p.floor}F</span>`)
-          ];
-          if (platePills.length) {
-            blocks.push(`<div class="cave-exact-row"><span class="cave-loot-row-label">确定石板</span><div class="cave-exact-pill-row">${platePills.join("")}</div></div>`);
-          }
-
-          // 3) Named Fossils
-          const fossilPills = (ed.fossils || []).map((f) =>
-            `<button type="button" class="cave-exact-pill is-accent" data-qdex-id="${f.id}">🦴 ${esc(bayPrefix(f))}${esc(getMonName(f.id))} Lv.${f.lv} @${f.floor}F</button>`
-          );
-          if (fossilPills.length) {
-            blocks.push(`<div class="cave-exact-row"><span class="cave-loot-row-label">确定化石</span><div class="cave-exact-pill-row">${fossilPills.join("")}<span class="cave-exact-note">物种与等级出发即定，异色在领取时判定</span></div></div>`);
-          }
-
-          // 4) Named Items
-          const rawItemEntries = Object.entries(ed.rawItems || {})
-            .filter(([, cnt]) => cnt > 0)
-            .sort((a, b) => {
-              const ia = UG_ITEM_ORDER.indexOf(a[0]);
-              const ib = UG_ITEM_ORDER.indexOf(b[0]);
-              if (ia !== -1 && ib !== -1) return ia - ib;
-              if (ia !== -1) return -1;
-              if (ib !== -1) return 1;
-              return b[1] - a[1];
-            });
-          if (rawItemEntries.length) {
-            const itemPills = rawItemEntries.map(([id, cnt]) =>
-              `<span class="cave-exact-pill${id === "rare-candy" ? " is-rare" : ""}">${esc(getUgItemCn(id))} ×${cnt}</span>`
-            );
-            blocks.push(`<div class="cave-exact-row"><span class="cave-loot-row-label">确定道具明细</span><div class="cave-exact-pill-row">${itemPills.join("")}</div></div>`);
+          // 2) Full Visual Official-Icon Loot Wall (Plates, Fossils, 5 Geode Tiers, Shards, All Items)
+          const wallHtml = renderUgExactLootWall(loot, { isBatch: isBatchView, compact: false });
+          if (wallHtml) {
+            const fossilNote = (ed.fossils || []).length
+              ? `<span class="cave-exact-note">（化石物种与等级出发即定，是否异色在领取时实时判定）</span>`
+              : "";
+            blocks.push(`
+              <div class="cave-exact-wall-wrap">
+                <div class="cave-exact-wall-head">
+                  <span class="cave-loot-row-label">实机确定奖励清单（图标 + 精确个数）</span>
+                  ${fossilNote}
+                </div>
+                ${wallHtml}
+              </div>
+            `);
           }
 
           if (blocks.length) {
@@ -5515,7 +5611,7 @@
               <span class="cave-loot-kpi-meta">战斗 ${(loot.fightMoney || 0).toLocaleString("zh-CN")} + 挖墙 ${(loot.wallMoney || 0).toLocaleString("zh-CN")}</span>
             </div>
             <div class="cave-loot-kpi">
-              <span class="cave-loot-kpi-label">${isExact ? "确定直接碎片" : "直接活动碎片"}</span>
+              <span class="cave-loot-kpi-label cave-chip-lbl">${ugIconImgHtml(getUgItemIconUrl("event-shard"), "活动碎片", "ug-loot-ic-xs")}${isExact ? "确定直接碎片" : "直接活动碎片"}</span>
               <strong class="cave-loot-kpi-val">${fmtVal(loot.directShards)}</strong>
               <span class="cave-loot-kpi-meta">挖墙碎片 + 守卫必掉</span>
             </div>
@@ -6336,38 +6432,21 @@
                   const foeNameTxt = er.lostFoeId ? `·${esc(getMonName(er.lostFoeId))}` : "";
                   exactStopNoteHtml = `<span class="cave-bay-stop-tag">${esc(er.lostLabel)}${foeNameTxt}</span>`;
 
-                  const ed = ev.loot?.exactDetails || {};
-                  const ribbonTags = [];
-                  for (const p of (ed.newPlates || [])) {
-                    ribbonTags.push(`<span class="cave-exact-pill is-gold">🏅 ${esc(typeNameMap[p.type] || p.type)}系石板 @${p.floor}F</span>`);
-                  }
-                  if (actSupreme > 0) {
-                    ribbonTags.push(`<span class="cave-exact-pill is-supreme">💎 至尊晶洞 ×${Math.round(actSupreme)}</span>`);
-                  }
-                  if ((ev.loot?.geodes?.[3] || 0) > 0) {
-                    ribbonTags.push(`<span class="cave-exact-pill is-legend">✨ 传说晶洞 ×${Math.round(ev.loot.geodes[3])}</span>`);
-                  }
-                  for (const f of (ed.fossils || [])) {
-                    ribbonTags.push(`<span class="cave-exact-pill is-accent">🦴 ${esc(getMonName(f.id))} @${f.floor}F</span>`);
-                  }
-                  if ((ev.loot?.items?.rareCandy || 0) > 0) {
-                    ribbonTags.push(`<span class="cave-exact-pill is-rare">🍬 神奇糖果 ×${Math.round(ev.loot.items.rareCandy)}</span>`);
-                  }
+                  const wallHtml = renderUgExactLootWall(ev.loot, { isBatch: false, compact: true });
                   const upRares = (!er.done && er.upcomingRareDrops?.length) ? er.upcomingRareDrops : [];
                   const upHint = upRares.length
                     ? `<div class="cave-bay-upcoming-hint">⏳ 前方待落袋：${upRares.slice(0, 4).map((x) => esc(formatUgRareEventShort(x))).join(" · ")}${upRares.length > 4 ? ` 等 ${upRares.length} 项` : ""}（勿提前召回）</div>`
                     : "";
-                  if (ribbonTags.length || upHint) {
-                    exactRibbonHtml = `<div class="cave-bay-exact-ribbon">
-                      <div class="cave-bay-exact-head"><span class="cave-exact-mini-tag">🎯 实机直读确定掉落</span><span>直接碎片 ${ev.loot.directShards || 0} · 点击卡片展开全部明细</span></div>
-                      ${ribbonTags.length ? `<div class="cave-exact-pill-row">${ribbonTags.join("")}</div>` : ""}
-                      ${upHint}
-                    </div>`;
-                  } else {
-                    exactRibbonHtml = `<div class="cave-bay-exact-ribbon is-compact">
-                      <div class="cave-bay-exact-head"><span class="cave-exact-mini-tag">🎯 实机直读</span><span>直接碎片 ${ev.loot.directShards || 0} · 击破 ${er.guards} 守卫 · 点击卡片查看完整道具与召回对比</span></div>
-                    </div>`;
-                  }
+                  exactRibbonHtml = `<div class="cave-bay-exact-ribbon">
+                    <div class="cave-bay-exact-head">
+                      <span class="cave-exact-mini-tag">🎯 实机直读 · 确定带回奖励</span>
+                      <span>₽${(ev.loot?.money || 0).toLocaleString("zh-CN")} · 击破 ${er.guards} 守卫 · 点卡片看召回对比</span>
+                    </div>
+                    ${wallHtml || `<div class="cave-ctrl-hint">本趟推进 ${ev.loot?.floorsCleared || 0} 层，仅获得常规金币 ₽${(ev.loot?.money || 0).toLocaleString("zh-CN")}</div>`}
+                    ${upHint}
+                  </div>`;
+                } else {
+                  exactRibbonHtml = `<div class="cave-bay-fallback-hint">提示：当前槽位数据不含 <code>slot.res</code>，暂按实机模型估算；游戏派队出发后刷新本页并点顶栏「🔄 刷新存档」即可直读确切层数与全部带图奖励。</div>`;
                 }
 
                 // Embedded next-wave preview box for this active bay

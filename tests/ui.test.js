@@ -326,14 +326,14 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and unified ?v=20261222s cache-busting", () => {
+test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and unified ?v=20261222t cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34d9d7d808/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222s"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222t"/);
   assert.match(HTML, /id="opt-cave-custom-diag"/);
   assert.match(HTML, /class="ws-tab"[^>]*data-ws="cave"/);
   assert.match(HTML, /data-ws-jump="cave"/);
@@ -342,7 +342,7 @@ test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and uni
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222s"), `Expected ?v=20261222s on ${src}`);
+    assert.ok(src.endsWith("?v=20261222t"), `Expected ?v=20261222t on ${src}`);
   }
 });
 
@@ -2446,12 +2446,22 @@ test("#cave live bays reads precomputed save.under.slots[i].res directly (exact 
   const summaryEl = byId.get("opt-summary");
   const teamEl = byId.get("opt-best-team");
 
-  // Bay 0 card shows exact direct readout: live floor 150F -> final 152F, stop guard, dragon plate, supreme geode, fossil, upcoming warning
+  // Bay 0 card shows exact direct readout + official game PNG icons for EVERY reward (geodes, plate, fossil, shard, items)
   assert.match(multiEl.innerHTML, /data-cave-live-floor="0">150F<\/span> → 最终 152F/);
   assert.match(multiEl.innerHTML, /🎯 确定带回/);
+  assert.match(multiEl.innerHTML, /cave-loot-icon-grid/);
+  assert.match(multiEl.innerHTML, /pokecatch-online\.app\/assets\/items\/plate-dragon\.png/);
+  assert.match(multiEl.innerHTML, /pokecatch-online\.app\/assets\/ui\/underground\/geode-mega\.png/);
+  assert.match(multiEl.innerHTML, /pokecatch-online\.app\/assets\/ui\/underground\/geode-rare\.png/);
+  assert.match(multiEl.innerHTML, /pokecatch-online\.app\/assets\/items\/old-amber\.png/);
+  assert.match(multiEl.innerHTML, /pokecatch-online\.app\/assets\/items\/rare-candy\.png/);
+  assert.match(multiEl.innerHTML, /pokecatch-online\.app\/assets\/items\/razor-claw\.png/);
+  assert.match(multiEl.innerHTML, /pokecatch-online\.app\/assets\/items\/event-shard\.png/);
   assert.match(multiEl.innerHTML, /龙系石板 @152F/);
   assert.match(multiEl.innerHTML, /至尊晶洞 ×1/);
+  assert.match(multiEl.innerHTML, /稀有晶洞 ×1/);
   assert.match(multiEl.innerHTML, /化石翼龙 @152F/);
+  assert.match(multiEl.innerHTML, /锐利之爪 ×1/);
   assert.match(multiEl.innerHTML, /前方待落袋/);
   assert.match(multiEl.innerHTML, /止步 153F 守卫·暴雪王/);
 
