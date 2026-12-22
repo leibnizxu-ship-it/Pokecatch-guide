@@ -98,10 +98,24 @@ test('pokemon.js includes v0.6.292 Fairy Arceus 49317 and all viewer HTML files 
   assert.equal(htmlFiles.length,6);
   for(const file of htmlFiles){
     const html=fs.readFileSync(path.join(viewerDir,file),'utf8');
-    assert.ok(html.includes('assets/viewer.css?v=20261221'),file+' viewer.css cache bust');
-    assert.ok(html.includes('../model-data.js?v=20261221'),file+' model-data.js cache bust');
-    assert.ok(html.includes('assets/pokemon.js?v=20261221'),file+' pokemon.js cache bust');
-    assert.ok(html.includes('assets/core.js?v=20261221'),file+' core.js cache bust');
-    assert.ok(html.includes('assets/common.js?v=20261221'),file+' common.js cache bust');
+    assert.ok(html.includes('assets/viewer.css?v=20261222u'),file+' viewer.css cache bust');
+    assert.ok(html.includes('../model-data.js?v=20261222u'),file+' model-data.js cache bust');
+    assert.ok(html.includes('assets/pokemon.js?v=20261222u'),file+' pokemon.js cache bust');
+    assert.ok(html.includes('assets/core.js?v=20261222u'),file+' core.js cache bust');
+    assert.ok(html.includes('assets/common.js?v=20261222u'),file+' common.js cache bust');
   }
+});
+
+test('viewer/老虎机.html and common.js render visible heading, footer, and embedded empty-state prompt when no save is loaded',()=>{
+  const viewerDir=path.join(__dirname,'..','viewer');
+  const slotHtml=fs.readFileSync(path.join(viewerDir,'老虎机.html'),'utf8');
+  const commonJs=fs.readFileSync(path.join(viewerDir,'assets','common.js'),'utf8');
+  assert.match(slotHtml,/<h1>游戏城老虎机<\/h1>/);
+  assert.match(slotHtml,/<p>.*净收益曲线.*<\/p>/);
+  assert.match(slotHtml,/<footer>.*页面只查询，不修改游戏数据。.*<\/footer>/);
+  assert.match(commonJs,/mountEmbeddedEmpty/);
+  assert.match(commonJs,/syncEmbeddedEmpty/);
+  assert.match(commonJs,/EMBEDDED_EMPTY_COPY/);
+  assert.match(commonJs,/pokecatch-viewer-action/);
+  assert.match(commonJs,/pokecatch-viewer-save-import/);
 });

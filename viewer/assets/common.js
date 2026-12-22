@@ -766,11 +766,13 @@ function load(text,label){
   put('saveTime','持有 '+totalOwned+' 只');
   $('results').hidden=false;
   $('error').hidden=true;
+  syncEmbeddedEmpty();
 }
 function fail(e){
   $('error').hidden=false;
   put('error',e instanceof SyntaxError?'无法解析 JSON，请检查文件。':e.message);
   $('results').hidden=true;
+  syncEmbeddedEmpty();
 }
 async function read(file){
   if(!file)return;
@@ -779,6 +781,12 @@ async function read(file){
     sessionStorage.removeItem(key);
     load(text,file.name);
     saveSessionSubset(save);
+    if(isEmbedded){
+      try{
+        const targetOrigin=window.location.origin!=='null'?window.location.origin:'*';
+        window.parent.postMessage({type:'pokecatch-viewer-save-import',raw:text,name:file.name},targetOrigin);
+      }catch{}
+    }
   }catch(e){fail(e)}
 }
 $('file').onchange=e=>read(e.target.files[0]);
@@ -826,6 +834,52 @@ function resetViewer(){
   $('results').hidden=true;
   $('error').hidden=true;
   put('error','');
+  syncEmbeddedEmpty();
+}
+const EMBEDDED_EMPTY_COPY={
+  wild:{ico:'✦',desc:'同步或导入游戏存档后，自动推演未来路闪里程碑与全图鉴捕捉判定。'},
+  eggs:{ico:'🥚',desc:'同步或导入游戏存档后，自动对比双亲闪光里程碑并预览孵蛋器中的蛋。'},
+  slots:{ico:'7',desc:'同步或导入游戏存档后，按当前余额与种子模拟各倍率净收益曲线、777 节点与最优倍数。'},
+  trades:{ico:'⇄',desc:'同步或导入游戏存档后，自动查看挂单精灵、电脑接受时间与实时倒计时。'},
+  taste:{ico:'🍬',desc:'同步或导入游戏存档后，按闪光个体查询接下来 20 颗彩虹糖果的口味序列。'}
+};
+function syncEmbeddedEmpty(){
+  const box=$('embeddedEmpty');
+  if(!box) return;
+  const hasResult=Boolean($('results')&&!$('results').hidden);
+  const hasError=Boolean($('error')&&!$('error').hidden);
+  box.hidden=hasResult||hasError;
+}
+function mountEmbeddedEmpty(){
+  const meta=EMBEDDED_EMPTY_COPY[page];
+  const resultsEl=$('results');
+  if(!meta||!resultsEl||$('embeddedEmpty')) return;
+  const sec=document.createElement('section');
+  sec.id='embeddedEmpty';
+  sec.className='card v-embedded-empty';
+  const head=el(sec,'div','v-empty-head');
+  const ico=el(head,'span','v-empty-ico',meta.ico);
+  ico.setAttribute('aria-hidden','true');
+  const txt=el(head,'div','v-empty-copy');
+  el(txt,'h2','','尚未检测到游戏存档');
+  el(txt,'p','',meta.desc);
+  const acts=el(sec,'div','v-empty-actions');
+  const postAction=action=>{
+    try{
+      const targetOrigin=window.location.origin!=='null'?window.location.origin:'*';
+      window.parent.postMessage({type:'pokecatch-viewer-action',action},targetOrigin);
+    }catch{}
+  };
+  const syncBtn=el(acts,'button','v-empty-btn v-empty-primary','🔄 读取游戏存档');
+  syncBtn.type='button';
+  syncBtn.onclick=()=>postAction('sync');
+  const fileBtn=el(acts,'button','v-empty-btn','📂 导入本地存档 JSON');
+  fileBtn.type='button';
+  fileBtn.onclick=()=>$('file')?.click();
+  const navBtn=el(acts,'button','v-empty-btn','前往总览与存档 →');
+  navBtn.type='button';
+  navBtn.onclick=()=>postAction('overview');
+  resultsEl.before(sec);
 }
 if(isEmbedded){
   document.documentElement.classList.add('is-embedded');
@@ -844,14 +898,21 @@ if(isEmbedded){
     'html.is-embedded a{color:var(--focus);font-weight:600}',
     'html.is-embedded a:hover{color:var(--accent-hover)}',
     'html.is-embedded .card,html.is-embedded .feature-link,html.is-embedded .upload,html.is-embedded #cards article:not(.v-taste-card),html.is-embedded .meta{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(17,28,45,.04);padding:18px 20px;margin:14px 0}',
+    'html.is-embedded .v-embedded-empty{border-top:3px solid var(--accent);padding:20px 22px}',
+    'html.is-embedded .v-empty-head{display:flex;align-items:flex-start;gap:14px}',
+    'html.is-embedded .v-empty-ico{width:40px;height:40px;border-radius:11px;background:#eff6ff;color:var(--accent);display:inline-flex;align-items:center;justify-content:center;font-size:1.1rem;font-weight:800;flex-shrink:0}',
+    'html.is-embedded .v-empty-copy p{margin:4px 0 0}',
+    'html.is-embedded .v-empty-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}',
+    'html.is-embedded .v-empty-btn.v-empty-primary{background:var(--accent);color:#fff;border-color:var(--accent)}',
+    'html.is-embedded .v-empty-btn.v-empty-primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}',
     'html.is-embedded .upload.upload-compact{padding:10px 14px;margin:0 0 12px}',
     'html.is-embedded .feature-link{border-top:3px solid var(--accent);transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease}',
     'html.is-embedded .feature-link:hover{border-color:var(--border-strong);border-top-color:var(--accent-hover);box-shadow:0 4px 12px rgba(17,28,45,.07);transform:translateY(-1px);text-decoration:none}',
     'html.is-embedded .hero{color:var(--accent);font-size:1.18rem;font-weight:750;letter-spacing:-0.015em;font-variant-numeric:tabular-nums}',
     'html.is-embedded .meta strong{color:var(--ink);font-size:1rem}',
     'html.is-embedded .meta span{color:var(--soft);font-variant-numeric:tabular-nums}',
-    'html.is-embedded button:not(.v-mile-card):not(.v-more-btn):not(.slot-pill):not(.slot-best-card):not(.slot-apply-btn):not(.slot-zbtn):not(.import-js-btn){background:var(--surface);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 14px;font-weight:600;transition:background-color .15s ease,border-color .15s ease,color .15s ease}',
-    'html.is-embedded button:not(.v-mile-card):not(.v-more-btn):not(.slot-pill):not(.slot-best-card):not(.slot-apply-btn):not(.slot-zbtn):not(.import-js-btn):hover{background:#e7ecf3;border-color:var(--ink);color:var(--ink)}',
+    'html.is-embedded button:not(.v-mile-card):not(.v-more-btn):not(.slot-pill):not(.slot-best-card):not(.slot-apply-btn):not(.slot-zbtn):not(.import-js-btn):not(.v-empty-primary){background:var(--surface);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 14px;font-weight:600;transition:background-color .15s ease,border-color .15s ease,color .15s ease}',
+    'html.is-embedded button:not(.v-mile-card):not(.v-more-btn):not(.slot-pill):not(.slot-best-card):not(.slot-apply-btn):not(.slot-zbtn):not(.import-js-btn):not(.v-empty-primary):hover{background:#e7ecf3;border-color:var(--ink);color:var(--ink)}',
     'html.is-embedded input,html.is-embedded select{background:var(--card);color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;padding:7px 10px;transition:border-color .15s ease,box-shadow .15s ease}',
     'html.is-embedded input:hover,html.is-embedded select:hover{border-color:#9aa8bc}',
     'html.is-embedded button:focus-visible,html.is-embedded input:focus-visible,html.is-embedded select:focus-visible,html.is-embedded a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}',
@@ -867,6 +928,7 @@ if(isEmbedded){
     '@media(max-width:600px){html.is-embedded main{padding:12px 10px 18px}html.is-embedded .card,html.is-embedded .upload,html.is-embedded #cards article:not(.v-taste-card),html.is-embedded .meta{padding:13px 14px}html.is-embedded th,html.is-embedded td{padding:7px 8px;font-size:.84rem}}'
   ].join('\n');
   document.head.append(style);
+  mountEmbeddedEmpty();
   window.addEventListener('message',event=>{
     if(event.source!==window.parent)return;
     if(window.location.origin!=='null'&&event.origin!==window.location.origin)return;
@@ -915,6 +977,7 @@ if(!isEmbedded){
   });
 }
 if(isEmbedded){
+  syncEmbeddedEmpty();
   try{
     const targetOrigin=window.location.origin!=='null'?window.location.origin:'*';
     window.parent.postMessage({type:'pokecatch-viewer-ready'},targetOrigin);

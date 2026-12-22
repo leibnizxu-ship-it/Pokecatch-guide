@@ -326,24 +326,36 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and unified ?v=20261222t cache-busting", () => {
+test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, eager viewer mounting, and unified ?v=20261222u cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34d9d7d808/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222t"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222u"/);
   assert.match(HTML, /id="opt-cave-custom-diag"/);
   assert.match(HTML, /class="ws-tab"[^>]*data-ws="cave"/);
   assert.match(HTML, /data-ws-jump="cave"/);
   assert.doesNotMatch(HTML, /data-opt-mode="cave"/, "地下洞窟 should be a standalone top-level nav tab, not duplicated inside 公式配队 sub-tabs");
+  assert.doesNotMatch(HTML, /id="(shiny|predict)-viewer-frame"[^>]*loading="lazy"/, "Viewer iframes inside hidden sections must not use loading='lazy' (causes blank origin='null' race)");
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222t"), `Expected ?v=20261222t on ${src}`);
+    assert.ok(src.endsWith("?v=20261222u"), `Expected ?v=20261222u on ${src}`);
   }
+});
+
+test("switching to #predict and #shiny immediately mounts their viewer iframe src without lazy-load delay", () => {
+  const { window: win, byId } = bootAppSandbox("#predict");
+  const predictFrame = byId.get("predict-viewer-frame");
+  const shinyFrame = byId.get("shiny-viewer-frame");
+  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20261222u");
+  assert.equal(shinyFrame.getAttribute("src"), null);
+  const shinyTab = [...win.document.querySelectorAll(".ws-tab")].find((b) => b.dataset.ws === "shiny");
+  shinyTab.click();
+  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20261222u");
 });
 
 test("styles.css defines missing UI utility classes & fixes desktop clipping breakpoints", () => {
@@ -754,8 +766,13 @@ test("boss tier ladder always displays monotonic enemy rank 敌 R0..R5 and v0.6.
   );
   assert.match(
     ladderHtml,
-    /data-tier-step="5"[\s\S]*?<span class="tier-step-rank">敌 R5<\/span>\s*<span class="tier-step-sub">×2\.01 · 专属边框·1%闪<\/span>/,
-    "Elite V must display 敌 R5 and v0.6.292 ×2.01 · 专属边框·1%闪"
+    /data-tier-step="5"[\s\S]*?<span class="tier-step-rank">敌 R5<\/span>\s*<span class="tier-step-sub">×2\.01 · 专属边框<\/span>/,
+    "Elite V must display 敌 R5 and v0.6.292 ×2.01 · 专属边框 (while step 6 displays ★ 异色抓取)"
+  );
+  assert.match(
+    ladderHtml,
+    /data-tier-step="6"[\s\S]*?<span class="tier-step-rank">敌 R5 ★<\/span>\s*<span class="tier-step-sub">×2\.21 · 1%闪捕<\/span>/,
+    "Regular Legendary ladder must include dedicated step 6 ★ 异色抓取"
   );
   assert.doesNotMatch(
     ladderHtml,
@@ -1968,7 +1985,7 @@ test("Standalone Underground Cave top-level nav (#cave) separates chrome cleanly
   assert.equal(window.POKECATCH_RAID_MODEL.fits([normalZek], normalZek2), false, "World Boss / Bloc Boss: 2 Normal Zekroms BLOCKED");
 });
 
-test("Mega Raid Shiny Capture (tier 6 / Capture ✨) matches v0.6.292 enemy +10% all-stat math, ladder UI, farming panel, and non-Mega clamping", () => {
+test("All Legendaries (Mega + Regular + Special Forms) support Shiny Capture (tier 6 / Capture ✨) with exact ELITE_CHROMA math, 7-step ladder, and save win-rate", () => {
   const { window, byId } = bootAppSandbox();
   const api = window.__POKECATCH_UI_API;
   const SIM = window.POKECATCH_SIM_ENGINE;
@@ -2053,12 +2070,36 @@ test("Mega Raid Shiny Capture (tier 6 / Capture ✨) matches v0.6.292 enemy +10%
   assert.match(saveTestedHtml, /data-chroma-farm="1"/);
   assert.doesNotMatch(saveTestedHtml + byId.get("opt-summary").innerHTML, /\bNaN\b|\bundefined\b/);
 
-  // 4) Switching from Mega Raid (tier 6) to Regular Legendary (#382 Kyogre) clamps cleanly to tier 5 and restores 6-step ladder
-  byId.get("opt-target").value = "382";
+  // 4) Switching from Mega Raid (tier 6) to Regular Legendary (#150 Mewtwo & #382 Kyogre) keeps tier 6 active with 7-step ladder, exact ELITE_CHROMA stats, and save win rate!
+  byId.get("opt-target").value = "150";
   api.renderOptimizer();
-  assert.equal(byId.get("opt-boss-tier").value, "5", "Switching from Mega Raid tier 6 to regular Legendary must clamp to tier 5");
-  assert.doesNotMatch(byId.get("opt-tested-tiers").innerHTML, /data-tier-step="6"/);
-  assert.doesNotMatch(byId.get("opt-tested-tiers").innerHTML, /data-chroma-farm="1"/);
+  assert.equal(byId.get("opt-boss-tier").value, "6", "Switching from Mega Raid tier 6 to regular Legendary must keep tier 6 enabled");
+  const mewtwoTierHtml = byId.get("opt-tested-tiers").innerHTML;
+  const mewtwoSumHtml = byId.get("opt-summary").innerHTML;
+  assert.match(mewtwoTierHtml, /tier-ladder-strip has-chroma/);
+  assert.match(mewtwoTierHtml, /data-tier-step="6"[\s\S]*?存档 \d+% · [\d.]+回/);
+  assert.match(mewtwoTierHtml, /data-chroma-farm="1"/);
+  assert.match(mewtwoTierHtml, /43,672 → 40,851 HP/, "Mewtwo banner must compare exact Elite V vs ELITE_CHROMA [0.85, 1] HP");
+  assert.match(mewtwoTierHtml, /血量 ×0\.85 \/ 威力 ×1/, "Mewtwo banner must show exact ELITE_CHROMA multiplier");
+  assert.match(mewtwoSumHtml, /40,851 HP/);
+  assert.match(mewtwoSumHtml, /速度 586/);
+  assert.match(byId.get("opt-bottom-notes").innerHTML, /神兽区域 · 异色抓取实机机制/);
+
+  // Special forms (hasElite: false — e.g. #38601 Deoxys Attack & #64901 Genesect Douse): tiers 1-5 disabled, tier 0 & tier 6 BOTH enabled!
+  byId.get("opt-target").value = "64901";
+  byId.get("opt-boss-tier").value = "6";
+  api.renderOptimizer();
+  assert.equal(byId.get("opt-boss-tier").value, "6", "Genesect Drive #64901 must support tier 6 ★ 异色抓取");
+  const driveHtml = byId.get("opt-tested-tiers").innerHTML;
+  assert.match(driveHtml, /data-tier-step="0"/);
+  assert.match(driveHtml, /data-tier-step="6"[\s\S]*?存档 \d+% · [\d.]+回/);
+  assert.match(driveHtml, /无独立精英/);
+  assert.match(driveHtml, /血量 ×0\.8 \/ 威力 ×1/);
+  assert.match(byId.get("opt-bottom-notes").innerHTML, /盖诺赛克特卡带 · 异色抓取实机机制/);
+
+  // Regular Legendary cards in #gems Tab 2 also expose direct ★ 异色抓取 ↗ jump (tier 6)
+  api.switchWorkspace("gems", "priority", false);
+  assert.match(byId.get("gems-priority-2d").innerHTML, /data-bench-jump="boss:64602:6"/, "Regular Legendary card in #gems must expose ★ 异色抓取 jump (tier 6)");
 
   // 5) Quick-jump button from #mega table jumps directly to target Mega Raid boss on tier 6 (★ 异色抓取) and updates hash
   window.location.hash = "#mega";

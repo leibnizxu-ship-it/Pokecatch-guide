@@ -480,6 +480,26 @@ test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.292 Chroma stat
   assert.equal(e6Sim.chroma, true);
   assert.ok(e6Sim.avgBossHpLeft > 0 && e6Sim.avgBossHpLeft <= 1);
   assert.equal(e6Sim.avgBossHpLeft, Math.round(e6Sim.avgBossHpLeft * 1000) / 1000);
+
+  // Regular Legendaries + Kalos + Genesect Drive (chromaOf: 649) exact ELITE_CHROMA multipliers
+  const mewtwoE5 = engine.simulateBossSquad(150, 5, probe, 5);
+  const mewtwoC6 = engine.simulateBossSquad(150, 6, probe, 5);
+  assert.equal(mewtwoE5.bossHp, 43672);
+  assert.equal(mewtwoC6.bossHp, 40851); // [0.85, 1] * shiny +10%
+  assert.equal(mewtwoC6.bossStats.spe, 586);
+
+  const xerneasE5 = engine.simulateBossSquad(716, 5, probe, 5);
+  const xerneasC6 = engine.simulateBossSquad(716, 6, probe, 5);
+  assert.equal(xerneasE5.bossHp, 49140);
+  assert.equal(xerneasC6.bossHp, 54000); // Kalos fallback [1, 1] * shiny +10%
+
+  // Genesect Drives (64901..64904) inherit chromaOf: 649 => [0.8, 1] matching live v0.6.292 LegendZones.eliteKnobs
+  const g649C6 = engine.simulateBossSquad(649, 6, probe, 5);
+  for (const driveId of [64901, 64902, 64903, 64904]) {
+    assert.deepEqual(engine.ELITE_CHROMA[driveId], [0.8, 1]);
+    const driveC6 = engine.simulateBossSquad(driveId, 6, probe, 5);
+    assert.equal(driveC6.bossHp, g649C6.bossHp, `Genesect Drive ${driveId} must inherit 649 ELITE_CHROMA [0.8, 1]`);
+  }
 });
 
 test("optimizeBossSquad 0% WR tie-breaker prefers lowest avgBossHpLeft and longer survival (never faster wipe)", () => {
