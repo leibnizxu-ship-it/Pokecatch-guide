@@ -2894,8 +2894,11 @@
     const th = canonTheme ? ugThemePool(canonTheme, opts) : null;
     const fromFloor = Math.max(1, Math.floor(Number(opts?.fromFloor) || 150));
     const nRuns = Math.max(1, Math.min(500, Math.floor(Number(opts?.runs) || 50)));
-    const allowMultiMega = opts?.allowMultiMega !== false;
-    const allowDupSpecies = Boolean(opts?.allowDupSpecies);
+    // Live v0.6.292 Underground EventTeam uses beingOf() + teamApart():
+    // max 1 Mega per 3-mon squad, 1 Normal + 1 Shiny allowed (except SINGLE_FORMS), 2 Normals or 2 Shinies blocked, TEAM_APART blocked.
+    const allowMultiMega = opts?.allowMultiMega === true;
+    const allowDupSpecies = opts?.allowDupSpecies === true;
+    const ignoreTeamApart = opts?.ignoreTeamApart === true;
 
     const rawList = Array.isArray(squadSpecs) ? squadSpecs : [];
     const normalizedEntries = [];
@@ -2972,12 +2975,12 @@
       }
     }
 
-    // Legality check across 1..3 members: duplicate UID, SINGLE_FORMS conflict, and isLegalAddition
+    // Legality check across 1..3 members: duplicate UID, SINGLE_FORMS, TEAM_APART, 1-Mega cap, and beingOf (1 Normal + 1 Shiny OK; 2 Normals / 2 Shinies blocked)
     const ugLegalOpts = {
       elite: false,
       allowMultiMega,
       allowDupSpecies,
-      ignoreTeamApart: true,
+      ignoreTeamApart,
       maxLeg: Infinity
     };
     const built = [];
@@ -3000,16 +3003,34 @@
         if (sfPrev !== null && sfPrev === sfCand) {
           legalityValid = false;
           flaggedSpecific = true;
-          warnings.push(`槽位 ${j + 1}（#${prev.id}）与槽位 ${i + 1}（#${cand.id}）属于同形态唯一宝可梦（#${sfPrev} 系，实机不可同队共存）`);
+          warnings.push(`槽位 ${j + 1}（#${prev.id}）与槽位 ${i + 1}（#${cand.id}）属于同形态唯一宝可梦（#${sfPrev} 系，含异色与多形态，实机不可同队共存）`);
+          continue;
+        }
+        if (!ignoreTeamApart && conflictsTeamApart(prev.id, cand.id)) {
+          legalityValid = false;
+          flaggedSpecific = true;
+          warnings.push(`槽位 ${j + 1}（#${prev.id}）与槽位 ${i + 1}（#${cand.id}）触发实机互斥组合（捷克罗姆↔暗黑酋雷姆 / 莱希拉姆↔焰白酋雷姆），不可同队上阵`);
+          continue;
+        }
+        if (!allowMultiMega && isMegaId(prev.id) && isMegaId(cand.id)) {
+          legalityValid = false;
+          flaggedSpecific = true;
+          warnings.push(`槽位 ${j + 1}（#${prev.id}）与槽位 ${i + 1}（#${cand.id}）触发实机单队限 1 只 Mega 限制（地下洞窟 EventTeam 每队最多携带 1 只 Mega）`);
+          continue;
+        }
+        if (!allowDupSpecies && teamSlotKey(prev, { elite: false, allowMultiMega }) === teamSlotKey(cand, { elite: false, allowMultiMega })) {
+          legalityValid = false;
+          flaggedSpecific = true;
+          if (cand.shiny) {
+            warnings.push(`槽位 ${j + 1} 与槽位 ${i + 1} 重复上阵了 2 只异色同种宝可梦（#${cand.id} ★），实机仅允许「1 普通 + 1 异色」同队，不允许 2 只同为异色`);
+          } else {
+            warnings.push(`槽位 ${j + 1} 与槽位 ${i + 1} 重复上阵了 2 只普通同种宝可梦（#${cand.id}），实机仅允许「1 普通 + 1 异色」同队，不允许 2 只同为普通`);
+          }
         }
       }
       if (!isLegalAddition(built, cand, ugLegalOpts) && !flaggedSpecific) {
         legalityValid = false;
-        if (!allowMultiMega && isMegaId(cand.id)) {
-          warnings.push(`槽位 ${i + 1}（#${cand.id}）触发 Mega 数量限制`);
-        } else {
-          warnings.push(`槽位 ${i + 1}（#${cand.id}）与前序槽位存在同种重复冲突（若使用存档不同个体请开启允许同种）`);
-        }
+        warnings.push(`槽位 ${i + 1}（#${cand.id}）与前序槽位存在实机配队规则冲突`);
       }
       built.push(cand);
     }
@@ -3616,9 +3637,11 @@
     const arceusUnlocked = opts?.arceusUnlocked !== false;
     const remainingPlates = opts?.remainingPlates;
     const maxWildDex = th.maxWildDex;
-    // Live Underground ue() allows any 3 distinct individuals (no max-1-Mega cap).
-    const allowMultiMega = opts?.allowMultiMega !== false;
+    // Live v0.6.292 Underground EventTeam uses beingOf() + teamApart():
+    // max 1 Mega per 3-mon squad, 1 Normal + 1 Shiny allowed (except SINGLE_FORMS), TEAM_APART enforced, unlimited Legendaries.
+    const allowMultiMega = opts?.allowMultiMega === true;
     const allowDupSpecies = opts?.allowDupSpecies === true;
+    const ignoreTeamApart = opts?.ignoreTeamApart === true;
     const hpBoost = settings.combat?.HP_BOOST ?? 1.1;
 
     // Stage 1: Score candidates against ALL theme guards (2x statMult) + 18 stratified wilds at roster-calibrated refFloor
@@ -3656,10 +3679,10 @@
     scored.sort((a, b) => b.score - a.score);
 
     const ugLegalOpts = {
-      elite: true,
+      elite: false,
       allowMultiMega,
       allowDupSpecies,
-      ignoreTeamApart: true,
+      ignoreTeamApart,
       maxLeg: Infinity
     };
     const isLegalCombo = (arr) => {
@@ -3677,27 +3700,28 @@
     const pool = [];
     const poolMeta = [];
     const seenInst = new Set();
-    const seenSpecies = new Set();
+    const seenBeing = new Set();
     const spCounts = new Map();
     let megaInPool = 0;
-    const speciesKeyOf = (id) => {
-      const sf = singleFormOf(id);
-      return sf !== null ? `sf:${sf}` : `sp:${id}`;
+    const shortlistKeyOf = (sp) => {
+      if (isMegaId(sp.id)) return `mega:${sp.id}:${sp.shiny ? 1 : 0}`;
+      const sf = singleFormOf(sp.id);
+      return sf !== null ? `sf:${sf}` : `${sp.shiny ? "s" : "n"}:${sp.id}`;
     };
     const tryAddPool = (entry, idxFallback, maxDupCopy) => {
       const sp = entry.spec;
       const instKey = sp.uid != null ? `u:${sp.uid}` : (sp._instanceKey != null ? `k:${sp._instanceKey}` : `idx:${entry.cacheIdx ?? idxFallback}`);
       if (seenInst.has(instKey)) return false;
-      const sk = speciesKeyOf(sp.id);
+      const sk = shortlistKeyOf(sp);
       if (allowDupSpecies) {
         const cnt = spCounts.get(sk) || 0;
         if (cnt >= maxDupCopy) return false;
-        if (!allowMultiMega && isMegaId(sp.id) && megaInPool >= 3) return false;
+        if (!allowMultiMega && isMegaId(sp.id) && megaInPool >= 4) return false;
         spCounts.set(sk, cnt + 1);
       } else {
-        if (seenSpecies.has(sk)) return false;
-        if (!allowMultiMega && isMegaId(sp.id) && megaInPool >= 3) return false;
-        seenSpecies.add(sk);
+        if (seenBeing.has(sk)) return false;
+        if (!allowMultiMega && isMegaId(sp.id) && megaInPool >= 4) return false;
+        seenBeing.add(sk);
       }
       if (isMegaId(sp.id)) megaInPool++;
       seenInst.add(instKey);
@@ -3739,8 +3763,9 @@
             const sp = entry.spec;
             const instKey = sp.uid != null ? `u:${sp.uid}` : (sp._instanceKey != null ? `k:${sp._instanceKey}` : `idx:${entry.cacheIdx}`);
             if (seenInst.has(instKey)) continue;
-            const sk = speciesKeyOf(sp.id);
-            if (!allowDupSpecies && seenSpecies.has(sk)) continue;
+            const sk = shortlistKeyOf(sp);
+            if (!allowDupSpecies && seenBeing.has(sk)) continue;
+            if (!allowMultiMega && isMegaId(sp.id) && megaInPool >= 4) continue;
             const v = entry.vsFoe[gi] + (entry.wildScore / nWildsRef) * 0.45;
             if (v > bestVal) {
               bestVal = v;
@@ -4282,7 +4307,11 @@
       ? Math.max(0, Math.min(17, Math.floor(Number(opts.remainingPlates) || 0)))
       : 17;
     const maxWildDex = ugMaxWildDex(opts);
-    const allowMultiMega = opts?.allowMultiMega !== false;
+    // Live v0.6.292 Underground EventTeam enforces beingOf() + teamApart() per squad:
+    // max 1 Mega per 3-mon squad (multiple squads may each carry 1 Mega), 1 Normal + 1 Shiny allowed (except SINGLE_FORMS), TEAM_APART enforced.
+    const allowMultiMega = opts?.allowMultiMega === true;
+    const allowDupSpecies = opts?.allowDupSpecies === true;
+    const ignoreTeamApart = opts?.ignoreTeamApart === true;
     const finalRuns = Math.max(4, Math.min(40, Math.floor(Number(opts?.runs || 16))));
 
     // Optional excludeUids (e.g. under.used + currently mining mons in active bays)
@@ -4374,12 +4403,6 @@
       instKeys.push(ik);
     }
 
-    // Auto-detect allowDupSpecies: true for save instances with real UIDs, false for full-dex live mode
-    const hasSaveUid = uniqueSpecs.some((sp) =>
-      sp.uid != null || (sp._instanceKey != null && !String(sp._instanceKey).startsWith("id:"))
-    );
-    const allowDupSpecies = opts?.allowDupSpecies !== undefined ? Boolean(opts.allowDupSpecies) : hasSaveUid;
-
     const emptyReturn = (clampedReason) => ({
       squads: [],
       totalLoot: null,
@@ -4447,10 +4470,10 @@
     const lockedTuple = isBayLocked ? activeLockedBays.map((b) => allowedThemes.indexOf(b.theme)) : null;
 
     const ugLegalOpts = {
-      elite: true,
+      elite: false,
       allowMultiMega,
       allowDupSpecies,
-      ignoreTeamApart: true,
+      ignoreTeamApart,
       maxLeg: Infinity
     };
     const isLegalSpecs = (arr) => {
@@ -4604,9 +4627,10 @@
     const perThemeWildRanked = new Array(nThemes);
     const activePoolSet = new Set();
     const perThemeTake = Math.max(10, K * 3 + 4);
-    const speciesKeyOf = (id) => {
-      const sf = singleFormOf(id);
-      return sf !== null ? `sf:${sf}` : `sp:${id}`;
+    const shortlistKeyOf = (sp) => {
+      if (isMegaId(sp.id)) return `mega:${sp.id}:${sp.shiny ? 1 : 0}`;
+      const sf = singleFormOf(sp.id);
+      return sf !== null ? `sf:${sf}` : `${sp.shiny ? "s" : "n"}:${sp.id}`;
     };
 
     for (let ti = 0; ti < nThemes; ti++) {
@@ -4618,8 +4642,9 @@
       let added = 0;
       for (let r = 0; r < ranked.length && added < perThemeTake; r++) {
         const ci = ranked[r];
-        const sk = speciesKeyOf(uniqueSpecs[ci].id);
-        const cap = allowDupSpecies ? 3 : 1;
+        const sk = shortlistKeyOf(uniqueSpecs[ci]);
+        // Across K squads, up to K distinct individuals of the same beingKey (or single-form family) may serve different bays
+        const cap = allowDupSpecies ? Math.max(3, K) : Math.min(4, Math.max(1, K));
         const cnt = spCounts.get(sk) || 0;
         if (cnt >= cap) continue;
         spCounts.set(sk, cnt + 1);
@@ -4718,7 +4743,7 @@
       const spCap = allowDupSpecies ? 2 : 1;
       const pushCand = (ci) => {
         if (topSet.has(ci) || (excludeSet && excludeSet.has(ci))) return false;
-        const sk = speciesKeyOf(uniqueSpecs[ci].id);
+        const sk = shortlistKeyOf(uniqueSpecs[ci]);
         const cnt = topSpCnt.get(sk) || 0;
         if (cnt >= spCap) return false;
         topSpCnt.set(sk, cnt + 1);
@@ -5021,7 +5046,7 @@
       const spCap0 = allowDupSpecies ? 2 : 1;
       const push0 = (ci) => {
         if (topSet0.has(ci)) return false;
-        const sk = speciesKeyOf(uniqueSpecs[ci].id);
+        const sk = shortlistKeyOf(uniqueSpecs[ci]);
         const cnt = topSpCnt0.get(sk) || 0;
         if (cnt >= spCap0) return false;
         topSpCnt0.set(sk, cnt + 1);
@@ -5046,7 +5071,7 @@
           for (let r = 0; r < ranked0.length; r++) {
             const ci = ranked0[r];
             if (topSet0.has(ci)) continue;
-            const sk = speciesKeyOf(uniqueSpecs[ci].id);
+            const sk = shortlistKeyOf(uniqueSpecs[ci]);
             if ((topSpCnt0.get(sk) || 0) >= spCap0) continue;
             const v = vsFoeMat[ci][ti0][gi] + (wildScoreMat[ci][ti0] / nWilds0) * 0.45;
             if (v > bV) { bV = v; bCi = ci; }

@@ -177,7 +177,7 @@
     kalos: ["guides", "main"],
     mega: ["guides", "systems", "mega"],
     "main-story": ["guides", "main"],
-    cave: ["optimizer", "cave"],
+    cave: ["cave"],
     legendary: ["optimizer", "boss"],
     candy: ["optimizer", "candy"],
     elite: ["optimizer", "league"],
@@ -225,28 +225,90 @@
     }
   }
 
+  let lastNonCaveOptMode = "boss";
+  const optViewEl = document.getElementById("view-optimizer");
+  const optViewKickerEl = document.getElementById("opt-view-kicker");
+  const optViewTitleEl = document.getElementById("opt-view-title");
+  const optViewPillsEl = document.getElementById("opt-view-pills");
+  const optNightPillEl = document.getElementById("opt-night-pill");
+  const optStatusPillEl = document.getElementById("opt-status-pill");
+  const OPT_HEADER_DEFAULT = {
+    kicker: "Formula Team Optimizer",
+    title: "配队与战斗模拟",
+    pills: `<span class="ed-pill is-accent">全图鉴满配 <strong>Lv.100 R5 全异色</strong> · 含闪光神兽 &amp; 50 Mega</span>
+              <span class="ed-pill">精英 I–V / 联盟限 <strong>1 传说 · 1 Mega</strong></span>
+              <span class="ed-pill is-teal">同步存档自动优先「我的存档最优解」</span>`
+  };
+  const CAVE_HEADER_CHROME = {
+    kicker: "Underground Expedition",
+    title: "地下洞窟探险与实机层数预测",
+    pills: `<span class="ed-pill is-accent"><strong>实机 v0.6.292</strong> · 1–4 并发槽 · 每队 3 人限 <strong>1 Mega</strong></span>
+              <span class="ed-pill">不限传说 · 同种支持 <strong>1 普通 + 1 异色</strong>同队</span>
+              <span class="ed-pill is-teal">实况槽位续配 · 跨主题联排 · 🔬 自选层数预测</span>`
+  };
+
+  function syncOptimizerWorkspaceChrome(isCave) {
+    const cfg = isCave ? CAVE_HEADER_CHROME : OPT_HEADER_DEFAULT;
+    if (optViewEl) optViewEl.dataset.optView = isCave ? "cave" : "optimizer";
+    if (optViewKickerEl) optViewKickerEl.textContent = cfg.kicker;
+    if (optViewTitleEl) optViewTitleEl.textContent = cfg.title;
+    if (optViewPillsEl) optViewPillsEl.innerHTML = cfg.pills;
+    const modeTabsNode = document.getElementById("opt-mode-tabs");
+    if (modeTabsNode) modeTabsNode.hidden = Boolean(isCave);
+    if (optNightPillEl) optNightPillEl.hidden = Boolean(isCave);
+    if (optStatusPillEl) optStatusPillEl.hidden = Boolean(isCave);
+  }
+
   function switchWorkspace(wsId, subId, updateHash = true, extraSub = null) {
     if (wsId === "systems") {
       wsId = "guides";
       subId = subId || "systems";
     }
-    const targetWs = wsViews.some((v) => v.dataset.view === wsId) ? wsId : "overview";
+    const isCaveWs = wsId === "cave" || (wsId === "optimizer" && subId === "cave");
+    const targetNavWs = isCaveWs ? "cave" : (wsViews.some((v) => v.dataset.view === wsId) ? wsId : "overview");
+    const targetViewId = isCaveWs ? "optimizer" : targetNavWs;
     for (const tab of wsTabs) {
-      const active = tab.dataset.ws === targetWs;
+      const active = tab.dataset.ws === targetNavWs;
       tab.classList.toggle("is-active", active);
       tab.setAttribute("aria-selected", String(active));
     }
     for (const view of wsViews) {
-      view.hidden = view.dataset.view !== targetWs;
+      view.hidden = view.dataset.view !== targetViewId;
     }
-    if (targetWs === "optimizer" && subId && OPT_MODES.has(subId) && typeof syncOptModeButtons === "function" && typeof populateOptTargets === "function") {
-      activeOptMode = subId;
+    if (isCaveWs && typeof syncOptModeButtons === "function" && typeof populateOptTargets === "function") {
+      const prevMode = activeOptMode;
+      activeOptMode = "cave";
       window._bossVariantSel = null;
+      syncOptimizerWorkspaceChrome(true);
       syncOptModeButtons();
-      populateOptTargets();
+      const explicitCaveTarget = subId && subId !== "cave" ? (normalizeCaveThemeKey(subId) || subId) : "";
+      if (prevMode !== "cave" || !optTargetEl?.options?.length || explicitCaveTarget) {
+        populateOptTargets();
+      }
+      if (explicitCaveTarget && optTargetEl && [...(optTargetEl.options || [])].some((o) => o.value === explicitCaveTarget)) {
+        optTargetEl.value = explicitCaveTarget;
+      }
       renderOptimizer();
+    } else if (targetNavWs === "optimizer" && typeof syncOptModeButtons === "function" && typeof populateOptTargets === "function") {
+      syncOptimizerWorkspaceChrome(false);
+      let nextMode = null;
+      if (subId && OPT_MODES.has(subId) && subId !== "cave") {
+        nextMode = subId;
+      } else if (activeOptMode === "cave") {
+        nextMode = lastNonCaveOptMode || "boss";
+      }
+      if (nextMode) {
+        activeOptMode = nextMode;
+        lastNonCaveOptMode = nextMode;
+        window._bossVariantSel = null;
+        syncOptModeButtons();
+        populateOptTargets();
+        renderOptimizer();
+      } else {
+        syncOptModeButtons();
+      }
     }
-    if (targetWs === "guides" && subId) {
+    if (targetNavWs === "guides" && subId) {
       switchGuideSub(subId);
       if (subId === "systems" && extraSub && typeof renderSysTabs === "function" && data.otherSystems.some((s) => s.id === extraSub)) {
         activeSysId = extraSub;
@@ -254,20 +316,20 @@
         renderSysDetail();
       }
     }
-    if (targetWs === "gems" && subId) {
+    if (targetNavWs === "gems" && subId) {
       switchGemsSub(subId);
     }
-    if (targetWs === "shiny") {
+    if (targetNavWs === "shiny") {
       switchShinySub(subId || activeShinySub);
     }
-    if (targetWs === "predict") {
+    if (targetNavWs === "predict") {
       switchPredictSub(subId || activePredictSub);
     }
-    if (targetWs === "offline" && window.PokecatchOfflinePredictor) {
+    if (targetNavWs === "offline" && window.PokecatchOfflinePredictor) {
       window.PokecatchOfflinePredictor.syncSave(getCachedSaveRaw());
     }
     if (updateHash) {
-      history.replaceState(null, "", `#${targetWs}`);
+      history.replaceState(null, "", `#${targetNavWs}`);
     }
     window.scrollTo({ top: 0, behavior: "instant" });
   }
@@ -535,12 +597,7 @@
           sub: `敌方属性：${typesLabel} · 跳转至地下洞窟配队与实机层数预测`,
           badge: "地下洞窟",
           action: () => {
-            activeOptMode = "cave";
-            syncOptModeButtons();
-            populateOptTargets();
-            optTargetEl.value = ck;
-            renderOptimizer();
-            switchWorkspace("optimizer");
+            switchWorkspace("cave", ck);
           }
         });
       }
@@ -2260,20 +2317,22 @@
       const tier = jobBtn.dataset.jobTier;
       const modal = document.getElementById("quickdex-modal");
       if (modal) modal.hidden = true;
+      if (mode === "cave") {
+        const caveKeyToId = {
+          dark: "shadowy", shadowed: "shadowy", galleries: "tunnels", molten: "volcanic",
+          flooded: "flooded", volcanic: "volcanic", crystal: "crystal",
+          shadowy: "shadowy", ancient: "ancient", tunnels: "tunnels"
+        };
+        const resolvedCave = target ? (caveKeyToId[target] || target) : null;
+        switchWorkspace("cave", resolvedCave);
+        return;
+      }
       activeOptMode = mode;
+      lastNonCaveOptMode = mode;
       syncOptModeButtons();
       populateOptTargets();
       if (target && optTargetEl) {
-        if (mode === "cave") {
-          const caveKeyToId = {
-            dark: "shadowy", shadowed: "shadowy", galleries: "tunnels", molten: "volcanic",
-            flooded: "flooded", volcanic: "volcanic", crystal: "crystal",
-            shadowy: "shadowy", ancient: "ancient", tunnels: "tunnels"
-          };
-          optTargetEl.value = caveKeyToId[target] || target;
-        } else {
-          optTargetEl.value = target;
-        }
+        optTargetEl.value = target;
       }
       if (mode === "boss" && tier !== undefined && optBossTierEl) {
         optBossTierEl.value = tier;
@@ -3273,6 +3332,7 @@
   }
 
   function renderOptimizer() {
+    syncOptimizerWorkspaceChrome(activeOptMode === "cave");
     const isCandy = activeOptMode === "candy";
     const candyPlanEl = document.getElementById("candy-plan");
     if (candyPlanEl) candyPlanEl.hidden = !isCandy;
@@ -4469,7 +4529,7 @@
               arceusUnlocked: Boolean(importedSave.arceusUnlocked), stoneDry: importedSave.underStoneDry || 0,
               remainingMegaStones: Math.max(0, 6 - (importedSave.underFoundStones || 0)),
               remainingPlates: Math.max(0, 17 - (importedSave.underPlates?.length || 0)),
-              maxWildDex: mwd, allowMultiMega: true, allowDupSpecies: true
+              maxWildDex: mwd, allowMultiMega: false, allowDupSpecies: false
             });
             out = { squad: res?.squad || [], label: `存档【${thShort}】最优队` };
           } else {
@@ -4479,7 +4539,7 @@
             }));
             const res = SIM.optimizeUndergroundSquad(themeKey, liveSpecs, {
               fromFloor: fromF, runs: 16, megaUnlocked: true, kalosDone: true, arceusUnlocked: true,
-              remainingMegaStones: 6, remainingPlates: 17, maxWildDex: 721, allowMultiMega: true
+              remainingMegaStones: 6, remainingPlates: 17, maxWildDex: 721, allowMultiMega: false
             });
             out = { squad: res?.squad || [], label: `全图鉴【${thShort}】最优队` };
           }
@@ -4563,8 +4623,8 @@
               stoneDry: customStoneDry,
               remainingMegaStones: customRemStones,
               remainingPlates: customRemPlates,
-              allowDupSpecies: customEffectiveSource === "save",
-              allowMultiMega: true,
+              allowDupSpecies: false,
+              allowMultiMega: false,
               compareSquad: caveCustomCompareOpt && optRef?.squad?.length ? optRef.squad : undefined
             })
           : null;
@@ -4960,7 +5020,7 @@
       }
       const sumObj = UG_SUM?.withLegend || null;
       const caveBottomNotes = [
-        `<p class="region-summary">实机 v0.6.292 地下规则：最多 4 并发槽位（默认严格不同主题），每日 8/9/10/10 趟（巴黎 0 点重置）；每队 3 只独立个体（<strong>不限 Mega 数量</strong>），每场战斗自动按克制切换最优人选，每 10 层营地满血后遇 2× 守卫。晶洞/宝石/碎片/Mega石掉落与主题无关，仅阿尔宙斯石板受主题属性 ×4 加权；起步倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30（墙时 45s→10s），叠加 ×1.2 掉落倍率。</p>`
+        `<p class="region-summary">实机 v0.6.292 地下规则：最多 4 并发槽位（默认严格不同主题），每日 8/9/10/10 趟（巴黎 0 点重置）；每队 3 只独立个体（<strong>单队限 1 只 Mega</strong>、不限传说、非单形态物种允许 <strong>1 普通 + 1 异色</strong>同队，黑白冰互斥与 12 单形态唯一规则生效），每场战斗自动按克制切换最优人选，每 10 层营地满血后遇 2× 守卫。晶洞/宝石/碎片/Mega石掉落与主题无关，仅阿尔宙斯石板受主题属性 ×4 加权；起步倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30（墙时 45s→10s），叠加 ×1.2 掉落倍率。</p>`
       ];
       if (ugExtraParts.length) {
         caveBottomNotes.push(`<p class="region-summary">${esc(ugExtraParts.join(" ｜ "))}</p>`);
@@ -5627,8 +5687,8 @@
               remainingMegaStones,
               remainingPlates,
               maxWildDex,
-              allowMultiMega: true,
-              allowDupSpecies: true
+              allowMultiMega: false,
+              allowDupSpecies: false
             };
 
             let dispatchBatch = null;
@@ -6224,8 +6284,8 @@
                 remainingMegaStones,
                 remainingPlates,
                 maxWildDex,
-                allowMultiMega: true,
-                allowDupSpecies: isSavePool
+                allowMultiMega: false,
+                allowDupSpecies: false
               })
             : { squads: [], totalLoot: null, summary: { squadCount: 0, requestedSquadCount, totalMons: 0, avgFloor: 0, maxFloor: 0, minFloor: 0, totalShardEq: 0, totalSph: 0, avgDurationMin: 0, maxDurationMin: 0, fromFloor, selectedThemes: [] }, skippedThemes: [], bench: [], baselineComparison: null };
 
@@ -6608,8 +6668,8 @@
                   remainingMegaStones,
                   remainingPlates,
                   maxWildDex,
-                  allowMultiMega: true,
-                  allowDupSpecies: true
+                  allowMultiMega: false,
+                  allowDupSpecies: false
                 });
                 if (ugRes?.squad?.length) {
                   chosenItems = ugRes.squad.map((sp) => sp._item).filter(Boolean);
@@ -6619,6 +6679,7 @@
               if (!chosenItems.length) {
                 for (const it of remaining) {
                   if (chosenItems.length >= 3) break;
+                  if (!isLegalTeamMember(chosenItems.map((x) => x.mon), it.mon, { isElite: false, allowMultiMega: false })) continue;
                   chosenItems.push(it);
                 }
                 if (chosenItems.length && SIM?.simulateUndergroundSquad) {
@@ -6675,7 +6736,7 @@
               <div class="opt-kpi-box">
                 <div class="opt-kpi-label">单主题排班（4 队不重复个体）</div>
                 <div class="opt-kpi-val"><strong>${squads.length} 支 3 人队</strong></div>
-                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">共 ${totalAssigned} 只独立个体 · 不限 Mega 数量</div>
+                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">共 ${totalAssigned} 只独立个体 · 单队限 1 Mega · 支持普通+异色同队</div>
               </div>
               <div class="opt-kpi-box">
                 <div class="opt-kpi-label">当前查看 · 第 ${activeIdx + 1} 队${activeIdx === 0 ? "（主力）" : ""}</div>
@@ -6818,7 +6879,7 @@
             scored.sort((a, b) => (b.enduranceIndex - a.enduranceIndex) || (b.avgHit - a.avgHit));
             const top3 = [];
             for (const item of scored) {
-              if (!isLegalTeamMember(top3.map((x) => x.mon), item.mon, { allowMultiMega: true })) continue;
+              if (!isLegalTeamMember(top3.map((x) => x.mon), item.mon, { isElite: false, allowMultiMega: false })) continue;
               top3.push(item);
               if (top3.length >= 3) break;
             }
@@ -6832,7 +6893,7 @@
                   remainingMegaStones: 6,
                   remainingPlates: 17,
                   maxWildDex: 721,
-                  allowMultiMega: true
+                  allowMultiMega: false
                 })
               : null;
             const liveCardsList = ugOpt?.squad?.length
@@ -6876,7 +6937,7 @@
               </div>
               <div class="opt-kpi-box">
                 <div class="opt-kpi-label">实机配队规则</div>
-                <div class="opt-kpi-val">3 人不限 Mega</div>
+                <div class="opt-kpi-val">3 人 · 单队限 1 Mega</div>
                 <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">全图鉴 Lv.100 R5 全异色(+20%) · 点「自由跨主题联排」排 4 队</div>
               </div>
             </div>`;
@@ -8316,8 +8377,11 @@
     const benchBtn = e.target.closest("[data-bench-jump]");
     if (benchBtn) {
       const [mode, target] = String(benchBtn.dataset.benchJump || "").split(":");
-      if (mode) {
+      if (mode === "cave") {
+        switchWorkspace("cave", target || null);
+      } else if (mode) {
         activeOptMode = mode;
+        lastNonCaveOptMode = mode;
         syncOptModeButtons();
         populateOptTargets();
         if (target && [...optTargetEl.options].some((o) => o.value === target)) {
@@ -8358,7 +8422,12 @@
   optModeTabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-opt-mode]");
     if (!btn) return;
+    if (btn.dataset.optMode === "cave") {
+      switchWorkspace("cave");
+      return;
+    }
     activeOptMode = btn.dataset.optMode;
+    lastNonCaveOptMode = activeOptMode;
     window._bossVariantSel = null;
     syncOptModeButtons();
     populateOptTargets();
@@ -10681,10 +10750,13 @@
      DELEGATED HANDLERS FOR KALOS / MEGA FILTERS & OPTIMIZER JUMPS
      ========================================================= */
   function jumpToOptimizerTarget(mode, targetId) {
-    if (typeof switchWorkspace === "function") switchWorkspace("optimizer", null, false);
-    const modeBtn = document.querySelector(`[data-opt-mode="${mode}"]`);
-    if (modeBtn) modeBtn.click();
-    if (optTargetEl) {
+    if (mode === "cave") {
+      if (typeof switchWorkspace === "function") switchWorkspace("cave", targetId || null, false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    if (typeof switchWorkspace === "function") switchWorkspace("optimizer", mode, false);
+    if (optTargetEl && targetId != null) {
       optTargetEl.value = String(targetId);
       optTargetEl.dispatchEvent(new Event("change"));
     }

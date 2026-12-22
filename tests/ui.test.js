@@ -326,20 +326,23 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2 and unified ?v=20261222j cache-busting", () => {
+test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and unified ?v=20261222k cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34d9d7d808/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222j"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222k"/);
   assert.match(HTML, /id="opt-cave-custom-diag"/);
+  assert.match(HTML, /class="ws-tab"[^>]*data-ws="cave"/);
+  assert.match(HTML, /data-ws-jump="cave"/);
+  assert.doesNotMatch(HTML, /data-opt-mode="cave"/, "地下洞窟 should be a standalone top-level nav tab, not duplicated inside 公式配队 sub-tabs");
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222j"), `Expected ?v=20261222j on ${src}`);
+    assert.ok(src.endsWith("?v=20261222k"), `Expected ?v=20261222k on ${src}`);
   }
 });
 
@@ -1817,10 +1820,14 @@ test("Underground Cave Custom Squad Predictor (custom_sim): full-dex tuning, sea
   assert.ok(!teamEl.innerHTML.includes("培育中"), "Normal PC Zekrom must NOT leak shiny pension 培育中 badge");
   assert.match(ctrlEl.innerHTML, /涩\+20%/, "Real save taste must be displayed on save slot");
 
-  // Pick pension shiny Zekrom in slot 1 -> shows ★ & 🥚 培育中 while still simulating cleanly!
+  // Pick pension shiny Zekrom in slot 1 alongside PC normal Zekrom in slot 2 -> 100% LEGAL under v0.6.292 beingOf!
   ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "1" }, { value: "uid:sv_pen_zek_shiny" }) });
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "2" }, { value: "uid:sv_zek_norm" }) });
   assert.match(teamEl.innerHTML, /培育中/);
   assert.ok(window._caveCustomLast.pred.valid);
+  assert.equal(window._caveCustomLast.pred.legality.valid, true, "Shiny Zekrom + Normal Zekrom must be legal together in Underground Cave");
+  assert.equal(window._caveCustomLast.pred.legality.warnings.length, 0);
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "2" }, { value: "uid:sv_dia" }) });
 
   // Duplicate UID check: pick uid:sv_wkyu in slot 1 as well -> legality warning banner
   ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "1" }, { value: "uid:sv_wkyu" }) });
@@ -1845,4 +1852,75 @@ test("Underground Cave Custom Squad Predictor (custom_sim): full-dex tuning, sea
   assert.equal(targetEl.value, "custom_sim");
   assert.ok(window._caveCustomLast?.pred?.valid);
   assert.doesNotMatch(sumEl.innerHTML + diagEl.innerHTML + lootEl.innerHTML + teamEl.innerHTML + ctrlEl.innerHTML, /\bNaN\b|\bundefined\b/);
+});
+
+test("Standalone Underground Cave top-level nav (#cave) separates chrome cleanly from 公式配队 and verifies Shiny+Normal Zekrom legality across modes", () => {
+  const { window, document, byId } = bootAppSandbox("#cave");
+  const api = window.__POKECATCH_UI_API;
+  const wsTabs = document.querySelectorAll(".ws-tab");
+  const caveTab = wsTabs.find((t) => t.dataset.ws === "cave");
+  const optTab = wsTabs.find((t) => t.dataset.ws === "optimizer");
+
+  // 1) Initial #cave hash activates standalone 地下洞窟 sidebar tab & hides 公式配队 sub-tabs
+  assert.ok(caveTab && optTab, "Sidebar must contain both cave and optimizer top-level tabs");
+  assert.equal(caveTab.classList.contains("is-active"), true);
+  assert.equal(caveTab.getAttribute("aria-selected"), "true");
+  assert.equal(optTab.classList.contains("is-active"), false);
+  assert.equal(byId.get("view-optimizer").hidden, false);
+  assert.equal(byId.get("view-optimizer").dataset.optView, "cave");
+  assert.equal(byId.get("opt-mode-tabs").hidden, true);
+  assert.equal(byId.get("opt-night-pill").hidden, true);
+  assert.equal(byId.get("opt-status-pill").hidden, true);
+  assert.equal(byId.get("opt-view-kicker").textContent, "Underground Expedition");
+  assert.match(byId.get("opt-view-title").textContent, /地下洞窟/);
+  assert.equal(api.getState().activeOptMode, "cave");
+
+  // 2) Switching to 公式配队 restores optimizer chrome & switches away from cave to boss
+  api.switchWorkspace("optimizer");
+  assert.equal(optTab.classList.contains("is-active"), true);
+  assert.equal(caveTab.classList.contains("is-active"), false);
+  assert.equal(byId.get("opt-mode-tabs").hidden, false);
+  assert.equal(byId.get("opt-night-pill").hidden, false);
+  assert.equal(byId.get("opt-status-pill").hidden, false);
+  assert.equal(byId.get("view-optimizer").dataset.optView, "optimizer");
+  assert.equal(byId.get("opt-view-title").textContent, "配队与战斗模拟");
+  assert.equal(api.getState().activeOptMode, "boss");
+  assert.equal(window.location.hash, "#optimizer");
+
+  // Remember last non-cave mode (e.g. candy) when hopping to cave and back
+  api.switchWorkspace("optimizer", "candy");
+  assert.equal(api.getState().activeOptMode, "candy");
+  api.switchWorkspace("cave");
+  assert.equal(api.getState().activeOptMode, "cave");
+  assert.equal(caveTab.classList.contains("is-active"), true);
+  assert.equal(window.location.hash, "#cave");
+  api.switchWorkspace("optimizer");
+  assert.equal(api.getState().activeOptMode, "candy", "Returning to 公式配队 from 地下洞窟 should restore last non-cave mode");
+
+  // 3) Global search cave theme click jumps straight into standalone 地下洞窟 nav tab
+  const floodedMatch = api.buildSearchMatches("水淹").find((r) => r.badge === "地下洞窟");
+  assert.ok(floodedMatch);
+  floodedMatch.action();
+  assert.equal(caveTab.classList.contains("is-active"), true);
+  assert.equal(byId.get("opt-target").value, "flooded");
+  assert.equal(window.location.hash, "#cave");
+
+  // 4) Legacy #optimizer/cave route also activates standalone 地下洞窟 nav tab
+  window.location.hash = "#overview";
+  api.applyHashRoute();
+  window.location.hash = "#optimizer/cave";
+  api.applyHashRoute();
+  assert.equal(caveTab.classList.contains("is-active"), true);
+  assert.equal(byId.get("opt-mode-tabs").hidden, true);
+  assert.equal(api.getState().activeOptMode, "cave");
+
+  // 5) Shiny Zekrom (#644★) + Normal Zekrom (#644) mode-by-mode legality parity
+  const normalZek = { id: 644, shiny: false, uid: "zek_norm" };
+  const shinyZek = { id: 644, shiny: true, uid: "zek_shiny" };
+  const normalZek2 = { id: 644, shiny: false, uid: "zek_norm_2" };
+  assert.equal(api.isLegalTeamMember([normalZek], shinyZek, { isElite: false }), true, "Normal Boss / Underground / Candy: Shiny+Normal Zekrom ALLOWED");
+  assert.equal(api.isLegalTeamMember([normalZek], normalZek2, { isElite: false }), false, "2 Normal Zekroms BLOCKED everywhere");
+  assert.equal(api.isLegalTeamMember([normalZek], shinyZek, { isElite: true }), false, "Elite Boss / Elite League: Shiny+Normal Zekrom BLOCKED");
+  assert.equal(window.POKECATCH_RAID_MODEL.fits([normalZek], shinyZek), true, "World Boss / Bloc Boss: Shiny+Normal Zekrom ALLOWED");
+  assert.equal(window.POKECATCH_RAID_MODEL.fits([normalZek], normalZek2), false, "World Boss / Bloc Boss: 2 Normal Zekroms BLOCKED");
 });

@@ -93,21 +93,53 @@ test("150F start has 10s wallBase and runs much faster per floor than 1F start",
   assert.ok(autoRes.avgFloor > randRes.avgFloor, `Expected Oa autoSwitch (${autoRes.avgFloor}) > random order (${randRes.avgFloor}) in flooded`);
 });
 
-test("optimizeUndergroundSquad allows multiple Megas (including Mega X + Mega Y) and caps duplicate shortlist starvation", () => {
+test("optimizeUndergroundSquad enforces v0.6.292 EventTeam beingOf + teamApart + 1-Mega rules (Shiny+Normal OK, 2 Megas/2 Normals/TEAM_APART blocked) and supports explicit opt-in overrides", () => {
   const candidates = [73841, 71501, 71502, 73831, 73821, 74451, 149, 248, 376].map((id, i) => ({
     id,
     uid: `m${i}`,
     level: 100,
     rank: 2
   }));
+  // 1) Default v0.6.292 live rule: max 1 Mega per 3-mon Underground squad
   const res = engine.optimizeUndergroundSquad("volcanic", candidates, { fromFloor: 150, runs: 8 });
   assert.equal(res.squad.length, 3);
   assert.ok(res.sim.valid);
   assert.ok(res.sim.loot && res.sim.loot.shardEq === res.sim.shardEq);
   const megaCount = res.squad.filter((sp) => engine.isMegaId(sp.id)).length;
-  assert.ok(megaCount >= 2, `Expected multi-Mega squad in Underground, got ${megaCount}`);
+  assert.equal(megaCount, 1, `Live v0.6.292 Underground EventTeam caps each squad at 1 Mega, got ${megaCount}`);
 
-  // Distinct Mega Mewtwo X (71501) + Mega Mewtwo Y (71502) + Mewtwo (150) are legal together even when allowDupSpecies: false
+  // 2) Shiny Zekrom (#644★) + Normal Zekrom (#644) CAN team up in Underground, while 2 Normal Zekroms CANNOT!
+  const zekPool = [
+    { id: 644, uid: "zek_shiny", level: 100, rank: 5, shiny: true, shinyBonus: 0.2 },
+    { id: 644, uid: "zek_norm_1", level: 100, rank: 5, shiny: false },
+    { id: 644, uid: "zek_norm_2", level: 100, rank: 5, shiny: false },
+    { id: 483, uid: "dia_1", level: 100, rank: 4, shiny: false }
+  ];
+  const zekRes = engine.optimizeUndergroundSquad("flooded", zekPool, { fromFloor: 150, runs: 6 });
+  assert.equal(zekRes.squad.length, 3);
+  const zekInSq = zekRes.squad.filter((s) => s.id === 644);
+  assert.equal(zekInSq.length, 2, "Shiny Zekrom + Normal Zekrom should both enter the same Underground squad");
+  assert.equal(zekInSq.filter((s) => s.shiny).length, 1);
+  assert.equal(zekInSq.filter((s) => !s.shiny).length, 1);
+
+  // 3) TEAM_APART enforced by default in Underground: Zekrom (#644) cannot pair with Black Kyurem (#64601)
+  const apartPool = [
+    { id: 644, uid: "zek", level: 100, rank: 5, shiny: true, shinyBonus: 0.2 },
+    { id: 64601, uid: "bkyu", level: 100, rank: 5, shiny: true, shinyBonus: 0.2 },
+    { id: 483, uid: "dia", level: 100, rank: 4, shiny: false },
+    { id: 484, uid: "pal", level: 100, rank: 4, shiny: false }
+  ];
+  const apartRes = engine.optimizeUndergroundSquad("flooded", apartPool, { fromFloor: 150, runs: 6 });
+  assert.equal(apartRes.squad.length, 3);
+  const apartIds = new Set(apartRes.squad.map((s) => s.id));
+  assert.ok(!(apartIds.has(644) && apartIds.has(64601)), "Underground must enforce TEAM_APART (644 vs 64601)");
+
+  // 4) Explicit opt-in allowMultiMega: true still works for theoretical callers
+  const multiOptIn = engine.optimizeUndergroundSquad("volcanic", candidates, { fromFloor: 150, runs: 6, allowMultiMega: true });
+  assert.equal(multiOptIn.squad.length, 3);
+  assert.ok(multiOptIn.squad.filter((sp) => engine.isMegaId(sp.id)).length >= 2);
+
+  // Distinct Mega Mewtwo X (71501) + Mega Mewtwo Y (71502) + Mewtwo (150) when allowMultiMega: true
   const mewtwoForms = [71501, 71502, 150].map((id, i) => ({ id, uid: `mw${i}`, level: 100, rank: 3 }));
   const mwRes = engine.optimizeUndergroundSquad("ancient", mewtwoForms, {
     fromFloor: 150,
@@ -591,7 +623,7 @@ test("optimizeUndergroundBatch supports all 4 objectives, exact combined totalLo
     assert.equal(res.summary.totalSph, expSph);
   }
 
-  // Edge cases: empty roster, empty allowedThemes, 2-mon partial roster, 5-mon clamped roster
+  // Edge cases: empty roster, empty allowedThemes, 2-mon legal partial roster, 2-Mega-only capped to 1, 5-mon clamped roster
   const emptyRes = engine.optimizeUndergroundBatch([], { squadCount: 4 });
   assert.equal(emptyRes.squads.length, 0);
   assert.equal(emptyRes.totalLoot, null);
@@ -602,11 +634,16 @@ test("optimizeUndergroundBatch supports all 4 objectives, exact combined totalLo
   assert.equal(noThemeRes.summary.clampedReason, "no_allowed_themes");
   assert.equal(noThemeRes.skippedThemes.length, 6);
 
-  const twoMonRes = engine.optimizeUndergroundBatch(roster.slice(0, 2), { squadCount: 4, fromFloor: 150, runs: 4 });
+  const twoMonRes = engine.optimizeUndergroundBatch(roster.slice(3, 5), { squadCount: 4, fromFloor: 150, runs: 4 });
   assert.equal(twoMonRes.squads.length, 1);
   assert.equal(twoMonRes.squads[0].squad.length, 2);
 
-  const fiveMonRes = engine.optimizeUndergroundBatch(roster.slice(0, 5), { squadCount: 4, fromFloor: 150, runs: 4 });
+  // Two Megas alone cannot share 1 squad under v0.6.292 1-Mega cap
+  const twoMegaOnly = engine.optimizeUndergroundBatch(roster.slice(0, 2), { squadCount: 4, fromFloor: 150, runs: 4 });
+  assert.equal(twoMegaOnly.squads.length, 1);
+  assert.equal(twoMegaOnly.squads[0].squad.length, 1);
+
+  const fiveMonRes = engine.optimizeUndergroundBatch(roster.slice(3, 8), { squadCount: 4, fromFloor: 150, runs: 4 });
   assert.equal(fiveMonRes.squads.length, 1);
   assert.equal(fiveMonRes.squads[0].squad.length, 3);
   assert.equal(fiveMonRes.summary.clampedReason, "insufficient_roster");
@@ -1134,7 +1171,8 @@ test("predictUndergroundCustomSquad surfaces legality warnings (duplicate uid, 6
   assert.ok(solo.legality.warnings.some((w) => w.includes("1/3") && w.includes("1.8")));
   assert.ok(solo.avgFloor >= 150);
 
-  // 4. Multi-Mega squad is legal with zero warnings
+  // 4. v0.6.292 EventTeam legality in custom squad predictor:
+  // 4a. Multi-Mega squad triggers 1-Mega legality warning by default (still simulates)
   const multiMega = engine.predictUndergroundCustomSquad(
     "volcanic",
     [
@@ -1144,8 +1182,74 @@ test("predictUndergroundCustomSquad surfaces legality warnings (duplicate uid, 6
     ],
     { fromFloor: 150, runs: 10, seed: 14 }
   );
-  assert.equal(multiMega.legality.valid, true);
-  assert.deepEqual(multiMega.legality.warnings, []);
+  assert.equal(multiMega.valid, true);
+  assert.equal(multiMega.legality.valid, false);
+  assert.ok(multiMega.legality.warnings.some((w) => w.includes("Mega")));
+
+  // 4b. Shiny Zekrom (#644★) + Normal Zekrom (#644) + White Kyurem (#64602) is 100% LEGAL with ZERO warnings!
+  const zekPairOk = engine.predictUndergroundCustomSquad(
+    "flooded",
+    [
+      { id: 644, uid: "zek_sh", level: 100, rank: 5, shiny: true, shinyBonus: 0.2 },
+      { id: 644, uid: "zek_nm", level: 100, rank: 5, shiny: false },
+      { id: 64602, uid: "wkyu", level: 100, rank: 5, shiny: true, shinyBonus: 0.2 }
+    ],
+    { fromFloor: 150, runs: 10, seed: 14 }
+  );
+  assert.equal(zekPairOk.valid, true);
+  assert.equal(zekPairOk.legality.valid, true);
+  assert.deepEqual(zekPairOk.legality.warnings, []);
+
+  // 4c. Two Normal Zekroms (#644 + #644) or Two Shiny Zekroms (#644★ + #644★) trigger beingOf warning!
+  const twoNormZek = engine.predictUndergroundCustomSquad(
+    "flooded",
+    [
+      { id: 644, uid: "zek_n1", level: 100, rank: 5, shiny: false },
+      { id: 644, uid: "zek_n2", level: 100, rank: 5, shiny: false },
+      { id: 483, uid: "dia", level: 100, rank: 5, shiny: false }
+    ],
+    { fromFloor: 150, runs: 10, seed: 14 }
+  );
+  assert.equal(twoNormZek.legality.valid, false);
+  assert.ok(twoNormZek.legality.warnings.some((w) => w.includes("2 只普通同种")));
+
+  const twoShinyZek = engine.predictUndergroundCustomSquad(
+    "flooded",
+    [
+      { id: 644, uid: "zek_s1", level: 100, rank: 5, shiny: true, shinyBonus: 0.2 },
+      { id: 644, uid: "zek_s2", level: 100, rank: 5, shiny: true, shinyBonus: 0.2 },
+      { id: 483, uid: "dia", level: 100, rank: 5, shiny: false }
+    ],
+    { fromFloor: 150, runs: 10, seed: 14 }
+  );
+  assert.equal(twoShinyZek.legality.valid, false);
+  assert.ok(twoShinyZek.legality.warnings.some((w) => w.includes("2 只异色同种")));
+
+  // 4d. TEAM_APART (Zekrom #644★ + Black Kyurem #64601) triggers conflict warning!
+  const teamApartWarn = engine.predictUndergroundCustomSquad(
+    "flooded",
+    [
+      { id: 644, uid: "zek_sh", level: 100, rank: 5, shiny: true, shinyBonus: 0.2 },
+      { id: 64601, uid: "bkyu", level: 100, rank: 5, shiny: true, shinyBonus: 0.2 },
+      { id: 483, uid: "dia", level: 100, rank: 5, shiny: false }
+    ],
+    { fromFloor: 150, runs: 10, seed: 14 }
+  );
+  assert.equal(teamApartWarn.legality.valid, false);
+  assert.ok(teamApartWarn.legality.warnings.some((w) => w.includes("互斥组合")));
+
+  // 4e. SINGLE_FORMS Shiny + Normal (White Kyurem #64602★ + #64602) still blocked!
+  const sfShinyNorm = engine.predictUndergroundCustomSquad(
+    "flooded",
+    [
+      { id: 64602, uid: "wk_s", level: 100, rank: 5, shiny: true, shinyBonus: 0.2 },
+      { id: 64602, uid: "wk_n", level: 100, rank: 5, shiny: false },
+      { id: 483, uid: "dia", level: 100, rank: 5, shiny: false }
+    ],
+    { fromFloor: 150, runs: 10, seed: 14 }
+  );
+  assert.equal(sfShinyNorm.legality.valid, false);
+  assert.ok(sfShinyNorm.legality.warnings.some((w) => w.includes("同形态唯一")));
 
   // 5. #90225 noShiny clamp: shiny forced to false & shinyBonus 0, matches non-shiny identically
   const p90225Shiny = engine.predictUndergroundCustomSquad(
