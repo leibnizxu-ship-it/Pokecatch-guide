@@ -462,3 +462,23 @@ test("renderItems renders main/sub spans safely via textContent and prevents XSS
   assert.equal(row1.children[0].className, "offpred-item-main");
   assert.equal(row1.children[0].textContent, "★ 异色神兽 超梦");
 });
+
+test("fmtCountdownHMS, armAlert, and disarmAlert track offline arrival reminder state cleanly", () => {
+  assert.equal(pred.fmtCountdownHMS(0), "00:00");
+  assert.equal(pred.fmtCountdownHMS(65000), "01:05");
+  assert.equal(pred.fmtCountdownHMS(3661000), "1:01:01");
+
+  const targetAt = Date.now() + 30 * 60000;
+  assert.equal(pred.armAlert(0, "bad"), false);
+  assert.equal(pred.armAlert(targetAt, "★ 异色神兽 超级拉帝亚斯"), true);
+  const armed = pred.getAlertState();
+  assert.equal(armed.armed, true);
+  assert.equal(armed.targetAt, targetAt);
+  assert.equal(armed.fired, false);
+  assert.equal(armed.hitLabel, "★ 异色神兽 超级拉帝亚斯");
+
+  pred.disarmAlert();
+  const disarmed = pred.getAlertState();
+  assert.equal(disarmed.armed, false);
+  assert.equal(disarmed.targetAt, 0);
+});

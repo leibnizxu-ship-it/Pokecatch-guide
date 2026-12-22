@@ -11,7 +11,7 @@
       content="Poke'Catch v0.6.292 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、历史榜单、18 系宝石升阶、全图鉴补全与闪光/老虎机预测。"
     />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23d94834' stroke='%23161e2e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="styles.css?v=20261222u" />
+    <link rel="stylesheet" href="styles.css?v=20261222v" />
   </head>
   <body class="layout-sidebar">
     <div class="app-shell">
@@ -115,7 +115,7 @@
              ========================================================= -->
         <section id="view-overview" class="workspace-view" data-view="overview">
           <div class="view-header">
-            <p class="view-kicker">Poke'Catch v0.6.292 · 公开客户端 34d9d7d808</p>
+            <p class="view-kicker">Poke'Catch v0.6.292 · 公开客户端 34dfb8a4eb</p>
             <h1>查挑战规则，按存档规划配队和养成</h1>
             <div class="ed-pills">
               <span class="ed-pill is-accent"><strong>v0.6.292</strong> 规则核对 · 12 月 21 日</span>
@@ -143,7 +143,7 @@
             <div id="save-summary" class="save-summary" hidden></div>
 
             <details class="compact-details">
-              <summary>其他同步方式与说明（一键书签 · 油猴脚本 v1.1 · 独立查看器）</summary>
+              <summary>其他同步方式与说明（一键书签 · 油猴脚本 v1.2 · 独立查看器）</summary>
               <div class="compact-details-body">
                 <div class="sync-methods-2">
                   <article class="sync-card">
@@ -162,14 +162,14 @@
 
                   <article class="sync-card">
                     <div>
-                      <h3>油猴脚本 v1.1 <span class="tag tag-teal">推荐 · 零跳转秒拉</span></h3>
+                      <h3>油猴脚本 v1.2 <span class="tag tag-teal">推荐 · 零跳转秒拉</span></h3>
                       <ul class="ed-bullets">
                         <li>在攻略站直接点顶栏<strong>「🔄 读取存档」</strong>实时拉取最新存档</li>
                         <li>每 <strong>5 秒</strong>后台静默同步，切回本页自动刷新全站推荐</li>
                       </ul>
                     </div>
                     <div class="sync-actions">
-                      <a class="btn btn-primary" href="pokecatch-guide-sync.user.js" target="_blank" rel="noopener">⚡ 一键安装 v1.1</a>
+                      <a class="btn btn-primary" href="pokecatch-guide-sync.user.js" target="_blank" rel="noopener">⚡ 一键安装 v1.2</a>
                       <button type="button" class="btn btn-secondary" data-open-us-guide="1">📖 安装攻略</button>
                       <a class="btn btn-secondary" href="pokecatch-guide-sync.user.js" download="pokecatch-guide-sync.user.js">下载文件</a>
                     </div>
@@ -182,6 +182,8 @@
               </div>
             </details>
           </div>
+
+          <section id="overview-daily-cockpit" class="panel daily-cockpit" aria-label="今日待办与实时倒计时总控台" hidden></section>
 
           <section class="panel forecast" id="forecast" aria-label="实机规则速算">
             <div>
@@ -345,6 +347,7 @@
                 <div id="boss-region-tabs" class="boss-region-tabs" role="tablist" aria-label="按地区筛选神兽"></div>
                 <div id="boss-sprite-grid" class="boss-sprite-grid" role="listbox" aria-label="选择挑战神兽"></div>
               </div>
+              <div id="boss-scan-panel" class="boss-scan-panel" hidden></div>
             </div>
 
             <div id="opt-cave-controls" class="cave-controls-panel" hidden></div>
@@ -666,7 +669,7 @@
             <a id="shiny-open-standalone" class="viewer-standalone-link" href="viewer/路闪与捕捉.html" target="_blank" rel="noopener">新标签页打开 ↗</a>
           </div>
 
-          <iframe id="shiny-viewer-frame" class="viewer-frame" data-default-src="viewer/路闪与捕捉.html?v=20261222u" title="闪光与蛋闪预测"></iframe>
+          <iframe id="shiny-viewer-frame" class="viewer-frame" data-default-src="viewer/路闪与捕捉.html?v=20261222v" title="闪光与蛋闪预测"></iframe>
         </section>
 
         <!-- =========================================================
@@ -687,7 +690,7 @@
             <a id="predict-open-standalone" class="viewer-standalone-link" href="viewer/老虎机.html" target="_blank" rel="noopener">新标签页打开 ↗</a>
           </div>
 
-          <iframe id="predict-viewer-frame" class="viewer-frame" data-default-src="viewer/老虎机.html?v=20261222u" title="老虎机与预测工具"></iframe>
+          <iframe id="predict-viewer-frame" class="viewer-frame" data-default-src="viewer/老虎机.html?v=20261222v" title="老虎机与预测工具"></iframe>
         </section>
 
         <!-- =========================================================
@@ -724,6 +727,7 @@
               </div>
             </div>
 
+            <div id="offpred-alert-bar" class="offpred-alert-bar" hidden></div>
             <div id="offpred-body" class="offpred-body"></div>
           </div>
 
@@ -1013,18 +1017,18 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261222u"></script>
-    <script src="dex-data.js?v=20261222u"></script>
-    <script src="secrets-data.js?v=20261222u"></script>
-    <script src="edison-data.js?v=20261222u"></script>
-    <script src="edison-extra-data.js?v=20261222u"></script>
-    <script src="kalos-data.js?v=20261222u"></script>
-    <script src="model-data.js?v=20261222u"></script>
-    <script src="plugin-extra-data.js?v=20261222u"></script>
-    <script src="sim-engine.js?v=20261222u"></script>
-    <script src="guide-models.js?v=20261222u"></script>
-    <script src="raid-model.js?v=20261222u"></script>
-    <script src="offline-predictor.js?v=20261222u"></script>
-    <script src="app.js?v=20261222u"></script>
+    <script src="data.js?v=20261222v"></script>
+    <script src="dex-data.js?v=20261222v"></script>
+    <script src="secrets-data.js?v=20261222v"></script>
+    <script src="edison-data.js?v=20261222v"></script>
+    <script src="edison-extra-data.js?v=20261222v"></script>
+    <script src="kalos-data.js?v=20261222v"></script>
+    <script src="model-data.js?v=20261222v"></script>
+    <script src="plugin-extra-data.js?v=20261222v"></script>
+    <script src="sim-engine.js?v=20261222v"></script>
+    <script src="guide-models.js?v=20261222v"></script>
+    <script src="raid-model.js?v=20261222v"></script>
+    <script src="offline-predictor.js?v=20261222v"></script>
+    <script src="app.js?v=20261222v"></script>
   </body>
 </html>

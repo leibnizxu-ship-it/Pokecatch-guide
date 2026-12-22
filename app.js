@@ -66,7 +66,7 @@
   const shinyStandaloneEl = document.getElementById("shiny-open-standalone");
   const predictStandaloneEl = document.getElementById("predict-open-standalone");
 
-  const VIEWER_CACHE_VER = "20261222u";
+  const VIEWER_CACHE_VER = "20261222v";
   const VIEWER_SHINY_URLS = {
     wild: `viewer/路闪与捕捉.html?v=${VIEWER_CACHE_VER}`,
     egg: `viewer/蛋闪.html?v=${VIEWER_CACHE_VER}`
@@ -1116,6 +1116,12 @@
       underNext,
       underActiveSlots: underActiveSlots || [],
       pensionMons: pensionMons || [],
+      pensionEggs: Array.isArray(saveObj.pension?.eggs) ? saveObj.pension.eggs : [],
+      pensionBx: Math.max(0, Math.trunc(Number(saveObj.pension?.bx) || 0)),
+      pendingTrades: [saveObj.tradeOut, ...(Array.isArray(saveObj.worldOuts) ? saveObj.worldOuts : [])].filter(Boolean),
+      eliteMap: saveObj.elite && typeof saveObj.elite === "object" ? saveObj.elite : {},
+      wbPlayedDay: typeof saveObj.wb?.day === "string" ? saveObj.wb.day : null,
+      towerWeekBest: Math.max(0, Math.trunc(Number(saveObj.tower?.week?.floor || saveObj.tower?.run?.floor || 0))),
       lv100Count,
       badgesCount: Object.keys(saveObj.badgeShine || {}).length,
       currentFoeId,
@@ -1422,6 +1428,31 @@
           }
         } catch (_) {}
       }
+      const cockpitEl = document.getElementById("overview-daily-cockpit");
+      if (cockpitEl && !cockpitEl.hidden) {
+        try {
+          const nowMs = Date.now();
+          for (const node of cockpitEl.querySelectorAll("[data-cockpit-cave-end]")) {
+            const endMs = Number(node.dataset.cockpitCaveEnd) || 0;
+            const info = formatCaveRemaining(endMs, false, nowMs);
+            node.textContent = info.text;
+          }
+          for (const node of cockpitEl.querySelectorAll("[data-cockpit-trade-end]")) {
+            const endMs = Number(node.dataset.cockpitTradeEnd) || 0;
+            const leftSec = Math.ceil((endMs - nowMs) / 1000);
+            if (leftSec <= 0) {
+              node.textContent = "✅ 已到结算时间";
+            } else {
+              const hh = Math.floor(leftSec / 3600);
+              const mm = Math.floor((leftSec % 3600) / 60);
+              const ss = leftSec % 60;
+              node.textContent = hh > 0
+                ? `⏱ 剩 ${hh}h ${String(mm).padStart(2, "0")}m`
+                : `⏱ 剩 ${mm}m ${String(ss).padStart(2, "0")}s`;
+            }
+          }
+        } catch (_) {}
+      }
     }, 1000);
   }
 
@@ -1431,8 +1462,185 @@
     return "本地 JSON 导入";
   }
 
+  function renderOverviewDailyCockpit() {
+    const cockpitEl = document.getElementById("overview-daily-cockpit");
+    if (!cockpitEl) return;
+    if (!importedSave) {
+      cockpitEl.hidden = true;
+      cockpitEl.innerHTML = "";
+      return;
+    }
+    const paris = getParisSchedule();
+    const nowMs = Date.now();
+
+    // 1) Underground Cave live bays
+    const ugSlots = importedSave.underActiveSlots || [];
+    const maxBays = Math.min(4, 1 + Math.max(0, Number(importedSave.underExtra) || 0));
+    const readyBays = ugSlots.filter((s) => s.recalled || (Number(s.end) > 0 && Number(s.end) <= nowMs));
+    const miningBays = ugSlots.filter((s) => !s.recalled && Number(s.end) > nowMs).sort((a, b) => Number(a.end) - Number(b.end));
+    const nextBay = miningBays[0] || null;
+    const caveSentToday = importedSave.underDay === paris.date ? (importedSave.underSent || 0) : 0;
+    const caveTone = readyBays.length > 0 ? "is-ready" : (ugSlots.length < maxBays ? "is-warn" : "");
+    const caveStatusVal = readyBays.length > 0
+      ? `✅ ${readyBays.length} 槽已完成可收菜`
+      : nextBay
+        ? `<span data-cockpit-cave-end="${Number(nextBay.end)}">${formatCaveRemaining(nextBay.end, false, nowMs).text}</span>`
+        : `${ugSlots.length} / ${maxBays} 槽空闲可派`;
+    const caveSub = `已派 ${ugSlots.length}/${maxBays} 槽 · 今日已派 ${caveSentToday} 次${nextBay ? ` · 最近结束：${esc(getUndergroundThemeCn(nextBay.theme))}` : ""}`;
+
+    // 2) Legendary Shiny & Elite V completion
+    const totalBosses = data.bossProfiles.length;
+    const eliteBosses = data.bossProfiles.filter((b) => Boolean(model.megaStats[b.id]) || b.hasElite !== false);
+    const eMap = importedSave.eliteMap || {};
+    let shinyBossCnt = 0;
+    let e5ClearCnt = 0;
+    for (const b of data.bossProfiles) {
+      const hasS = Boolean(importedSave.ownedByVariant?.get(`${b.id}:1`) || eMap[b.id]?.cx?.caught);
+      if (hasS) shinyBossCnt++;
+    }
+    for (const b of eliteBosses) {
+      if (Number(eMap[b.id]?.t || 0) >= 5) e5ClearCnt++;
+    }
+    const bossTone = shinyBossCnt >= totalBosses ? "is-ready" : "";
+
+    // 3) Daily Candy Factory & Bloc Boss
+    const candyDone = Boolean(importedSave.candyInfo?.played === paris.date);
+    const candyInRun = Boolean(importedSave.candyInfo?.inRun);
+    const blocDone = Boolean(importedSave.blocInfo?.day === paris.date);
+    const dailyBothDone = candyDone && blocDone;
+    const dailyTone = dailyBothDone ? "is-ready" : "is-warn";
+    const dailyVal = dailyBothDone
+      ? "✅ 今日糖果塔 & 方块已完成"
+      : `${candyInRun ? "糖果塔进行中" : candyDone ? "糖果塔 ✓" : "糖果塔待打"} · ${blocDone ? "方块 ✓" : "方块待打"}`;
+    const dailySub = `巴黎日 ${paris.date.slice(5)} · ${paris.isWeekend ? "周末彩虹方块（最高 5 彩虹）" : "平日单味方块（最高 3 彩虹）"}`;
+
+    // 4) Shiny Raid pity & Tuesday Mega Raid
+    const pityVals = Object.values(importedSave.raidsInfo?.pity || {}).map((v) => Number(v) || 0);
+    const maxPity = pityVals.length ? Math.max(...pityVals) : 0;
+    const isMegaDay = paris.weekdayZh === "周二";
+    const raidTone = isMegaDay ? "is-warn" : (maxPity >= 120 ? "is-warn" : "");
+    const raidVal = isMegaDay ? `🔥 今日周二 Mega 团本开放` : `最高团本保底 ${maxPity} / 150`;
+    const raidSub = isMegaDay
+      ? `周二限时 24h 开放 · 最高异色团本保底 ${maxPity}/150`
+      : `各区 150 次保底独立计算 · 距刷新 ${paris.resetText}`;
+
+    // 5) Nursery & Eggs
+    const penCnt = (importedSave.pensionMons || []).length;
+    const eggCnt = (importedSave.pensionEggs || []).length;
+    const bxCnt = Number(importedSave.pensionBx) || 0;
+    const penTone = eggCnt >= 4 ? "is-warn" : (penCnt > 0 ? "is-ready" : "");
+    const penVal = `寄养 ${penCnt} 只 · 待孵蛋 ${eggCnt} / 4`;
+    const penSub = bxCnt > 0 ? `已预喂蛋闪果 ×${bxCnt} · 产糖与孵蛋离线持续推进` : `可去「蛋闪预测」查看下一枚闪光蛋距离`;
+
+    // 6) Online Trades & World Boss / Tower
+    const trades = importedSave.pendingTrades || [];
+    const readyTrades = trades.filter((o) => !o.no && Number(o.ready) > 0 && Number(o.ready) <= nowMs);
+    const upcomingTrades = trades
+      .filter((o) => !o.no && Number(o.ready) > nowMs)
+      .sort((a, b) => Number(a.ready) - Number(b.ready));
+    const nextTrade = upcomingTrades[0] || null;
+    const tradeTone = readyTrades.length > 0 ? "is-ready" : "";
+    const tradeVal = readyTrades.length > 0
+      ? `✅ ${readyTrades.length} 笔交易可结算`
+      : nextTrade
+        ? `<span data-cockpit-trade-end="${Number(nextTrade.ready)}">挂单 ${trades.length} 笔进行中</span>`
+        : trades.length
+          ? `挂单 ${trades.length} 笔进行中`
+          : `暂无交易挂单`;
+    const wbCnt = (importedSave.wbUsed || []).length;
+    const tradeSub = `世界首领已出战 ${wbCnt} 只 · 对战塔最高 ${Number(importedSave.towerBest) || 0}F`;
+
+    cockpitEl.hidden = false;
+    cockpitEl.innerHTML = `
+      <div class="cockpit-head">
+        <div class="cockpit-title-wrap">
+          <h2 class="cockpit-title">📋 今日待办与实时倒计时总控台</h2>
+          <span class="tag tag-cobalt">巴黎 ${esc(paris.date.slice(5))} ${esc(paris.weekdayZh)}</span>
+        </div>
+        <button type="button" class="cockpit-jump-btn" data-open-boss-scan="1">⚡ 批量扫全神兽异色胜率 →</button>
+      </div>
+      <div class="cockpit-grid">
+        <div class="cockpit-card ${caveTone}">
+          <div class="cockpit-card-head">
+            <span class="cockpit-card-name">⛏️ 地下洞窟槽位</span>
+            <span class="tag ${readyBays.length ? "tag-teal" : "tag-muted"}">${ugSlots.length}/${maxBays} 槽</span>
+          </div>
+          <div class="cockpit-card-val">${caveStatusVal}</div>
+          <div class="cockpit-card-sub">${caveSub}</div>
+          <div class="cockpit-card-foot">
+            <button type="button" class="cockpit-jump-btn" data-ws-jump="cave">实况续配 & 领奖 ↗</button>
+          </div>
+        </div>
+
+        <div class="cockpit-card ${bossTone}">
+          <div class="cockpit-card-head">
+            <span class="cockpit-card-name">✨ 神兽收集 & 精英 V</span>
+            <span class="tag tag-gold">${shinyBossCnt}/${totalBosses} 闪</span>
+          </div>
+          <div class="cockpit-card-val">异色 ${shinyBossCnt}/${totalBosses} · E5 ${e5ClearCnt}/${eliteBosses.length}</div>
+          <div class="cockpit-card-sub">一键批量测算未出闪神兽的精英 V 与 ★ 异色抓取存档胜率</div>
+          <div class="cockpit-card-foot">
+            <button type="button" class="cockpit-jump-btn" data-open-boss-scan="1">⚡ 扫可刷神兽 ↗</button>
+          </div>
+        </div>
+
+        <div class="cockpit-card ${dailyTone}">
+          <div class="cockpit-card-head">
+            <span class="cockpit-card-name">🍬 每日糖果塔 / 方块</span>
+            <span class="tag ${dailyBothDone ? "tag-teal" : "tag-gold"}">${dailyBothDone ? "已完成" : "待完成"}</span>
+          </div>
+          <div class="cockpit-card-val">${dailyVal}</div>
+          <div class="cockpit-card-sub">${dailySub}</div>
+          <div class="cockpit-card-foot">
+            <button type="button" class="cockpit-jump-btn" data-bench-jump="candy:${importedSave.candyInfo?.type || "electric"}">糖果塔 ↗</button>
+            <button type="button" class="cockpit-jump-btn" data-bench-jump="bloc:universal">方块首领 ↗</button>
+          </div>
+        </div>
+
+        <div class="cockpit-card ${raidTone}">
+          <div class="cockpit-card-head">
+            <span class="cockpit-card-name">🎯 异色团本 & Mega 日</span>
+            <span class="tag ${isMegaDay ? "tag-red" : "tag-muted"}">${isMegaDay ? "周二开放" : "日常"}</span>
+          </div>
+          <div class="cockpit-card-val">${raidVal}</div>
+          <div class="cockpit-card-sub">${raidSub}</div>
+          <div class="cockpit-card-foot">
+            <button type="button" class="cockpit-jump-btn" data-ws-jump="optimizer">团本配队 ↗</button>
+            <button type="button" class="cockpit-jump-btn" data-ws-jump="offline">离线预测 ↗</button>
+          </div>
+        </div>
+
+        <div class="cockpit-card ${penTone}">
+          <div class="cockpit-card-head">
+            <span class="cockpit-card-name">🥚 培育屋与孵蛋器</span>
+            <span class="tag tag-purple">${penCnt} 寄养</span>
+          </div>
+          <div class="cockpit-card-val">${penVal}</div>
+          <div class="cockpit-card-sub">${penSub}</div>
+          <div class="cockpit-card-foot">
+            <button type="button" class="cockpit-jump-btn" data-cockpit-shiny="egg">查蛋闪预测 ↗</button>
+          </div>
+        </div>
+
+        <div class="cockpit-card ${tradeTone}">
+          <div class="cockpit-card-head">
+            <span class="cockpit-card-name">⇄ 交易挂单 & 世界首领</span>
+            <span class="tag ${readyTrades.length ? "tag-teal" : "tag-muted"}">${trades.length} 挂单</span>
+          </div>
+          <div class="cockpit-card-val">${tradeVal}</div>
+          <div class="cockpit-card-sub">${tradeSub}</div>
+          <div class="cockpit-card-foot">
+            <button type="button" class="cockpit-jump-btn" data-cockpit-predict="trade">交易日程 ↗</button>
+            <button type="button" class="cockpit-jump-btn" data-bench-jump="world:shield_r0">世界首领 ↗</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderSaveSummary() {
     renderDailyBroadcast();
+    renderOverviewDailyCockpit();
     if (!importedSave) {
       summaryEl.hidden = true;
       summaryEl.innerHTML = "";
@@ -1599,6 +1807,7 @@
     lastAppliedSig = sanitizedJson;
     window._bossOptCache?.clear();
     window._bossSaveTierCache?.clear();
+    window._bossScanCache?.clear();
     window._leagueOptCache?.clear();
     window._leagueSaveTierCache?.clear();
     window._worldCaptureCache?.clear();
@@ -1754,6 +1963,8 @@
     lastAppliedSig = "";
     savedFileHandle = null;
     window._bossOptCache?.clear();
+    window._bossSaveTierCache?.clear();
+    window._bossScanCache?.clear();
     window._bossSaveTierCache?.clear();
     window._leagueOptCache?.clear();
     window._leagueSaveTierCache?.clear();
@@ -2000,7 +2211,282 @@
   const bossPickerWrapEl = document.getElementById("boss-picker-wrap");
   const bossRegionTabsEl = document.getElementById("boss-region-tabs");
   const bossSpriteGridEl = document.getElementById("boss-sprite-grid");
+  const bossScanPanelEl = document.getElementById("boss-scan-panel");
   const optNotesDetailsEl = document.getElementById("opt-notes-details");
+
+  const bossScanState = {
+    open: false,
+    tier: 6,
+    scope: "unowned",
+    running: false,
+    done: 0,
+    total: 0,
+    jobId: 0,
+    timerId: null,
+    results: [],
+    lastKey: ""
+  };
+
+  function cancelBossBatchScan() {
+    bossScanState.jobId++;
+    if (bossScanState.timerId) {
+      clearTimeout(bossScanState.timerId);
+      bossScanState.timerId = null;
+    }
+    bossScanState.running = false;
+  }
+
+  function getBossScanTargets(tier, scope) {
+    const base = tier === 5
+      ? data.bossProfiles.filter((b) => Boolean(model.megaStats[b.id]) || b.hasElite !== false)
+      : data.bossProfiles.slice();
+    if (scope === "unowned" && importedSave) {
+      const eMap = importedSave.eliteMap || {};
+      return base.filter((b) => {
+        if (tier === 6) return !(importedSave.ownedByVariant?.get(`${b.id}:1`) || eMap[b.id]?.cx?.caught);
+        return Number(eMap[b.id]?.t || 0) < 5;
+      });
+    }
+    return base;
+  }
+
+  function renderBossScanPanel() {
+    if (!bossScanPanelEl) return;
+    const show = activeOptMode === "boss" && bossScanState.open;
+    bossScanPanelEl.hidden = !show;
+    if (!show) return;
+
+    const poolMode = importedSave && normalizePoolMode(optPoolEl?.value) === "save" ? "save" : "live";
+    const poolLbl = poolMode === "save" ? "我的存档" : "全图鉴满配";
+    const tierLbl = bossScanState.tier === 6 ? "★ 异色抓取" : "精英 V";
+    const targets = getBossScanTargets(bossScanState.tier, bossScanState.scope);
+    const pct = bossScanState.total > 0 ? Math.min(100, Math.round((bossScanState.done / bossScanState.total) * 100)) : 0;
+
+    const passList = bossScanState.results
+      .filter((r) => r.winRate >= 85)
+      .sort((a, b) => (b.winRate - a.winRate) || (a.avgTurns - b.avgTurns));
+    const midList = bossScanState.results
+      .filter((r) => r.winRate >= 40 && r.winRate < 85)
+      .sort((a, b) => (b.winRate - a.winRate) || (a.avgTurns - b.avgTurns));
+    const lowList = bossScanState.results
+      .filter((r) => r.winRate < 40)
+      .sort((a, b) => (b.winRate - a.winRate) || ((a.avgBossHpLeft ?? 1) - (b.avgBossHpLeft ?? 1)));
+
+    const renderChip = (r, tone) => {
+      const shortName = r.name.split(" (")[0];
+      const hpNote = r.winRate === 0 && Number.isFinite(r.avgBossHpLeft) && r.avgBossHpLeft > 0
+        ? ` · 剩${Math.min(100, Math.max(1, Math.round(r.avgBossHpLeft * 100)))}%`
+        : ` · ${r.avgTurns.toFixed(1)}回`;
+      return `<button type="button" class="boss-scan-chip ${tone}" data-scan-jump="${r.id}:${bossScanState.tier}" title="点击查看 ${esc(shortName)} ${tierLbl} 最优 6 人队">
+        <img src="${getPokeSpriteUrl(r.id)}" alt="${esc(shortName)}" loading="lazy" onerror="this.style.opacity='0.2'" />
+        <span>${esc(shortName)}</span>
+        <span class="scan-wr">${r.winRate}%</span>
+        <span style="color:var(--ink-soft);font-size:0.69rem;">${hpNote}</span>
+      </button>`;
+    };
+
+    const bucketsHtml = bossScanState.results.length
+      ? `<div class="boss-scan-buckets">
+          <div class="boss-scan-bucket is-pass">
+            <div class="boss-scan-bucket-head">
+              <span>🟢 稳过可刷（胜率 ≥ 85%）</span>
+              <span class="tag tag-teal">${passList.length} 只</span>
+            </div>
+            <div class="boss-scan-chips">${passList.length ? passList.map((r) => renderChip(r, "is-pass")).join("") : `<span style="font-size:0.75rem;color:var(--ink-soft);">暂无达到 ≥85% 胜率的目标</span>`}</div>
+          </div>
+          ${midList.length ? `<div class="boss-scan-bucket is-mid">
+            <div class="boss-scan-bucket-head">
+              <span>🟡 边缘冲刺（40% – 84% · 补口味/升阶可稳过）</span>
+              <span class="tag tag-gold">${midList.length} 只</span>
+            </div>
+            <div class="boss-scan-chips">${midList.map((r) => renderChip(r, "is-mid")).join("")}</div>
+          </div>` : ""}
+          ${lowList.length ? `<div class="boss-scan-bucket">
+            <div class="boss-scan-bucket-head">
+              <span>🔴 暂打不过（&lt; 40% · 按首领剩余血量从低到高排序）</span>
+              <span class="tag tag-red">${lowList.length} 只</span>
+            </div>
+            <div class="boss-scan-chips">${lowList.map((r) => renderChip(r, "is-low")).join("")}</div>
+          </div>` : ""}
+        </div>`
+      : `<div style="font-size:0.78rem;color:var(--ink-muted);">
+          点击「开始扫描」按实机战斗引擎批量测算 <strong>${targets.length}</strong> 只神兽在 <strong>${poolLbl}</strong> 下的 <strong>${tierLbl}</strong> 胜率，扫描结果会自动写入缓存，点击任意神兽即可秒开对应 6 人队。
+        </div>`;
+
+    bossScanPanelEl.innerHTML = `
+      <div class="boss-scan-head">
+        <div class="boss-scan-title">
+          <span>⚡ 全神兽批量胜率体检</span>
+          <span class="tag tag-cobalt">${poolLbl} · ${tierLbl}</span>
+          ${bossScanState.results.length ? `<span class="tag tag-teal">稳过 ${passList.length} / ${bossScanState.results.length}</span>` : ""}
+        </div>
+        <div class="boss-scan-controls">
+          <button type="button" class="cave-ctrl-btn ${bossScanState.tier === 6 ? "is-active" : ""}" data-scan-tier="6">★ 异色抓取</button>
+          <button type="button" class="cave-ctrl-btn ${bossScanState.tier === 5 ? "is-active" : ""}" data-scan-tier="5">精英 V</button>
+          ${importedSave ? `<button type="button" class="cave-ctrl-btn ${bossScanState.scope === "unowned" ? "is-active" : ""}" data-scan-scope="unowned">${bossScanState.tier === 6 ? "仅未出闪" : "仅未通 E5"}</button>` : ""}
+          <button type="button" class="cave-ctrl-btn ${bossScanState.scope === "all" || !importedSave ? "is-active" : ""}" data-scan-scope="all">全部神兽 (${bossScanState.tier === 5 ? 68 : 75})</button>
+          ${bossScanState.running
+            ? `<button type="button" class="btn btn-secondary" style="min-height:30px;padding:3px 11px;font-size:0.75rem;" data-scan-stop="1">停止扫描</button>`
+            : `<button type="button" class="btn btn-primary" style="min-height:30px;padding:3px 12px;font-size:0.75rem;" data-scan-start="1">${bossScanState.results.length ? "重新扫描" : `开始扫描 (${targets.length})`}</button>`}
+        </div>
+      </div>
+      ${bossScanState.running ? `<div class="boss-scan-progress">
+        <div class="boss-scan-prog-meta">
+          <span>正在模拟实机对战… 已完成 ${bossScanState.done} / ${bossScanState.total}</span>
+          <span>${pct}%</span>
+        </div>
+        <div class="boss-scan-prog-track"><div class="boss-scan-prog-fill" style="width:${pct}%"></div></div>
+      </div>` : ""}
+      ${bucketsHtml}
+    `;
+  }
+
+  function startBossBatchScan(opts = {}) {
+    cancelBossBatchScan();
+    const poolMode = importedSave && normalizePoolMode(optPoolEl?.value) === "save" ? "save" : "live";
+    const tier = bossScanState.tier === 5 ? 5 : 6;
+    const scope = importedSave ? bossScanState.scope : "all";
+    const night = Boolean(optNightEl && optNightEl.checked);
+    const useStatusModel = Boolean(optStatusEl ? optStatusEl.checked : true);
+    const tasteMult = !optTasteEl || optTasteEl.disabled ? 1 : Number(optTasteEl.value || 1);
+    const saveSig = computeSaveSig();
+    const cacheKey = `${poolMode}:${tier}:${scope}:${bossIncludeBusy ? 1 : 0}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${tasteMult}:${saveSig}`;
+    const scanCache = (window._bossScanCache ||= new Map());
+
+    if (!opts.force && scanCache.has(cacheKey)) {
+      bossScanState.results = scanCache.get(cacheKey).slice();
+      bossScanState.done = bossScanState.results.length;
+      bossScanState.total = bossScanState.results.length;
+      bossScanState.lastKey = cacheKey;
+      renderBossScanPanel();
+      return;
+    }
+
+    const targets = getBossScanTargets(tier, scope);
+    if (!targets.length) {
+      bossScanState.results = [];
+      bossScanState.done = 0;
+      bossScanState.total = 0;
+      bossScanState.lastKey = cacheKey;
+      renderBossScanPanel();
+      return;
+    }
+
+    const candidates = getCandidateRoster(
+      poolMode,
+      poolMode === "save" ? { includeBusy: bossIncludeBusy } : undefined
+    );
+    const toSpec = (mon) => {
+      if (mon.fromSave) {
+        return {
+          id: mon.id,
+          uid: mon.uid,
+          level: mon.level || 100,
+          rank: mon.rank || 0,
+          shiny: Boolean(mon.shiny),
+          shinyBonus: mon.shinyBonus,
+          taste: mon.saveTaste || null,
+          ban: mon.ban || null,
+          _busy: Boolean(mon.activity),
+          _mon: mon
+        };
+      }
+      const mainStat = (mon.base?.[1] || 0) >= (mon.base?.[3] || 0) ? "atk" : "spa";
+      return {
+        id: mon.id,
+        level: mon.level || 100,
+        rank: mon.rank || 0,
+        shiny: Boolean(mon.shiny),
+        shinyBonus: mon.shinyBonus,
+        tastePct: Math.max(mon.buildTasteMult || 1, tasteMult) - 1,
+        tasteStat: mainStat,
+        _mon: mon
+      };
+    };
+
+    const optCache = (window._bossOptCache ||= new Map());
+    const bossLinkTo = poolMode === "save" ? importedSave?.link?.to : null;
+    const busyTag = poolMode === "save" ? `:b${bossIncludeBusy ? 1 : 0}` : "";
+    const jobId = ++bossScanState.jobId;
+    bossScanState.running = true;
+    bossScanState.done = 0;
+    bossScanState.total = targets.length;
+    bossScanState.results = [];
+    bossScanState.lastKey = cacheKey;
+    renderBossScanPanel();
+
+    const evalOneBoss = (b) => {
+      if (!window.POKECATCH_SIM_ENGINE?.optimizeBossSquad || !window.POKECATCH_SIM_ENGINE.hasBoss(b.id)) return null;
+      const bossGenReg = { 1: "kanto", 2: "johto", 3: "hoenn", 4: "sinnoh", 5: "unova", 6: "kalos" }[b.gen || 1] || null;
+      const legalCands = bossLinkTo && bossGenReg
+        ? candidates.filter((m) => (bossLinkTo === bossGenReg) === (groupOfReg(m.reg) === bossLinkTo))
+        : candidates;
+      if (!legalCands.length) return { id: b.id, name: b.name, winRate: 0, avgTurns: 0, avgBossHpLeft: 1 };
+      const cacheTag = poolMode;
+      const optKey = `${b.id}:${tier}:${cacheTag}:${legalCands.length}:${model.ELITE.LEGENDS}:${tasteMult}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${saveSig}${busyTag}`;
+      let res = optCache.get(optKey) || null;
+      if (!res) {
+        const specs = legalCands.map(toSpec);
+        const optArgs = {
+          maxLeg: model.ELITE.LEGENDS,
+          night: night ? true : undefined,
+          useStatus: useStatusModel,
+          isLegal: (chosen, cand) => isLegalTeamMember(chosen.map((s) => s._mon), cand._mon, { isElite: true })
+        };
+        if (tier === 6 && (Boolean(model.megaStats[b.id]) || b.hasElite !== false)) {
+          const e5Key = `${b.id}:5:${cacheTag}:${legalCands.length}:${model.ELITE.LEGENDS}:${tasteMult}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${saveSig}${busyTag}`;
+          const e5Hit = optCache.get(e5Key);
+          if (e5Hit?.squad?.length) optArgs.extraSeeds = [e5Hit.squad];
+        }
+        res = window.POKECATCH_SIM_ENGINE.optimizeBossSquad(b.id, tier, specs, optArgs);
+        if (res && res.squad?.length) {
+          if (optCache.size > 320) optCache.clear();
+          optCache.set(optKey, res);
+        }
+      }
+      const sm = res?.sim;
+      return {
+        id: b.id,
+        name: b.name,
+        winRate: Math.round(sm?.winRate || 0),
+        avgTurns: Number(sm?.avgTurns || 0),
+        avgBossHpLeft: Number.isFinite(sm?.avgBossHpLeft) ? sm.avgBossHpLeft : 1
+      };
+    };
+
+    if (opts.sync) {
+      for (let i = 0; i < targets.length; i++) {
+        const item = evalOneBoss(targets[i]);
+        if (item) bossScanState.results.push(item);
+        bossScanState.done = i + 1;
+      }
+      bossScanState.running = false;
+      scanCache.set(cacheKey, bossScanState.results.slice());
+      renderBossScanPanel();
+      return;
+    }
+
+    let idx = 0;
+    const step = () => {
+      if (jobId !== bossScanState.jobId) return;
+      const chunkEnd = Math.min(targets.length, idx + 2);
+      for (; idx < chunkEnd; idx++) {
+        const item = evalOneBoss(targets[idx]);
+        if (item) bossScanState.results.push(item);
+        bossScanState.done = idx + 1;
+      }
+      if (idx < targets.length) {
+        renderBossScanPanel();
+        bossScanState.timerId = setTimeout(step, 0);
+      } else {
+        bossScanState.running = false;
+        bossScanState.timerId = null;
+        scanCache.set(cacheKey, bossScanState.results.slice());
+        renderBossScanPanel();
+      }
+    };
+    bossScanState.timerId = setTimeout(step, 0);
+  }
   const optBottomNotesEl = document.getElementById("opt-bottom-notes");
   const optCandySubTabsEl = document.getElementById("opt-candy-sub-tabs");
 
@@ -2042,6 +2528,7 @@
     if (!bossPickerWrapEl || !bossRegionTabsEl || !bossSpriteGridEl) return;
     const isBoss = activeOptMode === "boss";
     bossPickerWrapEl.hidden = !isBoss;
+    if (bossScanPanelEl) bossScanPanelEl.hidden = !(isBoss && bossScanState.open);
     if (optFilterStripEl) optFilterStripEl.hidden = isBoss;
     if (!isBoss) return;
 
@@ -2062,6 +2549,7 @@
       ? `<button type="button" class="boss-pool-pill boss-busy-pill ${bossIncludeBusy ? "is-active" : ""}" data-boss-busy-toggle="1" aria-pressed="${bossIncludeBusy}" title="切换是否纳入培育屋/地下洞窟中的精灵（含闪光神兽，各独立显示状态标签）">${bossIncludeBusy ? "含培育/挖矿" : "仅电脑闲置"}</button>`
       : "";
     const poolToggleHtml = `<span class="boss-pool-toggle" role="group" aria-label="候选池切换">
+      <button type="button" class="boss-pool-pill boss-scan-toggle ${bossScanState.open ? "is-active" : ""}" data-boss-scan-toggle="1" aria-expanded="${bossScanState.open}" title="批量扫描全部或未出闪神兽的精英 V / ★ 异色抓取胜率">⚡ 全神兽胜率扫描</button>
       ${busyToggleHtml}
       <button type="button" class="boss-pool-pill ${curPool === "save" ? "is-active" : ""}" data-boss-pool="save" aria-pressed="${curPool === "save"}" title="使用我的存档最优解">存档最优</button>
       <button type="button" class="boss-pool-pill ${curPool === "live" ? "is-active" : ""}" data-boss-pool="live" aria-pressed="${curPool === "live"}" title="使用全图鉴满配最优解（Lv.100 R5 全异色 · 含闪光神兽 & Mega）">全图鉴 R5★</button>
@@ -8428,11 +8916,20 @@
 
   if (bossRegionTabsEl) {
     bossRegionTabsEl.addEventListener("click", (e) => {
+      const scanToggle = e.target.closest("[data-boss-scan-toggle]");
+      if (scanToggle) {
+        bossScanState.open = !bossScanState.open;
+        if (!bossScanState.open) cancelBossBatchScan();
+        renderBossPicker(false);
+        renderBossScanPanel();
+        return;
+      }
       const busyBtn = e.target.closest("[data-boss-busy-toggle]");
       if (busyBtn) {
         bossIncludeBusy = !bossIncludeBusy;
         renderBossPicker(false);
         renderOptimizer();
+        if (bossScanState.open) renderBossScanPanel();
         return;
       }
       const poolBtn = e.target.closest("[data-boss-pool]");
@@ -8442,6 +8939,7 @@
         if (optPoolEl) optPoolEl.value = nextPool;
         renderBossPicker(false);
         renderOptimizer();
+        if (bossScanState.open) renderBossScanPanel();
         return;
       }
       const btn = e.target.closest("[data-boss-region]");
@@ -8450,6 +8948,59 @@
       renderBossPicker(false);
     });
   }
+  if (bossScanPanelEl) {
+    bossScanPanelEl.addEventListener("click", (e) => {
+      const tierBtn = e.target.closest("[data-scan-tier]");
+      if (tierBtn) {
+        cancelBossBatchScan();
+        bossScanState.tier = Number(tierBtn.dataset.scanTier) === 5 ? 5 : 6;
+        bossScanState.results = [];
+        renderBossScanPanel();
+        return;
+      }
+      const scopeBtn = e.target.closest("[data-scan-scope]");
+      if (scopeBtn) {
+        cancelBossBatchScan();
+        bossScanState.scope = scopeBtn.dataset.scanScope === "all" ? "all" : "unowned";
+        bossScanState.results = [];
+        renderBossScanPanel();
+        return;
+      }
+      if (e.target.closest("[data-scan-start]")) {
+        startBossBatchScan({ force: false });
+        return;
+      }
+      if (e.target.closest("[data-scan-stop]")) {
+        cancelBossBatchScan();
+        renderBossScanPanel();
+        return;
+      }
+      const jumpBtn = e.target.closest("[data-scan-jump]");
+      if (jumpBtn) {
+        const [bId, bTier] = String(jumpBtn.dataset.scanJump || "").split(":");
+        if (bId) jumpToOptimizerTarget("boss", Number(bId), Number(bTier || 6));
+      }
+    });
+  }
+  document.addEventListener("click", (e) => {
+    const openScan = e.target.closest("[data-open-boss-scan]");
+    if (openScan) {
+      bossScanState.open = true;
+      switchWorkspace("optimizer", "boss", true);
+      renderBossPicker(false);
+      renderBossScanPanel();
+      return;
+    }
+    const cShiny = e.target.closest("[data-cockpit-shiny]");
+    if (cShiny) {
+      switchWorkspace("shiny", cShiny.dataset.cockpitShiny || "egg", true);
+      return;
+    }
+    const cPred = e.target.closest("[data-cockpit-predict]");
+    if (cPred) {
+      switchWorkspace("predict", cPred.dataset.cockpitPredict || "trade", true);
+    }
+  });
   if (bossSpriteGridEl) {
     bossSpriteGridEl.addEventListener("click", (e) => {
       const chip = e.target.closest("[data-boss-pick]");
@@ -11643,6 +12194,10 @@
     switchGemsSub,
     applyHashRoute,
     renderOptimizer,
+    renderOverviewDailyCockpit,
+    renderBossScanPanel,
+    startBossBatchScan,
+    cancelBossBatchScan,
     renderGemRankUp,
     renderPriority2D,
     renderTastePrioritySection,

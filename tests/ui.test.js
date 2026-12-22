@@ -326,14 +326,18 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, eager viewer mounting, and unified ?v=20261222u cache-busting", () => {
+test("index.html uses v0.6.292 / 34dfb8a4eb / v1.2, standalone Cave nav, eager viewer mounting, and unified ?v=20261222v cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
+  assert.doesNotMatch(HTML, /一键安装 v1\.1/);
   assert.match(HTML, /v0\.6\.292/);
-  assert.match(HTML, /34d9d7d808/);
+  assert.match(HTML, /34dfb8a4eb/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222u"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222v"/);
+  assert.match(HTML, /id="overview-daily-cockpit"/);
+  assert.match(HTML, /id="boss-scan-panel"/);
+  assert.match(HTML, /id="offpred-alert-bar"/);
   assert.match(HTML, /id="opt-cave-custom-diag"/);
   assert.match(HTML, /class="ws-tab"[^>]*data-ws="cave"/);
   assert.match(HTML, /data-ws-jump="cave"/);
@@ -343,7 +347,7 @@ test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, eager v
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222u"), `Expected ?v=20261222u on ${src}`);
+    assert.ok(src.endsWith("?v=20261222v"), `Expected ?v=20261222v on ${src}`);
   }
 });
 
@@ -351,11 +355,11 @@ test("switching to #predict and #shiny immediately mounts their viewer iframe sr
   const { window: win, byId } = bootAppSandbox("#predict");
   const predictFrame = byId.get("predict-viewer-frame");
   const shinyFrame = byId.get("shiny-viewer-frame");
-  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20261222u");
+  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20261222v");
   assert.equal(shinyFrame.getAttribute("src"), null);
   const shinyTab = [...win.document.querySelectorAll(".ws-tab")].find((b) => b.dataset.ws === "shiny");
   shinyTab.click();
-  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20261222u");
+  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20261222v");
 });
 
 test("styles.css defines missing UI utility classes & fixes desktop clipping breakpoints", () => {
@@ -2524,4 +2528,86 @@ test("#cave live bays reads precomputed save.under.slots[i].res directly (exact 
   assert.match(lootHtml, /神奇糖果 ×1/);
   assert.match(teamEl.innerHTML, /🎯 实机直读确定 152F/);
   assert.doesNotMatch(multiEl.innerHTML + lootHtml + summaryEl.innerHTML + teamEl.innerHTML, /\bNaN\b|\bundefined\b/);
+});
+
+test("#overview daily cockpit renders real save timers/progress and #optimizer batch boss scanner solves & jumps cleanly", () => {
+  const { window, byId } = bootAppSandbox();
+  const api = window.__POKECATCH_UI_API;
+  const cockpitEl = byId.get("overview-daily-cockpit");
+  assert.equal(cockpitEl.hidden, true, "Cockpit stays hidden before save import");
+
+  const now = Date.now();
+  const save = {
+    trainer: { name: "CockpitTester", tag: "2026" },
+    money: 250000,
+    stats: { playMs: 14400000 },
+    mons: [
+      { id: 250, uid: "m1", level: 100, rank: 5, shiny: true, reg: "johto" },
+      { id: 589, uid: "m2", level: 100, rank: 5, shiny: true, reg: "unova" },
+      { id: 72121, uid: "m3", level: 100, rank: 5, shiny: true, reg: "johto" },
+      { id: 442, uid: "m4", level: 100, rank: 5, shiny: true, reg: "sinnoh" },
+      { id: 212, uid: "m5", level: 100, rank: 5, shiny: true, reg: "johto" },
+      { id: 623, uid: "m6", level: 100, rank: 5, shiny: true, reg: "unova" }
+    ],
+    team: ["m1", "m2", "m3", "m4", "m5", "m6"],
+    adv: { badges: ["Maître", "Maître Kalos"] },
+    under: {
+      extra: 2,
+      best: 260,
+      slots: [
+        { theme: "volcanic", from: 150, start: now - 3600000, end: now - 1000, mons: [{ id: 248, uid: "u1", level: 100, rank: 5 }] },
+        { theme: "flooded", from: 150, start: now - 600000, end: now + 1800000, mons: [{ id: 483, uid: "u2", level: 100, rank: 5 }] }
+      ]
+    },
+    pension: {
+      mons: [{ mon: { id: 644, uid: "p1", level: 100, rank: 5, shiny: true, reg: "unova" }, candy: 10 }],
+      eggs: [{ id: 133, k: 100 }, { id: 133, k: 101 }],
+      bx: 3
+    },
+    raids: { pity: { kanto: 88, unova: 134 } },
+    elite: { 150: { t: 5, cx: { caught: true } }, 250: { t: 5 } },
+    tradeOut: { id: "t1", ready: now + 900000, expires: now + 7200000, mon: { id: 25, shiny: true } },
+    tower: { top: 82, bp: 450 }
+  };
+  api.applySaveText(JSON.stringify(save), { source: "file" }, true, false, true);
+
+  // 1) Overview Daily Cockpit renders all 6 live cards accurately
+  assert.equal(cockpitEl.hidden, false);
+  const ckHtml = cockpitEl.innerHTML;
+  assert.match(ckHtml, /今日待办与实时倒计时总控台/);
+  assert.match(ckHtml, /✅ 1 槽已完成可收菜/);
+  assert.match(ckHtml, /2\/3 槽/);
+  assert.match(ckHtml, /异色 3\/75 · E5 2\/68/);
+  assert.match(ckHtml, /最高团本保底 134 \/ 150|最高异色团本保底 134\/150/);
+  assert.match(ckHtml, /寄养 1 只 · 待孵蛋 2 \/ 4/);
+  assert.match(ckHtml, /已预喂蛋闪果 ×3/);
+  assert.match(ckHtml, /data-cockpit-trade-end=/);
+  assert.doesNotMatch(ckHtml, /\bNaN\b|\bundefined\b/);
+
+  // 2) Clicking "⚡ 批量扫全神兽异色胜率 →" opens #optimizer Boss mode + batch scanner panel
+  const fakeOpenScan = { dataset: { openBossScan: "1" }, closest: (s) => (s === "[data-open-boss-scan]" ? fakeOpenScan : null) };
+  window.document.dispatchEvent({ type: "click", target: fakeOpenScan });
+  assert.equal(api.getState().activeOptMode, "boss");
+  const scanPanel = byId.get("boss-scan-panel");
+  assert.equal(scanPanel.hidden, false);
+  assert.match(scanPanel.innerHTML, /全神兽批量胜率体检/);
+  assert.match(scanPanel.innerHTML, /仅未出闪/);
+
+  // 3) Run synchronous batch scan (subset via switching to save + tier 6 unowned -> verifies grouping, caching, and jump)
+  // Mark 71 bosses caught shiny so sync test scans 4 remaining bosses super fast (<150ms)
+  for (const b of window.POKECATCH_GUIDE_DATA.bossProfiles.slice(4)) {
+    save.elite[b.id] = { t: 5, cx: { caught: true } };
+  }
+  api.applySaveText(JSON.stringify(save), { source: "file" }, true, false, true);
+  api.startBossBatchScan({ sync: true });
+  const scannedHtml = scanPanel.innerHTML;
+  assert.match(scannedHtml, /稳过可刷/);
+  assert.match(scannedHtml, /data-scan-jump="144:6"/);
+  assert.doesNotMatch(scannedHtml, /\bNaN\b|\bundefined\b/);
+
+  // Clicking a scanned boss chip jumps straight to that boss on tier 6
+  const fakeScanJump = { dataset: { scanJump: "144:6" }, closest: (s) => (s === "[data-scan-jump]" ? fakeScanJump : null) };
+  scanPanel.dispatchEvent({ type: "click", target: fakeScanJump });
+  assert.equal(byId.get("opt-target").value, "144");
+  assert.equal(byId.get("opt-boss-tier").value, "6");
 });

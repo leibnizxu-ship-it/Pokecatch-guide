@@ -782,6 +782,179 @@
     err: "",
     t0: 0
   };
+
+  const alertState = {
+    armed: false,
+    targetAt: 0,
+    fired: false,
+    origTitle: "",
+    hitLabel: ""
+  };
+
+  function fmtCountdownHMS(ms) {
+    const sec = Math.max(0, Math.ceil(ms / 1000));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    return h > 0
+      ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+      : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+
+  function playAlertChime() {
+    try {
+      const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
+      if (!AC) return false;
+      const ctx = new AC();
+      const now = ctx.currentTime;
+      const notes = [880, 1174.66];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.16);
+        gain.gain.setValueAtTime(0.001, now + i * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.16 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.28);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.16);
+        osc.stop(now + i * 0.16 + 0.3);
+      });
+      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 900);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function restoreDocTitle() {
+    if (typeof document !== "undefined" && alertState.origTitle) {
+      document.title = alertState.origTitle;
+    }
+  }
+
+  function disarmAlert() {
+    alertState.armed = false;
+    alertState.targetAt = 0;
+    alertState.fired = false;
+    alertState.hitLabel = "";
+    restoreDocTitle();
+  }
+
+  function armAlert(targetAt, hitLabel) {
+    if (!Number.isFinite(targetAt) || targetAt <= 0) return false;
+    if (typeof document !== "undefined" && !alertState.origTitle) {
+      alertState.origTitle = document.title;
+    }
+    alertState.armed = true;
+    alertState.targetAt = targetAt;
+    alertState.fired = false;
+    alertState.hitLabel = String(hitLabel || "离线目标节点");
+    try {
+      if (typeof Notification !== "undefined" && Notification.permission === "default" && typeof Notification.requestPermission === "function") {
+        Notification.requestPermission().catch(() => {});
+      }
+    } catch (_) {}
+    render();
+    return true;
+  }
+
+  function fireOfflineAlert() {
+    if (alertState.fired) return;
+    alertState.fired = true;
+    playAlertChime();
+    try {
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        new Notification("Poke'Catch 离线预测已到点！", {
+          body: `${alertState.hitLabel} 已越过 +3 分钟缓冲，现在可以重新打开游戏结算。`
+        });
+      }
+    } catch (_) {}
+    if (typeof document !== "undefined") {
+      document.title = "🔔 已到点可进游戏 · Poke'Catch";
+    }
+  }
+
+  function renderAlertBar(formatted, now) {
+    const bar = el("offpred-alert-bar");
+    if (!bar) return;
+    const targetAt = formatted && formatted.recommendedAt > 0
+      ? formatted.recommendedAt + (formatted.shifted || 0)
+      : 0;
+    if (state.phase !== "done" || !targetAt) {
+      bar.hidden = true;
+      bar.innerHTML = "";
+      if (alertState.armed) disarmAlert();
+      return;
+    }
+    const remMs = targetAt - now;
+    const ready = remMs <= 0;
+    const hitItem = (formatted.items || []).find((x) => x.kind === "shiny" || x.kind === "legend" || x.kind === "gem");
+    const hitLabel = hitItem ? hitItem.text.split(" · ")[0] : "离线目标节点";
+
+    if (alertState.armed) {
+      if (ready && !alertState.fired) {
+        alertState.hitLabel = hitLabel;
+        fireOfflineAlert();
+      } else if (!ready && typeof document !== "undefined") {
+        document.title = `⏱ ${fmtCountdownHMS(remMs)} · 建议 ${fmtClock(targetAt).slice(0, 5)} 进游戏 | Poke'Catch`;
+      }
+    }
+
+    const notifSupported = typeof Notification !== "undefined";
+    const notifStatus = !notifSupported
+      ? "当前浏览器不支持桌面弹窗，将使用提示音 + 标题栏提醒"
+      : Notification.permission === "granted"
+        ? "已获桌面通知权限 · 到点将弹窗 + 响铃提醒"
+        : Notification.permission === "denied"
+          ? "桌面通知被拦截 · 将使用提示音 + 标题栏提醒"
+          : "点击开启后可授权桌面弹窗，同时支持提示音与标题栏倒计时";
+
+    bar.hidden = false;
+    bar.className = "offpred-alert-bar" + (ready ? " is-ready" : "");
+    bar.replaceChildren();
+
+    const info = document.createElement("div");
+    info.className = "offpred-alert-info";
+    const main = document.createElement("div");
+    main.className = "offpred-alert-main";
+    main.textContent = ready
+      ? `🔔 已到建议进游戏时间（${fmtClock(targetAt).slice(0, 5)}）· 现在重进或刷新即可结算`
+      : `⏱ 距建议进游戏时间 ${fmtClock(targetAt).slice(0, 5)} 还剩 ${fmtCountdownHMS(remMs)}`;
+    const sub = document.createElement("div");
+    sub.className = "offpred-alert-sub";
+    sub.textContent = alertState.armed
+      ? (ready ? "已触发到点提醒（可点右侧取消恢复页面标题）。" : `提醒已开启 · 目标：${hitLabel} · ${notifStatus}`)
+      : `挂在后台无需盯表 · ${notifStatus}`;
+    info.appendChild(main);
+    info.appendChild(sub);
+
+    const acts = document.createElement("div");
+    acts.className = "offpred-alert-actions";
+    const toggleBtn = document.createElement("button");
+    toggleBtn.type = "button";
+    toggleBtn.className = "offpred-alert-btn" + (alertState.armed ? " is-armed" : "");
+    toggleBtn.dataset.offpredAlertToggle = "1";
+    toggleBtn.dataset.targetAt = String(targetAt);
+    toggleBtn.dataset.hitLabel = hitLabel;
+    toggleBtn.textContent = alertState.armed
+      ? (ready ? "✓ 已提醒 · 恢复标题" : "🔕 取消到点提醒")
+      : (ready ? "🔊 播报提示音" : "🔔 开启到点提醒");
+    acts.appendChild(toggleBtn);
+
+    if (alertState.armed && !ready) {
+      const testBtn = document.createElement("button");
+      testBtn.type = "button";
+      testBtn.className = "offpred-alert-btn is-secondary";
+      testBtn.dataset.offpredAlertChime = "1";
+      testBtn.textContent = "🔊 试听提示音";
+      acts.appendChild(testBtn);
+    }
+
+    bar.appendChild(info);
+    bar.appendChild(acts);
+  }
   let activeJob = null;
   let activeFrame = null;
 
@@ -948,6 +1121,7 @@
     }
 
     cancelJob();
+    disarmAlert();
     const my = { tick: parsed.tick, aborted: false };
     activeJob = my;
     state.phase = "running";
@@ -1362,6 +1536,7 @@
     let txt = "";
     let items = [];
     let tone = "";
+    let formattedDone = null;
 
     if (state.phase === "boot") {
       txt = "读取存档中…";
@@ -1383,9 +1558,9 @@
       txt = "离线预测失败：" + state.err;
       tone = "is-err";
     } else if (state.phase === "done") {
-      const formatted = formatOfflineResult(state.result, state.tick, now, { curTick });
-      txt = formatted.statusText;
-      items = formatted.items;
+      formattedDone = formatOfflineResult(state.result, state.tick, now, { curTick });
+      txt = formattedDone.statusText;
+      items = formattedDone.items;
       tone = "is-done";
     }
 
@@ -1403,6 +1578,7 @@
       }
     }
 
+    renderAlertBar(formattedDone, now);
     renderItems(bodyEl, items, { showEmpty: state.phase === "done" });
   }
 
@@ -1413,8 +1589,30 @@
 
     const goBtn = el("offpred-go-btn");
     const stopBtn = el("offpred-stop-btn");
+    const alertBar = el("offpred-alert-bar");
     if (goBtn) goBtn.addEventListener("click", () => runPrediction());
     if (stopBtn) stopBtn.addEventListener("click", () => cancelJob());
+    if (alertBar) {
+      alertBar.addEventListener("click", (e) => {
+        const chimeBtn = e.target && e.target.closest ? e.target.closest("[data-offpred-alert-chime]") : null;
+        if (chimeBtn) {
+          playAlertChime();
+          return;
+        }
+        const toggleBtn = e.target && e.target.closest ? e.target.closest("[data-offpred-alert-toggle]") : null;
+        if (!toggleBtn) return;
+        const targetAt = Number(toggleBtn.dataset.targetAt) || 0;
+        const hitLabel = toggleBtn.dataset.hitLabel || "";
+        if (alertState.armed) {
+          disarmAlert();
+          render();
+        } else if (targetAt <= Date.now()) {
+          playAlertChime();
+        } else {
+          armAlert(targetAt, hitLabel);
+        }
+      });
+    }
 
     syncSave(readSyncedSaveRaw());
     setInterval(() => {
@@ -1455,8 +1653,13 @@
     syncSave,
     runPrediction,
     cancelJob,
+    armAlert,
+    disarmAlert,
+    fmtCountdownHMS,
+    playAlertChime,
     render,
     mount,
+    getAlertState: () => ({ ...alertState }),
     getState: () => ({ ...state })
   };
 });
