@@ -66,7 +66,7 @@
   const shinyStandaloneEl = document.getElementById("shiny-open-standalone");
   const predictStandaloneEl = document.getElementById("predict-open-standalone");
 
-  const VIEWER_CACHE_VER = "20261222v";
+  const VIEWER_CACHE_VER = "20261222w";
   const VIEWER_SHINY_URLS = {
     wild: `viewer/路闪与捕捉.html?v=${VIEWER_CACHE_VER}`,
     egg: `viewer/蛋闪.html?v=${VIEWER_CACHE_VER}`
@@ -1067,21 +1067,89 @@
     return "";
   }
 
+  function parseMegaStonePair(raw) {
+    if (Array.isArray(raw)) {
+      const ready = Math.max(0, Math.floor(Number(raw[0]) || 0));
+      const used = Math.max(0, Math.floor(Number(raw[1]) || 0));
+      return { ready, used, owned: ready + used > 0, state: ready > 0 ? "ready" : used > 0 ? "used" : null };
+    }
+    if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+      const ready = Math.floor(raw);
+      return { ready, used: 0, owned: ready > 0, state: ready > 0 ? "ready" : null };
+    }
+    if (raw === true) return { ready: 1, used: 0, owned: true, state: "ready" };
+    return { ready: 0, used: 0, owned: false, state: null };
+  }
+
   function buildSaveState(saveObj, meta) {
     const { dexOwnedSet, shinyProgress, mons, ownedById, ownedByVariant, underActiveSlots, pensionMons } = window.GuideModels.collection(saveObj, dexData.regions);
     const monsByUid = new Map(mons.map(m => [m.uid, m]));
     const teamMons = (saveObj.team || []).map(uid => monsByUid.get(uid)).filter(Boolean);
     const dexCount = [...dexOwnedSet].filter(id => id >= 1 && id <= 721).length;
+    const dexShinySet = new Set();
+    for (const [k, v] of Object.entries(saveObj.dex || {})) {
+      const id = Number(k);
+      if (Number.isInteger(id) && v && (v.caught ?? 1) > 0 && v.shiny) dexShinySet.add(id);
+    }
     const lv100Count = mons.filter((m) => (m.level || 0) >= 100).length;
     const badges = Array.isArray(saveObj.adv?.badges) ? saveObj.adv.badges : [];
     const foeNum = Number(saveObj.adv?.zone?.foe);
     const currentFoeId = Number.isFinite(foeNum) && foeNum > 0 ? Math.trunc(foeNum) : null;
     const playMs = Number(saveObj.stats?.playMs);
+    const statsBattles = Math.max(0, Math.trunc(Number(saveObj.stats?.battles) || 0));
     const moneyNum = Number(saveObj.money);
+
+    const rawMega = saveObj.mega && typeof saveObj.mega === "object" ? saveObj.mega : {};
+    const megaG = {};
+    if (rawMega.g && typeof rawMega.g === "object") {
+      for (const [k, v] of Object.entries(rawMega.g)) megaG[k] = parseMegaStonePair(v);
+    }
+    const megaS = {};
+    if (rawMega.s && typeof rawMega.s === "object") {
+      for (const [k, v] of Object.entries(rawMega.s)) megaS[k] = parseMegaStonePair(v);
+    }
+    const megaWait = {};
+    if (rawMega.wait && typeof rawMega.wait === "object" && !Array.isArray(rawMega.wait)) {
+      for (const [k, v] of Object.entries(rawMega.wait)) megaWait[k] = v ? 1 : 0;
+    }
+    if (rawMega.spot && typeof rawMega.spot === "object" && rawMega.spot.key) {
+      megaWait[rawMega.spot.key] = rawMega.spot.shiny ? 1 : 0;
+    }
+    const megaState = {
+      g: megaG,
+      s: megaS,
+      n: rawMega.n && typeof rawMega.n === "object" ? rawMega.n : {},
+      nd: rawMega.nd && typeof rawMega.nd === "object" ? rawMega.nd : {},
+      q: rawMega.q && typeof rawMega.q === "object" ? rawMega.q : {},
+      qd: rawMega.qd && typeof rawMega.qd === "object" ? rawMega.qd : {},
+      qb: rawMega.qb && typeof rawMega.qb === "object" ? rawMega.qb : {},
+      wait: megaWait,
+      r: rawMega.r && typeof rawMega.r === "object" ? rawMega.r : {},
+      dry: rawMega.dry && typeof rawMega.dry === "object" ? rawMega.dry : {},
+      au: [
+        Math.max(0, Math.floor(Number(rawMega.au?.[0]) || 0)),
+        Math.max(0, Math.floor(Number(rawMega.au?.[1]) || 0))
+      ]
+    };
+
+    const rawPush = saveObj.casino?.push && typeof saveObj.casino.push === "object" ? saveObj.casino.push : {};
+    const casinoPush = {
+      mc: Math.max(0, Math.trunc(Number(rawPush.mc) || 0)),
+      k: Math.max(0, Math.trunc(Number(rawPush.k) || 0)),
+      hasBoard: Boolean(rawPush.tb)
+    };
+
+    const underOpened = [0, 1, 2, 3, 4].map((i) => Math.max(0, Math.trunc(Number(saveObj.under?.opened?.[i]) || 0)));
     const underFoundStones = ["aerodactylite", "steelixite", "sablenite"].reduce(
-      (acc, k) => acc + (saveObj.mega?.g?.[k] ? 1 : 0) + (saveObj.mega?.s?.[k] ? 1 : 0),
+      (acc, k) => acc + (megaG[k]?.owned ? 1 : 0) + (megaS[k]?.owned ? 1 : 0),
       0
     );
+    const hasExplicitStoneDry = saveObj.under && saveObj.under.stoneDry != null && Number.isFinite(Number(saveObj.under.stoneDry));
+    const underStoneDry = hasExplicitStoneDry
+      ? Math.max(0, Math.trunc(Number(saveObj.under.stoneDry)))
+      : underFoundStones > 0
+        ? 0
+        : Math.max(0, (underOpened[4] || 0) - 1);
     const kalosDone = badges.includes("Maître Kalos");
     const maxWildDex = kalosDone
       ? 721
@@ -1132,8 +1200,14 @@
       underSent: Math.max(0, Math.trunc(Number(saveObj.under?.sent) || 0)),
       underUsed: saveObj.under?.used && typeof saveObj.under.used === "object" ? Object.keys(saveObj.under.used) : [],
       underGeodes: Array.isArray(saveObj.under?.geodes) ? saveObj.under.geodes : [0, 0, 0, 0, 0],
-      underStoneDry: Math.max(0, Math.trunc(Number(saveObj.under?.stoneDry) || 0)),
+      underOpened,
+      underStoneDry,
       underFoundStones,
+      mega: megaState,
+      casinoPush,
+      statsBattles,
+      dexShinySet,
+      advGifts: saveObj.adv?.gifts && typeof saveObj.adv.gifts === "object" ? saveObj.adv.gifts : {},
       wbUsed: saveObj.wb?.used && typeof saveObj.wb.used === "object" ? Object.keys(saveObj.wb.used) : [],
       candyRunSrcUids: Array.isArray(saveObj.candy?.run?.mons) ? saveObj.candy.run.mons.map((m) => m?.src).filter(Boolean) : [],
       arceusUnlocked: Boolean(saveObj.wb?.live || saveObj.seen?.[493] || saveObj.dex?.[493] || (saveObj.under?.plates && Object.keys(saveObj.under.plates).length)),
@@ -1846,6 +1920,7 @@
       if (typeof renderTastePrioritySection === "function") renderTastePrioritySection();
       renderDexPlanner();
       renderSecrets();
+      if (sysDetailEl && typeof renderSysDetail === "function") renderSysDetail();
     }
     if (notifyUser) {
       const tag = meta?.live ? "实时拉取" : (meta?.source === "userscript" ? "油猴同步" : "读取成功");
@@ -1997,6 +2072,7 @@
     if (typeof renderTastePrioritySection === "function") renderTastePrioritySection();
     renderDexPlanner();
     renderSecrets();
+    if (sysDetailEl && typeof renderSysDetail === "function") renderSysDetail();
     showToast("已清除本地缓存的存档数据");
   });
   dropzoneEl.addEventListener("dragover", (e) => {
@@ -11047,11 +11123,237 @@
   let activeMegaCat = "all";
   let megaSearchQuery = "";
 
+  const MEGA_WILD_DROP_META = {
+    venusaurite: { rate: 0.01, from: 100, tag: "venusaurite" },
+    "charizardite-x": { rate: 0.01, from: 100, tag: "charizardite", shared: true },
+    "charizardite-y": { rate: 0.01, from: 100, tag: "charizardite", shared: true },
+    blastoisinite: { rate: 0.01, from: 100, tag: "blastoisinite" },
+    beedrillite: { rate: 0.01, from: 100, tag: "beedrillite" },
+    sceptilite: { rate: 0.01, from: 100, tag: "sceptilite" },
+    blazikenite: { rate: 0.01, from: 100, tag: "blazikenite" },
+    swampertite: { rate: 0.01, from: 100, tag: "swampertite" },
+    aggronite: { rate: 0.01, from: 100, tag: "aggronite" },
+    lopunnite: { rate: 0.01, from: 100, tag: "lopunnite" },
+    houndoominite: { rate: 0.015, from: 75, tag: "houndoominite" },
+    pinsirite: { rate: 0.03, from: 50, tag: "pinsirite" },
+    scizorite: { rate: 0.03, from: 50, tag: "scizorite" },
+    heracronite: { rate: 0.03, from: 50, tag: "heracronite" },
+    tyranitarite: { rate: 0.03, from: 50, tag: "tyranitarite" },
+    mawilite: { rate: 0.03, from: 50, tag: "mawilite" }
+  };
+  const MEGA_RANK5_BASE = { gardevoirite: 282, salamencite: 373, garchompite: 445 };
+  const ELITE_ROMAN = ["0", "I", "II", "III", "IV", "V"];
+
+  function getMegaRaidSaveStatus(m, save) {
+    if (!save) return null;
+    const el = save.eliteMap?.[m.id] || null;
+    const mcCaught = Boolean(el?.mc?.caught || el?.got?.[1] === "capture" || save.ownedByVariant?.has(`${m.id}:0`));
+    const mcTries = Math.max(0, Math.trunc(Number(el?.mc?.tries) || 0));
+    const eliteBest = el?.r && el.r.t != null && Number.isFinite(Number(el.r.t))
+      ? Math.max(0, Math.min(5, Math.trunc(Number(el.r.t))))
+      : Math.max(0, Math.min(5, Math.trunc(Number(el?.t ?? el?.best) || 0)));
+    const shinyCaught = Boolean(
+      save.ownedByVariant?.has(`${m.id}:1`) ||
+      el?.cx?.caught ||
+      el?.chroma?.caught ||
+      save.dexShinySet?.has(m.id)
+    );
+    const cxTries = Math.max(0, Math.trunc(Number(el?.cx?.tries ?? el?.chroma?.tries) || 0));
+    const hasBase = Boolean(save.ownedById?.has(m.baseId));
+    return { mcCaught, mcTries, eliteBest, shinyCaught, cxTries, hasBase };
+  }
+
+  function renderMegaRaidBadgesHtml(st, m) {
+    if (!st) return "";
+    const normBadge = st.mcCaught
+      ? `<span class="tag tag-teal">普通已捕</span>`
+      : `<span class="tag tag-muted">${st.mcTries > 0 ? `普通未捕(${st.mcTries}球)` : "普通未捕"}</span>`;
+    const eliteLabel = st.eliteBest > 0 ? `精英 ${ELITE_ROMAN[st.eliteBest] || st.eliteBest}/V` : "精英 0/V";
+    const eliteBadge = `<span class="tag ${st.eliteBest >= 5 ? "tag-cobalt" : st.eliteBest > 0 ? "tag-gold" : "tag-muted"}">${eliteLabel}</span>`;
+    const shinyBadge = st.shinyCaught
+      ? `<span class="tag tag-gold">★异色已捕</span>`
+      : st.cxTries > 0
+        ? `<span class="tag tag-purple">异色未捕(${st.cxTries}球)</span>`
+        : (st.eliteBest >= 5 && st.mcCaught)
+          ? `<span class="tag tag-purple">★异色已开</span>`
+          : `<span class="tag tag-muted">异色未开</span>`;
+    const baseWarn = !st.hasBase ? ` <span class="tag tag-red">缺本体#${m.baseId}</span>` : "";
+    return `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">${normBadge}${eliteBadge}${shinyBadge}${baseWarn}</div>`;
+  }
+
+  function getMegaStoneSaveInfo(m, save) {
+    if (!save || !m.stoneKey) return null;
+    const key = m.stoneKey;
+    const ms = save.mega || {};
+    const g = ms.g?.[key] || { ready: 0, used: 0, owned: false, state: null };
+    const s = ms.s?.[key] || { ready: 0, used: 0, owned: false, state: null };
+    const hasWait = Boolean(ms.wait && Object.prototype.hasOwnProperty.call(ms.wait, key));
+    const waitShiny = hasWait ? Boolean(ms.wait[key]) : false;
+    const bothDone = g.owned && s.owned;
+
+    const normTag = g.state === "ready"
+      ? `<span class="tag tag-teal">普通石·可用${g.ready > 1 ? `×${g.ready}` : ""}</span>`
+      : g.state === "used"
+        ? `<span class="tag tag-cobalt">普通石·已用</span>`
+        : `<span class="tag tag-muted">普通石·未得</span>`;
+    const shinyTag = s.state === "ready"
+      ? `<span class="tag tag-gold">闪光石·可用${s.ready > 1 ? `×${s.ready}` : ""}</span>`
+      : s.state === "used"
+        ? `<span class="tag tag-purple">闪光石·已用</span>`
+        : `<span class="tag tag-muted">闪光石·未得</span>`;
+    const waitTag = hasWait
+      ? `<span class="tag tag-red">⚡待拾取(${waitShiny ? "闪光石" : "普通石"})!</span>`
+      : "";
+    const badgesHtml = `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">${normTag}${shinyTag}${waitTag}</div>`;
+
+    let pityText = "";
+    let pityActive = false;
+    if (bothDone) {
+      pityText = "双石齐备 ✓";
+    } else if (m.cat === "wild_drop") {
+      const cfg = MEGA_WILD_DROP_META[key];
+      if (cfg) {
+        const tag = cfg.tag;
+        const poolKeys = cfg.shared ? ["charizardite-x", "charizardite-y"] : [key];
+        const anyPoolOwned = poolKeys.some((k) => ms.g?.[k]?.owned || ms.s?.[k]?.owned);
+        const dry = Object.prototype.hasOwnProperty.call(ms.nd || {}, tag)
+          ? Math.max(0, Math.floor(Number(ms.nd[tag]) || 0))
+          : anyPoolOwned ? 0 : Math.max(0, Math.floor(Number(ms.n?.[tag]) || 0));
+        const chance = Math.min(1, cfg.rate + Math.max(0, dry + 2 - cfg.from) * 0.005);
+        pityActive = chance > cfg.rate + 1e-9;
+        pityText = `野外保底 ${dry}/${cfg.from}${cfg.shared ? " (X/Y共享)" : ""} · 下次掉率 ${(chance * 100).toFixed(1)}%${pityActive ? " ↑保底生效" : ""}`;
+      }
+    } else if (m.cat === "spot") {
+      const qd = Object.prototype.hasOwnProperty.call(ms.qd || {}, key)
+        ? Math.max(0, Math.floor(Number(ms.qd[key]) || 0))
+        : (g.owned || s.owned) ? 0 : Math.max(0, Math.floor(Number(ms.q?.[key]) || 0));
+      const chance = Math.min(1, 0.01 + Math.max(0, qd + 2 - 35) * 0.005);
+      pityActive = chance > 0.01 + 1e-9 || hasWait;
+      const lastB = ms.qb?.[key];
+      const battles = save.statsBattles || 0;
+      const hasLast = lastB != null && Number.isFinite(Number(lastB));
+      const diff = hasLast ? battles - Number(lastB) : 999;
+      const cdLeft = hasLast && diff >= 0 && diff < 15 ? 15 - diff : 0;
+      const cdStr = cdLeft > 0 ? `冷却中(余 ${cdLeft}/15 战)` : "冷却就绪";
+      const waitStr = hasWait ? `⚡ 地图待拾取(${waitShiny ? "闪光石" : "普通石"}) · ` : "";
+      pityText = `${waitStr}据点保底 ${qd}/35 · 下次 ${(chance * 100).toFixed(1)}% · ${cdStr}`;
+    } else if (m.cat === "weather_boss") {
+      const wins = Math.max(0, Math.floor(Number(ms.r?.[key]) || 0));
+      const rawDry = ms.dry?.[key];
+      const dryN = rawDry ? Math.max(0, Math.floor(Number(rawDry.n) || 0)) : wins;
+      const dryS = rawDry ? Math.max(0, Math.floor(Number(rawDry.s) || 0)) : Math.floor(wins * 0.1);
+      const nChance = Math.min(1, 0.03 + Math.max(0, dryN + 2 - 30) * 0.005);
+      const sChance = Math.min(1, 0.03 + Math.max(0, dryS + 2 - 10) * 0.01);
+      if (!g.owned) {
+        pityActive = nChance > 0.03 + 1e-9;
+        pityText = `团本胜 ${wins} · 普通保底 ${dryN}/30 (下次 ${(nChance * 100).toFixed(1)}%) · 闪石保底 ${dryS}/10`;
+      } else {
+        pityActive = sChance > 0.03 + 1e-9;
+        pityText = `团本胜 ${wins} · Boss必闪 · 闪石保底 ${dryS}/10 (下次 ${(sChance * 100).toFixed(1)}%)`;
+      }
+    } else if (m.cat === "story") {
+      pityText = !g.owned
+        ? "主线 Ch.89 精通塔击败可尔妮必得普通石"
+        : "通关卡洛斯后 Ch.89 精通塔整点 7.5% 团本（击败 100% 掉闪光石）";
+    } else if (m.cat === "underground") {
+      const stoneDry = save.underStoneDry || 0;
+      const chance = Math.min(1, 0.10 + Math.max(0, stoneDry + 2 - 10) * 0.025);
+      const stock4 = Number(save.underGeodes?.[4] || 0);
+      const opened4 = Number(save.underOpened?.[4] || 0);
+      pityActive = chance > 0.10 + 1e-9;
+      pityText = `至尊晶洞保底 ${stoneDry}/10 (三石共享) · 下颗 ${(chance * 100).toFixed(1)}% · 库存 ${stock4} / 已开 ${opened4}`;
+    } else if (m.cat === "rank5") {
+      const baseId = MEGA_RANK5_BASE[key] || m.baseId;
+      const nRank = Math.max(
+        save.ownedByVariant?.get(`${baseId}:0`)?.maxRank || 0,
+        save.ownedByVariant?.get(`${m.id}:0`)?.maxRank || 0
+      );
+      const sRank = Math.max(
+        save.ownedByVariant?.get(`${baseId}:1`)?.maxRank || 0,
+        save.ownedByVariant?.get(`${m.id}:1`)?.maxRank || 0
+      );
+      pityActive = (!g.owned && nRank >= 5) || (!s.owned && sRank >= 5);
+      pityText = `本体最高阶：普通 R${nRank}/5 · 异色 R${sRank}/5`;
+    } else if (m.cat === "daycare") {
+      if (key === "audinite") {
+        const auN = Number(ms.au?.[0] || 0);
+        const auS = Number(ms.au?.[1] || 0);
+        pityActive = (!g.owned && auN >= 25) || (!s.owned && auS >= 25);
+        pityText = `培育屋见证孵化：普通 ${auN}/25 · 异色 ${auS}/25`;
+      } else {
+        const hasBase = Boolean(save.ownedById?.has(m.baseId));
+        pityText = `孵出 1 只袋兽即得对应石 · ${hasBase ? "已有 #115 袋兽" : "尚未拥有 #115 袋兽"}`;
+      }
+    } else if (m.cat === "tower") {
+      const top = save.towerBest || 0;
+      pityActive = (!g.owned && top >= 165) || (!s.owned && top >= 200);
+      pityText = `对战塔最高 ${top}F（普通 165F / 闪光 200F）`;
+    } else if (m.cat === "casino") {
+      const mc = save.casinoPush?.mc || 0;
+      const left = Math.max(0, 3300 - mc);
+      pityActive = mc >= 2500;
+      pityText = `推币机保底 ${mc.toLocaleString("zh-CN")} / 3,300 球（还差 ${left.toLocaleString("zh-CN")} 球）`;
+    }
+
+    const pityHtml = pityText
+      ? `<div data-mega-pity="${esc(key)}" style="margin-top:4px; font-size:11.5px; color:${bothDone ? "var(--teal)" : pityActive ? "var(--gold)" : "var(--ink-soft)"}; font-weight:${bothDone || pityActive ? "600" : "400"};">${esc(pityText)}</div>`
+      : "";
+    return { g, s, hasWait, waitShiny, bothDone, badgesHtml, pityHtml };
+  }
+
   function renderMegaSystemExtra() {
     const K = window.POKECATCH_KALOS_DATA;
     if (!K) return "";
-    const ownedSet = importedSave?.dexOwnedSet || new Set();
+    const save = importedSave || null;
     const raidMegas = K.megas.filter((m) => m.isLegendRaid);
+    const stoneMegas = K.megas.filter((m) => !m.isLegendRaid && m.stoneKey);
+
+    let saveSummaryHtml = "";
+    if (save) {
+      let normOwned = 0;
+      let shinyOwned = 0;
+      for (const m of stoneMegas) {
+        if (save.mega?.g?.[m.stoneKey]?.owned) normOwned++;
+        if (save.mega?.s?.[m.stoneKey]?.owned) shinyOwned++;
+      }
+      let raidNormal = 0;
+      let raidE5 = 0;
+      let raidShiny = 0;
+      for (const m of raidMegas) {
+        const st = getMegaRaidSaveStatus(m, save);
+        if (st?.mcCaught) raidNormal++;
+        if ((st?.eliteBest || 0) >= 5) raidE5++;
+        if (st?.shinyCaught) raidShiny++;
+      }
+      const waitEntries = Object.entries(save.mega?.wait || {});
+      const pushMc = save.casinoPush?.mc || 0;
+      const stoneDry = save.underStoneDry || 0;
+      const geode4 = Number(save.underGeodes?.[4] || 0);
+      saveSummaryHtml = `
+        <div class="kpi-strip" style="margin-top:14px; margin-bottom:14px;">
+          <div class="kpi-box">
+            <div class="kpi-label">42 颗 Mega 普通石</div>
+            <div class="kpi-val">${normOwned} / ${stoneMegas.length} <span class="tag ${normOwned >= stoneMegas.length ? "tag-teal" : "tag-cobalt"}">${normOwned >= stoneMegas.length ? "已齐" : `缺 ${stoneMegas.length - normOwned}`}</span></div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">42 颗 Mega 闪光石</div>
+            <div class="kpi-val">${shinyOwned} / ${stoneMegas.length} <span class="tag ${shinyOwned >= stoneMegas.length ? "tag-gold" : "tag-purple"}">${shinyOwned >= stoneMegas.length ? "全闪 ✓" : `缺 ${stoneMegas.length - shinyOwned}`}</span></div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">8 只周二传说 Mega 团本</div>
+            <div class="kpi-val">普通 ${raidNormal}/8 · 精英 V ${raidE5}/8 · ★异色 ${raidShiny}/8</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">实机保底与解锁状态</div>
+            <div class="kpi-val" style="font-size:0.86rem; line-height:1.45;">
+              ${save.kalosDone ? `<span class="tag tag-teal">卡洛斯冠军 ✓</span>` : `<span class="tag tag-gold">未通卡洛斯联盟</span>`}
+              ${waitEntries.length ? ` <span class="tag tag-red">⚡待拾取 ×${waitEntries.length}</span>` : ""}
+              <span class="tag tag-muted">推币 ${pushMc.toLocaleString("zh-CN")}/3,300 球</span>
+              <span class="tag tag-muted">晶洞保底 ${stoneDry}/10 (存${geode4})</span>
+            </div>
+          </div>
+        </div>`;
+    }
 
     const catCounts = { all: K.megas.length };
     for (const m of K.megas) catCounts[m.cat] = (catCounts[m.cat] || 0) + 1;
@@ -11082,12 +11384,14 @@
     });
 
     return `
+      ${saveSummaryHtml}
       <div class="subhead" style="margin-top:18px;">传说 Mega · 巴黎时间周二开放，首领以服务器为准（以下为历史模拟）</div>
       <div class="table-wrap" style="margin-bottom:18px;">
         <table class="data-table">
           <thead>
             <tr>
               <th>传说 Mega</th>
+              ${save ? "<th>存档进度（普通 / 精英 / 异色）</th>" : ""}
               <th>属性 / 种族</th>
               <th>爆发技</th>
               <th>精英 I 推荐阵容（R2非Mega · 直捕）</th>
@@ -11100,9 +11404,11 @@
               .map((m) => {
                 const rs = m.raidSim || {};
                 const e1List = (rs.e1?.squad || []).map((x) => esc(x.name)).join(" / ");
+                const raidSt = save ? getMegaRaidSaveStatus(m, save) : null;
                 return `
-                  <tr>
+                  <tr data-mega-raid-id="${m.id}">
                     <td style="white-space:nowrap;"><strong>${esc(m.name)}</strong></td>
+                    ${save ? `<td>${renderMegaRaidBadgesHtml(raidSt, m)}</td>` : ""}
                     <td style="white-space:nowrap;">${m.types.map((t) => typePillHtml(t)).join(" ")} <span class="tag tag-red">${m.bst}</span></td>
                     <td style="white-space:nowrap;">${esc(rs.burstName || "—")}</td>
                     <td style="font-size:12.5px;">${e1List} <span class="tag tag-teal">${rs.e1?.winRate ?? 0}% · ${rs.e1?.avgTurns ?? 0}回</span></td>
@@ -11115,7 +11421,7 @@
         </table>
       </div>
 
-      <div class="subhead">全 50 只 Mega 种族值与 42 颗 Mega 石获取路线（旧版掉率仅供参考）</div>
+      <div class="subhead">全 50 只 Mega 种族值与 42 颗 Mega 石获取路线（v0.6.292 实机规则 · 同步存档实时显示双石与保底）</div>
       <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin-bottom:10px;">
         <div style="display:flex; flex-wrap:wrap; gap:6px;">
           ${cats.map((c) => `<button type="button" class="tab-btn ${activeMegaCat === c.key ? "is-active" : ""}" data-mega-cat="${c.key}" style="padding:4px 10px; font-size:12px;">${esc(c.label)}</button>`).join("")}
@@ -11136,7 +11442,7 @@
               <th>六维 (HP/攻/防/特攻/特防/速)</th>
               <th>主力高威技能</th>
               <th>获取分类</th>
-              <th>Mega 石 / 精确获取方式</th>
+              <th>Mega 石 / 精确获取方式${save ? " · 存档保底" : ""}</th>
             </tr>
           </thead>
           <tbody>
@@ -11144,13 +11450,21 @@
               .map((m) => {
                 const s = m.stats;
                 const tierCls = m.tier === "EX" ? "tag-red" : m.tier === "S+" ? "tag-gold" : m.tier === "S" ? "tag-cobalt" : "tag-muted";
-                const ownedBadge = ownedSet.has(m.id) ? `<span class="tag tag-teal" style="margin-left:4px;">已有</span>` : "";
+                const stoneInfo = save && !m.isLegendRaid ? getMegaStoneSaveInfo(m, save) : null;
+                const raidInfo = save && m.isLegendRaid ? getMegaRaidSaveStatus(m, save) : null;
+                const statusBlock = stoneInfo
+                  ? stoneInfo.badgesHtml
+                  : raidInfo
+                    ? renderMegaRaidBadgesHtml(raidInfo, m)
+                    : "";
+                const pityBlock = stoneInfo ? stoneInfo.pityHtml : "";
                 return `
-                  <tr>
+                  <tr data-mega-id="${m.id}"${m.stoneKey ? ` data-mega-stone="${esc(m.stoneKey)}"` : ""}>
                     <td style="white-space:nowrap;"><span class="tag ${tierCls}">${esc(m.tier)}</span></td>
                     <td style="white-space:nowrap;">
-                      <strong>${esc(m.name)}</strong>${ownedBadge}
+                      <strong>${esc(m.name)}</strong>
                       <div style="font-size:11.5px; color:var(--ink-muted);">原形: #${m.baseId} ${esc(m.baseName)}</div>
+                      ${statusBlock}
                     </td>
                     <td style="white-space:nowrap;">${m.types.map((t) => typePillHtml(t)).join(" ")}</td>
                     <td style="white-space:nowrap;"><strong>${m.bst}</strong> <span style="color:var(--teal); font-size:12px;">(+${m.bstDelta})</span></td>
@@ -11159,6 +11473,7 @@
                     <td style="white-space:nowrap;"><span class="tag ${m.isLegendRaid ? "tag-red" : "tag-cobalt"}">${esc(m.catLabel)}</span></td>
                     <td style="font-size:12px; min-width:260px; line-height:1.5;">
                       <strong>${esc(m.stoneName)}</strong>：${esc(m.obtain)}
+                      ${pityBlock}
                       ${m.isLegendRaid ? ` <button type="button" class="btn-ghost" data-kalos-opt-boss="${m.id}" style="padding:2px 6px; font-size:11px; margin-left:4px;">去配队</button>` : ""}
                     </td>
                   </tr>`;
@@ -11325,7 +11640,7 @@
       `<div class="kpi-box"><div class="kpi-label">全国总进度 (Gen 1–6)</div><div class="kpi-val">${totalCaught} / 721 <span class="tag tag-cobalt">缺 ${721 - totalCaught}</span></div></div>` +
       regionCards.join("");
 
-    const regFilter = dexRegFilterEl.value;
+    const regFilter = dexRegFilterEl?.value || "all";
     const missingIds = [];
     for (let i = 1; i <= 721; i++) {
       if (!owned.has(i)) {
@@ -11385,7 +11700,7 @@
         buckets.instant.push({ id, name, reg, ...meta, inPc, needPre: !inPc && !inDex });
       } else if (meta.type === "wild") {
         buckets.wild.push({ id, name, reg, ...meta });
-      } else if (meta.type === "quest" || meta.type === "fossil") {
+      } else if (meta.type === "quest" || meta.type === "fossil" || meta.type === "casino") {
         buckets.special.push({ id, name, reg, ...meta });
       } else {
         buckets.legendary.push({ id, name, reg, ...meta });
@@ -11397,7 +11712,7 @@
       const labels = {
         wild: `野外刷图路线 (${buckets.wild.length})`,
         instant: `进化 / 孵蛋立得 (${buckets.instant.length})`,
-        special: `任务 / 化石 (${buckets.special.length})`,
+        special: `任务 / 化石 / 游乐厅 (${buckets.special.length})`,
         legendary: `缺失神兽 / 游走 (${buckets.legendary.length})`
       };
       btn.textContent = labels[c];
@@ -11503,11 +11818,13 @@
                         .map((st) => `<li style="margin-bottom:3px;">${esc(st.replace(/^[①②③④⑤]\s*/, ""))}</li>`)
                         .join("")}</ol>`
                     : "";
+                  const specialTagCls = m.type === "casino" ? "tag-purple" : "tag-gold";
+                  const specialTagLbl = m.type === "casino" ? "游乐厅兑换" : m.type === "quest" ? "地区任务" : "化石复活";
                   return `
                 <tr>
                   <td class="boss-id">#${m.id}</td>
                   <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${m.id}">${esc(m.name)}</button></td>
-                  <td><span class="tag tag-gold">${m.type === "quest" ? "地区任务" : "化石复活"}</span></td>
+                  <td><span class="tag ${specialTagCls}">${specialTagLbl}</span></td>
                   <td class="dex-wrap-cell" style="max-width: none;">
                     <div><strong>${esc(m.map)}</strong> ｜ 天气：${esc(m.weather)} ｜ ${esc(m.time)}</div>
                     ${progHtml}
@@ -12202,6 +12519,7 @@
     renderPriority2D,
     renderTastePrioritySection,
     renderDexPlanner,
+    renderSysDetail,
     buildSearchMatches,
     hashAliases,
     CANONICAL_CAVE_IDS,

@@ -326,7 +326,7 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34dfb8a4eb / v1.2, standalone Cave nav, eager viewer mounting, and unified ?v=20261222v cache-busting", () => {
+test("index.html uses v0.6.292 / 34dfb8a4eb / v1.2, standalone Cave nav, eager viewer mounting, and unified ?v=20261222w cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.doesNotMatch(HTML, /一键安装 v1\.1/);
@@ -334,7 +334,7 @@ test("index.html uses v0.6.292 / 34dfb8a4eb / v1.2, standalone Cave nav, eager v
   assert.match(HTML, /34dfb8a4eb/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222v"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222w"/);
   assert.match(HTML, /id="overview-daily-cockpit"/);
   assert.match(HTML, /id="boss-scan-panel"/);
   assert.match(HTML, /id="offpred-alert-bar"/);
@@ -347,7 +347,7 @@ test("index.html uses v0.6.292 / 34dfb8a4eb / v1.2, standalone Cave nav, eager v
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222v"), `Expected ?v=20261222v on ${src}`);
+    assert.ok(src.endsWith("?v=20261222w"), `Expected ?v=20261222w on ${src}`);
   }
 });
 
@@ -355,11 +355,11 @@ test("switching to #predict and #shiny immediately mounts their viewer iframe sr
   const { window: win, byId } = bootAppSandbox("#predict");
   const predictFrame = byId.get("predict-viewer-frame");
   const shinyFrame = byId.get("shiny-viewer-frame");
-  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20261222v");
+  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20261222w");
   assert.equal(shinyFrame.getAttribute("src"), null);
   const shinyTab = [...win.document.querySelectorAll(".ws-tab")].find((b) => b.dataset.ws === "shiny");
   shinyTab.click();
-  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20261222v");
+  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20261222w");
 });
 
 test("styles.css defines missing UI utility classes & fixes desktop clipping breakpoints", () => {
@@ -2610,4 +2610,163 @@ test("#overview daily cockpit renders real save timers/progress and #optimizer b
   scanPanel.dispatchEvent({ type: "click", target: fakeScanJump });
   assert.equal(byId.get("opt-target").value, "144");
   assert.equal(byId.get("opt-boss-tier").value, "6");
+});
+
+test("#mega renders real normal/shiny stone badges, live pity counters, pending pickups, and 8 Tuesday Mega Legend Raid statuses", () => {
+  const { window, byId } = bootAppSandbox("#mega");
+  const api = window.__POKECATCH_UI_API;
+  assert.equal(api.getState().activeSysId, "mega");
+
+  const save = {
+    trainer: { name: "MegaStoneTester", tag: "6292" },
+    stats: { playMs: 7200000, battles: 1010 },
+    adv: { badges: ["Maître", "Maître Kalos"] },
+    mons: [
+      { id: 150, uid: "b150", level: 100, rank: 5 },
+      { id: 382, uid: "b382", level: 100, rank: 5 },
+      { id: 383, uid: "b383", level: 100, rank: 5 },
+      { id: 384, uid: "b384", level: 100, rank: 5 },
+      { id: 282, uid: "r5_282", level: 100, rank: 5, shiny: false },
+      { id: 373, uid: "r4_373s", level: 100, rank: 4, shiny: true },
+      { id: 73831, uid: "s_grd", level: 100, rank: 5, shiny: true }
+    ],
+    dex: { 73831: { caught: 1, shiny: 1 } },
+    mega: {
+      g: {
+        venusaurite: [1, 0],
+        "charizardite-x": [0, 1],
+        aerodactylite: [0, 0], // [0,0] must NOT count as owned!
+        gyaradosite: [0, 1],
+        gardevoirite: [1, 0],
+        lucarionite: [0, 1]
+      },
+      s: {
+        venusaurite: [0, 1],
+        lucarionite: [1, 0]
+      },
+      nd: { charizardite: 105, pinsirite: 52 },
+      qd: { gengarite: 37, ampharosite: 10 },
+      qb: { gengarite: 1004, ampharosite: 900 },
+      wait: { gengarite: 1 },
+      r: { gyaradosite: 22, pidgeotite: 34 },
+      dry: { gyaradosite: { n: 0, s: 12 }, pidgeotite: { n: 32, s: 2 } },
+      au: [14, 6]
+    },
+    casino: { push: { mc: 2850, k: 40 } },
+    under: { geodes: [1, 2, 3, 4, 7], opened: [50, 40, 30, 20, 13] }, // stoneDry omitted & 0 ug stones -> fallback 13-1=12
+    tower: { top: 172 },
+    elite: {
+      71502: { t: 5, r: { t: 5 }, mc: { caught: 1, tries: 19 }, cx: { caught: 1, tries: 88 } },
+      73841: { t: 0, mc: { tries: 42 } },
+      73821: { t: 5, got: { 1: "capture" }, chroma: { tries: 18 } },
+      73831: { t: 5, mc: { caught: 1 } }
+    }
+  };
+
+  api.applySaveText(JSON.stringify(save), { source: "file" }, true, false, true);
+  const parsed = api.getState().importedSave;
+  assert.equal(parsed.mega.g.aerodactylite.owned, false, "[0,0] pair must not count as owned");
+  assert.equal(parsed.underFoundStones, 0, "[0,0] aerodactylite must not increment underFoundStones");
+  assert.equal(parsed.underStoneDry, 12, "Missing stoneDry with 0 underground stones must fallback to opened[4]-1");
+  assert.equal(parsed.casinoPush.mc, 2850);
+
+  const html = byId.get("sys-detail").innerHTML;
+  // KPI strip counts real stone ownership (5 normal: venusaurite, charizardite-x, gyaradosite, gardevoirite, lucarionite; 2 shiny: venusaurite, lucarionite)
+  assert.match(html, /42 颗 Mega 普通石[\s\S]*?5 \/ 42/);
+  assert.match(html, /42 颗 Mega 闪光石[\s\S]*?2 \/ 42/);
+  assert.match(html, /⚡待拾取 ×1/);
+
+  // Venusaurite: normal ready + shiny used -> 双石齐备 ✓
+  const venuRow = html.match(/data-mega-stone="venusaurite"[\s\S]*?<\/tr>/)[0];
+  assert.match(venuRow, /普通石·可用/);
+  assert.match(venuRow, /闪光石·已用/);
+  assert.match(venuRow, /双石齐备 ✓/);
+
+  // Charizardite X/Y: shared nd.charizardite=105 -> chance = 1% + (105+2-100)*0.5% = 4.5%
+  const charXRow = html.match(/data-mega-stone="charizardite-x"[\s\S]*?<\/tr>/)[0];
+  assert.match(charXRow, /普通石·已用/);
+  assert.match(charXRow, /闪光石·未得/);
+  assert.match(charXRow, /野外保底 105\/100 \(X\/Y共享\).*4\.5%/);
+
+  // Pinsirite: nd=52 -> chance = 3% + (52+2-50)*0.5% = 5.0%
+  const pinRow = html.match(/data-mega-stone="pinsirite"[\s\S]*?<\/tr>/)[0];
+  assert.match(pinRow, /野外保底 52\/50.*5\.0%/);
+
+  // Gengarite: qd=37 (chance 3.0%), qb=1004 vs battles=1010 -> 15-6=9 fights CD left, wait=1 shiny pickup!
+  const gengRow = html.match(/data-mega-stone="gengarite"[\s\S]*?<\/tr>/)[0];
+  assert.match(gengRow, /⚡待拾取\(闪光石\)!/);
+  assert.match(gengRow, /据点保底 37\/35.*3\.0%.*冷却中\(余 9\/15 战\)/);
+
+  // Gyaradosite (normal owned -> Boss必闪, dry.s=12 -> 3%+(12+2-10)*1% = 7.0%) & Pidgeotite (normal dry=32 -> 3%+(32+2-30)*0.5% = 5.0%)
+  const gyaraRow = html.match(/data-mega-stone="gyaradosite"[\s\S]*?<\/tr>/)[0];
+  assert.match(gyaraRow, /团本胜 22.*Boss必闪.*闪石保底 12\/10.*7\.0%/);
+  const pidgRow = html.match(/data-mega-stone="pidgeotite"[\s\S]*?<\/tr>/)[0];
+  assert.match(pidgRow, /团本胜 34.*普通保底 32\/30.*5\.0%/);
+
+  // Underground Aerodactylite: [0,0] -> 未得, fallback stoneDry=12 -> 10% + (12+2-10)*2.5% = 20.0%, stock 7 / opened 13
+  const aeroRow = html.match(/data-mega-stone="aerodactylite"[\s\S]*?<\/tr>/)[0];
+  assert.match(aeroRow, /普通石·未得/);
+  assert.match(aeroRow, /至尊晶洞保底 12\/10.*20\.0%.*库存 7 \/ 已开 13/);
+
+  // Alakazite Coin Pusher: 2,850 / 3,300 球 (还差 450 球)
+  const alakRow = html.match(/data-mega-stone="alakazite"[\s\S]*?<\/tr>/)[0];
+  assert.match(alakRow, /推币机保底 2,850 \/ 3,300 球（还差 450 球）/);
+
+  // Audino nursery [14, 6], Metagrossite Tower 172F, Gardevoir/Salamence Rank 5
+  assert.match(html.match(/data-mega-stone="audinite"[\s\S]*?<\/tr>/)[0], /普通 14\/25 · 异色 6\/25/);
+  assert.match(html.match(/data-mega-stone="metagrossite"[\s\S]*?<\/tr>/)[0], /对战塔最高 172F（普通 165F \/ 闪光 200F）/);
+  assert.match(html.match(/data-mega-stone="gardevoirite"[\s\S]*?<\/tr>/)[0], /普通 R5\/5 · 异色 R0\/5/);
+  assert.match(html.match(/data-mega-stone="salamencite"[\s\S]*?<\/tr>/)[0], /普通 R0\/5 · 异色 R4\/5/);
+
+  // 8 Tuesday Mega Legend Raids: normal capture (mc/got), Elite I-V (t/r.t), shiny capture (cx/chroma/ownedByVariant), missing base warning
+  const mmyRaid = html.match(/data-mega-raid-id="71502"[\s\S]*?<\/tr>/)[0];
+  assert.match(mmyRaid, /普通已捕[\s\S]*?精英 V\/V[\s\S]*?★异色已捕/);
+  const rayRaid = html.match(/data-mega-raid-id="73841"[\s\S]*?<\/tr>/)[0];
+  assert.match(rayRaid, /普通未捕\(42球\)[\s\S]*?精英 0\/V[\s\S]*?异色未开/);
+  const kyoRaid = html.match(/data-mega-raid-id="73821"[\s\S]*?<\/tr>/)[0];
+  assert.match(kyoRaid, /普通已捕[\s\S]*?精英 V\/V[\s\S]*?异色未捕\(18球\)/);
+  const grdRaid = html.match(/data-mega-raid-id="73831"[\s\S]*?<\/tr>/)[0];
+  assert.match(grdRaid, /★异色已捕/);
+  const diaRaid = html.match(/data-mega-raid-id="77191"[\s\S]*?<\/tr>/)[0];
+  assert.match(diaRaid, /缺本体#719/);
+
+  assert.doesNotMatch(html, /\bNaN\b|\bundefined\b/);
+});
+
+test("#dex classifies #474 Porygon-Z & #707 Klefki under special Casino (not wild/evo/legendary) and counts Unown letters toward #201", () => {
+  const { window, byId } = bootAppSandbox("#dex");
+  const api = window.__POKECATCH_UI_API;
+
+  // Own every species EXCEPT 474, 707, 556, and own 201 ONLY via Unown B (20101 shiny)
+  const dex = {};
+  for (let id = 1; id <= 721; id++) {
+    if ([201, 474, 556, 707].includes(id)) continue;
+    dex[id] = { caught: 1 };
+  }
+  dex[20101] = { caught: 1, shiny: 1 };
+
+  api.applySaveText(JSON.stringify({ trainer: { name: "DexNuance", tag: "0201" }, dex, mons: [] }), { source: "file" }, true, false, true);
+
+  // Johto #201 is satisfied by 20101 -> Johto should be 100/100 (已全图鉴 ×2闪), shiny 0/95!
+  const progHtml = byId.get("dex-progress-strip").innerHTML;
+  assert.match(progHtml, /718 \/ 721/);
+  assert.match(progHtml, /城都地区 \(#152–251\)[\s\S]*?100 \/ 100[\s\S]*?已全图鉴 ×2闪/);
+  assert.match(progHtml, /城都地区[\s\S]*?异色 0\//);
+
+  // Wild, Instant, and Legendary tabs must all have 0 missing (474, 556, 707 belong in Special Casino!)
+  const tabsText = [...byId.get("dex-cat-tabs").querySelectorAll("[data-dex-cat]")].map((b) => b.textContent).join(" | ");
+  assert.match(tabsText, /野外刷图路线 \(0\)/);
+  assert.match(tabsText, /进化 \/ 孵蛋立得 \(0\)/);
+  assert.match(tabsText, /任务 \/ 化石 \/ 游乐厅 \(3\)/);
+  assert.match(tabsText, /缺失神兽 \/ 游走 \(0\)/);
+
+  // Click special tab -> verify 474, 556, 707 render as 游乐厅兑换 with accurate coin prices & noEgg notes
+  const fakeSpecial = { dataset: { dexCat: "special" }, closest: (s) => (s === "[data-dex-cat]" ? fakeSpecial : null) };
+  byId.get("dex-cat-tabs").dispatchEvent({ type: "click", target: fakeSpecial });
+  const bodyHtml = byId.get("dex-planner-body").innerHTML;
+  assert.match(bodyHtml, /#474[\s\S]*?多边兽乙型[\s\S]*?游乐厅兑换[\s\S]*?3,000 代币/);
+  assert.match(bodyHtml, /#707[\s\S]*?钥圈儿[\s\S]*?游乐厅兑换[\s\S]*?1,200 代币/);
+  assert.match(bodyHtml, /#556[\s\S]*?沙铃仙人掌[\s\S]*?游乐厅兑换[\s\S]*?1,000 代币/);
+  assert.doesNotMatch(bodyHtml, /#201/);
+  assert.doesNotMatch(bodyHtml, /\bNaN\b|\bundefined\b/);
 });

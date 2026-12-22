@@ -247,6 +247,12 @@
 
   function acquisition(id, name) {
     if (id === 700) return { type: 'evo', from: 133, method: name(133) + ' (#133) 使用光之石进化' };
+    if (id === 137) return { type: 'casino', map: '关都 · 玉虹市游乐厅 (600 代币) / 神奥 · 帷幕市赠礼', weather: '不限', time: '不可孵蛋（柏青哥累计 25,000 币必得异色）' };
+    if (id === 233) return { type: 'casino', map: '城都 · 满金市游乐厅 (2,400 代币兑换)', weather: '不限', time: '游乐厅兑换（柏青哥累计 50,000 币必得异色）' };
+    if (id === 474) return { type: 'casino', map: '神奥 · 帷幕市游乐厅 (3,000 代币兑换)', weather: '不限', time: '不可孵蛋（v0.6.292 无 233→474 进化路径；柏青哥累计 100,000 币必得异色）' };
+    if (id === 556) return { type: 'casino', map: '合众 · 雷文市游乐厅 (1,000 代币) / 卡洛斯 · 朋友狩猎', weather: '不限', time: '不可孵蛋（朋友狩猎基础池亦可遭遇；柏青哥累计 150,000 币必得异色）' };
+    if (id === 707) return { type: 'casino', map: '卡洛斯 · 密阿雷市游乐厅 (1,200 代币兑换)', weather: '不限', time: '不可孵蛋（游乐厅限定；柏青哥累计 200,000 币必得异色）' };
+    if (id === 201) return { type: 'wild', map: '城都 · 阿露福遗迹 / 神奥 · 随意遗迹', weather: 'U–X 雨天/雷暴；Y/Z/!/? 雷暴专属', time: 'A–O 基础（K–O 白天）、P–T 夜晚；任意字母均计入 #201 物种图鉴' };
     const weather = {rain:'雨天',storm:'雷暴',sun:'晴天',sand:'沙暴',snow:'雪天',ash:'灰烬',blizzard:'暴风雪',fog:'雾天',breeze:'微风',gale:'强风'};
     const timing = {day:'白天',night:'夜晚',spring:'春季',summer:'夏季',autumn:'秋季',winter:'冬季'};
     const path = M.evolves[id];

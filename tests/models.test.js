@@ -265,6 +265,117 @@ test("static data files stay aligned with v0.6.292 rules and entities", () => {
   assert.ok(extra.missingEvolutions.list.some(e => e.from === 133 && e.to === 700 && e.item === "shiny-stone"));
 });
 
+test("Mega Stone copy in kalos-data.js and data.js matches live v0.6.292 (3,300-ball Alakazite, 4 story stones, pity rules, 8 Mega Raids)", () => {
+  require("../kalos-data.js");
+  require("../data.js");
+  const kalos = global.POKECATCH_KALOS_DATA;
+  const gd = global.POKECATCH_GUIDE_DATA;
+
+  // Alakazite (#70651) Coin Pusher pity is 3,300 balls (ji=3300), NOT 2,000 coins
+  const alak = kalos.megas.find(m => m.stoneKey === "alakazite");
+  assert.ok(alak && alak.id === 70651);
+  assert.match(alak.obtain, /3,300\s*球/);
+  assert.doesNotMatch(alak.obtain, /2,000|2000/);
+
+  // Lucarionite (#74481): Ch.89 Tour Maîtrise story normal + 7.5% hourly no-weather 100% shiny raid
+  const luc = kalos.megas.find(m => m.stoneKey === "lucarionite");
+  assert.ok(luc && luc.id === 74481);
+  assert.match(luc.obtain, /Ch\.89/);
+  assert.match(luc.obtain, /7\.5%/);
+  assert.match(luc.obtain, /无天气限制/);
+  assert.match(luc.obtain, /100%/);
+
+  // Wild drop pity (50/75/100 +0.5%, Charizard X/Y shared)
+  for (const key of ["charizardite-x", "charizardite-y"]) {
+    const ch = kalos.megas.find(m => m.stoneKey === key);
+    assert.match(ch.obtain, /第 100 战起每次 \+0\.5%/);
+    assert.match(ch.obtain, /共享/);
+  }
+  assert.match(kalos.megas.find(m => m.stoneKey === "houndoominite").obtain, /1\.5%.*第 75 战起每次 \+0\.5%/);
+  for (const key of ["pinsirite", "scizorite", "heracronite", "tyranitarite", "mawilite"]) {
+    assert.match(kalos.megas.find(m => m.stoneKey === key).obtain, /3%.*第 50 战起每次 \+0\.5%/);
+  }
+
+  // Golden Spot (6 stones: 15-battle CD + pity 35 +0.5%)
+  const spots = kalos.megas.filter(m => m.cat === "spot");
+  assert.equal(spots.length, 6);
+  for (const sp of spots) {
+    assert.match(sp.obtain, /15 场冷却/);
+    assert.match(sp.obtain, /第 35 次起每次 \+0\.5%/);
+  }
+
+  // Chapter Weather Mega Raids (9 stones: hourly 7.5%, 3%, pity 30 +0.5%, shiny pity 10 +1%)
+  const weatherMegas = kalos.megas.filter(m => m.cat === "weather_boss");
+  assert.equal(weatherMegas.length, 9);
+  for (const wm of weatherMegas) {
+    assert.match(wm.obtain, /每小时整点 7\.5%/);
+    assert.match(wm.obtain, /第 30 胜起每胜 \+0\.5%/);
+    assert.match(wm.obtain, /第 10 胜起每胜 \+1%/);
+  }
+
+  // Underground Supreme Geode (3 stones: 10%, pity 10 +2.5% shared), Audino 25 hatches, Metagrossite 165/200, Rank 5 (3)
+  const ugStones = kalos.megas.filter(m => m.cat === "underground");
+  assert.equal(ugStones.length, 3);
+  for (const ug of ugStones) assert.match(ug.obtain, /10%.*第 10 颗未出起每颗 \+2\.5%.*共享/);
+  assert.match(kalos.megas.find(m => m.stoneKey === "audinite").obtain, /25 次孵化/);
+  assert.match(kalos.megas.find(m => m.stoneKey === "metagrossite").obtain, /165 层.*200 层/);
+  assert.equal(kalos.megas.filter(m => m.cat === "rank5").length, 3);
+
+  // 8 Tuesday Mega Legend Raids: Elite I/II/IV/V Supreme Gems + Elite III frame + Elite V Chroma
+  const raids = kalos.megas.filter(m => m.isLegendRaid);
+  assert.equal(raids.length, 8);
+  for (const r of raids) assert.match(r.obtain, /精英 I\/II\/IV\/V.*4 颗至尊宝石.*精英 III/);
+
+  // Story rule mentions all 4 pre-Champion story Mega stones & data.js aligns on 3,300 balls
+  const storyRule = kalos.megaRules.find(r => /通关卡洛斯联盟/.test(r.title));
+  assert.match(storyRule.desc, /Ch\.85.*Ch\.86.*Ch\.89.*Ch\.95/);
+  const megaSys = gd.otherSystems.find(s => s.id === "mega");
+  const econSys = gd.otherSystems.find(s => s.id === "economy");
+  const megaText = megaSys.cards.flatMap(c => c.bullets).join("\n");
+  const econText = econSys.cards.flatMap(c => c.bullets).join("\n");
+  assert.match(megaText, /3,300 球/);
+  assert.doesNotMatch(megaText, /2,000|2000/);
+  assert.match(econText, /3,300 球/);
+  assert.match(econText, /100,000.*200,000.*多边兽乙型.*钥圈儿/);
+});
+
+test("acquisition() and dex-data.js classify Casino-only #474 Porygon-Z & #707 Klefki accurately and handle #201 Unown counting", () => {
+  const dex = global.POKECATCH_DEX_DATA.entries;
+  const p474 = guide.acquisition(474, id => "#" + id);
+  assert.equal(p474.type, "casino");
+  assert.match(p474.map, /帷幕市游乐厅.*3,000/);
+  assert.match(p474.time, /不可孵蛋.*233→474/);
+  assert.equal(model.evolves[474], undefined);
+  assert.equal(dex[474].type, "casino");
+  assert.match(dex[474].map, /3,000/);
+
+  const k707 = guide.acquisition(707, id => "#" + id);
+  assert.equal(k707.type, "casino");
+  assert.match(k707.map, /密阿雷市游乐厅.*1,200/);
+  assert.match(k707.time, /不可孵蛋/);
+  assert.equal(dex[707].type, "casino");
+  assert.match(dex[707].map, /1,200/);
+
+  // #556 Maractus must not claim fake 荒漠度假地 wild spawn
+  assert.equal(dex[556].type, "casino");
+  assert.doesNotMatch(dex[556].map, /荒漠度假地/);
+  assert.match(dex[556].map, /雷文市游乐厅.*1,000/);
+
+  // #201 Unown: acquisition maps to 城都 (not 关都) and any letter 20101..20127 counts for species dex only (not Shiny Dex)
+  const u201 = guide.acquisition(201, id => "#" + id);
+  assert.equal(u201.type, "wild");
+  assert.match(u201.map, /城都/);
+  assert.doesNotMatch(u201.map, /关都/);
+
+  const unownLetterOnly = guide.collection({ dex: { 201: { caught: 0 }, 20127: { caught: 1, shiny: 1 } } }, regions);
+  assert.equal(unownLetterOnly.dexOwnedSet.has(201), true, "Unown ? (20127) must count toward #201 species dex even if dex[201].caught===0");
+  assert.equal(unownLetterOnly.shinyProgress.johto.n, 0, "Unown letter 20127 must remain excluded from Johto Shiny Dex");
+
+  const unownBaseShiny = guide.collection({ dex: { 201: { caught: 1, shiny: 1 } } }, regions);
+  assert.equal(unownBaseShiny.dexOwnedSet.has(201), true);
+  assert.equal(unownBaseShiny.shinyProgress.johto.n, 1, "Unown A (#201) shiny must count toward Johto Shiny Dex");
+});
+
 test("Shiny Legendaries & Shiny Mega Legendaries get regional shinyProgress (+20%), while 90225 is noShiny -> Kanto #25", () => {
   const allDexShiny = Object.fromEntries(Array.from({ length: 721 }, (_, i) => [i + 1, { caught: 1, shiny: 1 }]));
   const save = guide.collection({
