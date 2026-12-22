@@ -11,7 +11,7 @@
       content="Poke'Catch v0.6.292 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、历史榜单、18 系宝石升阶、全图鉴补全与闪光/老虎机预测。"
     />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23d94834' stroke='%23161e2e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="styles.css?v=20261222m" />
+    <link rel="stylesheet" href="styles.css?v=20261222s" />
   </head>
   <body class="layout-sidebar">
     <div class="app-shell">
@@ -743,44 +743,44 @@
 
             <!-- A. 4-step workflow -->
             <div class="offpred-guide-block">
-              <h4 class="offpred-block-title"><span class="offpred-block-tag">A</span>4 步正确挂机流程（快速上手）</h4>
+              <h4 class="offpred-block-title"><span class="offpred-block-tag">A</span>4 步正确挂机与刷种子流程（快速上手）</h4>
               <ol class="offpred-steps-grid">
                 <li class="offpred-step-card">
                   <div class="offpred-step-head">
                     <span class="offpred-step-num">1</span>
-                    <strong class="offpred-step-title">切好目标并保存</strong>
+                    <strong class="offpred-step-title">刷新游戏，卡在「继续」界面</strong>
                   </div>
-                  <p class="offpred-step-desc">先在游戏内切好目标路线 / 团体战 / 对战塔层并等待自动保存（或在顶栏点「🔄 读取存档」一键同步最新存档）。</p>
+                  <p class="offpred-step-desc">先在游戏内切好目标路线 / 团体战 / 超级团本 / 对战塔，刷新游戏页面并<strong>停在「继续」界面不要点进去</strong>，锁住此刻的 <code>lastTick</code> 种子。</p>
                 </li>
                 <li class="offpred-step-card">
                   <div class="offpred-step-head">
                     <span class="offpred-step-num">2</span>
-                    <strong class="offpred-step-title">推演未来 8 小时</strong>
+                    <strong class="offpred-step-title">同步存档并跑模拟</strong>
                   </div>
-                  <p class="offpred-step-desc">点击「现在就算」读取此刻存档的 <code>lastTick</code> 时间种子，在本地沙盒中推演未来 8 小时离线收益。</p>
+                  <p class="offpred-step-desc">在攻略站顶栏一键同步最新存档，点击「现在就算」读取已锁住的 <code>lastTick</code> 种子，在本地沙盒中推演未来 8 小时结果。</p>
                 </li>
                 <li class="offpred-step-card">
                   <div class="offpred-step-head">
                     <span class="offpred-step-num">3</span>
-                    <strong class="offpred-step-title">记下时间立刻关窗</strong>
+                    <strong class="offpred-step-title">不出就点「继续」再刷新</strong>
                   </div>
-                  <p class="offpred-step-desc">记下「建议进游戏时间」后<strong>立刻关闭游戏页面</strong>，期间不要再进游戏操作（否则 <code>lastTick</code> 与随机序列都会改变）。</p>
+                  <p class="offpred-step-desc">若本次模拟<strong>没出目标</strong>（或等待时间过长），切回游戏点<strong>「继续」</strong>进去推进并保存，刷新出新 <code>lastTick</code> 后再次刷新卡回「继续」界面，重复第 2 步重测。</p>
                 </li>
                 <li class="offpred-step-card">
                   <div class="offpred-step-head">
                     <span class="offpred-step-num">4</span>
-                    <strong class="offpred-step-title">到点重进触发结算</strong>
+                    <strong class="offpred-step-title">出货后守点重进结算</strong>
                   </div>
-                  <p class="offpred-step-desc">等到建议时间（已含 <strong>+3 分钟缓冲</strong>，宁晚勿早）后再重新打开或刷新游戏触发离线结算。</p>
+                  <p class="offpred-step-desc">模拟出货后<strong>立刻关闭游戏页面</strong>（或保持停在「继续」界面别点），等到建议时间（已含 <strong>+3 分钟缓冲</strong>，宁晚勿早）再进游戏刷新触发结算。</p>
                 </li>
               </ol>
             </div>
 
-            <!-- B. Result breakdown & glossary -->
-            <div class="offpred-guide-block">
-              <h4 class="offpred-block-title"><span class="offpred-block-tag">B</span>结果明细与术语逐项解读</h4>
-
-              <div class="offpred-sample-box" aria-label="典型输出示例拆解">
+            <!-- B. Result breakdown & glossary (collapsed by default) -->
+            <details class="rule-notes-details offpred-section-details">
+              <summary><span class="offpred-block-tag">B</span>结果明细与术语逐项解读（捕获明细 · 模拟统计 · 时间锚点 · 快速模式）</summary>
+              <div class="rule-notes-body offpred-guide-block">
+                <div class="offpred-sample-box" aria-label="典型输出示例拆解">
                 <div class="offpred-sample-row">
                   <code class="offpred-sample-code">捕获明细 · 超级拉帝亚斯闪[传说超级团体战]</code>
                   <div class="offpred-sample-tags">
@@ -849,11 +849,13 @@
                   </ul>
                 </article>
               </div>
-            </div>
+              </div>
+            </details>
 
-            <!-- C. v0.6.292 offline mechanics matrix -->
-            <div class="offpred-guide-block">
-              <h4 class="offpred-block-title"><span class="offpred-block-tag">C</span>v0.6.292 各玩法离线结算生效规则对照</h4>
+            <!-- C. v0.6.292 offline mechanics matrix (collapsed by default) -->
+            <details class="rule-notes-details offpred-section-details">
+              <summary><span class="offpred-block-tag">C</span>v0.6.292 各玩法离线结算生效规则对照（支持推进 vs 冻结与限制）</summary>
+              <div class="rule-notes-body offpred-guide-block">
               <div class="offpred-rules-grid">
                 <article class="offpred-rule-card is-ok">
                   <h5 class="offpred-rule-title">✅ 支持离线推进</h5>
@@ -877,7 +879,8 @@
                   </ul>
                 </article>
               </div>
-            </div>
+              </div>
+            </details>
 
             <!-- D. Collapsible FAQ -->
             <details class="rule-notes-details offpred-faq-details">
@@ -1010,18 +1013,18 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261222m"></script>
-    <script src="dex-data.js?v=20261222m"></script>
-    <script src="secrets-data.js?v=20261222m"></script>
-    <script src="edison-data.js?v=20261222m"></script>
-    <script src="edison-extra-data.js?v=20261222m"></script>
-    <script src="kalos-data.js?v=20261222m"></script>
-    <script src="model-data.js?v=20261222m"></script>
-    <script src="plugin-extra-data.js?v=20261222m"></script>
-    <script src="sim-engine.js?v=20261222m"></script>
-    <script src="guide-models.js?v=20261222m"></script>
-    <script src="raid-model.js?v=20261222m"></script>
-    <script src="offline-predictor.js?v=20261222m"></script>
-    <script src="app.js?v=20261222m"></script>
+    <script src="data.js?v=20261222s"></script>
+    <script src="dex-data.js?v=20261222s"></script>
+    <script src="secrets-data.js?v=20261222s"></script>
+    <script src="edison-data.js?v=20261222s"></script>
+    <script src="edison-extra-data.js?v=20261222s"></script>
+    <script src="kalos-data.js?v=20261222s"></script>
+    <script src="model-data.js?v=20261222s"></script>
+    <script src="plugin-extra-data.js?v=20261222s"></script>
+    <script src="sim-engine.js?v=20261222s"></script>
+    <script src="guide-models.js?v=20261222s"></script>
+    <script src="raid-model.js?v=20261222s"></script>
+    <script src="offline-predictor.js?v=20261222s"></script>
+    <script src="app.js?v=20261222s"></script>
   </body>
 </html>

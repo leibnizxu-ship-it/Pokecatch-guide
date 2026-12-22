@@ -326,14 +326,14 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and unified ?v=20261222m cache-busting", () => {
+test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and unified ?v=20261222s cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34d9d7d808/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222m"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222s"/);
   assert.match(HTML, /id="opt-cave-custom-diag"/);
   assert.match(HTML, /class="ws-tab"[^>]*data-ws="cave"/);
   assert.match(HTML, /data-ws-jump="cave"/);
@@ -342,7 +342,7 @@ test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and uni
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222m"), `Expected ?v=20261222m on ${src}`);
+    assert.ok(src.endsWith("?v=20261222s"), `Expected ?v=20261222s on ${src}`);
   }
 });
 
@@ -980,14 +980,33 @@ test("#view-gems Tab 1 (18系宝石升阶表): 5 pools, multi-batch lineups, fil
   assert.match(garchompCard[0], /双系通用：龙 \+ 地面宝石/);
   assert.match(garchompCard[0], /data-gem-drill="445:boss"/, "Garchomp must have clickable boss drill-down button");
 
-  // Clicking Garchomp's boss drill-down expands exact Bosses grouped by T0/T1/T2 priority!
+  // Clicking Garchomp's boss drill-down expands dedicated Mega 神兽团本 group + regular T1/T2 groups!
   const fakeDrillBoss = { dataset: { gemDrill: "445:boss" }, closest: (s) => (s === "[data-gem-drill]" ? fakeDrillBoss : null) };
   byId.get("gem-rankup-content").dispatchEvent({ type: "click", target: fakeDrillBoss });
   assert.equal(api.getState().openGemDrillKey, "445:boss");
   const drillHtml = byId.get("gem-rankup-content").innerHTML;
   assert.match(drillHtml, /data-drill-panel="boss"/, "Boss drill-down drawer must expand");
-  assert.match(drillHtml, /🔥 T0 必刷必闪/, "Boss drill-down must highlight T0 must-farm bosses");
-  assert.match(drillHtml, /data-bench-jump="boss:\d+"/, "Boss chips inside drill-down must jump to boss optimizer");
+  assert.match(drillHtml, /🟣 Mega 神兽团本/, "Boss drill-down must display dedicated Mega Legendary Raid section");
+  assert.match(drillHtml, /超级拉帝欧斯/, "Garchomp drill-down must include Mega Latios");
+  assert.match(drillHtml, /E5\+★异色/, "Mega Legendary chip must show E5+★异色 mode badge");
+  assert.match(drillHtml, /data-bench-jump="boss:\d+:[56]"/, "Boss chips inside drill-down must jump to boss optimizer with tier");
+
+  // Scene filter -> megaBoss (🟣 打 Mega 神兽) filters to counters of the 8 Mega Legendaries
+  const fakeSceneMegaBoss = { dataset: { gemSceneFilter: "megaBoss" }, closest: (s) => (s === "[data-gem-scene-filter]" ? fakeSceneMegaBoss : null) };
+  byId.get("gem-rankup-content").dispatchEvent({ type: "click", target: fakeSceneMegaBoss });
+  assert.equal(api.getState().activeGemSceneFilter, "megaBoss");
+  assert.match(byId.get("gem-rankup-content").innerHTML, /含Mega×\d+/);
+  // Reset scene filter back to all
+  const fakeSceneAll = { dataset: { gemSceneFilter: "all" }, closest: (s) => (s === "[data-gem-scene-filter]" ? fakeSceneAll : null) };
+  byId.get("gem-rankup-content").dispatchEvent({ type: "click", target: fakeSceneAll });
+
+  // Clicking Rampardos (#409) boss drill-down shows BOTH 🟣 Mega 神兽团本 (超级烈空坐) AND 🔥 T0 必刷必闪!
+  const fakeDrillRamp = { dataset: { gemDrill: "409:boss" }, closest: (s) => (s === "[data-gem-drill]" ? fakeDrillRamp : null) };
+  byId.get("gem-rankup-content").dispatchEvent({ type: "click", target: fakeDrillRamp });
+  const rampDrillHtml = byId.get("gem-rankup-content").innerHTML;
+  assert.match(rampDrillHtml, /🟣 Mega 神兽团本/);
+  assert.match(rampDrillHtml, /超级烈空坐/);
+  assert.match(rampDrillHtml, /🔥 T0 必刷必闪/);
 
   // Tier filter to T0 only
   const fakeTierT0 = { dataset: { gemBatchFilter: "T0" }, closest: (s) => (s === "[data-gem-batch-filter]" ? fakeTierT0 : null) };
@@ -1023,6 +1042,10 @@ test("#view-gems Tab 1 (18系宝石升阶表): 5 pools, multi-batch lineups, fil
   // Import save with PC Normal Zekrom (#644 R4 idle) & Pension Shiny Zekrom (#644 R5 pension) + dual-type gem stock
   const fakeLegTab = { dataset: { gemRankTab: "legendary" }, closest: (s) => (s === "[data-gem-rank-tab]" ? fakeLegTab : null) };
   byId.get("gem-rankup-tabs").dispatchEvent({ type: "click", target: fakeLegTab });
+  const legAllHtml = byId.get("gem-rankup-content").innerHTML;
+  for (const mlId of [71501, 71502, 73801, 73811, 73821, 73831, 73841, 77191]) {
+    assert.ok(legAllHtml.includes(`data-gem-mon-id="${mlId}"`), `传说/至尊池 must include Mega Legendary #${mlId}`);
+  }
 
   const save = {
     trainer: { name: "GemsTester", tag: "2026" },
@@ -1095,7 +1118,18 @@ test("#view-gems Tab 2 (神兽靶标与反推路线 + 分场景扩充) & Tab 3 (
   assert.match(bossLoopHtml, /data-boss-tier-section="T1"/);
   assert.match(bossLoopHtml, /data-boss-tier-section="T2"/);
   assert.match(bossLoopHtml, /反推推荐：打它精英 I–V 先练这些非传说 \/ Mega 主力/);
-  assert.match(bossLoopHtml, /data-bench-jump="boss:64602"/);
+  assert.match(bossLoopHtml, /data-bench-jump="boss:64602:5"/);
+  assert.match(bossLoopHtml, /data-bench-jump="boss:73841:6"/, "Mega Legendary card must expose direct ★ 异色抓取 jump (tier 6)");
+  assert.match(bossLoopHtml, /p2d-chroma-row/, "Mega Legendary card must list Capture ✨ chroma counters");
+
+  // Filter boss priority to Mega Legendaries only -> shows all 8 Mega Legendaries
+  const fakeBossMega = { dataset: { p2dBossKind: "mega" }, closest: (s) => (s === "[data-p2d-boss-kind]" ? fakeBossMega : null) };
+  p2dEl.dispatchEvent({ type: "click", target: fakeBossMega });
+  assert.equal(api.getState().activeP2dBossKind, "mega");
+  assert.equal((p2dEl.innerHTML.match(/data-boss-prio-id="/g) || []).length, 8, "Mega-only filter must show all 8 Mega Legendaries");
+  // Reset back to all kinds
+  const fakeBossKindAll = { dataset: { p2dBossKind: "all" }, closest: (s) => (s === "[data-p2d-boss-kind]" ? fakeBossKindAll : null) };
+  p2dEl.dispatchEvent({ type: "click", target: fakeBossKindAll });
 
   // Filter boss priority to T0 only
   const fakeBossT0 = { dataset: { p2dBossTier: "T0" }, closest: (s) => (s === "[data-p2d-boss-tier]" ? fakeBossT0 : null) };
@@ -1103,6 +1137,15 @@ test("#view-gems Tab 2 (神兽靶标与反推路线 + 分场景扩充) & Tab 3 (
   assert.equal(api.getState().activeP2dBossTier, "T0");
   assert.match(p2dEl.innerHTML, /data-boss-tier-section="T0"/);
   assert.doesNotMatch(p2dEl.innerHTML, /data-boss-tier-section="T2"/);
+
+  // Clicking a Mega Legendary ★ 异色抓取 jump (boss:73841:6) opens Boss optimizer directly on tier 6!
+  const fakeMegaJump6 = { dataset: { benchJump: "boss:73841:6" }, closest: (s) => (s === "[data-bench-jump]" ? fakeMegaJump6 : null) };
+  window.document.dispatchEvent({ type: "click", target: fakeMegaJump6 });
+  assert.equal(api.getState().activeOptMode, "boss");
+  assert.equal(byId.get("opt-target").value, "73841");
+  assert.equal(byId.get("opt-boss-tier").value, "6");
+  window.location.hash = "#gems/priority";
+  api.applyHashRoute();
 
   // Switch Tab 2 to 分场景多批次扩充 (scenarios) -> zero numeric scores/bars, 18 cards
   const fakeScView = { dataset: { p2dView: "scenarios" }, closest: (s) => (s === "[data-p2d-view]" ? fakeScView : null) };
@@ -2033,18 +2076,240 @@ test("Mega Raid Shiny Capture (tier 6 / Capture ✨) matches v0.6.292 enemy +10%
   assert.equal(window.location.hash, "#optimizer");
 });
 
+test("Mega Raid tier 6 (71502) seeds from Elite V via extraSeeds, preserves ladder parity, and renders honest chroma-farm-banner copy for 0% and >0% WR", () => {
+  assert.match(APP_SRC, /model\.combat\?\.SHINY_STAT_BONUS/, "app.js must read model.combat?.SHINY_STAT_BONUS");
+
+  const { window, byId } = bootAppSandbox();
+  const api = window.__POKECATCH_UI_API;
+  const SIM = window.POKECATCH_SIM_ENGINE;
+
+  const extractStepMeta = (html, step) => {
+    const m = html.match(new RegExp(`data-tier-step="${step}"[\\s\\S]*?<span class="tier-step-meta[^"]*">([^<]+)<\\/span>`));
+    return m ? m[1] : null;
+  };
+
+  // 1) Realistic mid-roster save for 71502: verify E5 is solved before E6 and passed via opts.extraSeeds + ladder parity
+  const saveRoster = {
+    trainer: { name: "ChromaSeedTester", tag: "7152" },
+    money: 50000,
+    stats: { playMs: 7200000 },
+    mons: [
+      { id: 250, uid: "c1", level: 100, rank: 5, shiny: true, reg: "johto", taste: { up: { atk: 20 } } },
+      { id: 72821, uid: "c2", level: 100, rank: 5, shiny: true, reg: "hoenn", taste: { up: { spa: 20 } } },
+      { id: 376, uid: "c3", level: 100, rank: 5, shiny: true, reg: "hoenn", taste: { up: { atk: 20 } } },
+      { id: 248, uid: "c4", level: 100, rank: 5, shiny: true, reg: "johto", taste: { up: { atk: 20 } } },
+      { id: 635, uid: "c5", level: 100, rank: 5, shiny: true, reg: "unova", taste: { up: { spa: 20 } } },
+      { id: 681, uid: "c6", level: 100, rank: 5, shiny: true, reg: "kalos", taste: { up: { atk: 20 } } },
+      { id: 72481, uid: "c7", level: 100, rank: 5, shiny: true, reg: "johto", taste: { up: { atk: 20 } } },
+      { id: 609, uid: "c8", level: 100, rank: 5, shiny: true, reg: "unova", taste: { up: { spa: 20 } } },
+      { id: 716, uid: "c9", level: 100, rank: 5, shiny: true, reg: "kalos", taste: { up: { spa: 20 } } }
+    ],
+    team: ["c1", "c2", "c3", "c4", "c5", "c6"],
+    adv: { badges: ["Maître", "Maître Kalos"] }
+  };
+  api.applySaveText(JSON.stringify(saveRoster), { source: "file" }, false, false, true);
+  api.switchWorkspace("optimizer", "boss", false);
+  byId.get("opt-pool").value = "save";
+  byId.get("opt-target").value = "71502";
+
+  const origOpt = SIM.optimizeBossSquad;
+  const origSim = SIM.simulateBossSquad;
+  const optCalls = [];
+  SIM.optimizeBossSquad = function wrappedOpt(bossId, tier, specs, opts) {
+    const res = origOpt.call(this, bossId, tier, specs, opts);
+    optCalls.push({ bossId, tier, extraSeeds: opts?.extraSeeds, res });
+    return res;
+  };
+
+  window._bossOptCache?.clear();
+  window._bossSaveTierCache?.clear();
+  byId.get("opt-boss-tier").value = "6";
+  api.renderOptimizer();
+
+  const e5Idx = optCalls.findIndex((c) => c.bossId === 71502 && c.tier === 5);
+  const e6Idx = optCalls.findIndex((c) => c.bossId === 71502 && c.tier === 6);
+  assert.ok(e5Idx >= 0 && e6Idx > e5Idx, "Tier 6 must resolve Elite V (tier 5) BEFORE calling optimizeBossSquad for tier 6");
+  const e5Call = optCalls[e5Idx];
+  const e6Call = optCalls[e6Idx];
+  assert.ok(Array.isArray(e6Call.extraSeeds) && e6Call.extraSeeds.length === 1, "Tier 6 must pass Elite V winner via opts.extraSeeds");
+  assert.deepEqual(
+    e6Call.extraSeeds[0].map((s) => s.id),
+    e5Call.res.squad.map((s) => s.id),
+    "opts.extraSeeds[0] must match Elite V winner squad"
+  );
+
+  // Ladder parity: tier 6 & tier 5 ladder cells must match identically across views (tier 6 -> tier 5 -> tier 1)
+  const tier6ViewHtml = byId.get("opt-tested-tiers").innerHTML;
+  const step5FromT6 = extractStepMeta(tier6ViewHtml, 5);
+  const step6FromT6 = extractStepMeta(tier6ViewHtml, 6);
+  assert.ok(step5FromT6 && step6FromT6, "Both tier 5 and tier 6 ladder metas must render");
+
+  byId.get("opt-boss-tier").value = "5";
+  api.renderOptimizer();
+  const tier5ViewHtml = byId.get("opt-tested-tiers").innerHTML;
+  assert.equal(extractStepMeta(tier5ViewHtml, 5), step5FromT6, "Tier 5 ladder cell must match exact solved Elite V stats");
+  assert.equal(extractStepMeta(tier5ViewHtml, 6), step6FromT6, "Tier 6 ladder cell from Elite V view must match exact solved Chroma stats");
+
+  // Starting fresh from Elite I must ALSO display the exact solved tier-6 & tier-5 ladder stats (never stale Elite-I squad stats)
+  window._bossOptCache?.clear();
+  window._bossSaveTierCache?.clear();
+  byId.get("opt-boss-tier").value = "1";
+  api.renderOptimizer();
+  const tier1ViewHtml = byId.get("opt-tested-tiers").innerHTML;
+  assert.equal(extractStepMeta(tier1ViewHtml, 5), step5FromT6, "Tier 5 ladder cell from Elite I view must match exact solved Elite V stats");
+  assert.equal(extractStepMeta(tier1ViewHtml, 6), step6FromT6, "Tier 6 ladder cell from Elite I view must match exact solved Chroma stats");
+
+  // Verify _bossSaveTierCache keys include squad signature (at least 7 colon-separated parts)
+  assert.ok(window._bossSaveTierCache && window._bossSaveTierCache.size > 0);
+  for (const k of window._bossSaveTierCache.keys()) {
+    assert.ok(k.includes("|") || k.split(":").length >= 7, `_bossSaveTierCache key must include squad signature: ${k}`);
+  }
+
+  // 2) Honest .chroma-farm-banner copy when curWr === 0 (even when squad differs from E5) + avgBossHpLeft display
+  const weakSave = {
+    trainer: { name: "WeakChromaTester", tag: "0000" },
+    money: 10000,
+    stats: { playMs: 3600000 },
+    mons: [
+      { id: 250, uid: "w1", level: 70, rank: 0, shiny: false, reg: "johto" },
+      { id: 72821, uid: "w2", level: 70, rank: 0, shiny: false, reg: "hoenn" },
+      { id: 376, uid: "w3", level: 70, rank: 0, shiny: false, reg: "hoenn" },
+      { id: 248, uid: "w4", level: 70, rank: 0, shiny: false, reg: "johto" },
+      { id: 635, uid: "w5", level: 70, rank: 0, shiny: false, reg: "unova" },
+      { id: 681, uid: "w6", level: 70, rank: 0, shiny: false, reg: "kalos" },
+      { id: 72481, uid: "w7", level: 70, rank: 0, shiny: false, reg: "johto" },
+      { id: 609, uid: "w8", level: 70, rank: 0, shiny: false, reg: "unova" }
+    ],
+    team: ["w1", "w2", "w3", "w4", "w5", "w6"],
+    adv: { badges: ["Maître", "Maître Kalos"] }
+  };
+  api.applySaveText(JSON.stringify(weakSave), { source: "file" }, false, false, true);
+
+  // Stub a 0% WR swapped-squad result with avgBossHpLeft = 0.18 (18%) to verify honest copy even when E6 != E5
+  SIM.optimizeBossSquad = function mockZeroOpt(bossId, tier, specs) {
+    const byIdSpec = (id) => specs.find((s) => s.id === id);
+    if (tier === 5) {
+      return {
+        squad: [250, 72821, 376, 248, 635, 681].map(byIdSpec).filter(Boolean),
+        sim: { winRate: 45, avgTurns: 24.5, avgKOs: 4.1, avgBossHpLeft: 0.08, bossHp: 32754, bossStats: { spe: 573 }, runs: 100, valid: true }
+      };
+    }
+    return {
+      squad: [250, 72481, 376, 248, 635, 609].map(byIdSpec).filter(Boolean),
+      sim: { winRate: 0, avgTurns: 26.2, avgKOs: 6.0, avgBossHpLeft: 0.18, bossHp: 36045, bossStats: { spe: 630 }, runs: 100, valid: true }
+    };
+  };
+  SIM.simulateBossSquad = function mockZeroSim(bossId, tier, squad, runs) {
+    if (tier === 6) {
+      return { winRate: 0, avgTurns: 24.0, avgKOs: 6.0, avgBossHpLeft: 0.25, bossHp: 36045, bossStats: { spe: 630 }, runs: runs || 100, valid: true };
+    }
+    return origSim.call(this, bossId, tier, squad, runs);
+  };
+
+  window._bossOptCache?.clear();
+  window._bossSaveTierCache?.clear();
+  byId.get("opt-pool").value = "save";
+  byId.get("opt-target").value = "71502";
+  byId.get("opt-boss-tier").value = "6";
+  api.renderOptimizer();
+
+  const zeroTestedHtml = byId.get("opt-tested-tiers").innerHTML;
+  const zeroSumHtml = byId.get("opt-summary").innerHTML;
+  assert.match(zeroTestedHtml, /当前存档暂无法击破/);
+  assert.match(zeroTestedHtml, /平均剩余首领血量约 <strong>18%<\/strong>/);
+  assert.match(zeroTestedHtml, /均剩血 18%/, "Efficiency & variant summary must display 均剩血 X% when WR is 0%");
+  assert.match(zeroSumHtml, /均剩血 18%/, "KPI verdict badge must display 均剩血 X% when WR is 0%");
+  assert.match(zeroTestedHtml, /全图鉴 R5★ 方案/);
+  assert.doesNotMatch(zeroTestedHtml, /以抗住异色首领/, "0% WR must NEVER claim the swap survives shiny boss damage/HP");
+  assert.doesNotMatch(zeroTestedHtml, /较精英 V 自动换阵/, "0% WR must NEVER frame a losing squad as an automatic counter-swap");
+  assert.doesNotMatch(zeroTestedHtml + zeroSumHtml, /\bNaN\b|\bundefined\b/);
+
+  // Graceful handling when avgBossHpLeft is undefined at 0% WR
+  SIM.optimizeBossSquad = function mockZeroNoHpOpt(bossId, tier, specs) {
+    const byIdSpec = (id) => specs.find((s) => s.id === id);
+    return {
+      squad: [250, 72821, 376, 248, 635, 681].map(byIdSpec).filter(Boolean),
+      sim: { winRate: 0, avgTurns: 22.0, avgKOs: 6.0, bossHp: 36045, bossStats: { spe: 630 }, runs: 100, valid: true }
+    };
+  };
+  window._bossOptCache?.clear();
+  window._bossSaveTierCache?.clear();
+  api.renderOptimizer();
+  const zeroNoHpHtml = byId.get("opt-tested-tiers").innerHTML;
+  assert.match(zeroNoHpHtml, /当前存档暂无法击破/);
+  assert.doesNotMatch(zeroNoHpHtml, /以抗住异色首领/);
+  assert.doesNotMatch(zeroNoHpHtml, /\bNaN\b|\bundefined\b/);
+
+  // 3) Honest .chroma-farm-banner copy when curWr > 0:
+  // 3a) Swapped squad with WR improvement over Elite V on Chroma
+  SIM.optimizeBossSquad = function mockPosSwapOpt(bossId, tier, specs) {
+    const byIdSpec = (id) => specs.find((s) => s.id === id);
+    if (tier === 5) {
+      return {
+        squad: [250, 72481, 376, 248, 635, 681].map(byIdSpec).filter(Boolean),
+        sim: { winRate: 92, avgTurns: 19.8, avgKOs: 1.4, avgBossHpLeft: 0.01, bossHp: 32754, bossStats: { spe: 573 }, runs: 100, valid: true }
+      };
+    }
+    return {
+      squad: [250, 72821, 376, 248, 635, 681].map(byIdSpec).filter(Boolean),
+      sim: { winRate: 54, avgTurns: 25.1, avgKOs: 3.2, avgBossHpLeft: 0.06, bossHp: 36045, bossStats: { spe: 630 }, runs: 100, valid: true }
+    };
+  };
+  SIM.simulateBossSquad = function mockPosSwapSim(bossId, tier, squad, runs) {
+    if (tier === 6) {
+      return { winRate: 31, avgTurns: 27.4, avgKOs: 4.5, avgBossHpLeft: 0.12, bossHp: 36045, bossStats: { spe: 630 }, runs: runs || 100, valid: true };
+    }
+    return origSim.call(this, bossId, tier, squad, runs);
+  };
+  window._bossOptCache?.clear();
+  window._bossSaveTierCache?.clear();
+  api.renderOptimizer();
+  const posSwapHtml = byId.get("opt-tested-tiers").innerHTML;
+  assert.match(posSwapHtml, /较精英 V 自动换阵/);
+  assert.match(posSwapHtml, /较精英 V 原阵提升 <strong>\+23% 胜率<\/strong>/);
+  assert.doesNotMatch(posSwapHtml, /当前存档暂无法击破/);
+  assert.doesNotMatch(posSwapHtml, /\bNaN\b|\bundefined\b/);
+
+  // 3b) Identical squad to Elite V with curWr > 0
+  SIM.optimizeBossSquad = function mockPosSameOpt(bossId, tier, specs) {
+    const byIdSpec = (id) => specs.find((s) => s.id === id);
+    return {
+      squad: [250, 72821, 376, 248, 635, 681].map(byIdSpec).filter(Boolean),
+      sim: { winRate: 88, avgTurns: 18.0, avgKOs: 1.2, avgBossHpLeft: 0.02, bossHp: tier === 6 ? 36045 : 32754, bossStats: { spe: tier === 6 ? 630 : 573 }, runs: 100, valid: true }
+    };
+  };
+  window._bossOptCache?.clear();
+  window._bossSaveTierCache?.clear();
+  api.renderOptimizer();
+  const posSameHtml = byId.get("opt-tested-tiers").innerHTML;
+  assert.match(posSameHtml, /沿用精英 V 阵容即最优/);
+  assert.doesNotMatch(posSameHtml, /较精英 V 自动换阵/);
+  assert.doesNotMatch(posSameHtml, /\bNaN\b|\bundefined\b/);
+
+  // Restore original engine functions
+  SIM.optimizeBossSquad = origOpt;
+  SIM.simulateBossSquad = origSim;
+});
+
 test("#view-offline provides structured 4-step workflow, metric glossary, v0.6.292 offline rules matrix, FAQ, and styled offpred classes with zero undefined CSS vars", () => {
   const offlineMatch = HTML.match(/<section id="view-offline"[\s\S]*?<\/section>\s*<\/div>\s*<\/main>/);
   assert.ok(offlineMatch, "#view-offline section must exist in index.html");
   const offlineHtml = offlineMatch[0];
 
-  // A. 4-step workflow
+  // A. 4-step workflow (Continue-screen lock & reroll loop)
   assert.match(offlineHtml, /id="offpred-guide"/);
   assert.match(offlineHtml, /离线预测详细说明/);
-  assert.match(offlineHtml, /4 步正确挂机流程/);
+  assert.match(offlineHtml, /4 步正确挂机与刷种子流程/);
+  assert.match(offlineHtml, /卡在「继续」界面/);
+  assert.match(offlineHtml, /不出就点「继续」再刷新/);
   assert.match(offlineHtml, /lastTick/);
   assert.match(offlineHtml, /立刻关闭游戏页面/);
   assert.match(offlineHtml, /\+3 分钟缓冲/);
+
+  // B & C are collapsible <details> collapsed by default (no `open` attribute)
+  assert.match(offlineHtml, /<details class="rule-notes-details offpred-section-details">\s*<summary><span class="offpred-block-tag">B<\/span>/);
+  assert.match(offlineHtml, /<details class="rule-notes-details offpred-section-details">\s*<summary><span class="offpred-block-tag">C<\/span>/);
+  assert.doesNotMatch(offlineHtml, /<details[^>]*offpred-(?:section|faq)-details[^>]*\bopen\b/, "Offline guide B/C/FAQ details must default to collapsed");
 
   // B. Result sample breakdown & metric glossary
   assert.match(offlineHtml, /超级拉帝亚斯闪\[传说超级团体战\]/);
@@ -2087,4 +2352,125 @@ test("#view-offline provides structured 4-step workflow, metric glossary, v0.6.2
   const usedCssVars = [...CSS.matchAll(/var\((--[a-zA-Z0-9_-]+)\s*\)/g)].map((m) => m[1]);
   const undefinedCssVars = [...new Set(usedCssVars.filter((v) => !definedVars.has(v)))];
   assert.deepEqual(undefinedCssVars, [], "styles.css must have zero undefined CSS variables");
+});
+
+test("#cave live bays reads precomputed save.under.slots[i].res directly (exact final floor, live floor, plates/fossils/items & recall comparison)", () => {
+  const { window, byId } = bootAppSandbox("#cave");
+  const api = window.__POKECATCH_UI_API;
+  const STEP_MS = 2800;
+  const nowMs = Date.now();
+  const startMs = nowMs - 20 * STEP_MS;
+  const endMs = startMs + 60 * STEP_MS;
+  const todayParis = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit"
+  }).format(new Date(nowMs));
+
+  const at = new Array(152).fill(0);
+  at[149] = 10;
+  at[150] = 25;
+  at[151] = 45;
+  const loot = Array.from({ length: 152 }, () => []);
+  loot[149] = [
+    { k: "money", n: 455 },
+    { k: "shards", n: 4, guard: true },
+    { k: "geode", t: 2, guard: true },
+    { k: "item", id: "rare-candy", guard: true }
+  ];
+  loot[150] = [
+    { k: "money", n: 455 },
+    { k: "item", id: "razor-claw" }
+  ];
+  loot[151] = [
+    { k: "money", n: 455 },
+    { k: "shards", n: 3 },
+    { k: "plate", type: "dragon", t: 2 },
+    { k: "geode", t: 4 },
+    { k: "fossil", id: 142, lv: 30, reg: "kanto" }
+  ];
+
+  const saveObj = {
+    trainer: { name: "ExactTester", tag: "7777" },
+    money: 50000,
+    team: ["pc_m2"],
+    dex: { 150: { caught: 1 }, 64602: { caught: 1 }, 644: { caught: 1 }, 483: { caught: 1 }, 493: { caught: 1 } },
+    adv: { badges: ["Badge Forêt", "Maître Sinnoh", "Maître Unys", "Maître Kalos"] },
+    mons: [
+      { uid: "pc_m2", id: 150, level: 100, rank: 5, shiny: false },
+      { uid: "pc_garch", id: 445, level: 100, rank: 4, shiny: false },
+      { uid: "pc_kyo", id: 382, level: 100, rank: 4, shiny: false }
+    ],
+    under: {
+      best: 220,
+      extra: 0,
+      day: todayParis,
+      sent: 1,
+      used: {},
+      plates: { fire: 1 },
+      next: { "0": "volcanic" },
+      slots: [
+        {
+          id: "slot-exact-0",
+          bay: 0,
+          theme: "flooded",
+          from: 150,
+          start: startMs,
+          end: endMs,
+          lm: 1.2,
+          mons: [
+            { uid: "m_wk", id: 64602, level: 100, rank: 5, shiny: true },
+            { uid: "m_zk", id: 644, level: 100, rank: 5, shiny: false },
+            { uid: "m_di", id: 483, level: 100, rank: 5, shiny: false }
+          ],
+          res: {
+            floors: 152,
+            guards: 1,
+            lost: "guard",
+            gfoes: { 153: 460 },
+            foes: new Array(153).fill(130),
+            at,
+            end: 59,
+            steps: 55,
+            loot
+          }
+        }
+      ]
+    }
+  };
+
+  api.applySaveText(JSON.stringify(saveObj), { source: "userscript", live: true }, true, false, true);
+  window.location.hash = "#cave";
+  api.applyHashRoute();
+
+  const multiEl = byId.get("opt-cave-multisquad");
+  const lootEl = byId.get("opt-cave-loot");
+  const summaryEl = byId.get("opt-summary");
+  const teamEl = byId.get("opt-best-team");
+
+  // Bay 0 card shows exact direct readout: live floor 150F -> final 152F, stop guard, dragon plate, supreme geode, fossil, upcoming warning
+  assert.match(multiEl.innerHTML, /data-cave-live-floor="0">150F<\/span> → 最终 152F/);
+  assert.match(multiEl.innerHTML, /🎯 确定带回/);
+  assert.match(multiEl.innerHTML, /龙系石板 @152F/);
+  assert.match(multiEl.innerHTML, /至尊晶洞 ×1/);
+  assert.match(multiEl.innerHTML, /化石翼龙 @152F/);
+  assert.match(multiEl.innerHTML, /前方待落袋/);
+  assert.match(multiEl.innerHTML, /止步 153F 守卫·暴雪王/);
+
+  // Click Bay 0 -> Loot panel switches to Bay 0 single-bay exact readout with recall comparison & itemized drops
+  const fakeBay0 = { dataset: { caveLiveBay: "0" }, closest: (s) => (s === "[data-cave-live-bay]" ? fakeBay0 : null) };
+  multiEl.dispatchEvent({ type: "click", target: fakeBay0 });
+  assert.equal(api.getState().caveLiveInspectBay, 0);
+  assert.equal(api.getState().caveLiveLootView, "bay");
+
+  const lootHtml = lootEl.innerHTML;
+  assert.match(lootHtml, /🎯 实机直读 · 100%确定/);
+  assert.match(lootHtml, /直读存档 slot\.res/);
+  assert.match(lootHtml, /此刻提前召回（150F 已落袋）/);
+  assert.match(lootHtml, /等待打完（152F 确定带回）/);
+  assert.match(lootHtml, /前方还有高价值掉落（切勿提前召回）/);
+  assert.match(lootHtml, /龙系石板 @152F/);
+  assert.match(lootHtml, /化石翼龙 Lv\.30 @152F/);
+  assert.match(lootHtml, /锐利之爪 ×1/);
+  assert.match(lootHtml, /神奇糖果 ×1/);
+  assert.match(teamEl.innerHTML, /🎯 实机直读确定 152F/);
+  assert.doesNotMatch(multiEl.innerHTML + lootHtml + summaryEl.innerHTML + teamEl.innerHTML, /\bNaN\b|\bundefined\b/);
 });

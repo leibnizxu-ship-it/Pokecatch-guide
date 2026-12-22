@@ -403,6 +403,12 @@ test("v0.6.292 deep gems rankings (generalRankUp, gemTypeOverview, priority2D, t
     assert.ok(Array.isArray(b.topCounters) && b.topCounters.length >= 1, `Boss ${b.id} must have topCounters`);
     for (const c of b.topCounters) assert.ok(engine.hasMon(c.id));
   }
+  const MEGA_LEG_IDS = [71501, 71502, 73801, 73811, 73821, 73831, 73841, 77191];
+  for (const mlId of MEGA_LEG_IDS) {
+    const mb = gp.bossPriority.find((b) => b.id === mlId);
+    assert.ok(mb && mb.isMegaBoss, `Mega Legendary ${mlId} must exist in bossPriority with isMegaBoss=true`);
+    assert.ok(Array.isArray(mb.chromaCounters) && mb.chromaCounters.length >= 1, `Mega Legendary ${mlId} must include Capture ✨ chromaCounters`);
+  }
   for (const pk of ["nonLegend", "rare", "common", "legendary", "mega"]) {
     const list = gp.unifiedPools?.[pk];
     assert.ok(Array.isArray(list) && list.length >= 30, `unifiedPools.${pk} length ${list?.length}`);
@@ -419,12 +425,18 @@ test("v0.6.292 deep gems rankings (generalRankUp, gemTypeOverview, priority2D, t
       for (const bt of item.bossTargets) {
         assert.ok(bossPrioIds.has(bt.id), `bossTarget ${bt.id} must exist in bossPriority`);
         assert.ok(["T0", "T1", "T2"].includes(bt.prio));
+        assert.equal(typeof bt.isMegaBoss, "boolean");
       }
       if (pk === "nonLegend") assert.ok(!engine.monInfo(item.id).l && !model.megaStats[item.id]);
       if (pk === "rare") assert.ok(tierOf(item.id) === 2 && !model.megaStats[item.id]);
       if (pk === "common") assert.ok(tierOf(item.id) <= 1 && !model.megaStats[item.id]);
-      if (pk === "legendary") assert.ok(engine.monInfo(item.id).l && !model.megaStats[item.id]);
+      if (pk === "legendary") assert.ok(Boolean(engine.monInfo(item.id).l || tierOf(item.id) >= 3));
       if (pk === "mega") assert.ok(Boolean(model.megaStats[item.id]));
+    }
+    if (pk === "legendary") {
+      for (const mlId of MEGA_LEG_IDS) {
+        assert.ok(seenIds.has(mlId), `unifiedPools.legendary must include Mega Legendary ${mlId}`);
+      }
     }
   }
 });
@@ -444,4 +456,116 @@ test("scoreMonForBoss & optimizeBossSquad reflect Normal Boss Aura advantage and
   const optT5 = engine.optimizeBossSquad(382, 5, [normR4, shinyR4, ...fillers], { maxLeg: 1 });
   assert.ok(optT5.squad.some((m) => m.uid === "shiny_644"), "optimizeBossSquad must prefer equal-rank Shiny Legendary over Normal at 0% shinyBonus");
   assert.ok(!optT5.squad.some((m) => m.uid === "norm_644"), "Elite maxLeg=1 must not include both copies");
+});
+
+test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.292 Chroma stats", () => {
+  const invalid = engine.simulateBossSquad(71502, 6, [], 10);
+  assert.equal(invalid.valid, false);
+  assert.equal(invalid.avgBossHpLeft, 1);
+
+  // 100% WR -> avgBossHpLeft must be exactly 0
+  const easySquad = [6, 248, 376, 462, 149, 445].map((id) => ({ id, level: 100, rank: 5, shiny: true, shinyBonus: 0.2 }));
+  const easySim = engine.simulateBossSquad(144, 0, easySquad, 20);
+  assert.equal(easySim.winRate, 100);
+  assert.equal(easySim.avgBossHpLeft, 0);
+
+  // Exact live v0.6.292 Mega Mewtwo Y (71502) Elite V vs Chroma stats (+10% via combat.SHINY_STAT_BONUS)
+  const probe = [{ id: 248, level: 100, rank: 5, shiny: true }];
+  const e5Sim = engine.simulateBossSquad(71502, 5, probe, 5);
+  const e6Sim = engine.simulateBossSquad(71502, 6, probe, 5);
+  assert.equal(e5Sim.bossHp, 32754);
+  assert.equal(e5Sim.bossStats.spe, 573);
+  assert.equal(e6Sim.bossHp, 36045);
+  assert.equal(e6Sim.bossStats.spe, 630);
+  assert.equal(e6Sim.chroma, true);
+  assert.ok(e6Sim.avgBossHpLeft > 0 && e6Sim.avgBossHpLeft <= 1);
+  assert.equal(e6Sim.avgBossHpLeft, Math.round(e6Sim.avgBossHpLeft * 1000) / 1000);
+});
+
+test("optimizeBossSquad 0% WR tie-breaker prefers lowest avgBossHpLeft and longer survival (never faster wipe)", () => {
+  const lowRoster = [250, 72821, 376, 72481, 609, 716, 248, 635, 681, 130, 94].map((id) => ({
+    id, level: 100, rank: 3, shiny: id !== 716, shinyBonus: 0, tastePct: 0
+  }));
+  const opt0 = engine.optimizeBossSquad(71502, 6, lowRoster, { maxLeg: 1, useStatus: true });
+  const glassCannon = [72481, 248, 716, 635, 130, 609].map((id) => lowRoster.find((m) => m.id === id));
+  const glassSim = engine.simulateBossSquad(71502, 6, glassCannon, 100);
+
+  assert.equal(opt0.sim.winRate, 0);
+  assert.equal(glassSim.winRate, 0);
+  assert.ok(opt0.sim.avgBossHpLeft < glassSim.avgBossHpLeft, `Expected lower avgBossHpLeft (${opt0.sim.avgBossHpLeft}) than glass cannon (${glassSim.avgBossHpLeft})`);
+  assert.ok(opt0.sim.avgTurns > glassSim.avgTurns, `Expected longer survival (${opt0.sim.avgTurns}t) than glass cannon wipe (${glassSim.avgTurns}t)`);
+});
+
+test("optimizeBossSquad validates opts.extraSeeds and maps/preserves legal seeds while rejecting illegal ones", () => {
+  const makeMon = (id, rank, shiny, uid) => {
+    const b = engine.monInfo(id).b;
+    return { id, uid, level: 100, rank, shiny, shinyBonus: shiny ? 0.14 : 0, tastePct: 0.15, tasteStat: b[1] >= b[3] ? "atk" : "spa" };
+  };
+  const weakPool = [130, 149, 445, 373, 609, 94, 716].map((id, i) => makeMon(id, 3, true, `w${i}`));
+  // Illegal extra seeds: empty, >6 mons, 2 legendaries (250+716), 2 megas (72821+72481), duplicate species, unknown id
+  const illegalSeeds = [
+    [],
+    [...weakPool.slice(0, 6), makeMon(248, 5, true, "extra7")],
+    [makeMon(250, 5, true, "l1"), makeMon(716, 5, true, "l2"), ...weakPool.slice(0, 4)],
+    [makeMon(72821, 5, true, "m1"), makeMon(72481, 5, true, "m2"), ...weakPool.slice(0, 4)],
+    [makeMon(248, 5, true, "d1"), makeMon(248, 5, true, "d2"), ...weakPool.slice(0, 4)],
+    [{ id: 999999, level: 100, rank: 5 }, ...weakPool.slice(0, 5)]
+  ];
+  const resIllegal = engine.optimizeBossSquad(71502, 6, weakPool, { maxLeg: 1, extraSeeds: illegalSeeds });
+  assert.equal(resIllegal.squad.length, 6);
+  assert.ok(resIllegal.squad.filter((m) => engine.monInfo(m.id).l).length <= 1, "Must reject 2-legendary extraSeed");
+  assert.ok(resIllegal.squad.filter((m) => engine.isMegaId(m.id)).length <= 1, "Must reject 2-mega extraSeed");
+  assert.equal(new Set(resIllegal.squad.map((m) => m.id)).size, 6, "Must reject duplicate-species extraSeed");
+
+  // Legal preserved extraSeed (not in weakPool) outperforming weakPool must be accepted
+  const strongSeed = [72821, 376, 250, 248, 635, 681].map((id) => makeMon(id, 5, true, `strong_${id}`));
+  const resStrong = engine.optimizeBossSquad(71502, 6, weakPool, { maxLeg: 1, extraSeeds: [strongSeed] });
+  assert.ok(resStrong.sim.winRate >= 25, `Expected preserved legal extraSeed to win (${resStrong.sim.winRate}%)`);
+  assert.deepEqual(resStrong.squad.map((m) => m.id).sort((a, b) => a - b), strongSeed.map((m) => m.id).sort((a, b) => a - b));
+
+  // Cloned specs matching pool uids must map back to pool object references
+  const poolWithStrong = [...weakPool, ...strongSeed];
+  const clonedSeed = strongSeed.map((m) => ({ ...m }));
+  const resMapped = engine.optimizeBossSquad(71502, 6, poolWithStrong, { maxLeg: 1, extraSeeds: [clonedSeed] });
+  const poolSet = new Set(poolWithStrong);
+  assert.ok(resMapped.squad.every((m) => poolSet.has(m)), "extraSeeds members present in pool must map back to pool entries");
+});
+
+test("71502 Mega Mewtwo Y 14-mon save repro: Chroma tier 6 never collapses to 0% glass-cannon wipe and matches/beats E5@E6", () => {
+  const reproRoster = [
+    { id: 250, rank: 5, shiny: true },   { id: 72821, rank: 5, shiny: true }, { id: 376, rank: 5, shiny: true },
+    { id: 72481, rank: 5, shiny: true }, { id: 609, rank: 4, shiny: true },   { id: 716, rank: 4, shiny: false },
+    { id: 248, rank: 5, shiny: true },   { id: 635, rank: 5, shiny: true },   { id: 681, rank: 5, shiny: true },
+    { id: 130, rank: 4, shiny: true },   { id: 149, rank: 4, shiny: true },   { id: 445, rank: 4, shiny: true },
+    { id: 373, rank: 4, shiny: true },   { id: 94, rank: 4, shiny: true }
+  ];
+  const buildSpecs = (sb, tp) => reproRoster.map((r, i) => {
+    const b = engine.monInfo(r.id).b;
+    return {
+      id: r.id, uid: `r${i}`, level: 100, rank: r.rank,
+      shiny: r.shiny, shinyBonus: r.shiny ? sb : 0,
+      tastePct: tp, tasteStat: b[1] >= b[3] ? "atk" : "spa"
+    };
+  });
+
+  for (const sb of [0.10, 0.12, 0.14]) {
+    const specs = buildSpecs(sb, 0.15);
+    const e5 = engine.optimizeBossSquad(71502, 5, specs, { maxLeg: 1, useStatus: true });
+    const e5AtE6 = engine.simulateBossSquad(71502, 6, e5.squad, 100);
+    const e6 = engine.optimizeBossSquad(71502, 6, specs, { maxLeg: 1, useStatus: true });
+    const e6Seeded = engine.optimizeBossSquad(71502, 6, specs, { maxLeg: 1, useStatus: true, extraSeeds: [e5.squad] });
+
+    assert.ok(e6.sim.winRate > 0, `sb=${sb}: Chroma tier 6 must not collapse to 0%`);
+    assert.ok(e6.sim.winRate >= e5AtE6.winRate, `sb=${sb}: E6opt (${e6.sim.winRate}%) must be >= E5@E6 (${e5AtE6.winRate}%)`);
+    assert.ok(e6Seeded.sim.winRate >= e5AtE6.winRate, `sb=${sb}: E6opt+extraSeeds (${e6Seeded.sim.winRate}%) must be >= E5@E6 (${e5AtE6.winRate}%)`);
+    assert.ok(e6.squad.some((m) => m.id === 72821), `sb=${sb}: E6opt should keep Sleep-tank Mega Gardevoir 72821`);
+    assert.ok(e6.squad.some((m) => m.id === 250), `sb=${sb}: E6opt should keep Ho-Oh 250`);
+    assert.ok(!e6.squad.some((m) => m.id === 609), `sb=${sb}: E6opt must not load fragile Chandelure 609`);
+  }
+
+  // Even with useStatus: false (disabling byCC seed), local search must still upgrade 72481 -> 72821 via high-fidelity confirm
+  const specs14 = buildSpecs(0.14, 0.15);
+  const e6NoStatus = engine.optimizeBossSquad(71502, 6, specs14, { maxLeg: 1, useStatus: false });
+  assert.ok(e6NoStatus.sim.winRate >= 25, `Local search with useStatus=false must still find 72821 upgrade (got ${e6NoStatus.sim.winRate}%)`);
+  assert.ok(e6NoStatus.squad.some((m) => m.id === 72821), "Local search must swap 72481 -> 72821 even without CC seed");
 });

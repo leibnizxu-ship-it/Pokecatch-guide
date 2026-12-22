@@ -415,8 +415,12 @@
       ? resolveAttacker(att, tgt)
       : att;
     const isP = mv.c === "p";
-    const atk = isP ? effAtt.st.atk * statDebuff(effAtt, "atk") : effAtt.st.spa * statDebuff(effAtt, "spa");
-    const def = Math.max(1, isP ? tgt.st.def * statDebuff(tgt, "def") : tgt.st.spd * statDebuff(tgt, "spd"));
+    const atk = isP
+      ? effAtt.st.atk * (effAtt.status === "burn" ? 0.75 : 1)
+      : effAtt.st.spa * (effAtt.status === "poison" ? 0.75 : 1);
+    const def = Math.max(1, isP
+      ? tgt.st.def * (tgt.status === "sleep" ? 0.75 : 1)
+      : tgt.st.spd * (tgt.status === "freeze" ? 0.75 : 1));
     const stab = mv.typeless ? 1 : mv.stabEnv;
     const base = (2 * effAtt.level / 5 + 2) * power * atk / def / 50 + 2;
     const lvGap = effAtt.level === tgt.level ? 1 : Math.pow(1.06, effAtt.level - tgt.level);
@@ -596,7 +600,7 @@
     const kn = isChroma
       ? { hp: baseKn.hp * chromaAdj[0], power: baseKn.power * chromaAdj[1] }
       : baseKn;
-    const enemyShinyBonus = settings.SHINY_STAT_BONUS ?? 0.1;
+    const enemyShinyBonus = settings.combat?.SHINY_STAT_BONUS ?? settings.SHINY_STAT_BONUS ?? 0.1;
     return { isChroma, rankTier, effectiveTier, z, kn, chromaAdj, enemyShinyBonus };
   }
 
@@ -605,7 +609,7 @@
     const { isChroma, rankTier, effectiveTier, z, kn, enemyShinyBonus } = resolveBossTierParams(bossId, eliteTier, opts);
     const validSquad = (squadSpecs || []).filter(sp => sp && TABLES.dex[sp.id]);
     if (!TABLES.dex[bossId] || !validSquad.length) {
-      return { winRate: 0, avgTurns: 0, avgKOs: 0, bossHp: 0, chroma: isChroma, runs: nRuns, valid: false };
+      return { winRate: 0, avgTurns: 0, avgKOs: 0, avgBossHpLeft: 1, bossHp: 0, chroma: isChroma, runs: nRuns, valid: false };
     }
 
     const isMch = Boolean(z.mch);
@@ -649,142 +653,270 @@
       };
     });
 
+    // Pure intra-call move/lethal memoization (exact bit-for-bit match with uncached calls)
+    const allyCount = allyTemplates.length;
+    const allyBestCache = new Array(allyCount);
+    const bossBestCache = new Array(allyCount);
+    const bossCounterFixed = new Array(allyCount);
+    const bossCounterCache = new Array(allyCount);
+    const maxLethalVsBoss = new Int32Array(allyCount);
+    const maxLethalVsAlly = new Int32Array(allyCount);
+    const bossDefMin = Math.max(1, bossStats.def * 0.75);
+    const bossSpdMin = Math.max(1, bossStats.spd * 0.75);
+    const bossLvTerm = 2 * 100 / 5 + 2;
+    for (let i = 0; i < allyCount; i++) {
+      allyBestCache[i] = new Array(9);
+      bossBestCache[i] = new Array(9);
+      bossCounterCache[i] = new Array(9);
+      const a = allyTemplates[i];
+      if (!isMch && fixedCounter) {
+        const canHit = fixedCounter.typeless || typeEff(fixedCounter.t, a.types) > 0;
+        bossCounterFixed[i] = canHit ? fixedCounter : null;
+      } else {
+        bossCounterFixed[i] = null;
+      }
+      if (a.id === 132) {
+        maxLethalVsBoss[i] = 2147483647;
+      } else {
+        const lvTerm = 2 * a.level / 5 + 2;
+        const lvGap = a.level === 100 ? 1 : Math.pow(1.06, a.level - 100);
+        let maxD = 0;
+        const dmg = a.pool.dmg;
+        for (let mi = 0; mi < dmg.length; mi++) {
+          const mv = dmg[mi];
+          const eff = typeEff(mv.t, bossTypes);
+          if (eff === 0) continue;
+          const isP = mv.c === "p";
+          const base = lvTerm * mv.mp * (isP ? a.st.atk : a.st.spa) / (isP ? bossDefMin : bossSpdMin) / 50 + 2;
+          const stab = mv.typeless ? 1 : mv.stabEnv;
+          const d = Math.max(1, Math.floor(base * stab * eff * lvGap * 0.85));
+          if (d > maxD) maxD = d;
+        }
+        maxLethalVsBoss[i] = maxD;
+      }
+      const allyDefMin = Math.max(1, a.st.def * 0.75);
+      const allySpdMin = Math.max(1, a.st.spd * 0.75);
+      const bossLvGap = 100 === a.level ? 1 : Math.pow(1.06, 100 - a.level);
+      let maxBD = 0;
+      const bDmg = bossPool.dmg;
+      for (let mi = 0; mi < bDmg.length; mi++) {
+        const mv = bDmg[mi];
+        const eff = typeEff(mv.t, a.types);
+        if (eff === 0) continue;
+        const isP = mv.c === "p";
+        const base = bossLvTerm * mv.mp * (isP ? bossStats.atk : bossStats.spa) / (isP ? allyDefMin : allySpdMin) / 50 + 2;
+        const stab = mv.typeless ? 1 : mv.stabEnv;
+        const minDmg = Math.max(1, Math.floor(base * stab * eff * bossLvGap * 0.85));
+        const d = normalTurnScale === 1 ? minDmg : Math.max(1, Math.round(minDmg * normalTurnScale));
+        if (d > maxBD) maxBD = d;
+      }
+      maxLethalVsAlly[i] = maxBD;
+    }
+    const statusKey = (att, tgt) =>
+      (att.status === "burn" ? 1 : att.status === "poison" ? 2 : 0) * 3 +
+      (tgt.status === "sleep" ? 1 : tgt.status === "freeze" ? 2 : 0);
+    const cachedBestAlly = (u, boss) => {
+      if (u.id === 132) return bestMoveSingle(u, boss);
+      const arr = allyBestCache[u.uid];
+      const k = statusKey(u, boss);
+      return arr[k] || (arr[k] = bestMoveSingle(u, boss));
+    };
+    const cachedBestBoss = (boss, t) => {
+      const arr = bossBestCache[t.uid];
+      const k = statusKey(boss, t);
+      return arr[k] || (arr[k] = bestMoveSingle(boss, t));
+    };
+    const cachedCounterBoss = (boss, t) => {
+      const fixed = bossCounterFixed[t.uid];
+      if (fixed) return fixed;
+      const arr = bossCounterCache[t.uid];
+      const k = statusKey(boss, t);
+      return arr[k] || (arr[k] = resolveCounterMove(boss, t, fixedCounter, isMch));
+    };
+
     let seed = (bossId * 9301 + effectiveTier * 49297 + nRuns * 233 + validSquad.reduce((a, s) => a + s.id * 17 + (s.rank || 0) * 31, 0)) >>> 0;
     const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
-    let wins = 0, sumTurns = 0, sumKOs = 0;
+    const critChance = settings.combat?.CRIT_CHANCE ?? 1 / 24;
+    const bossT0 = bossTypes.length > 0 ? TYPE_ID[bossTypes[0]] : -1;
+    const bossT1 = bossTypes.length === 2 ? TYPE_ID[bossTypes[1]] : -1;
+    const bossFastType = bossTypes.length > 0 && bossTypes.length <= 2 && bossT0 !== undefined && (bossTypes.length === 1 || bossT1 !== undefined);
+    const allyFastTypes = allyTemplates.map(t => {
+      const ts = t.types;
+      const t0 = ts.length > 0 ? TYPE_ID[ts[0]] : -1;
+      const t1 = ts.length === 2 ? TYPE_ID[ts[1]] : -1;
+      return (ts.length > 0 && ts.length <= 2 && t0 !== undefined && (ts.length === 1 || t1 !== undefined))
+        ? [t0, t1]
+        : null;
+    });
+    const fastEff = (mv, tgt) => {
+      if (mv.typeless) return 1;
+      if (mv.ti >= 0) {
+        if (tgt.isBoss) {
+          if (bossFastType) return bossT1 >= 0 ? TYPE_MAT[mv.ti * TYPE_COUNT + bossT0] * TYPE_MAT[mv.ti * TYPE_COUNT + bossT1] : TYPE_MAT[mv.ti * TYPE_COUNT + bossT0];
+        } else {
+          const ft = allyFastTypes[tgt.uid];
+          if (ft) return ft[1] >= 0 ? TYPE_MAT[mv.ti * TYPE_COUNT + ft[0]] * TYPE_MAT[mv.ti * TYPE_COUNT + ft[1]] : TYPE_MAT[mv.ti * TYPE_COUNT + ft[0]];
+        }
+      }
+      return typeEff(mv.t, tgt.types);
+    };
 
-    for (let r = 0; r < nRuns; r++) {
-      const boss = {
-        id: bossId, level: 100, rank: rankTier, shiny: isChroma, hpMult: bossHpMult, weather, isNight,
-        types: bossTypes, st: bossStats, pool: bossPool, hp: bossStats.hp,
-        isBoss: true, rage: 0, rageMax: 8, status: null, confused: 0, sleep: 0, lost: 0, bit: 0, lockCd: 0, stCap: null, sr: 0, missedPrev: false
-      };
-      const allies = allyTemplates.map(t => ({
-        uid: t.uid, id: t.id, level: t.level, rank: t.rank, eliteCap: t.eliteCap, shiny: t.shiny, shinyBonus: t.shinyBonus,
-        hpMult: t.hpMult, taste: t.taste, tastePct: t.tastePct, tasteStat: t.tasteStat, weather: t.weather, isNight: t.isNight, ban: t.ban,
-        types: t.types, st: t.st, pool: t.pool, hp: t.st.hp,
-        isBoss: false, status: null, confused: 0, sleep: 0, lost: 0, bit: 0, lockCd: 0, stCap: null, sr: 0, missedPrev: false
-      }));
+    const resistMult = (tgt, status) => {
+      const base = tgt.isBoss ? resistBase : 1;
+      if (!RESIST_ON[status]) return base;
+      return base * Math.max(0.25, Math.pow(0.6, tgt.sr || 0));
+    };
+    const clearBossLock = (u) => {
+      u.status = null; u.sleep = 0; u.lost = 0; u.stCap = null;
+      if (u.isBoss) u.lockCd = 3;
+    };
+    const inflict = (tgt, status) => {
+      const st = status === "tri" ? ["burn", "paralysis", "freeze"][Math.floor(rand() * 3)] : status;
+      if (!canGetStatus(tgt, st)) return false;
+      if (st === "confusion") {
+        tgt.confused = 2 + Math.floor(rand() * 4);
+        return true;
+      }
+      tgt.status = st; tgt.bit = 0; tgt.lost = 0; tgt.stCap = null;
+      if (st === "sleep") tgt.sleep = 1 + Math.floor(rand() * 3);
+      if (RESIST_ON[st]) {
+        tgt.sr = (tgt.sr || 0) + 1;
+        if (tgt.isBoss && FADE[st]) {
+          const arr = FADE[st];
+          tgt.stCap = arr[Math.min(tgt.sr, arr.length) - 1];
+          if (st === "sleep") tgt.sleep = 1 + Math.floor(rand() * tgt.stCap);
+        }
+      }
+      return true;
+    };
 
-      const resistMult = (tgt, status) => {
-        const base = tgt.isBoss ? resistBase : 1;
-        if (!RESIST_ON[status]) return base;
-        return base * Math.max(0.25, Math.pow(0.6, tgt.sr || 0));
-      };
-      const clearBossLock = (u) => {
-        u.status = null; u.sleep = 0; u.lost = 0; u.stCap = null;
-        if (u.isBoss) u.lockCd = 3;
-      };
-      const inflict = (tgt, status) => {
-        const st = status === "tri" ? ["burn", "paralysis", "freeze"][Math.floor(rand() * 3)] : status;
-        if (!canGetStatus(tgt, st)) return false;
-        if (st === "confusion") {
-          tgt.confused = 2 + Math.floor(rand() * 4);
+    const doAttack = (att, tgt, forcedMv, dmgScale, applySecondary) => {
+      const mv = forcedMv || bestMoveSingle(att, tgt);
+      if (mv.p <= 0) return 0;
+      if (att.missedPrev) att.missedPrev = false;
+      else if (rand() * 100 > mv.a) { att.missedPrev = true; return 0; }
+      const eff = fastEff(mv, tgt);
+      if (eff === 0) return 0;
+      const hpArr = mv.typeless ? null : moveHitPowers(mv, rand);
+      let dmg = 0;
+      if (hpArr) {
+        let rem = tgt.hp;
+        for (let i = 0; i < hpArr.length && rem > 0; i++) {
+          let hd = calcHit(att, tgt, mv, hpArr[i], eff, rand() < critChance, 0.85 + rand() * 0.15);
+          if (dmgScale !== 1) hd = Math.max(1, Math.round(hd * dmgScale));
+          dmg += hd; rem -= hd;
+        }
+      } else {
+        dmg = calcHit(att, tgt, mv, mv.p, eff, rand() < critChance, 0.85 + rand() * 0.15);
+        if (dmgScale !== 1) dmg = Math.max(1, Math.round(dmg * dmgScale));
+      }
+      const dealt = Math.min(tgt.hp, dmg);
+      tgt.hp -= dealt;
+      if (mv.dr && dealt > 0 && att.hp > 0) att.hp = Math.min(att.st.hp, att.hp + Math.max(1, Math.ceil(att.st.hp * mv.dr)));
+      if (applySecondary && dealt > 0 && tgt.hp > 0) {
+        if (tgt.status === "freeze" && mv.t === "fire") clearBossLock(tgt);
+        if (mv.st) {
+          const stKey = mv.st[0] === "tri" ? ["burn", "paralysis", "freeze"][Math.floor(rand() * 3)] : mv.st[0];
+          if (rand() * 100 < mv.st[1] * resistMult(tgt, stKey)) inflict(tgt, stKey);
+        }
+      }
+      return dealt;
+    };
+
+    const preTurnStatus = (u) => {
+      if (u.status === "sleep" || u.status === "freeze") {
+        if (u.isBoss) {
+          const cap = Math.min(2, u.stCap || 2);
+          if (u.lost < cap && (u.status === "sleep" ? u.lost < u.sleep : rand() >= 0.2)) { u.lost++; return true; }
+          clearBossLock(u);
+        } else if (u.status === "sleep") {
+          if (u.sleep > 0) { u.sleep--; return true; }
+          u.status = null;
+        } else {
+          if (rand() >= 0.2) return true;
+          u.status = null;
+        }
+      } else if (u.status === "paralysis") {
+        u.bit++;
+        if (rand() < 0.25) return true;
+      }
+      if (u.confused) {
+        if (--u.confused <= 0) {
+          u.confused = 0;
+        } else if (rand() < 0.33) {
+          const selfDmg = Math.max(1, Math.floor((2 * u.level / 5 + 2) * 40 * u.st.atk / Math.max(1, u.st.def) / 50 + 2));
+          u.hp = Math.max(0, u.hp - selfDmg);
           return true;
         }
-        tgt.status = st; tgt.bit = 0; tgt.lost = 0; tgt.stCap = null;
-        if (st === "sleep") tgt.sleep = 1 + Math.floor(rand() * 3);
-        if (RESIST_ON[st]) {
-          tgt.sr = (tgt.sr || 0) + 1;
-          if (tgt.isBoss && FADE[st]) {
-            const arr = FADE[st];
-            tgt.stCap = arr[Math.min(tgt.sr, arr.length) - 1];
-            if (st === "sleep") tgt.sleep = 1 + Math.floor(rand() * tgt.stCap);
-          }
-        }
-        return true;
-      };
+      }
+      return false;
+    };
 
-      const doAttack = (att, tgt, forcedMv, dmgScale, applySecondary) => {
-        const mv = forcedMv || bestMoveSingle(att, tgt);
-        if (mv.p <= 0) return 0;
-        if (att.missedPrev) att.missedPrev = false;
-        else if (rand() * 100 > mv.a) { att.missedPrev = true; return 0; }
-        const eff = mv.typeless ? 1 : typeEff(mv.t, tgt.types);
-        if (eff === 0) return 0;
-        const hpArr = mv.typeless ? null : moveHitPowers(mv, rand);
-        let dmg = 0;
-        if (hpArr) {
-          let rem = tgt.hp;
-          for (let i = 0; i < hpArr.length && rem > 0; i++) {
-            let hd = calcHit(att, tgt, mv, hpArr[i], eff, rand() < (settings.combat?.CRIT_CHANCE ?? 1 / 24), 0.85 + rand() * 0.15);
-            if (dmgScale !== 1) hd = Math.max(1, Math.round(hd * dmgScale));
-            dmg += hd; rem -= hd;
-          }
-        } else {
-          dmg = calcHit(att, tgt, mv, mv.p, eff, rand() < (settings.combat?.CRIT_CHANCE ?? 1 / 24), 0.85 + rand() * 0.15);
-          if (dmgScale !== 1) dmg = Math.max(1, Math.round(dmg * dmgScale));
-        }
-        const dealt = Math.min(tgt.hp, dmg);
-        tgt.hp -= dealt;
-        if (mv.dr && dealt > 0 && att.hp > 0) att.hp = Math.min(att.st.hp, att.hp + Math.max(1, Math.ceil(att.st.hp * mv.dr)));
-        if (applySecondary && dealt > 0 && tgt.hp > 0) {
-          if (tgt.status === "freeze" && mv.t === "fire") clearBossLock(tgt);
-          if (mv.st) {
-            const stKey = mv.st[0] === "tri" ? ["burn", "paralysis", "freeze"][Math.floor(rand() * 3)] : mv.st[0];
-            if (rand() * 100 < mv.st[1] * resistMult(tgt, stKey)) inflict(tgt, stKey);
-          }
-        }
-        return dealt;
-      };
+    const postTurnStatus = (u) => {
+      if (u.hp <= 0) return;
+      if (u.status === "paralysis") {
+        const cap = u.stCap || 3;
+        if (u.bit >= cap) { u.status = null; u.bit = 0; u.stCap = null; }
+      } else if (u.status === "burn" || u.status === "poison") {
+        const dmg = Math.max(1, Math.floor(u.st.hp / (u.isBoss ? hurtDiv : 8)));
+        u.hp = Math.max(0, u.hp - dmg);
+        u.bit++;
+        const maxT = u.isBoss ? 4 : 5;
+        if (u.bit >= maxT && u.hp > 0) { u.status = null; u.bit = 0; }
+      }
+    };
 
-      const preTurnStatus = (u) => {
-        if (u.status === "sleep" || u.status === "freeze") {
-          if (u.isBoss) {
-            const cap = Math.min(2, u.stCap || 2);
-            if (u.lost < cap && (u.status === "sleep" ? u.lost < u.sleep : rand() >= 0.2)) { u.lost++; return true; }
-            clearBossLock(u);
-          } else if (u.status === "sleep") {
-            if (u.sleep > 0) { u.sleep--; return true; }
-            u.status = null;
-          } else {
-            if (rand() >= 0.2) return true;
-            u.status = null;
-          }
-        } else if (u.status === "paralysis") {
-          u.bit++;
-          if (rand() < 0.25) return true;
-        }
-        if (u.confused) {
-          if (--u.confused <= 0) {
-            u.confused = 0;
-          } else if (rand() < 0.33) {
-            const selfDmg = Math.max(1, Math.floor((2 * u.level / 5 + 2) * 40 * u.st.atk / Math.max(1, u.st.def) / 50 + 2));
-            u.hp = Math.max(0, u.hp - selfDmg);
-            return true;
-          }
-        }
-        return false;
-      };
+    const boss = {
+      id: bossId, level: 100, rank: rankTier, shiny: isChroma, hpMult: bossHpMult, weather, isNight,
+      types: bossTypes, st: bossStats, pool: bossPool, hp: bossStats.hp,
+      isBoss: true, rage: 0, rageMax: 8, status: null, confused: 0, sleep: 0, lost: 0, bit: 0, lockCd: 0, stCap: null, sr: 0, missedPrev: false
+    };
+    const allies = allyTemplates.map(t => ({
+      uid: t.uid, id: t.id, level: t.level, rank: t.rank, eliteCap: t.eliteCap, shiny: t.shiny, shinyBonus: t.shinyBonus,
+      hpMult: t.hpMult, taste: t.taste, tastePct: t.tastePct, tasteStat: t.tasteStat, weather: t.weather, isNight: t.isNight, ban: t.ban,
+      types: t.types, st: t.st, pool: t.pool, hp: t.st.hp,
+      isBoss: false, status: null, confused: 0, sleep: 0, lost: 0, bit: 0, lockCd: 0, stCap: null, sr: 0, missedPrev: false
+    }));
+    const queuePool = new Array(allyCount + 1);
+    for (let i = 0; i <= allyCount; i++) queuePool[i] = { u: null, side: 0, spe: 0 };
+    const queue = [];
+    const curAlive = [];
+    const cmpQueue = (a, b) => (b.spe - a.spe) || (rand() - 0.5);
 
-      const postTurnStatus = (u) => {
-        if (u.hp <= 0) return;
-        if (u.status === "paralysis") {
-          const cap = u.stCap || 3;
-          if (u.bit >= cap) { u.status = null; u.bit = 0; u.stCap = null; }
-        } else if (u.status === "burn" || u.status === "poison") {
-          const dmg = Math.max(1, Math.floor(u.st.hp / (u.isBoss ? hurtDiv : 8)));
-          u.hp = Math.max(0, u.hp - dmg);
-          u.bit++;
-          const maxT = u.isBoss ? 4 : 5;
-          if (u.bit >= maxT && u.hp > 0) { u.status = null; u.bit = 0; }
-        }
-      };
+    let wins = 0, sumTurns = 0, sumKOs = 0, bossHpLeftSum = 0;
+
+    for (let r = 0; r < nRuns; r++) {
+      boss.hp = bossStats.hp;
+      boss.rage = 0; boss.status = null; boss.confused = 0; boss.sleep = 0; boss.lost = 0; boss.bit = 0; boss.lockCd = 0; boss.stCap = null; boss.sr = 0; boss.missedPrev = false;
+      for (let i = 0; i < allyCount; i++) {
+        const a = allies[i];
+        a.hp = a.st.hp;
+        a.status = null; a.confused = 0; a.sleep = 0; a.lost = 0; a.bit = 0; a.lockCd = 0; a.stCap = null; a.sr = 0; a.missedPrev = false;
+      }
 
       let turn = 0;
       while (boss.hp > 0 && turn < 200) {
-        const alive = [];
-        for (let i = 0; i < allies.length; i++) if (allies[i].hp > 0) alive.push(allies[i]);
-        if (!alive.length) break;
+        queue.length = 0;
+        let qLen = 0;
+        for (let i = 0; i < allyCount; i++) {
+          const a = allies[i];
+          if (a.hp > 0) {
+            const slot = queuePool[qLen];
+            slot.u = a; slot.side = 1; slot.spe = a.st.spe * (a.status === "paralysis" ? 0.25 : 1);
+            queue[qLen++] = slot;
+          }
+        }
+        if (!qLen) break;
         turn++;
         if (boss.lockCd > 0) boss.lockCd--;
 
-        const queue = alive.map(a => ({ u: a, side: 1, spe: a.st.spe * (a.status === "paralysis" ? 0.25 : 1) }));
-        queue.push({ u: boss, side: 0, spe: boss.st.spe * (boss.status === "paralysis" ? 0.25 : 1) });
-        queue.sort((a, b) => (b.spe - a.spe) || (rand() - 0.5));
+        const bSlot = queuePool[qLen];
+        bSlot.u = boss; bSlot.side = 0; bSlot.spe = boss.st.spe * (boss.status === "paralysis" ? 0.25 : 1);
+        queue[qLen++] = bSlot;
+        queue.sort(cmpQueue);
 
-        for (let qi = 0; qi < queue.length; qi++) {
+        for (let qi = 0; qi < qLen; qi++) {
           if (boss.hp <= 0) break;
           const item = queue[qi];
           const u = item.u;
@@ -792,49 +924,49 @@
           const skip = preTurnStatus(u);
           if (!skip) {
             if (item.side === 1) {
-              const leth = lethalMove(u, boss, 1);
-              const stMv = !leth ? pickStatusMove(u, boss) : null;
+              const leth = boss.hp > maxLethalVsBoss[u.uid] ? null : lethalMove(u, boss, 1);
+              const stMv = !leth && u.pool.sts.length ? pickStatusMove(u, boss) : null;
               let dealt = 0;
               if (stMv && rand() < 0.30) {
                 if (rand() * 100 < stMv.chance * resistMult(boss, stMv.status)) inflict(boss, stMv.status);
               } else {
-                dealt = doAttack(u, boss, leth, 1, true);
+                dealt = doAttack(u, boss, leth || cachedBestAlly(u, boss), 1, true);
               }
               postTurnStatus(u);
               if (dealt > 0 && boss.hp > 0 && boss.status !== "sleep" && boss.status !== "freeze") {
                 if (!(boss.status === "paralysis" && rand() < 0.20)) {
                   boss.rage = Math.min(boss.rageMax, boss.rage + 1);
-                  const curAlive = [];
-                  for (let i = 0; i < allies.length; i++) if (allies[i].hp > 0) curAlive.push(allies[i]);
+                  curAlive.length = 0;
+                  for (let i = 0; i < allyCount; i++) if (allies[i].hp > 0) curAlive.push(allies[i]);
                   if (curAlive.length) {
                     if (boss.rage >= boss.rageMax) {
                       boss.rage = 0;
                       const multiMv = fixedBurst ? null : bestMoveMulti(boss, curAlive);
                       for (let i = 0; i < curAlive.length; i++) {
                         const t = curAlive[i];
-                        const useFixed = fixedBurst && (fixedBurst.typeless || typeEff(fixedBurst.t, t.types) > 0);
-                        const burstMv = useFixed ? fixedBurst : (fixedBurst ? bestMoveSingle(boss, t) : multiMv);
+                        const useFixed = fixedBurst && (fixedBurst.typeless || fastEff(fixedBurst, t) > 0);
+                        const burstMv = useFixed ? fixedBurst : (fixedBurst ? cachedBestBoss(boss, t) : multiMv);
                         doAttack(boss, t, burstMv, bossPower, false);
                       }
                     } else {
                       const t = curAlive[Math.floor(rand() * curAlive.length)];
-                      const cntMv = resolveCounterMove(boss, t, fixedCounter, isMch);
+                      const cntMv = cachedCounterBoss(boss, t);
                       doAttack(boss, t, cntMv, bossPower * 0.30, false);
                     }
                   }
                 }
               }
             } else {
-              const curAlive = [];
-              for (let i = 0; i < allies.length; i++) if (allies[i].hp > 0) curAlive.push(allies[i]);
+              curAlive.length = 0;
+              for (let i = 0; i < allyCount; i++) if (allies[i].hp > 0) curAlive.push(allies[i]);
               if (curAlive.length) {
                 const t = curAlive[Math.floor(rand() * curAlive.length)];
-                const leth = lethalMove(boss, t, normalTurnScale);
-                const stMv = !leth ? pickStatusMove(boss, t) : null;
+                const leth = t.hp > maxLethalVsAlly[t.uid] ? null : lethalMove(boss, t, normalTurnScale);
+                const stMv = !leth && boss.pool.sts.length ? pickStatusMove(boss, t) : null;
                 if (stMv && rand() < 0.30) {
                   if (rand() * 100 < stMv.chance * resistMult(t, stMv.status)) inflict(t, stMv.status);
                 } else {
-                  doAttack(boss, t, leth, normalTurnScale, true);
+                  doAttack(boss, t, leth || cachedBestBoss(boss, t), normalTurnScale, true);
                 }
               }
               postTurnStatus(boss);
@@ -844,10 +976,14 @@
           }
         }
       }
-      if (boss.hp <= 0) wins++;
+      if (boss.hp <= 0) {
+        wins++;
+      } else {
+        bossHpLeftSum += Math.max(0, boss.hp) / Math.max(1, bossStats.hp);
+      }
       sumTurns += turn;
       let kos = 0;
-      for (let i = 0; i < allies.length; i++) if (allies[i].hp <= 0) kos++;
+      for (let i = 0; i < allyCount; i++) if (allies[i].hp <= 0) kos++;
       sumKOs += kos;
     }
 
@@ -855,6 +991,7 @@
       winRate: Math.round((wins / nRuns) * 100),
       avgTurns: Number((sumTurns / nRuns).toFixed(1)),
       avgKOs: Number((sumKOs / nRuns).toFixed(1)),
+      avgBossHpLeft: Math.round((bossHpLeftSum / nRuns) * 1000) / 1000,
       bossHp: bossStats.hp,
       bossStats: { hp: bossStats.hp, atk: bossStats.atk, def: bossStats.def, spa: bossStats.spa, spd: bossStats.spd, spe: bossStats.spe },
       chroma: isChroma,
@@ -920,22 +1057,29 @@
     const survTurns = monStats.hp / bossDps;
     const speBonus = monStats.spe >= bossStats.spe ? 1.05 : 1.0;
 
-    // Check REAL status moves & exact per-turn DOT / Paralysis probabilities (matching game-app.js ba() & ot())
+    // Check REAL status moves & exact per-turn DOT / Paralysis / Sleep / Confusion probabilities (matching game-app.js ba() & ot())
     let dotType = null;
     let dotProb = 0;
     let paraProb = 0;
+    let sleepProb = 0;
+    let confProb = 0;
     let hasRealCC = false;
     let hasStatusMove = false;
     for (let i = 0; i < monPool.sts.length; i++) {
-      const st = monPool.sts[i].status;
-      if (!canGetStatus(bossObj, st)) continue;
+      const mv = monPool.sts[i];
+      const st = mv.status;
+      if (!canGetStatus(bossObj, st) || typeEff(mv.t, bossTypes) === 0) continue;
       hasStatusMove = true;
-      const ch = (monPool.sts[i].chance / 100) * 0.30;
+      const ch = (mv.chance / 100) * 0.30;
       if (st === "poison" || st === "burn") {
         if (ch > dotProb) { dotProb = ch; dotType = st; }
       } else if (st === "paralysis") {
         paraProb = Math.max(paraProb, ch);
-      } else if (st === "sleep" || st === "confusion") {
+      } else if (st === "sleep") {
+        sleepProb = Math.max(sleepProb, ch);
+        hasRealCC = true;
+      } else if (st === "confusion") {
+        confProb = Math.max(confProb, ch);
         hasRealCC = true;
       }
     }
@@ -948,7 +1092,11 @@
           if (ch > dotProb) { dotProb = ch; dotType = st; }
         } else if (st === "paralysis") {
           paraProb = Math.max(paraProb, ch);
-        } else if (st === "sleep" || st === "confusion") {
+        } else if (st === "sleep") {
+          sleepProb = Math.max(sleepProb, ch);
+          hasRealCC = true;
+        } else if (st === "confusion") {
+          confProb = Math.max(confProb, ch);
           hasRealCC = true;
         }
       }
@@ -962,8 +1110,18 @@
     const dotDps = hasRealDot ? (bossStats.hp / hurtDiv) * Math.min(1, (4 * dotProb) / (4 * dotProb + 1)) : 0;
     const dotVal = dotDps * Math.pow(Math.max(0.5, survTurns), 0.50);
     const paraVal = paraProb > 0.05 ? (bossStats.hp / hurtDiv) * Math.min(1, (2 * paraProb) / (2 * paraProb + 1)) * Math.pow(Math.max(0.5, survTurns), 0.50) : 0;
-    const ccBonus = hasRealCC ? myDps * 0.35 * Math.min(1, survTurns / 10) : 0;
-    const statusValue = (hasRealDot || hasRealCC) ? (value + dotVal + ccBonus) : 0;
+    const ccProb = Math.max(sleepProb, confProb * 0.65, paraProb * 0.50);
+    const hasParaTank = paraProb > 0.05 && survTurns >= 6;
+    const ccBase = (hasRealCC || hasParaTank)
+      ? (bossStats.hp / hurtDiv) * Math.min(1, (3 * ccProb) / (3 * ccProb + 1)) * 0.70 + myDps * 0.35
+      : 0;
+    const ccBonus = (hasRealCC || hasParaTank)
+      ? ccBase * Math.pow(Math.max(0.5, survTurns), 0.55) * Math.min(1, survTurns / 6)
+      : 0;
+    const ccValue = (hasRealCC || hasParaTank)
+      ? (tankValue + ccBonus * (sleepProb > 0.05 ? 1.6 : (hasRealCC ? 1.15 : 0.85)))
+      : 0;
+    const statusValue = (hasRealDot || hasRealCC || hasParaTank) ? (value + dotVal + ccBonus) : 0;
 
     return {
       id: spec.id,
@@ -975,6 +1133,8 @@
       burstValue,
       tankValue,
       statusValue,
+      ccBonus,
+      ccValue,
       dotType,
       dotProb: Number(dotProb.toFixed(3)),
       dotVal,
@@ -1077,100 +1237,274 @@
     const byTank = scored.slice().sort(cmpBy(x => x.sc.tankValue));
     const byEffBurst = scored.slice().sort(cmpBy(x => x.sc.eff * x.sc.burstValue));
     const byStatus = scored.filter(x => x.sc.statusValue > 0).sort(cmpBy(x => x.sc.statusValue));
+    const byCC = scored.filter(x => x.sc.ccValue > 0).sort(cmpBy(x => x.sc.ccValue));
 
     const seeds = [];
     const seenKeys = new Set();
     const addSeed = (arr) => {
-      if (!arr.length) return;
-      const k = arr.map(x => String(x.spec.uid ?? x.spec._instanceKey ?? `${x.spec.shiny ? "s:" : "n:"}${x.spec.id}`)).sort().join(",");
+      if (!arr || !arr.length) return;
+      const k = arr.map(x => String(x.spec.uid ?? x.spec._instanceKey ?? `${x.spec.shiny ? "s:" : "n:"}${x.spec.id}:${x.spec.rank || 0}`)).sort().join(",");
       if (!seenKeys.has(k)) { seenKeys.add(k); seeds.push(arr); }
     };
+    // Caller-provided extraSeeds (e.g. [e5Ref.squad] when optimizing Chroma tier 6) evaluated first so identical 6-mon squads preserve seed order
+    if (Array.isArray(opts && opts.extraSeeds)) {
+      const byRef = new Map();
+      const byUid = new Map();
+      const byInst = new Map();
+      const byMonRef = new Map();
+      for (let i = 0; i < scored.length; i++) {
+        const item = scored[i];
+        const sp = item.spec;
+        byRef.set(sp, item);
+        if (sp.uid != null && !byUid.has(sp.uid)) byUid.set(sp.uid, item);
+        if (sp._instanceKey != null && !byInst.has(sp._instanceKey)) byInst.set(sp._instanceKey, item);
+        if (sp._mon != null && !byMonRef.has(sp._mon)) byMonRef.set(sp._mon, item);
+      }
+      for (let ei = 0; ei < opts.extraSeeds.length; ei++) {
+        const rawSeed = opts.extraSeeds[ei];
+        if (!Array.isArray(rawSeed) || !rawSeed.length || rawSeed.length > 6) continue;
+        const built = [];
+        const usedScored = new Set();
+        let validSeed = true;
+        for (let mi = 0; mi < rawSeed.length; mi++) {
+          const raw = rawSeed[mi];
+          if (!raw || raw.id == null || !TABLES.dex[raw.id]) { validSeed = false; break; }
+          let item = byRef.get(raw)
+            || (raw.uid != null ? byUid.get(raw.uid) : null)
+            || (raw._instanceKey != null ? byInst.get(raw._instanceKey) : null)
+            || (raw._mon != null ? byMonRef.get(raw._mon) : null)
+            || null;
+          if (item && usedScored.has(item)) item = null;
+          if (!item) {
+            const rawShiny = Boolean(raw.shiny);
+            const rawRank = Math.floor(raw.rank || 0);
+            const rawLv = Math.min(100, Math.max(1, raw.level || 100));
+            for (let si = 0; si < scored.length; si++) {
+              const cand = scored[si];
+              if (usedScored.has(cand)) continue;
+              const cs = cand.spec;
+              if (Number(cs.id) === Number(raw.id) && Boolean(cs.shiny) === rawShiny && Math.floor(cs.rank || 0) === rawRank && Math.min(100, Math.max(1, cs.level || 100)) === rawLv) {
+                item = cand;
+                break;
+              }
+            }
+          }
+          if (item) {
+            usedScored.add(item);
+          } else {
+            const sc = scoreMonForBoss(bossId, tier, raw, simOpts);
+            if (!sc) { validSeed = false; break; }
+            item = { spec: raw, sc, isLeg: Boolean(TABLES.dex[raw.id]?.l) };
+          }
+          if (!isLegal(built.map(x => x.spec), item.spec)) { validSeed = false; break; }
+          built.push(item);
+        }
+        if (validSeed && built.length) addSeed(built);
+      }
+    }
     const valSeed = fillLegal(byVal, []);
     addSeed(buildSynergySeed());
     addSeed(valSeed);
     addSeed(fillLegal(byBurst, []));
     addSeed(fillLegal(byEffBurst, []));
     if (isChroma || rankTier >= 4) addSeed(fillLegal(byTank, []));
-    // Only test a dedicated status seed if useStatus is enabled and valSeed does NOT already include a strong DOT unit
+    // Dedicated DOT/status seed if useStatus is enabled and valSeed does NOT already include a strong DOT unit
     const valHasStrongDot = valSeed.some(x => x.sc.dotProb >= 0.20);
     if (useStatus && !valHasStrongDot && byStatus.length) {
       const topSt = byStatus.find(x => (!x.isLeg || maxLeg > 0) && isLegal([], x.spec));
       if (topSt) addSeed(fillLegal(byVal, [topSt]));
+    }
+    // Dedicated Sleep/CC/Status+Tank seed (prioritizes high-survival real-CC tanks like Mega Gardevoir 72821)
+    if (useStatus && byCC.length) {
+      const topCC = byCC.find(x => (!x.isLeg || maxLeg > 0) && isLegal([], x.spec));
+      if (topCC) {
+        if (isChroma || rankTier >= 4) addSeed(fillLegal(byTank, [topCC]));
+        addSeed(fillLegal(byVal, [topCC]));
+      }
     }
 
     const shinyCount = (team) => (team || []).reduce((s, x) => s + (x.spec?.shiny ? 1 : 0), 0);
     const isBetter = (a, b, teamA, teamB) => {
       if (!b) return true;
       if (a.winRate !== b.winRate) return a.winRate > b.winRate;
+      const hpA = a.avgBossHpLeft ?? 1;
+      const hpB = b.avgBossHpLeft ?? 1;
+      if (a.winRate === 0) {
+        if (Math.abs(hpA - hpB) > 0.005) return hpA < hpB;
+        if (Math.abs(a.avgTurns - b.avgTurns) > 0.3) return a.avgTurns > b.avgTurns;
+        return shinyCount(teamA) > shinyCount(teamB);
+      }
+      if (a.winRate < 100) {
+        if (Math.abs(hpA - hpB) > 0.005) return hpA < hpB;
+        if (Math.abs(a.avgKOs - b.avgKOs) > 0.15) return a.avgKOs < b.avgKOs;
+        if (Math.abs(a.avgTurns - b.avgTurns) > 0.3) return a.avgTurns < b.avgTurns;
+        return shinyCount(teamA) > shinyCount(teamB);
+      }
       if (Math.abs(a.avgTurns - b.avgTurns) > 0.3) return a.avgTurns < b.avgTurns;
       if (Math.abs(a.avgKOs - b.avgKOs) > 0.05) return a.avgKOs < b.avgKOs;
       return shinyCount(teamA) > shinyCount(teamB);
     };
 
-    let bestTeam = seeds[0];
-    let bestSim = simulateBossSquad(bossId, tier, bestTeam.map(x => x.spec), 50, simOpts);
-    for (let i = 1; i < seeds.length; i++) {
+    const seedResults = new Array(seeds.length);
+    let bestIdx = 0;
+    for (let i = 0; i < seeds.length; i++) {
       const s = simulateBossSquad(bossId, tier, seeds[i].map(x => x.spec), 50, simOpts);
-      if (isBetter(s, bestSim, seeds[i], bestTeam)) { bestTeam = seeds[i]; bestSim = s; }
+      seedResults[i] = { team: seeds[i], sim: s };
+      if (i > 0 && isBetter(s, seedResults[bestIdx].sim, seeds[i], seedResults[bestIdx].team)) {
+        bestIdx = i;
+      }
+    }
+    let bestTeam = seedResults[bestIdx].team.slice();
+    let bestSim = seedResults[bestIdx].sim;
+
+    // In noisy low/mid-WR regime (0 < WR < 70), re-evaluate top contending seeds at 100 runs so coin-flip noise doesn't pick a weaker seed
+    if (bestSim.winRate > 0 && bestSim.winRate < 70) {
+      const contenders = seedResults
+        .filter((r, idx) => idx === bestIdx || r.sim.winRate >= bestSim.winRate - 14 || r.sim.avgBossHpLeft <= bestSim.avgBossHpLeft + 0.06)
+        .sort((a, b) => (isBetter(a.sim, b.sim, a.team, b.team) ? -1 : (isBetter(b.sim, a.sim, b.team, a.team) ? 1 : 0)))
+        .slice(0, 3);
+      let refTeam = null;
+      let refSim = null;
+      for (let ci = 0; ci < contenders.length; ci++) {
+        const s100 = simulateBossSquad(bossId, tier, contenders[ci].team.map(x => x.spec), 100, simOpts);
+        if (isBetter(s100, refSim, contenders[ci].team, refTeam)) {
+          refTeam = contenders[ci].team;
+          refSim = s100;
+        }
+      }
+      if (refTeam && refSim) {
+        bestTeam = refTeam.slice();
+        bestSim = refSim;
+      }
     }
 
-    // 1 fast pass of real-engine local search across diverse bench (tightened when already near 100% WR)
+    // Real-engine local search across diverse bench (up to 2 passes when WR < 95 and pass 1 improves)
     if (bestTeam.length === 6 && scored.length > 6 && (bestSim.winRate < 98 || bestSim.avgTurns > 8)) {
       const fastMode = bestSim.winRate >= 98;
+      const evalRuns = fastMode ? 40 : 60;
       const inTeam = new Set(bestTeam.map(x => x.spec));
-      const benchMap = new Map();
-      const addBench = (list, limit) => {
-        let added = 0;
-        for (let i = 0; i < list.length && added < limit; i++) {
-          if (!inTeam.has(list[i].spec) && !benchMap.has(list[i].spec)) {
-            benchMap.set(list[i].spec, list[i]);
-            added++;
+      const buildBench = (isSecondPass) => {
+        const maxBench = fastMode ? 6 : (isSecondPass ? 6 : 10);
+        const benchMap = new Map();
+        const addBench = (list, limit) => {
+          let added = 0;
+          for (let i = 0; i < list.length && added < limit && benchMap.size < maxBench; i++) {
+            if (!inTeam.has(list[i].spec) && !benchMap.has(list[i].spec)) {
+              benchMap.set(list[i].spec, list[i]);
+              added++;
+            }
           }
-        }
+        };
+        // Always include top real-CC/Sleep/Paralyze tanks even when the team already has a DOT user
+        if (useStatus && byCC.length) addBench(byCC, fastMode ? 1 : 2);
+        if (isChroma || rankTier >= 4) addBench(byTank, fastMode ? 1 : 3);
+        addBench(byVal, fastMode ? 2 : 3);
+        if (useStatus && !bestTeam.some(x => x.sc.dotProb >= 0.20)) addBench(byStatus, fastMode ? 1 : 2);
+        addBench(byBurst, fastMode ? 2 : 2);
+        addBench(byEffBurst, fastMode ? 1 : 2);
+        addBench(byVal.filter(x => x.spec.shiny), 1);
+        return Array.from(benchMap.values());
       };
-      addBench(byVal, fastMode ? 2 : 4);
-      addBench(byBurst, fastMode ? 2 : 4);
-      addBench(byEffBurst, fastMode ? 2 : 4);
-      if (isChroma || rankTier >= 4) addBench(byTank, fastMode ? 1 : 3);
-      addBench(byVal.filter(x => x.spec.shiny), fastMode ? 1 : 2);
-      if (useStatus && !bestTeam.some(x => x.sc.dotProb >= 0.20)) addBench(byStatus, fastMode ? 1 : 2);
-      const bench = Array.from(benchMap.values());
-      const probeRuns = fastMode ? 15 : 25;
-      const confirmRuns = fastMode ? 40 : 60;
 
-      for (let slot = 0; slot < 6; slot++) {
-        const cur = bestTeam[slot];
-        const others = bestTeam.filter((_, j) => j !== slot);
-        const otherLegs = others.filter(x => x.isLeg).length;
-        let swapItem = null;
-        for (let bi = 0; bi < bench.length; bi++) {
-          const cand = bench[bi];
-          if (inTeam.has(cand.spec)) continue;
-          if (cand.isLeg && otherLegs >= maxLeg) continue;
-          if (!isLegal(others.map(x => x.spec), cand.spec)) continue;
-          const trial = others.concat([cand]);
-          const probe = simulateBossSquad(bossId, tier, trial.map(x => x.spec), probeRuns, simOpts);
-          const looksBetter =
-            probe.winRate > bestSim.winRate + 4 ||
-            (probe.winRate >= bestSim.winRate - 1 && probe.winRate >= 90 && probe.avgTurns < bestSim.avgTurns - 0.5) ||
-            (Math.abs(probe.winRate - bestSim.winRate) <= 4 && probe.winRate > 0 && probe.avgTurns < bestSim.avgTurns - 1.0);
-          if (looksBetter) {
+      const maxPasses = bestSim.winRate < 95 ? 2 : 1;
+      for (let pass = 0; pass < maxPasses; pass++) {
+        const bench = buildBench(pass > 0);
+        let passImproved = false;
+
+        for (let slot = 0; slot < 6; slot++) {
+          const cur = bestTeam[slot];
+          const others = bestTeam.filter((_, j) => j !== slot);
+          const otherLegs = others.filter(x => x.isLeg).length;
+          const curWr = bestSim.winRate;
+          const curHp = bestSim.avgBossHpLeft ?? 1;
+          const noisyLowWr = curWr > 0 && curWr < 65;
+          const probeRuns = fastMode
+            ? 15
+            : (noisyLowWr ? Math.min(evalRuns, Math.max(40, Math.round(evalRuns * 0.65))) : 25);
+
+          // Probe all legal bench candidates for this slot, then confirm only the top 2 promising candidates
+          const promising = [];
+          for (let bi = 0; bi < bench.length; bi++) {
+            const cand = bench[bi];
+            if (inTeam.has(cand.spec)) continue;
+            if (cand.isLeg && otherLegs >= maxLeg) continue;
+            if (!isLegal(others.map(x => x.spec), cand.spec)) continue;
+            const trial = others.concat([cand]);
+            const trialSpecs = trial.map(x => x.spec);
+            // Two-stage quick-reject screen in noisy low-WR regime: skip 40-run probe if 15-run check clearly degrades boss HP & WR
+            if (noisyLowWr && probeRuns > 20) {
+              const quick = simulateBossSquad(bossId, tier, trialSpecs, 15, simOpts);
+              const qHp = quick.avgBossHpLeft ?? 1;
+              if (qHp > curHp + 0.035 && quick.winRate < curWr - 8) continue;
+              if (curWr >= 15 && quick.winRate === 0 && qHp > curHp + 0.02) continue;
+            }
+            const probe = simulateBossSquad(bossId, tier, trialSpecs, probeRuns, simOpts);
+            const pHp = probe.avgBossHpLeft ?? 1;
+            let looksBetter = false;
+            if (curWr === 0) {
+              looksBetter = probe.winRate > 0 || pHp < curHp - 0.015;
+            } else if (noisyLowWr) {
+              looksBetter =
+                probe.winRate > curWr + 2 ||
+                (probe.winRate >= curWr - 2 && pHp <= curHp + 0.01) ||
+                pHp < curHp - 0.015;
+            } else {
+              looksBetter =
+                probe.winRate > curWr + 4 ||
+                (probe.winRate >= curWr - 1 && probe.winRate >= 90 && probe.avgTurns < bestSim.avgTurns - 0.5) ||
+                (Math.abs(probe.winRate - curWr) <= 4 && probe.avgTurns < bestSim.avgTurns - 1.0) ||
+                (curWr < 100 && probe.winRate >= curWr - 1 && pHp < curHp - 0.015);
+            }
+            if (looksBetter) promising.push({ cand, trial, probe });
+          }
+          if (!promising.length) continue;
+          promising.sort((a, b) => (isBetter(a.probe, b.probe, a.trial, b.trial) ? -1 : (isBetter(b.probe, a.probe, b.trial, a.trial) ? 1 : 0)));
+          const topPromising = promising.slice(0, 2);
+
+          let swapItem = null;
+          for (let pi = 0; pi < topPromising.length; pi++) {
+            const { cand, trial, probe } = topPromising[pi];
+            const needHighConfirm = !fastMode && ((bestSim.winRate > 0 && bestSim.winRate < 70) || (bestSim.winRate === 0 && probe.winRate > 0));
+            const confirmRuns = needHighConfirm ? Math.max(evalRuns, 100) : evalRuns;
+            if (needHighConfirm && bestSim.runs < confirmRuns) {
+              const curTeamForRef = swapItem ? others.concat([swapItem]) : bestTeam;
+              bestSim = simulateBossSquad(bossId, tier, curTeamForRef.map(x => x.spec), confirmRuns, simOpts);
+            }
             const confirm = simulateBossSquad(bossId, tier, trial.map(x => x.spec), confirmRuns, simOpts);
-            const reallyBetter =
-              confirm.winRate > bestSim.winRate + 3 ||
-              (confirm.winRate >= bestSim.winRate - 1 && confirm.winRate >= 90 && confirm.avgTurns < bestSim.avgTurns - 0.4) ||
-              (Math.abs(confirm.winRate - bestSim.winRate) <= 2 && confirm.winRate > 0 && confirm.avgTurns < bestSim.avgTurns - 0.8 && confirm.avgKOs <= bestSim.avgKOs);
+            const bWr = bestSim.winRate;
+            const bHp = bestSim.avgBossHpLeft ?? 1;
+            const cHp = confirm.avgBossHpLeft ?? 1;
+            let reallyBetter = false;
+            if (bWr === 0) {
+              reallyBetter =
+                confirm.winRate > 0 ||
+                cHp < bHp - 0.01 ||
+                (Math.abs(cHp - bHp) <= 0.005 && confirm.avgTurns > bestSim.avgTurns + 0.5);
+            } else if (bWr < 70) {
+              reallyBetter =
+                confirm.winRate > bWr + 3 ||
+                (confirm.winRate >= bWr + 1 && cHp < bHp - 0.015) ||
+                (confirm.winRate === bWr && cHp < bHp - 0.025);
+            } else {
+              reallyBetter =
+                confirm.winRate > bWr + 3 ||
+                (bWr < 100 && confirm.winRate >= bWr + 1 && cHp < bHp - 0.015) ||
+                (confirm.winRate >= bWr - 1 && confirm.winRate >= 90 && confirm.avgTurns < bestSim.avgTurns - 0.4) ||
+                (Math.abs(confirm.winRate - bWr) <= 2 && confirm.avgTurns < bestSim.avgTurns - 0.8 && confirm.avgKOs <= bestSim.avgKOs);
+            }
             if (reallyBetter) {
               bestSim = confirm;
               swapItem = cand;
             }
           }
+          if (swapItem) {
+            inTeam.delete(cur.spec);
+            bestTeam[slot] = swapItem;
+            inTeam.add(swapItem.spec);
+            passImproved = true;
+          }
         }
-        if (swapItem) {
-          inTeam.delete(cur.spec);
-          bestTeam[slot] = swapItem;
-          inTeam.add(swapItem.spec);
-        }
+        if (!passImproved || bestSim.winRate >= 95) break;
       }
     }
 
@@ -3429,10 +3763,297 @@
     return out;
   }
 
+  const UG_ITEM_BUCKET = {
+    "rare-candy": "rareCandy",
+    "exp-candy-s": "expCandyS",
+    "exp-candy-m": "expCandyM",
+    "exp-candy-xl": "expCandyXL",
+    "exp-candy-big": "expCandyBig",
+    "fire-stone": "stone",
+    "water-stone": "stone",
+    "thunder-stone": "stone",
+    "leaf-stone": "stone",
+    "moon-stone": "stone",
+    "sun-stone": "stone2",
+    "shiny-stone": "stone2",
+    "dusk-stone": "stone2",
+    "dawn-stone": "stone2",
+    "ice-stone": "stone2",
+    "kings-rock": "evoItem",
+    "metal-coat": "evoItem",
+    "dragon-scale": "evoItem",
+    "prism-scale": "evoItem",
+    "deep-sea-tooth": "evoItem",
+    "deep-sea-scale": "evoItem",
+    "oval-stone": "evoItemSinnoh",
+    "protector": "evoItemSinnoh",
+    "electirizer": "evoItemSinnoh",
+    "magmarizer": "evoItemSinnoh",
+    "reaper-cloth": "evoItemSinnoh",
+    "razor-claw": "evoItemSinnoh",
+    "razor-fang": "evoItemSinnoh",
+    "cheri-berry": "berry",
+    "pinap-berry": "berry",
+    "lansat-berry": "berry",
+    "golden-razz-berry": "berry2",
+    "nanab-berry": "berry2",
+    "enigma-berry": "berry2",
+    "bluk-berry": "berry2",
+    "starf-berry": "starfBerry"
+  };
+
+  function summarizeUndergroundSlotRes(slot, opts) {
+    const res = slot?.res;
+    if (!res || typeof res !== "object" || !Number.isFinite(Number(res.floors)) || !Array.isArray(res.loot)) {
+      return null;
+    }
+    const stepMs = settings.UNDERGROUND?.STEP_MS ?? 2800;
+    const guardEvery = settings.UNDERGROUND?.GUARD_EVERY ?? 10;
+    const maxFloorsCap = settings.UNDERGROUND?.FLOORS ?? 1000;
+    const fromFloor = Math.max(1, Math.floor(Number(slot.from ?? opts?.fromFloor) || 1));
+    const finalFloor = Math.max(0, Math.min(maxFloorsCap, Math.floor(Number(res.floors) || 0)));
+    const at = Array.isArray(res.at) ? res.at : [];
+    const startMs = Math.max(0, Number(slot.start) || 0);
+    const endMs = Math.max(0, Number(slot.end) || 0);
+    const rawRecalledAt = (typeof slot.recalledAt === "number" && Number.isFinite(slot.recalledAt) && slot.recalledAt > 0)
+      ? slot.recalledAt
+      : ((typeof slot.recalled === "number" && Number.isFinite(slot.recalled) && slot.recalled > 0) ? slot.recalled : null);
+    const recalled = Boolean(slot.recalled || rawRecalledAt !== null);
+    const nowMs = opts?.nowMs !== undefined && Number.isFinite(Number(opts.nowMs)) ? Number(opts.nowMs) : Date.now();
+    const refMs = rawRecalledAt !== null ? rawRecalledAt : nowMs;
+    const doneByTime = endMs > 0 && refMs >= endMs;
+    const done = recalled || doneByTime;
+
+    // Live v0.6.292 Ua(slot, now) floor progression
+    let currentFloor = 0;
+    if (at.length > 0 && startMs > 0) {
+      const step = (refMs - startMs) / stepMs;
+      while (currentFloor < at.length && at[currentFloor] <= step) currentFloor++;
+      if (done && !recalled) {
+        currentFloor = finalFloor;
+      } else {
+        currentFloor = Math.min(currentFloor, finalFloor);
+      }
+    } else {
+      currentFloor = done ? finalFloor : Math.min(finalFloor, Math.max(0, fromFloor - 1));
+    }
+    const effectiveFloor = recalled ? currentFloor : finalFloor;
+    const nextFloorMs = (!done && currentFloor < at.length && startMs > 0)
+      ? Math.round(startMs + at[currentFloor] * stepMs)
+      : null;
+
+    const megaUnlocked = opts?.megaUnlocked !== false;
+    const kalosDone = opts?.kalosDone !== undefined ? Boolean(opts.kalosDone) : megaUnlocked;
+    const remainingMegaStones = (opts?.remainingMegaStones !== undefined && opts?.remainingMegaStones !== null)
+      ? Math.max(0, Math.floor(Number(opts.remainingMegaStones) || 0))
+      : 6;
+    const stoneDry = Math.max(0, Math.floor(Number(opts?.stoneDry) || 0));
+    const startBonus = UG_START_BONUS[fromFloor] || 1;
+    const lootMultCfg = Number.isFinite(Number(slot.lm)) && Number(slot.lm) > 0
+      ? Number(slot.lm)
+      : (settings.UNDERGROUND?.LOOT_MULT ?? 1.2);
+    const mult = startBonus * lootMultCfg;
+    const rollMult = Math.min(2, Math.max(1, mult));
+    const geodeVal = ugGeodeShardValues();
+    const ownedPlateArr = Array.isArray(opts?.ownedPlates) ? opts.ownedPlates : [];
+
+    const aggregateLootUpTo = (upToFloor) => {
+      const cap = Math.max(0, Math.min(Math.floor(Number(upToFloor) || 0), res.loot.length));
+      let fightMoney = 0;
+      let wallMoney = 0;
+      let directShards = 0;
+      const geodes = [0, 0, 0, 0, 0];
+      const rawItems = {};
+      const items = {
+        rareCandy: 0,
+        expCandyS: 0,
+        expCandyM: 0,
+        expCandyXL: 0,
+        expCandyBig: 0,
+        stone: 0,
+        stone2: 0,
+        evoItem: 0,
+        evoItemSinnoh: 0,
+        berry: 0,
+        berry2: 0,
+        starfBerry: 0
+      };
+      const newPlates = [];
+      const dupPlates = [];
+      const fossilList = [];
+      const rareEvents = [];
+      const seenPlates = new Set(ownedPlateArr);
+
+      for (let i = 0; i < cap; i++) {
+        const floorNum = i + 1;
+        if (floorNum < fromFloor) continue;
+        const floorEntries = res.loot[i];
+        if (!Array.isArray(floorEntries)) continue;
+        let seenFightMoney = false;
+        for (let j = 0; j < floorEntries.length; j++) {
+          const entry = floorEntries[j];
+          if (!entry || typeof entry !== "object") continue;
+          const k = entry.k;
+          if (k === "money") {
+            const amt = Math.max(0, Number(entry.n) || 0);
+            if (!entry.guard && !seenFightMoney) {
+              seenFightMoney = true;
+              fightMoney += amt;
+            } else {
+              wallMoney += amt;
+            }
+          } else if (k === "shards") {
+            directShards += Math.max(0, Number(entry.n) || 0);
+          } else if (k === "geode") {
+            const tier = Math.max(0, Math.min(4, Math.floor(Number(entry.t) || 0)));
+            geodes[tier]++;
+            if (tier >= 3) {
+              rareEvents.push({ floor: floorNum, kind: "geode", tier, guard: Boolean(entry.guard) });
+            }
+          } else if (k === "plate") {
+            const pType = String(entry.type || "");
+            const pTier = Math.max(0, Math.min(4, Math.floor(Number(entry.t) || 0)));
+            if (!pType) continue;
+            if (seenPlates.has(pType)) {
+              geodes[pTier]++;
+              dupPlates.push({ floor: floorNum, type: pType, convertedGeodeTier: pTier, guard: Boolean(entry.guard) });
+              if (pTier >= 3) {
+                rareEvents.push({ floor: floorNum, kind: "geode", tier: pTier, fromDupPlate: pType, guard: Boolean(entry.guard) });
+              }
+            } else {
+              seenPlates.add(pType);
+              newPlates.push({ floor: floorNum, type: pType, tier: pTier, guard: Boolean(entry.guard) });
+              rareEvents.push({ floor: floorNum, kind: "plate", type: pType, tier: pTier, guard: Boolean(entry.guard) });
+            }
+          } else if (k === "fossil") {
+            const fid = Number(entry.id);
+            const flv = Math.max(1, Math.floor(Number(entry.lv) || 1));
+            const freg = String(entry.reg || "");
+            if (Number.isInteger(fid) && fid > 0) {
+              fossilList.push({ floor: floorNum, id: fid, lv: flv, reg: freg, guard: Boolean(entry.guard) });
+              rareEvents.push({ floor: floorNum, kind: "fossil", id: fid, lv: flv, reg: freg, guard: Boolean(entry.guard) });
+            }
+          } else if (k === "item") {
+            const itemId = String(entry.id || "");
+            if (!itemId) continue;
+            rawItems[itemId] = (rawItems[itemId] || 0) + 1;
+            const bkt = UG_ITEM_BUCKET[itemId];
+            if (bkt) items[bkt]++;
+          }
+        }
+      }
+
+      let geodeShardEq = 0;
+      for (let t = 0; t < 4; t++) geodeShardEq += geodes[t] * geodeVal[t];
+      const floorsCleared = cap >= fromFloor ? (cap - fromFloor + 1) : 0;
+      let guards = 0;
+      if (cap === finalFloor && Number.isFinite(Number(res.guards))) {
+        guards = Math.max(0, Math.floor(Number(res.guards)));
+      } else if (guardEvery > 0 && cap >= fromFloor) {
+        const firstGuard = Math.ceil(fromFloor / guardEvery) * guardEvery;
+        if (firstGuard <= cap) guards = Math.floor((cap - firstGuard) / guardEvery) + 1;
+      }
+      const megaStoneChance = (megaUnlocked && kalosDone && remainingMegaStones > 0 && geodes[4] > 0)
+        ? expectedMegaStoneChance(geodes[4], stoneDry)
+        : 0;
+      return {
+        isExact: true,
+        fromFloor,
+        toFloor: cap,
+        floorsCleared,
+        guards,
+        mult,
+        rollMult,
+        startBonus,
+        money: Math.round(fightMoney + wallMoney),
+        fightMoney: Math.round(fightMoney),
+        wallMoney: Math.round(wallMoney),
+        directShards: Math.round(directShards),
+        geodeShardEq: Math.round(geodeShardEq),
+        shardEq: Math.round(directShards + geodeShardEq),
+        geodes,
+        gemsNonSupreme: geodes[0] + geodes[1] + geodes[2] + geodes[3],
+        fossils: fossilList.length,
+        plates: newPlates.length,
+        megaStoneChance: Math.round(megaStoneChance * 1000) / 1000,
+        items,
+        exactDetails: {
+          rawItems,
+          newPlates,
+          dupPlates,
+          fossils: fossilList,
+          rareEvents
+        }
+      };
+    };
+
+    const loot = aggregateLootUpTo(effectiveFloor);
+    const currentLoot = (!done && currentFloor < effectiveFloor)
+      ? aggregateLootUpTo(currentFloor)
+      : loot;
+    const upcomingRareDrops = (!done && currentFloor < effectiveFloor)
+      ? loot.exactDetails.rareEvents.filter((ev) => ev.floor > currentFloor)
+      : [];
+
+    const lost = res.lost === "guard" || res.lost === "wild" ? res.lost : null;
+    const lostFloor = lost ? finalFloor + 1 : null;
+    let lostFoeId = null;
+    if (lost === "guard" && res.gfoes && typeof res.gfoes === "object") {
+      const gid = Number(res.gfoes[lostFloor] ?? res.gfoes[String(lostFloor)]);
+      if (Number.isInteger(gid) && gid > 0) lostFoeId = gid;
+    } else if (lost === "wild" && Array.isArray(res.foes)) {
+      const wid = Number(res.foes[finalFloor]);
+      if (Number.isInteger(wid) && wid > 0) lostFoeId = wid;
+    }
+    const lostLabel = recalled
+      ? "提前召回结算"
+      : (lost === "guard"
+        ? `止步 ${lostFloor}F 守卫`
+        : (lost === "wild"
+          ? `止步 ${lostFloor}F 野生`
+          : (finalFloor >= maxFloorsCap ? `登顶 ${maxFloorsCap}F` : `完成 ${finalFloor}F`)));
+
+    let durMs = 0;
+    if (recalled && rawRecalledAt && startMs > 0) {
+      durMs = Math.max(60000, rawRecalledAt - startMs);
+    } else if (endMs > startMs) {
+      durMs = endMs - startMs;
+    } else if (Number.isFinite(Number(res.end)) && Number(res.end) > 0) {
+      durMs = (Number(res.end) + 1) * stepMs;
+    } else {
+      durMs = 60000;
+    }
+    const durationMin = Math.max(1, Math.round(durMs / 60000));
+    const sph = Math.round((loot.shardEq * 60) / durationMin);
+
+    return {
+      isExact: true,
+      fromFloor,
+      currentFloor,
+      finalFloor,
+      effectiveFloor,
+      nextFloorMs,
+      done,
+      recalled,
+      recalledAt: rawRecalledAt,
+      guards: loot.guards,
+      lost,
+      lostFloor,
+      lostFoeId,
+      lostLabel,
+      durationMin,
+      sph,
+      loot,
+      currentLoot,
+      upcomingRareDrops
+    };
+  }
+
   function evaluateActiveUndergroundSlot(slot, opts) {
     if (!slot || typeof slot !== "object") {
       return {
         valid: false,
+        isExact: false,
         id: "",
         bay: null,
         theme: null,
@@ -3445,10 +4066,15 @@
         avgFloor: 0,
         maxFloor: 0,
         minFloor: 0,
+        currentFloor: null,
+        finalFloor: null,
+        effectiveFloor: 0,
+        nextFloorMs: null,
         durationMin: 0,
         shardEq: 0,
         sph: 0,
         loot: null,
+        exactRes: null,
         startMs: 0,
         endMs: 0,
         totalMs: 0,
@@ -3457,6 +4083,7 @@
         remainingMin: 0,
         progressPct: 0,
         recalled: false,
+        recalledAt: null,
         isComplete: false,
         status: "invalid",
         statusLabel: "无效槽位"
@@ -3473,9 +4100,12 @@
     const nowMs = opts?.nowMs !== undefined && Number.isFinite(Number(opts.nowMs)) ? Number(opts.nowMs) : Date.now();
     const startMs = Math.max(0, Number(slot.start) || 0);
     const endMs = Math.max(0, Number(slot.end) || 0);
-    const recalled = Boolean(slot.recalled);
+    const recalledAt = (typeof slot.recalledAt === "number" && Number.isFinite(slot.recalledAt) && slot.recalledAt > 0)
+      ? slot.recalledAt
+      : ((typeof slot.recalled === "number" && Number.isFinite(slot.recalled) && slot.recalled > 0) ? slot.recalled : null);
+    const recalled = Boolean(slot.recalled || recalledAt !== null);
     const totalMs = endMs > startMs ? (endMs - startMs) : 0;
-    const elapsedMs = startMs > 0 ? Math.max(0, nowMs - startMs) : 0;
+    const elapsedMs = startMs > 0 ? Math.max(0, (recalledAt ?? nowMs) - startMs) : 0;
     const remainingMs = recalled ? 0 : (endMs > 0 ? Math.max(0, endMs - nowMs) : 0);
     const remainingMin = remainingMs > 0 ? Math.ceil(remainingMs / 60000) : 0;
     const isComplete = recalled || (endMs > 0 && nowMs >= endMs);
@@ -3521,6 +4151,64 @@
       });
     }
 
+    // Live v0.6.292 precomputes the entire expedition outcome into save.under.slots[i].res on dispatch.
+    const exactRes = summarizeUndergroundSlotRes(slot, opts);
+    if (exactRes) {
+      const sim = {
+        valid: true,
+        isExact: true,
+        avgFloor: exactRes.effectiveFloor,
+        avgFloorExact: exactRes.effectiveFloor,
+        maxFloor: exactRes.effectiveFloor,
+        minFloor: exactRes.effectiveFloor,
+        currentFloor: exactRes.currentFloor,
+        finalFloor: exactRes.finalFloor,
+        durationMin: exactRes.durationMin,
+        shardEq: exactRes.loot.shardEq,
+        sph: exactRes.sph,
+        runs: 1,
+        loot: exactRes.loot,
+        exactRes
+      };
+      return {
+        valid: true,
+        isExact: true,
+        id: slot.id || "",
+        bay,
+        theme: canonTheme,
+        rawTheme,
+        themeTypes: th ? th.types.slice() : [],
+        fromFloor,
+        squad,
+        matchups: squad.map((m) => m.matchup),
+        sim,
+        avgFloor: exactRes.effectiveFloor,
+        maxFloor: exactRes.effectiveFloor,
+        minFloor: exactRes.effectiveFloor,
+        currentFloor: exactRes.currentFloor,
+        finalFloor: exactRes.finalFloor,
+        effectiveFloor: exactRes.effectiveFloor,
+        nextFloorMs: exactRes.nextFloorMs,
+        durationMin: exactRes.durationMin,
+        shardEq: exactRes.loot.shardEq,
+        sph: exactRes.sph,
+        loot: exactRes.loot,
+        exactRes,
+        startMs,
+        endMs,
+        totalMs,
+        elapsedMs,
+        remainingMs,
+        remainingMin,
+        progressPct,
+        recalled,
+        recalledAt,
+        isComplete,
+        status,
+        statusLabel
+      };
+    }
+
     const nRuns = Math.max(4, Math.min(40, Math.floor(Number(opts?.runs || 16))));
     let seedHash = 2166136261;
     const seedKey = `${canonTheme || rawTheme}|${bay ?? ""}|${fromFloor}|${startMs}|${squad.map((m) => `${m.id}:${m.level}:${m.rank}:${m.shiny ? 1 : 0}`).join(",")}`;
@@ -3545,6 +4233,7 @@
 
     return {
       valid: Boolean(sim && sim.valid),
+      isExact: false,
       id: slot.id || "",
       bay,
       theme: canonTheme,
@@ -3557,10 +4246,15 @@
       avgFloor: sim?.avgFloor || 0,
       maxFloor: sim?.maxFloor || 0,
       minFloor: sim?.minFloor || 0,
+      currentFloor: null,
+      finalFloor: null,
+      effectiveFloor: sim?.avgFloor || 0,
+      nextFloorMs: null,
       durationMin: sim?.durationMin || 0,
       shardEq: sim?.shardEq || 0,
       sph: sim?.sph || 0,
       loot: sim?.loot || null,
+      exactRes: null,
       startMs,
       endMs,
       totalMs,
@@ -3569,6 +4263,7 @@
       remainingMin,
       progressPct,
       recalled,
+      recalledAt,
       isComplete,
       status,
       statusLabel
@@ -5734,6 +6429,7 @@
     ugThemePool,
     normalizeUndergroundTheme,
     getUndergroundMatchupSummary,
+    summarizeUndergroundSlotRes,
     evaluateActiveUndergroundSlot,
     scoreUndergroundMon,
     ugFight1v1,

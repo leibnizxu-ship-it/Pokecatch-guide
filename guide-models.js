@@ -142,6 +142,10 @@
         });
       }
       if (slotMons.length) {
+        const rawRecalled = slot.recalled;
+        const recalledAt = (typeof rawRecalled === "number" && Number.isFinite(rawRecalled) && rawRecalled > 0)
+          ? rawRecalled
+          : null;
         underActiveSlots.push({
           id: slot.id || "",
           theme: slot.theme || "",
@@ -149,7 +153,10 @@
           end: Number(slot.end) || 0,
           from: Number(slot.from) || 1,
           bay: slot.bay ?? null,
-          recalled: Boolean(slot.recalled),
+          recalled: Boolean(rawRecalled),
+          recalledAt,
+          lm: Number.isFinite(Number(slot.lm)) && Number(slot.lm) > 0 ? Number(slot.lm) : null,
+          res: (slot.res && typeof slot.res === "object") ? slot.res : null,
           mons: slotMons
         });
       }

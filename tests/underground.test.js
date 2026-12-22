@@ -1362,3 +1362,136 @@ test("predictUndergroundCustomSquad distinguishes Lv/R/shiny/taste scaling, catc
   assert.equal(selfCmp.comparison.sphDelta, 0);
   assert.equal(selfCmp.comparison.durationDelta, 0);
 });
+
+test("summarizeUndergroundSlotRes & evaluateActiveUndergroundSlot read exact v0.6.292 slot.res (floors, live currentFloor, recalledAt, loot, dup plates -> geodes)", () => {
+  const STEP_MS = 2800;
+  const startMs = 1797920000000;
+  // Build a realistic 3-floor run from 150F -> 152F (cleared 150, 151, 152; lost on 153F wild #460 Abomasnow)
+  const at = new Array(152).fill(0);
+  at[149] = 10;  // 150F clears at step 10 (+28s)
+  at[150] = 25;  // 151F clears at step 25 (+70s)
+  at[151] = 45;  // 152F clears at step 45 (+126s)
+  const loot = Array.from({ length: 152 }, () => []);
+  loot[149] = [
+    { k: "money", n: 455 },
+    { k: "shards", n: 4, guard: true },
+    { k: "geode", t: 2, guard: true },
+    { k: "item", id: "rare-candy", guard: true }
+  ];
+  loot[150] = [
+    { k: "money", n: 455 },
+    { k: "money", n: 1000 },
+    { k: "plate", type: "fire", t: 3 },   // already owned -> converts to geode[3] (legendary)!
+    { k: "item", id: "razor-claw" }
+  ];
+  loot[151] = [
+    { k: "money", n: 455 },
+    { k: "shards", n: 2 },
+    { k: "plate", type: "dragon", t: 2 }, // new plate!
+    { k: "geode", t: 4 },                 // supreme geode!
+    { k: "fossil", id: 142, lv: 30, reg: "kanto" },
+    { k: "item", id: "exp-candy-big" }
+  ];
+  const endMs = startMs + 60 * STEP_MS;
+  const slot = {
+    id: "exact-run-1",
+    bay: 0,
+    theme: "flooded",
+    from: 150,
+    start: startMs,
+    end: endMs,
+    lm: 1.2,
+    mons: [
+      { id: 64602, uid: "wk1", level: 100, rank: 5, shiny: true },
+      { id: 644, uid: "zk1", level: 100, rank: 5, shiny: false },
+      { id: 483, uid: "di1", level: 100, rank: 5, shiny: false }
+    ],
+    res: {
+      floors: 152,
+      guards: 1,
+      lost: "wild",
+      foes: Object.assign(new Array(153).fill(130), { 152: 460 }),
+      gfoes: { 150: 389 },
+      at,
+      end: 59,
+      steps: 55,
+      loot
+    }
+  };
+
+  // 1) In-flight mining at step 15 (past 150F, before 151F): currentFloor === 150, finalFloor === 152
+  const midNow = startMs + 15 * STEP_MS;
+  const midEv = engine.evaluateActiveUndergroundSlot(slot, {
+    nowMs: midNow,
+    ownedPlates: ["fire"],
+    megaUnlocked: true,
+    kalosDone: true,
+    remainingMegaStones: 3,
+    stoneDry: 0
+  });
+  assert.equal(midEv.valid, true);
+  assert.equal(midEv.isExact, true);
+  assert.equal(midEv.status, "mining");
+  assert.equal(midEv.currentFloor, 150);
+  assert.equal(midEv.finalFloor, 152);
+  assert.equal(midEv.avgFloor, 152);
+  assert.equal(midEv.minFloor, 152);
+  assert.equal(midEv.maxFloor, 152);
+  assert.equal(midEv.exactRes.lost, "wild");
+  assert.equal(midEv.exactRes.lostFloor, 153);
+  assert.equal(midEv.exactRes.lostFoeId, 460);
+  // Final exact loot sums floors 150..152:
+  assert.equal(midEv.loot.isExact, true);
+  assert.equal(midEv.loot.floorsCleared, 3);
+  assert.equal(midEv.loot.guards, 1);
+  assert.equal(midEv.loot.fightMoney, 455 * 3);
+  assert.equal(midEv.loot.wallMoney, 1000);
+  assert.equal(midEv.loot.money, 455 * 3 + 1000);
+  assert.equal(midEv.loot.directShards, 6);
+  // geode[2]=1 (150F), geode[3]=1 (151F dup fire plate -> tier 3 geode!), geode[4]=1 (152F supreme)
+  assert.deepEqual(midEv.loot.geodes, [0, 0, 1, 1, 1]);
+  assert.equal(midEv.loot.plates, 1);
+  assert.equal(midEv.loot.exactDetails.newPlates.length, 1);
+  assert.equal(midEv.loot.exactDetails.newPlates[0].type, "dragon");
+  assert.equal(midEv.loot.exactDetails.newPlates[0].floor, 152);
+  assert.equal(midEv.loot.exactDetails.dupPlates.length, 1);
+  assert.equal(midEv.loot.exactDetails.dupPlates[0].type, "fire");
+  assert.equal(midEv.loot.exactDetails.dupPlates[0].convertedGeodeTier, 3);
+  assert.equal(midEv.loot.fossils, 1);
+  assert.equal(midEv.loot.exactDetails.fossils[0].id, 142);
+  assert.equal(midEv.loot.exactDetails.fossils[0].floor, 152);
+  assert.equal(midEv.loot.items.rareCandy, 1);
+  assert.equal(midEv.loot.items.expCandyBig, 1);
+  assert.equal(midEv.loot.items.evoItemSinnoh, 1);
+  assert.equal(midEv.loot.exactDetails.rawItems["razor-claw"], 1);
+  // Current loot at 150F (recall now) vs upcoming rare drops (151F dup->legend geode, 152F dragon plate, 152F supreme geode, 152F fossil)
+  assert.equal(midEv.exactRes.currentLoot.toFloor, 150);
+  assert.equal(midEv.exactRes.currentLoot.money, 455);
+  assert.equal(midEv.exactRes.currentLoot.directShards, 4);
+  assert.deepEqual(midEv.exactRes.currentLoot.geodes, [0, 0, 1, 0, 0]);
+  assert.equal(midEv.exactRes.upcomingRareDrops.length, 4);
+  assert.ok(midEv.exactRes.upcomingRareDrops.some((e) => e.kind === "plate" && e.type === "dragon" && e.floor === 152));
+  assert.ok(midEv.exactRes.upcomingRareDrops.some((e) => e.kind === "fossil" && e.id === 142 && e.floor === 152));
+  assert.ok(midEv.exactRes.upcomingRareDrops.some((e) => e.kind === "geode" && e.tier === 4 && e.floor === 152));
+
+  // 2) Ready to claim (now >= endMs): currentFloor === finalFloor === 152, no upcomingRareDrops
+  const readyEv = engine.evaluateActiveUndergroundSlot(slot, { nowMs: endMs + 1000, ownedPlates: ["fire"] });
+  assert.equal(readyEv.status, "ready");
+  assert.equal(readyEv.currentFloor, 152);
+  assert.equal(readyEv.finalFloor, 152);
+  assert.equal(readyEv.exactRes.upcomingRareDrops.length, 0);
+
+  // 3) Recalled at step 30 (after 151F, before 152F): settled at 151F, so 152F dragon plate / fossil / supreme geode are NOT received!
+  const recalledSlot = { ...slot, recalled: true, recalledAt: startMs + 30 * STEP_MS };
+  const recEv = engine.evaluateActiveUndergroundSlot(recalledSlot, { nowMs: endMs + 5000, ownedPlates: ["fire"] });
+  assert.equal(recEv.status, "recalled");
+  assert.equal(recEv.isExact, true);
+  assert.equal(recEv.currentFloor, 151);
+  assert.equal(recEv.effectiveFloor, 151);
+  assert.equal(recEv.avgFloor, 151);
+  assert.equal(recEv.loot.toFloor, 151);
+  assert.equal(recEv.loot.plates, 0);
+  assert.equal(recEv.loot.fossils, 0);
+  assert.deepEqual(recEv.loot.geodes, [0, 0, 1, 1, 0]);
+  assert.equal(recEv.loot.money, 455 * 2 + 1000);
+});

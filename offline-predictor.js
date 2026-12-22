@@ -82,8 +82,8 @@
   function fmtDuration(ms) {
     const n = +ms;
     if (!Number.isFinite(n) || n <= 0) return "0 分钟";
-    if (n < 60000) return Math.max(1, Math.round(n / 1000)) + " 秒";
-    const totalMin = Math.round(n / 60000);
+    if (n < 60000) return Math.max(1, Math.floor(n / 1000)) + " 秒";
+    const totalMin = Math.floor(n / 60000);
     if (totalMin < 60) return totalMin + " 分钟";
     const h = Math.floor(totalMin / 60);
     const m = totalMin % 60;
@@ -386,8 +386,8 @@
     if (res.emptyTeam) {
       items.push({
         kind: "warn",
-        text: "当前出战队伍为空 · 游戏离线挂机不会推进（需至少上阵 1 只宝可梦）",
-        sub: "请在游戏内先编入至少 1 只出战宝可梦并等待保存，再重新同步存档测算。"
+        text: "当前出战队伍为空 · 离线挂机不会推进（需至少上阵 1 只宝可梦）",
+        sub: "请先在游戏内编入至少 1 只宝可梦并等待保存，再重新同步存档测算。"
       });
       return {
         statusText: "预测 · 种子 " + fmtClock(tick) + "（当前存档估算）",
@@ -398,20 +398,23 @@
       };
     }
 
+    const hitItems = [];
+    const secondaryItems = [];
+
     if (res.eliteFreeze) {
-      items.push({
+      hitItems.push({
         kind: "warn",
         text:
-          (res.eliteFreezeKind === "league" ? "存档处于联盟挑战中" : "存档处于传说精英战中") +
-          " · 离线 ≤15 分钟将冻结挂机进度；超过 15 分钟会自动退出该挑战并按野外路线结算",
-        sub: "v0.6.292 机制：神兽精英 I–V 与联盟精英战不参与离线推进；离线 ≤15 分钟内重进会冻结进度不结算，超过 15 分钟后才自动退出挑战并回退野外结算，下方建议时间已计入该阈值。"
+          (res.eliteFreezeKind === "league" ? "当前处于联盟精英战中" : "当前处于传说精英战中") +
+          " · 离线 ≤15 分钟会冻结进度，超过 15 分钟将自动退出并改按野外结算",
+        sub: "精英 I–V 与联盟精英战不参与离线推进，下方建议进游戏时间已自动计入 15 分钟冻结阈值。"
       });
     }
 
     for (let a = 0; a < sh.length && a < 3; a++) {
       const s1 = sh[a];
       const sLg = s1.tag === "legend" || s1.tag === "raid";
-      items.push({
+      hitItems.push({
         kind: sLg ? "shiny-legend" : "shiny",
         text: (sLg ? "★ 异色神兽 " : "★ 异色 ") + s1.name + " · 离线 " + Math.floor(s1.at / 60000) + " 分（" + fmtClock(tick + s1.at) + "）"
       });
@@ -421,7 +424,7 @@
     let lgShown = 0;
     for (let b = 0; b < lg.length && lgShown < 3; b++) {
       if (lg[b].shiny) continue;
-      items.push({
+      hitItems.push({
         kind: "legend",
         text: "◆ 普通神兽 " + lg[b].name + " · 离线 " + Math.floor(lg[b].at / 60000) + " 分（" + fmtClock(tick + lg[b].at) + "）"
       });
@@ -434,19 +437,19 @@
     const hasZoneClear = !!(res.legendZone && res.legendZone.caught);
     if (hasRaidClear && !lg.some((x) => x.id === res.raid.id)) {
       const rAt = Number.isFinite(+res.raid.at) ? +res.raid.at : 0;
-      items.push({
+      hitItems.push({
         kind: "legend",
         text: "◆ 团体战通关 " + res.raid.name + " · 离线 " + Math.floor(rAt / 60000) + " 分（" + fmtClock(tick + rAt) + "）",
-        sub: "已在当前团体战离线结算中判定捕获/通关；若已拥有该神兽，重复捕获会自动转化为对应糖果。"
+        sub: "离线结算判定通关；已拥有的重复神兽会自动转为对应糖果。"
       });
       considerFirst({ at: rAt, id: res.raid.id, name: res.raid.name });
     }
     if (hasZoneClear && !lg.some((x) => x.id === res.legendZone.id)) {
       const zAt = Number.isFinite(+res.legendZone.at) ? +res.legendZone.at : 0;
-      items.push({
+      hitItems.push({
         kind: "legend",
         text: "◆ 传说区域通关 " + res.legendZone.name + " · 离线 " + Math.floor(zAt / 60000) + " 分（" + fmtClock(tick + zAt) + "）",
-        sub: "已在当前传说区域离线结算中判定捕获/通关；已拥有的重复神兽会自动转化为对应糖果。"
+        sub: "离线结算判定通关；已拥有的重复神兽会自动转为对应糖果。"
       });
       considerFirst({ at: zAt, id: res.legendZone.id, name: res.legendZone.name });
     }
@@ -454,7 +457,7 @@
     for (let gi = 0; gi < gems.length && gi < 3; gi++) {
       const gm = gems[gi];
       const gAt = Number.isFinite(+gm.at) ? +gm.at : 0;
-      items.push({
+      hitItems.push({
         kind: gm.shiny ? "shiny" : "rare",
         text: (gm.shiny ? "★ 异色进化石 " : "◆ 超级进化石 ") + gm.name + " · 离线 " + Math.floor(gAt / 60000) + " 分（" + fmtClock(tick + gAt) + "）"
       });
@@ -463,47 +466,60 @@
 
     if (+res.shinyFled > 0) {
       const fledMin = Number.isFinite(+res.firstFledAt) ? "（首次离线 " + Math.floor(res.firstFledAt / 60000) + " 分）" : "";
-      items.push({
+      hitItems.push({
         kind: "warn",
-        text: "⚠ 有 " + res.shinyFled + " 只野生异色未能抓获逃跑" + fledMin + " · 建议挂机前补充金色蔓莓果",
-        sub: "离线遇到野生异色时若捕获判定失败会直接逃跑；挂机前备足金色蔓莓果可显著降低野生异色逃跑风险。"
+        text: "⚠ 有 " + res.shinyFled + " 只野生异色未能抓获逃跑" + fledMin + " · 挂机前请补充金色蔓莓果",
+        sub: "野生异色捕获失败会直接逃跑，备足金色蔓莓果可显著提高捕获率。"
       });
     }
     if (+res.shinyFull > 0) {
       const fullMin = Number.isFinite(+res.firstFullAt) ? "（首次离线 " + Math.floor(res.firstFullAt / 60000) + " 分）" : "";
-      items.push({
+      hitItems.push({
         kind: "warn",
-        text: "⚠ 有 " + res.shinyFull + " 只野生异色因 PC 仓库已满错过" + fullMin + " · 请先清理仓库空位",
-        sub: "PC 盒位已满时野生异色无法入库；放生或整理出空位后重新保存并同步，即可避免错过。"
+        text: "⚠ 有 " + res.shinyFull + " 只野生异色因 PC 仓库已满错过" + fullMin + " · 请先腾出空位",
+        sub: "PC 满格时野生异色无法入库，清理出空位后保存并重新同步即可。"
       });
     }
 
     if (!lg.length && !hasRaidClear && !hasZoneClear) {
       const hitStepCap = res.done === false && !res.early;
-      const truncSuffix = hitStepCap ? "（已达模拟步数上限提前结束）" : "";
+      const truncSuffix = hitStepCap ? "（已达 20 万步上限提前结束）" : "";
       if ((res.captures || 0) > 0) {
-        items.push({
+        hitItems.push({
           kind: "empty",
-          text: "本次 8 小时没遇到团体战神兽（共抓到 " + res.captures + " 只）" + truncSuffix,
+          text: "本次 8 小时未命中神兽（共捕获 " + res.captures + " 只）" + truncSuffix,
           sub: hitStepCap
-            ? "本次模拟已达 20 万步上限提前结束，未推演满 8 小时；可结合下方捕获明细与模拟统计参考已覆盖时段。"
-            : "未来 8 小时内仅触发普通捕获（未命中神兽或团本通关），可参考下方捕获明细，或切换路线/团本后重新测算。"
+            ? "模拟已达 20 万步上限提前结束，未推演满 8 小时，可参考顶部模拟统计与下方捕获明细。"
+            : "窗口期内仅触发普通捕获，可查看下方捕获明细，或切换路线 / 团本后重算。"
         });
       } else if ((res.battles || 0) > 0) {
-        items.push({
+        hitItems.push({
           kind: "empty",
-          text: "本次 8 小时没遇到神兽，也没抓到别的（打了 " + res.battles + " 场）" + truncSuffix,
+          text: "本次 8 小时未命中神兽及捕获（实战 " + res.battles + " 场）" + truncSuffix,
           sub: hitStepCap
-            ? "本次模拟已达 20 万步上限提前结束；当前推演时段内尚未命中捕获判定。"
-            : "离线窗口内战斗正常推进但未命中捕获（常见于团本低概率或捕获筛选条件限制），可继续挂机或更换目标后重算。"
+            ? "模拟已达 20 万步上限提前结束，已覆盖时段内未命中捕获。"
+            : "战斗正常推进但未命中捕获（常见于低概率团本或捕获筛选限制），可继续挂机或换目标重算。"
         });
       } else {
-        items.push({
+        hitItems.push({
           kind: "warn",
-          text: "模拟没推进 · 可能当时不在野外路线上，换个路线再算",
-          sub: "常见原因：存档停留在非挂机界面、处于精英战冻结或当前玩法不支持离线推进；请先在游戏内切到目标路线/团本并保存后再同步重试。"
+          text: "模拟未推进 · 当前存档不在可离线挂机的路线或玩法中",
+          sub: "请先在游戏内切到野外路线、团本或对战塔并等待自动保存，再同步重算。"
         });
       }
+    }
+
+    let rareShown = 0;
+    for (let r = 0; r < ev.length && rareShown < 2; r++) {
+      const e2 = ev[r];
+      if (e2.shiny) continue;
+      if (e2.tag === "legend" || e2.tag === "raid") continue;
+      secondaryItems.push({
+        kind: "rare",
+        text: "稀有 " + e2.name + " · 离线 " + Math.floor(e2.at / 60000) + " 分（" + fmtClock(tick + e2.at) + "）"
+      });
+      considerFirst(e2);
+      rareShown++;
     }
 
     if (res.tower) {
@@ -514,14 +530,14 @@
       const twState = tw.week
         ? " · 跨周重置结算于第 " + tw.floor + " 层"
         : tw.ended
-          ? " · 离线结束于第 " + tw.floor + " 层" + (tw.floors ? "（+" + tw.floors + " 层）" : "")
+          ? " · 离线止步第 " + tw.floor + " 层" + (tw.floors ? "（+" + tw.floors + " 层）" : "")
           : " · 推进至第 " + tw.floor + " 层（+" + tw.floors + " 层）";
       const twSub = tw.week
-        ? "本次 8 小时窗口跨越了每周重置点，离线仅结算到重置前的当前层数。"
+        ? "本次 8 小时跨过每周重置点，仅结算至重置前层数。"
         : tw.kind === "candy"
-          ? "糖果工厂支持离线自动爬塔与掉落结算；若中途战败则停在该层不再继续推进。"
-          : "对战塔支持离线自动爬塔；若中途战败（离线结束于第 N 层），后续离线时间将停止继续上爬。";
-      items.push({
+          ? "支持离线自动爬塔与掉落结算，战败后停在该层不再上爬。"
+          : "支持离线自动爬塔，中途战败后后续离线时间将不再继续上爬。";
+      secondaryItems.push({
         kind: "zone",
         text: twTitle + twState + gotSuffix,
         sub: twSub
@@ -531,7 +547,7 @@
     if (res.pension && (res.pension.candies > 0 || res.pension.eggs > 0)) {
       const p = res.pension;
       const parts = [];
-      if (p.candies > 0) parts.push("+" + p.candies + " 颗糖果");
+      if (p.candies > 0) parts.push("+" + Number(p.candies).toLocaleString("en-US") + " 颗糖果");
       if (p.eggs > 0) {
         let eggTxt = "产蛋 " + p.eggs + " 枚";
         if (p.shinyEggs > 0) {
@@ -541,13 +557,13 @@
         }
         parts.push(eggTxt);
       }
-      items.push({
+      secondaryItems.push({
         kind: p.shinyEggs > 0 ? "shiny" : "meta",
-        text: "培育屋（8h）· " + parts.join(" · "),
+        text: "培育屋（8h 预估）· " + parts.join(" · "),
         sub:
           p.shinyEggs > 0
-            ? "培育屋在离线期间按时间正常产糖与产蛋；★ 异色蛋由存档固定序列判定，挂满后重进即可领取。"
-            : "培育屋在离线期间按时间推进产糖与产蛋，结果与当前存档固定序列一致。"
+            ? "按离线时长固定序列产糖产蛋，★ 异色蛋挂满重进即可领取。"
+            : "按离线时长固定序列推进产糖与产蛋。"
       });
     }
 
@@ -560,31 +576,79 @@
           text:
             "传说区域 · " +
             z2.name +
-            (z2.can ? " 现在可打" : " 暂未开放") +
+            "（" +
+            (z2.can ? "当前可打" : "暂未开放") +
             (z2.tries ? " · 第 " + z2.tries + " 次尝试" : "") +
-            "（精英战不计入离线，要自己进去打）"
+            "）"
         };
         if (zi2 === shownZones - 1) {
           zoneItem.sub =
-            "v0.6.292 区别：传说区域普通/异色捕获与超级团本捕获支持离线推进；但神兽精英 I–V 必须在线手动挑战，离线 ≤15 分钟冻结进度，超 15 分钟会自动退出。";
+            "普通/异色抓取与超级团本支持离线推进；神兽精英 I–V 需在线手动挑战（离线 ≤15 分钟冻结，超 15 分钟自动退出）。";
         }
-        items.push(zoneItem);
+        secondaryItems.push(zoneItem);
       }
     }
 
-    let rareShown = 0;
-    for (let r = 0; r < ev.length && rareShown < 2; r++) {
-      const e2 = ev[r];
-      if (e2.shiny) continue;
-      if (e2.tag === "legend" || e2.tag === "raid") continue;
+    // 1) Pin simulation stats summary at the very top
+    if (res.steps || res.battles || res.captures) {
+      const stepNum = +(res.steps || 0);
+      const battleNum = +(res.battles || 0);
+      const capNum = +(res.captures || 0);
+      const wallSec = ((res.wallMs || 0) / 1000).toFixed(1);
+      let spanLabel = "";
+      if (res.early) {
+        const stopAt =
+          first && Number.isFinite(+first.at) && +first.at >= 0
+            ? +first.at
+            : res.elapsed != null && res.elapsed !== "" && Number.isFinite(+res.elapsed) && +res.elapsed >= 0
+              ? +res.elapsed
+              : null;
+        spanLabel =
+          stopAt != null
+            ? "离线推进 " + fmtDuration(stopAt) + "（快速模式命中即停）"
+            : "快速模式命中即停";
+      } else if (res.done === false) {
+        const covAt =
+          res.elapsed != null && res.elapsed !== "" && Number.isFinite(+res.elapsed) && +res.elapsed > 0
+            ? +res.elapsed
+            : null;
+        spanLabel =
+          covAt != null
+            ? "推演至 20 万步上限（已覆盖 " + fmtDuration(covAt) + "）"
+            : "推演至 20 万步上限";
+      } else if (res.done === true) {
+        const covAt =
+          res.elapsed != null && res.elapsed !== "" && Number.isFinite(+res.elapsed) && +res.elapsed > 0
+            ? +res.elapsed
+            : HORIZON_MS;
+        spanLabel = covAt >= HORIZON_MS - 60000 ? "完整推演 8 小时" : "离线推进 " + fmtDuration(covAt);
+      } else if (res.elapsed != null && res.elapsed !== "" && Number.isFinite(+res.elapsed) && +res.elapsed > 0) {
+        spanLabel = "离线推进 " + fmtDuration(+res.elapsed);
+      }
+      const spanPart = spanLabel ? " · " + spanLabel : "";
       items.push({
-        kind: "rare",
-        text: "稀有 " + e2.name + " · 离线 " + Math.floor(e2.at / 60000) + " 分（" + fmtClock(tick + e2.at) + "）"
+        kind: "stats",
+        text:
+          "模拟统计" +
+          spanPart +
+          " · 实战 " +
+          battleNum +
+          " 场 · 捕获 " +
+          capNum +
+          " 只 · 本机用时 " +
+          wallSec +
+          " 秒",
+        sub:
+          "引擎推演 " +
+          stepNum.toLocaleString("en-US") +
+          " 步（状态帧上限 20 万步，非现实步数）；实战场次为离线打完的对战数；本机用时为测算耗时，非游戏内时长。"
       });
-      considerFirst(e2);
-      rareShown++;
     }
 
+    // 2) Core hits & warnings
+    for (let hi = 0; hi < hitItems.length; hi++) items.push(hitItems[hi]);
+
+    // 3) Actionable re-entry timing right under core hits
     let recommendedAt = 0;
     let shifted = 0;
     if (first) {
@@ -598,18 +662,18 @@
       if (recommendedAt > maxCapAt) {
         hitCap = true;
         recommendedAt = Math.max(Math.min(when + COLD_START_MIN_MS, maxCapAt), Math.min(recommendedAt, maxCapAt));
-        capNote = "（注意：离线结算上限 8 小时，请勿晚于 " + fmtClock(maxCapAt).slice(0, 5) + " 进入，否则时间轴会顺延偏移）";
+        capNote = "（离线结算封顶 8 小时，请勿晚于 " + fmtClock(maxCapAt).slice(0, 5) + " 重进）";
       } else if (freezeClamped) {
-        capNote = "（已计入精英/联盟 15 分钟冻结阈值，早于 15 分钟重进不会结算）";
+        capNote = "（已计入 15 分钟冻结阈值，早进不会结算）";
       }
       const left = recommendedAt - now;
       if (left <= 0) {
         items.push({
           kind: "timing-ready",
-          text: "到时间了 · 现在刷新/重进一次就会结算（早几分钟进去是抓不到的）" + capNote,
+          text: "已到建议时间 · 现在重新打开或刷新游戏即可结算" + capNote,
           sub: hitCap
-            ? "当前已越过目标捕获节点，但单次离线结算封顶 8 小时，请尽快重进或刷新结算，避免超过上限导致时间轴偏移。"
-            : "当前时间已越过目标捕获节点与 +3 分钟防误差缓冲；若早进几分钟，离线尚未推进到目标战斗节点会扑空；若仍停留在游戏页，刷新一次即可结算。"
+            ? "已越过目标节点，但单次离线封顶 8 小时，请尽快重进结算以免截断偏移。"
+            : "已越过目标节点与 +3 分钟防误差缓冲；若游戏页仍开着，刷新一次即可触发结算。"
         });
       } else {
         items.push({
@@ -619,45 +683,38 @@
             Math.ceil(left / 60000) +
             " 分 · 建议 " +
             fmtClock(recommendedAt).slice(0, 5) +
-            " 之后再进" +
-            (capNote || "（留 3 分钟缓冲，宁可晚别早）"),
+            " 后再进游戏" +
+            (capNote || "（含 3 分钟缓冲，宁晚勿早）"),
           sub: hitCap
-            ? "目标命中接近 8 小时离线封顶，请勿早于目标节点进入，也不要晚于上限时间，否则离线截断会偏移错失。"
+            ? "目标临近 8 小时离线封顶，请勿早于目标节点、也勿晚于上限时间重进。"
             : freezeClamped
-              ? "已计入精英/联盟战 15 分钟冻结阈值与 +3 分钟缓冲；请保持关闭游戏，等到建议时间后再重进结算。"
-              : "为什么宁晚勿早：早进哪怕几分钟，离线推进尚未到达目标战斗节点就会扑空；+3 分钟缓冲用于抵消本机时钟与服务器时间差，等待期间请保持关闭游戏。"
+              ? "已计入精英/联盟 15 分钟冻结阈值与 +3 分钟缓冲，等待期间请保持关闭游戏。"
+              : "等待期间请保持关闭游戏，早进会错过本次节点；+3 分钟缓冲用于抵消时钟误差。"
         });
       }
-      items.push({
-        kind: "meta",
-        text: "锚点 " + fmtClock(tick) + " · 算完又玩了一会儿的话，把这个时间往后顺延同样的时长",
-        sub: "锚点即存档中 lastTick（上次保存/关闭游戏时的精确时间戳），离线随机序列由此起算；期间若重新打开游戏操作，lastTick 会刷新，需顺延时间或重新同步测算。"
-      });
       if (curTick > tick + 5000) {
         shifted = curTick - tick;
         items.push({
           kind: "shift",
           text:
-            "存档已更新到 " +
+            "存档已推进至 " +
             fmtClock(curTick) +
             "（+" +
             Math.round(shifted / 60000) +
             " 分）· 实际建议 " +
             fmtClock(recommendedAt + shifted).slice(0, 5) +
-            " 之后再进",
-          sub: "检测到最新同步存档时间晚于本次测算锚点；上述顺延时间为估算参考，若期间换过路线、消耗过道具或打过战斗，建议点击「重新计算」。"
+            " 后再进",
+          sub: "检测到最新同步时间晚于测算锚点；若期间换过路线、用过道具或打过战斗，请点「现在就算」重算。"
         });
       }
-    }
-
-    if (res.early) {
       items.push({
         kind: "meta",
-        text: "（快速模式：遇到神兽后已停止，后面 8 小时可能还有）",
-        sub: "如需查看剩余 8 小时内是否还有更多异色、神兽、进化石、蛋闪或爬塔收益，请取消勾选上方「快速模式」后再点「重新计算」。"
+        text: "时间锚点 " + fmtClock(tick) + " · 算完后若又玩了一会，建议时间需向后顺延相同时长",
+        sub: "锚点即存档上次保存时间（lastTick）；重新打开游戏操作会刷新随机起点，建议重新同步测算。"
       });
     }
 
+    // 4) Capture breakdown
     if (res.allCaps && res.allCaps.length) {
       const det = [];
       const shownCount = Math.min(res.allCaps.length, 6);
@@ -670,72 +727,36 @@
         const whereLabel = formatWhereLabel(ac.where);
         const hasAt = ac.at != null && ac.at !== "" && Number.isFinite(+ac.at) && +ac.at >= 0;
         const atPart = hasAt
-          ? " @离线 " +
+          ? "（离线 " +
             Math.floor(+ac.at / 60000) +
             " 分" +
-            (hasTick ? " / " + fmtClock(tick + +ac.at).slice(0, 5) : "")
+            (hasTick ? " / " + fmtClock(tick + +ac.at).slice(0, 5) : "") +
+            "）"
           : "";
-        det.push(nm + shinyLabel + "[" + whereLabel + "]" + atPart);
+        det.push(nm + shinyLabel + " · " + whereLabel + atPart);
       }
       const countLabel =
         shownCount < totalCaps
-          ? "共 " + totalCaps + " 只，显示前 " + shownCount + " 只"
+          ? "共 " + totalCaps + " 只，展示前 " + shownCount + " 只"
           : "共 " + totalCaps + " 只";
       items.push({
         kind: "detail",
         text: "捕获明细（" + countLabel + "）· " + det.join("；"),
-        sub: "说明：方括号 [来源] 为捕获地点或玩法（如传说超级团体战、异色团体战或野外路线）；★异色 表示闪光形态；@离线 X 分 / HH:MM 为预计抓获节点；相同神兽若已拥有将自动转化为对应糖果。"
+        sub: "格式为「宝可梦 · 来源玩法/路线（预计抓获节点）」；已拥有的重复神兽离线抓获会自动转为对应糖果。"
       });
     }
 
-    if (res.steps || res.battles || res.captures) {
-      let coverage = "";
-      if (res.early) {
-        const stopAt =
-          res.elapsed != null && res.elapsed !== "" && Number.isFinite(+res.elapsed) && +res.elapsed >= 0
-            ? +res.elapsed
-            : first && Number.isFinite(+first.at) && +first.at >= 0
-              ? +first.at
-              : null;
-        coverage =
-          stopAt != null
-            ? " · 快速模式于离线 " + fmtDuration(stopAt) + "命中提前结束"
-            : " · 快速模式命中提前结束";
-      } else if (res.done === false) {
-        const covAt =
-          res.elapsed != null && res.elapsed !== "" && Number.isFinite(+res.elapsed) && +res.elapsed > 0
-            ? +res.elapsed
-            : null;
-        coverage =
-          covAt != null
-            ? " · 达到 20 万步上限提前结束（已推演离线 " + fmtDuration(covAt) + "）"
-            : " · 达到 20 万步上限提前结束";
-      } else if (res.done === true) {
-        const covAt =
-          res.elapsed != null && res.elapsed !== "" && Number.isFinite(+res.elapsed) && +res.elapsed > 0
-            ? +res.elapsed
-            : HORIZON_MS;
-        coverage = covAt >= HORIZON_MS - 60000 ? " · 模拟覆盖 8 小时满程" : " · 模拟覆盖离线 " + fmtDuration(covAt);
-      } else if (res.elapsed != null && res.elapsed !== "" && Number.isFinite(+res.elapsed) && +res.elapsed > 0) {
-        coverage = " · 模拟覆盖离线 " + fmtDuration(+res.elapsed);
-      }
-
+    // 5) Fast-mode reminder
+    if (res.early) {
       items.push({
-        kind: "stats",
-        text:
-          "模拟统计 · 引擎推进 " +
-          (res.steps || 0) +
-          " 步 · 共 " +
-          (res.battles || 0) +
-          " 场战斗 · 捕获 " +
-          (res.captures || 0) +
-          " 只 · 本机计算耗时 " +
-          ((res.wallMs || 0) / 1000).toFixed(1) +
-          " 秒" +
-          coverage,
-        sub: "说明：「步」为游戏引擎内部状态帧数（上限 20 万步，非现实步数）；「场战斗」为离线期间实际打完的场次（如团本 1% 捕获在第 N 场命中）；「秒」为本机浏览器测算耗时，并非游戏内经过时间。"
+        kind: "meta",
+        text: "快速模式已提前停止 · 剩余 8 小时内可能还有其他收益",
+        sub: "想看满 8 小时全部异色、神兽、进化石、蛋闪与爬塔结果，取消勾选「快速模式」后重算即可。"
       });
     }
+
+    // 6) Secondary yields & zone status (rare, tower, pension, legendary zones)
+    for (let si = 0; si < secondaryItems.length; si++) items.push(secondaryItems[si]);
 
     return {
       statusText: "预测 · 种子 " + fmtClock(tick) + "（当前存档估算）",

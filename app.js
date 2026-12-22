@@ -870,6 +870,64 @@
     return UNDERGROUND_THEME_CN[themeKey] || UNDERGROUND_THEME_CN[normalizeCaveThemeKey(themeKey)] || themeKey || "地下洞窟";
   }
 
+  const UG_GEODE_CN = ["普通晶洞", "罕见晶洞", "稀有晶洞", "传说晶洞", "至尊晶洞"];
+  const UG_ITEM_CN = {
+    "rare-candy": "神奇糖果",
+    "exp-candy-big": "特大经验糖果",
+    "exp-candy-xl": "经验糖果 XL",
+    "exp-candy-m": "经验糖果 M",
+    "exp-candy-s": "经验糖果 S",
+    "fire-stone": "火之石",
+    "water-stone": "水之石",
+    "thunder-stone": "雷之石",
+    "leaf-stone": "叶之石",
+    "moon-stone": "月之石",
+    "sun-stone": "日之石",
+    "shiny-stone": "光之石",
+    "dusk-stone": "暗之石",
+    "dawn-stone": "觉醒之石",
+    "ice-stone": "冰之石",
+    "kings-rock": "王者之证",
+    "metal-coat": "金属膜",
+    "dragon-scale": "龙之鳞片",
+    "prism-scale": "美丽鳞片",
+    "deep-sea-tooth": "深海之牙",
+    "deep-sea-scale": "深海鳞片",
+    "oval-stone": "浑圆之石",
+    "protector": "护具",
+    "electirizer": "电力增幅器",
+    "magmarizer": "熔岩增幅器",
+    "reaper-cloth": "灵界之布",
+    "razor-claw": "锐利之爪",
+    "razor-fang": "锐利之牙",
+    "starf-berry": "星桃果",
+    "golden-razz-berry": "金色蔓莓果",
+    "enigma-berry": "谜芝果",
+    "nanab-berry": "蕉香果",
+    "bluk-berry": "墨莓果",
+    "lansat-berry": "兰萨果",
+    "pinap-berry": "凰梨果",
+    "cheri-berry": "樱子果"
+  };
+  const UG_ITEM_ORDER = Object.keys(UG_ITEM_CN);
+  function getUgItemCn(itemId) {
+    return UG_ITEM_CN[itemId] || itemId || "道具";
+  }
+  function formatUgRareEventShort(ev) {
+    if (!ev) return "";
+    const fl = ev.floor ? `${ev.floor}F ` : "";
+    if (ev.kind === "plate") {
+      return `${fl}${typeNameMap[ev.type] || ev.type}系石板`;
+    }
+    if (ev.kind === "fossil") {
+      return `${fl}${getMonName(ev.id)}`;
+    }
+    if (ev.kind === "geode") {
+      return `${fl}${UG_GEODE_CN[ev.tier] || "晶洞"}`;
+    }
+    return "";
+  }
+
   function formatActivityBadge(monOrInfo, compact) {
     if (!monOrInfo) return "";
     // For aggregate summaries (ownedById / ownedByVariant), inspect the summary's best individual (or only when zero idle copies exist);
@@ -1232,6 +1290,18 @@
             bar.style.width = `${pct}%`;
             bar.classList.toggle("is-ready", pct >= 100);
           }
+          const floorNodes = optCaveMultiSquadEl.querySelectorAll("[data-cave-live-floor]");
+          const lastLive = window._caveLiveBaysLast;
+          const sumFn = window.POKECATCH_SIM_ENGINE?.summarizeUndergroundSlotRes;
+          if (floorNodes.length && lastLive?.bayDescriptors && sumFn) {
+            for (const fNode of floorNodes) {
+              const bIdx = Number(fNode.dataset.caveLiveFloor);
+              const desc = lastLive.bayDescriptors[bIdx];
+              if (!desc?.activeSlot?.res) continue;
+              const cur = sumFn(desc.activeSlot, { nowMs });
+              if (cur) fNode.textContent = `${cur.currentFloor}F`;
+            }
+          }
         } catch (_) {}
       }
     }, 1000);
@@ -1320,11 +1390,14 @@
             : remMs > 0
               ? `进行中 · 约剩 ${Math.max(1, Math.ceil(remMs / 60000))} 分钟`
               : "已到达 · 待领奖";
+          const exactFloorLbl = sl.res && Number.isFinite(Number(sl.res.floors))
+            ? ` · 🎯 确定 ${Math.floor(Number(sl.res.floors))}F`
+            : "";
           return `
             <div class="save-activity-row">
               <div class="save-activity-head">
                 <span class="tag tag-gold">⛏️ 洞窟挖矿 #${idx + 1} · ${esc(themeCn)}</span>
-                <span class="save-activity-meta">起点 ${Math.max(1, Math.trunc(Number(sl.from) || 1))}F · ${timeLbl}</span>
+                <span class="save-activity-meta">起点 ${Math.max(1, Math.trunc(Number(sl.from) || 1))}F${exactFloorLbl} · ${timeLbl}</span>
               </div>
               <div class="save-team-grid">
                 ${(sl.mons || []).map((m) => `
@@ -3408,7 +3481,7 @@
         if (Number(optBossTierEl.value) !== eliteTier) optBossTierEl.value = String(eliteTier);
       }
       const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V", "★ 异色抓取"];
-      const shinyStatBonus = model.SHINY_STAT_BONUS ?? 0.1;
+      const shinyStatBonus = model.combat?.SHINY_STAT_BONUS ?? model.SHINY_STAT_BONUS ?? 0.1;
       const eliteMult = Math.pow(1.15, rankTier) * (isChromaTier ? (1 + shinyStatBonus) : 1);
       // Real Boss stats & HP from live v0.6.292 engine (for Mega Raid Capture ✨: enemy rank 5 + shiny +10% all stats, full Elite V knobs)
       const bossStats = calcFullStats(boss.base, 100, isChromaTier, rankTier, true, shinyStatBonus);
@@ -3657,6 +3730,7 @@
         let wins = 0;
         let sumTurns = 0;
         let sumKOs = 0;
+        let sumBossHpLeft = 0;
         let sumFreeTurns = 0;
         let sumPlayerDebuffs = 0;
         const sumDealt = new Array(units.length).fill(0);
@@ -3804,6 +3878,7 @@
           }
 
           if (bossHp <= 0) wins++;
+          sumBossHpLeft += Math.max(0, bossHp) / Math.max(1, bossEstHp);
           sumTurns += turn;
           let kos = 0;
           for (let i = 0; i < units.length; i++) {
@@ -3816,6 +3891,7 @@
         const avgTurns = sumTurns / runs;
         const winRate = (wins / runs) * 100;
         const avgKOs = sumKOs / runs;
+        const avgBossHpLeft = Number((sumBossHpLeft / runs).toFixed(4));
         const avgFreeTurns = sumFreeTurns / runs;
         const avgPlayerDebuffs = sumPlayerDebuffs / runs;
         units.forEach((u, i) => {
@@ -3825,7 +3901,7 @@
           u.it.simTurns = (sumTurnsAlive[i] / runs).toFixed(1);
           u.it.totalDmg = u.it.simDealt;
         });
-        return { avgTurns, winRate, avgKOs, avgFreeTurns, avgPlayerDebuffs, runs };
+        return { avgTurns, winRate, avgKOs, avgBossHpLeft, avgFreeTurns, avgPlayerDebuffs, runs };
       }
 
       const toExactSpec = (mon) => {
@@ -3883,12 +3959,34 @@
         const key = makeBossOptKey(targetTier, cacheTag, candMons.length);
         if (cache.has(key)) return cache.get(key);
         const specs = candMons.map(toExactSpec);
-        const res = window.POKECATCH_SIM_ENGINE.optimizeBossSquad(boss.id, targetTier, specs, {
+        const optArgs = {
           maxLeg: tierMaxLeg,
           night: night ? true : undefined,
           useStatus: useStatusModel,
           isLegal: (chosen, cand) => isLegalTeamMember(chosen.map((s) => s._mon), cand._mon, { isElite: targetTier >= 1 })
-        });
+        };
+        if (isMegaBoss && targetTier === 6) {
+          const e5Ref = solveExactBossTeam(candMons, cacheTag, 5);
+          if (e5Ref?.squad?.length) {
+            const used = new Set();
+            const mapped = e5Ref.squad
+              .map((sp) => {
+                const pick = (pred) => specs.find((c) => !used.has(c) && pred(c)) || null;
+                const hit =
+                  (sp.uid ? pick((c) => c.uid === sp.uid) : null) ||
+                  pick((c) => c.id === sp.id && Boolean(c.shiny) === Boolean(sp.shiny) && Number(c.rank || 0) === Number(sp.rank || 0)) ||
+                  pick((c) => c.id === sp.id && Boolean(c.shiny) === Boolean(sp.shiny)) ||
+                  pick((c) => c.id === sp.id);
+                if (hit) used.add(hit);
+                return hit || sp;
+              })
+              .filter(Boolean);
+            optArgs.extraSeeds = mapped.length ? [mapped] : [];
+          } else {
+            optArgs.extraSeeds = [];
+          }
+        }
+        const res = window.POKECATCH_SIM_ENGINE.optimizeBossSquad(boss.id, targetTier, specs, optArgs);
         if (res && res.squad?.length) {
           if (cache.size > 240) cache.clear();
           cache.set(key, res);
@@ -3973,6 +4071,11 @@
         }
       }
 
+      const fmtBossHpLeftPct = (hpLeft) => {
+        if (!Number.isFinite(hpLeft) || hpLeft <= 0) return null;
+        return Math.min(100, Math.max(1, Math.round(hpLeft * 100)));
+      };
+
       // Apply exact game combat engine 100-battle results to sim
       const exactMain = exactOptRes?.sim || (top6.length ? runExactBossSim(top6, 100) : null);
       if (exactMain) {
@@ -3981,6 +4084,7 @@
           winRate: exactMain.winRate,
           avgTurns: exactMain.avgTurns,
           avgKOs: exactMain.avgKOs,
+          avgBossHpLeft: Number.isFinite(exactMain.avgBossHpLeft) ? exactMain.avgBossHpLeft : undefined,
           runs: exactMain.runs
         };
       }
@@ -4003,6 +4107,7 @@
       top6.sort((a, b) => (b.totalDmg - a.totalDmg) || ((b.mon.shiny ? 1 : 0) - (a.mon.shiny ? 1 : 0)));
       scored.sort((a, b) => (b.totalDmg - a.totalDmg) || ((b.mon.shiny ? 1 : 0) - (a.mon.shiny ? 1 : 0)));
 
+      const simHpLeftPct = Math.round(sim.winRate || 0) === 0 ? fmtBossHpLeftPct(sim.avgBossHpLeft) : null;
       const ratePrefix = poolMode === "save" ? "存档胜率" : "100局胜率";
       let verdictHtml = "";
       if (sim.winRate >= 85) {
@@ -4011,7 +4116,8 @@
         verdictHtml = `<span class="tag tag-gold">${ratePrefix} ${sim.winRate.toFixed(0)}% · 均倒 ${sim.avgKOs.toFixed(1)} 只 · 建议补口味/升阶</span>`;
       } else {
         const recRank = Math.min(5, Math.max(2, rankTier));
-        verdictHtml = `<span class="tag tag-red">${ratePrefix} ${sim.winRate.toFixed(0)}% · 建议主力升至 R${recRank} + 口味 +20%</span>`;
+        const hpLeftSuffix = simHpLeftPct != null ? ` · 均剩血 ${simHpLeftPct}%` : "";
+        verdictHtml = `<span class="tag tag-red">${ratePrefix} ${sim.winRate.toFixed(0)}%${hpLeftSuffix} · 建议主力升至 R${recRank} + 口味 +20%</span>`;
       }
 
       const statusNote = statusPicked
@@ -4075,42 +4181,68 @@
       if (optTestedTiersEl) {
         const useSaveTierRates = Boolean(importedSave && poolMode === "save");
         const tierRateTone = (wr) => (wr >= 85 ? "is-pass" : wr >= 40 ? "is-mid" : "is-low");
+        const squadSigOf = (specs) =>
+          (specs || [])
+            .map((s) => `${s.id}:${s.uid || ""}:${s.rank || 0}:${s.shiny ? 1 : 0}`)
+            .sort()
+            .join("|");
+        if (useSaveTierRates && isMegaBoss && eliteTier !== 6 && legalCandidates.length) {
+          solveExactBossTeam(legalCandidates, "save", 6);
+        }
         let cachedEliteSaveSpecs = null;
         const getBossSaveTierSim = (idx) => {
           if (idx === eliteTier) {
-            return { winRate: Math.round(sim.winRate || 0), avgTurns: Number(sim.avgTurns || 0).toFixed(1) };
+            return {
+              winRate: Math.round(sim.winRate || 0),
+              avgTurns: Number(sim.avgTurns || 0).toFixed(1),
+              avgBossHpLeft: Number.isFinite(sim.avgBossHpLeft) ? sim.avgBossHpLeft : undefined
+            };
           }
           const optCache = window._bossOptCache;
           const optHit = optCache?.get(makeBossOptKey(idx, "save", legalCandidates.length));
           if (optHit?.sim) {
-            return { winRate: Math.round(optHit.sim.winRate || 0), avgTurns: Number(optHit.sim.avgTurns || 0).toFixed(1) };
+            return {
+              winRate: Math.round(optHit.sim.winRate || 0),
+              avgTurns: Number(optHit.sim.avgTurns || 0).toFixed(1),
+              avgBossHpLeft: Number.isFinite(optHit.sim.avgBossHpLeft) ? optHit.sim.avgBossHpLeft : undefined
+            };
           }
-          const tierCache = (window._bossSaveTierCache ||= new Map());
-          const tKey = `${boss.id}:${idx}:${bossSaveSig}:b${bossBusyKey}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}`;
-          if (tierCache.has(tKey)) return tierCache.get(tKey);
           if (!window.POKECATCH_SIM_ENGINE?.hasBoss(boss.id) || !legalCandidates.length) return null;
 
+          if (idx === 0 || (isMegaBoss && idx === 6)) {
+            const tierRes = solveExactBossTeam(legalCandidates, "save", idx);
+            if (tierRes?.sim) {
+              return {
+                winRate: Math.round(tierRes.sim.winRate || 0),
+                avgTurns: Number(tierRes.sim.avgTurns || 0).toFixed(1),
+                avgBossHpLeft: Number.isFinite(tierRes.sim.avgBossHpLeft) ? tierRes.sim.avgBossHpLeft : undefined
+              };
+            }
+            return null;
+          }
+
+          if (!cachedEliteSaveSpecs) {
+            if (eliteTier >= 1 && exactOptRes?.squad?.length) {
+              cachedEliteSaveSpecs = exactOptRes.squad;
+            } else {
+              const e1 = solveExactBossTeam(legalCandidates, "save", 1);
+              cachedEliteSaveSpecs = e1?.squad?.length ? e1.squad : top6.map((it) => toExactSpec(it.mon));
+            }
+          }
+          if (!cachedEliteSaveSpecs?.length) return null;
+          const tierCache = (window._bossSaveTierCache ||= new Map());
+          const sqSig = squadSigOf(cachedEliteSaveSpecs);
+          const tKey = `${boss.id}:${idx}:${bossSaveSig}:b${bossBusyKey}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${sqSig}`;
+          if (tierCache.has(tKey)) return tierCache.get(tKey);
+
           let out = null;
-          if (idx === 0) {
-            const normRes = solveExactBossTeam(legalCandidates, "save", 0);
-            if (normRes?.sim) {
-              out = { winRate: Math.round(normRes.sim.winRate || 0), avgTurns: Number(normRes.sim.avgTurns || 0).toFixed(1) };
-            }
-          } else {
-            if (!cachedEliteSaveSpecs) {
-              if (eliteTier >= 1 && exactOptRes?.squad?.length) {
-                cachedEliteSaveSpecs = exactOptRes.squad;
-              } else {
-                const e1 = solveExactBossTeam(legalCandidates, "save", 1);
-                cachedEliteSaveSpecs = e1?.squad?.length ? e1.squad : top6.map((it) => toExactSpec(it.mon));
-              }
-            }
-            if (cachedEliteSaveSpecs?.length) {
-              const sRes = window.POKECATCH_SIM_ENGINE.simulateBossSquad(boss.id, idx, cachedEliteSaveSpecs, 50, exactSimOpts);
-              if (sRes && sRes.valid) {
-                out = { winRate: Math.round(sRes.winRate || 0), avgTurns: Number(sRes.avgTurns || 0).toFixed(1) };
-              }
-            }
+          const sRes = window.POKECATCH_SIM_ENGINE.simulateBossSquad(boss.id, idx, cachedEliteSaveSpecs, 50, exactSimOpts);
+          if (sRes && sRes.valid) {
+            out = {
+              winRate: Math.round(sRes.winRate || 0),
+              avgTurns: Number(sRes.avgTurns || 0).toFixed(1),
+              avgBossHpLeft: Number.isFinite(sRes.avgBossHpLeft) ? sRes.avgBossHpLeft : undefined
+            };
           }
           if (out) {
             if (tierCache.size > 300) tierCache.clear();
@@ -4230,6 +4362,8 @@
             const svWr = Math.round(svSim.winRate || 0);
             const svTurns = Number(svSim.avgTurns || 0).toFixed(1);
             const svKOs = Number(svSim.avgKOs || 0).toFixed(1);
+            const svHpLeftPct = svWr === 0 ? fmtBossHpLeftPct(svSim.avgBossHpLeft) : null;
+            const svHpLeftNote = svHpLeftPct != null ? ` · 均剩血 ${svHpLeftPct}%` : "";
             const svWrCls = svWr >= 85 ? "tag-teal" : svWr >= 40 ? "tag-gold" : "tag-red";
             const isSaveActive = poolMode === "save";
             saveCardHtml = `<button type="button" class="variant-card is-clickable is-save-card ${isSaveActive ? "is-rec" : ""}" data-boss-variant="save" title="切换至我的存档最优 6 人队">
@@ -4237,7 +4371,7 @@
                 <span class="tag ${isSaveActive ? "tag-teal" : "tag-purple"}">我的存档最优 · 最高 R${svMaxRank}</span>
                 <span class="tag ${svWrCls}">存档 ${svWr}% · ${svTurns}回</span>
               </div>
-              <div class="variant-card-sum">均倒 ${svKOs} 只 · 共 ${svRankSum} 阶 · ${svShinyCnt} 闪 · ${svTasteCnt} 口味 · ${svLegCnt} 传说</div>
+              <div class="variant-card-sum">均倒 ${svKOs} 只${svHpLeftNote} · 共 ${svRankSum} 阶 · ${svShinyCnt} 闪 · ${svTasteCnt} 口味 · ${svLegCnt} 传说</div>
             </button>`;
           }
         }
@@ -4246,7 +4380,7 @@
         const liveCardHtml = `<button type="button" class="variant-card is-clickable ${isLiveActive ? "is-rec" : ""}" data-boss-variant="live" title="切换至全图鉴满配最优解（Lv.100 R5 全异色 · 含闪光神兽 & 50 Mega）">
           <div class="variant-card-head">
             <span class="tag ${isLiveActive ? "tag-teal" : "tag-cobalt"}">全图鉴满配 · Lv.100 R5 ★</span>
-            ${isLiveActive ? `<span class="tag ${sim.winRate >= 85 ? "tag-teal" : sim.winRate >= 40 ? "tag-gold" : "tag-red"}">胜率 ${Math.round(sim.winRate)}% · ${sim.avgTurns.toFixed(1)}回</span>` : `<span class="tag tag-muted">实时求解</span>`}
+            ${isLiveActive ? `<span class="tag ${sim.winRate >= 85 ? "tag-teal" : sim.winRate >= 40 ? "tag-gold" : "tag-red"}">胜率 ${Math.round(sim.winRate)}% · ${sim.avgTurns.toFixed(1)}回${simHpLeftPct != null ? ` · 均剩血 ${simHpLeftPct}%` : ""}</span>` : `<span class="tag tag-muted">实时求解</span>`}
           </div>
           <div class="variant-card-sum">全图鉴 + 形态 + 50 Mega（含闪光神兽 · 异色+20%）实时模拟最优 6 人队</div>
         </button>`;
@@ -4286,33 +4420,65 @@
           const e5Spe = e5Stats?.spe || Math.round(curBossSpe / (1 + shinyStatBonus));
           const curWr = Math.round(sim.winRate || 0);
           const curTurns = Number(sim.avgTurns || 0);
+          const curHpLeftPct = curWr === 0 ? fmtBossHpLeftPct(sim.avgBossHpLeft) : null;
           const farmBadge = curWr >= 95 && curTurns <= 12
             ? `<span class="tag tag-teal">极稳速刷</span>`
             : curWr >= 85
               ? `<span class="tag tag-teal">稳健刷闪</span>`
               : curWr >= 50
                 ? `<span class="tag tag-gold">胜率偏低 · 建议先补强</span>`
-                : `<span class="tag tag-red">暂不建议开刷 · 先提升练度</span>`;
+                : curWr > 0
+                  ? `<span class="tag tag-red">低胜率 · 建议先提升练度</span>`
+                  : `<span class="tag tag-red">暂无法击破 · 先提升练度</span>`;
+          const poolSubject = poolMode === "save" ? "当前存档" : "当前阵容";
           const estRunsText = curWr > 0
             ? `期望需打 <strong>约 ${Math.round(100 / (curWr / 100))} 场</strong>（获 100 胜 · 约 ${Math.round((100 / (curWr / 100)) * curTurns).toLocaleString("zh-CN")} 回合）`
-            : `当前阵容胜率 0%，建议先对照 <strong>全图鉴 R5★ 方案</strong> 补齐核心克制并升至 R5 + 满口味`;
+            : `${poolSubject}暂无法击破${curHpLeftPct != null ? `（平均剩余首领血量约 <strong>${curHpLeftPct}%</strong>）` : ""}，建议先对照 <strong>全图鉴 R5★ 方案</strong> 补齐核心克制并升至 R5 + 满口味`;
           const e5Ref = solveExactBossTeam(legalCandidates, poolMode, 5);
+          const e5Ids = e5Ref?.squad?.length ? new Set(e5Ref.squad.map((s) => s.id)) : null;
+          const curIds = new Set(top6.map((it) => it.mon.id));
+          const addedNames = e5Ids ? top6.filter((it) => !e5Ids.has(it.mon.id)).map((it) => it.mon.name) : [];
+          const removedNames = e5Ref?.squad?.length
+            ? e5Ref.squad
+                .filter((s) => !curIds.has(s.id))
+                .map((s) => s._mon?.name || getPokeRichMeta(s.id)?.n || `#${s.id}`)
+            : [];
+          const squadChanged = addedNames.length > 0 || removedNames.length > 0;
+          let e5OnChromaSim = null;
+          if (e5Ref?.squad?.length && window.POKECATCH_SIM_ENGINE?.hasBoss(boss.id)) {
+            if (!squadChanged && exactMain) {
+              e5OnChromaSim = exactMain;
+            } else {
+              const s = window.POKECATCH_SIM_ENGINE.simulateBossSquad(boss.id, 6, e5Ref.squad, 100, exactSimOpts);
+              if (s && s.valid) e5OnChromaSim = s;
+            }
+          }
+          const e5ChromaWr = e5OnChromaSim ? Math.round(e5OnChromaSim.winRate || 0) : null;
+          const e5ChromaHpLeftPct = e5OnChromaSim ? fmtBossHpLeftPct(e5OnChromaSim.avgBossHpLeft) : null;
           let squadShiftText = "";
-          if (e5Ref?.squad?.length && top6.length) {
-            const e5Ids = new Set(e5Ref.squad.map((s) => s.id));
-            const curIds = new Set(top6.map((it) => it.mon.id));
-            const addedNames = top6.filter((it) => !e5Ids.has(it.mon.id)).map((it) => it.mon.name);
-            const removedNames = e5Ref.squad
-              .filter((s) => !curIds.has(s.id))
-              .map((s) => s._mon?.name || getPokeRichMeta(s.id)?.n || `#${s.id}`);
-            if (addedNames.length || removedNames.length) {
-              squadShiftText = `较精英 V 自动换阵：换下 <strong>${esc(removedNames.join("、") || "—")}</strong> → 换上 <strong>${esc(addedNames.join("、") || "—")}</strong>，以抗住异色首领 +10% 伤害与 +21% 等效血量。`;
+          if (curWr === 0) {
+            const hpClause = curHpLeftPct != null ? `，平均剩余首领血量约 <strong>${curHpLeftPct}%</strong>` : "";
+            const closestNote =
+              squadChanged && e5ChromaHpLeftPct != null && curHpLeftPct != null && curHpLeftPct < e5ChromaHpLeftPct
+                ? `；已按高伤害/高站场优先排出最接近击杀的阵容（较精英 V 原阵多压低 ${e5ChromaHpLeftPct - curHpLeftPct}% 首领血量）`
+                : `；已展示当前盒内高伤害与高站场最接近击杀的阵容`;
+            squadShiftText = `${poolSubject}暂无法击破${hpClause}${closestNote}。建议对照 <strong>全图鉴 R5★ 方案</strong> 优先升阶核心克制位并补满对应口味后再冲刺异色抓取。`;
+          } else if (e5Ref?.squad?.length && top6.length) {
+            if (squadChanged) {
+              const wrGain = e5ChromaWr != null ? curWr - e5ChromaWr : null;
+              if (wrGain != null && wrGain > 0) {
+                squadShiftText = `较精英 V 自动换阵：换下 <strong>${esc(removedNames.join("、") || "—")}</strong> → 换上 <strong>${esc(addedNames.join("、") || "—")}</strong>，较精英 V 原阵提升 <strong>+${wrGain}% 胜率</strong>（${e5ChromaWr}% → ${curWr}%），以应对异色首领 +10% 伤害与 +21% 等效血量。`;
+              } else if (wrGain === 0 && e5OnChromaSim && Number(e5OnChromaSim.avgTurns || 0) - curTurns >= 0.2) {
+                squadShiftText = `较精英 V 自动换阵：换下 <strong>${esc(removedNames.join("、") || "—")}</strong> → 换上 <strong>${esc(addedNames.join("、") || "—")}</strong>，胜率同为 <strong>${curWr}%</strong> 且提速至 <strong>${curTurns.toFixed(1)} 回合</strong>（原阵 ${Number(e5OnChromaSim.avgTurns).toFixed(1)} 回），更适合持续刷闪。`;
+              } else {
+                squadShiftText = `较精英 V 自动换阵：换下 <strong>${esc(removedNames.join("、") || "—")}</strong> → 换上 <strong>${esc(addedNames.join("、") || "—")}</strong>，以应对异色首领 +10% 伤害与 +21% 等效血量${e5ChromaWr != null ? `（精英 V 原阵异色胜率 ${e5ChromaWr}%）` : ""}。`;
+              }
             } else {
               const fragile = top6.slice().sort((a, b) => (a.simSurvPct ?? 100) - (b.simSurvPct ?? 100))[0];
               if (fragile && (fragile.simSurvPct ?? 100) < 95) {
-                squadShiftText = `沿用精英 V 阵容最优；但异色首领伤害与速度均 +10%，队内承压最高位为 <strong>${esc(fragile.mon.name)}</strong>（存活 ${fragile.simSurvPct}%），优先补其阶位/口味或异色加成。`;
+                squadShiftText = `沿用精英 V 阵容即最优；但异色首领伤害与速度均 +10%，队内承压最高位为 <strong>${esc(fragile.mon.name)}</strong>（存活 ${fragile.simSurvPct}%），优先补其阶位/口味或异色加成。`;
               } else {
-                squadShiftText = `沿用精英 V 阵容即可全员高存活稳刷（均倒 ${Number(sim.avgKOs || 0).toFixed(1)} 只），适合在周二 24h 窗口内持续挂机冲 1% 异色捕获。`;
+                squadShiftText = `沿用精英 V 阵容即最优，全员高存活稳刷（均倒 ${Number(sim.avgKOs || 0).toFixed(1)} 只），适合在周二 24h 窗口内持续挂机冲 1% 异色捕获。`;
               }
             }
           } else {
@@ -4332,7 +4498,7 @@
               <div class="chroma-farm-card">
                 <div class="chroma-farm-card-kicker">1% 闪捕效率推演（期望 100 胜）</div>
                 50%/90% 累计分别需约 69 / 230 胜。<br/>
-                按当前队（${curWr}% · ${curTurns.toFixed(1)}回）：${estRunsText}。
+                按当前队（${curWr}% · ${curTurns.toFixed(1)}回${curHpLeftPct != null ? ` · 均剩血 ${curHpLeftPct}%` : ""}）：${estRunsText}。
               </div>
               <div class="chroma-farm-card">
                 <div class="chroma-farm-card-kicker">配队调整要点</div>
@@ -4818,9 +4984,12 @@
                       <span>${esc(mName)}${m.shiny ? " ★" : ""} Lv.${m.level}${m.rank ? ` R${m.rank}` : ""}</span>
                     </button>`;
                   }).join("");
+                  const exactTag = sl.res && Number.isFinite(Number(sl.res.floors))
+                    ? ` · 🎯 最终 ${Math.floor(Number(sl.res.floors))}F`
+                    : "";
                   return `<div class="cave-active-bay-row">
                     <span class="tag tag-gold">⛏️ 正在挖矿 · 槽#${(Number.isInteger(sl.bay) ? sl.bay : idx) + 1} ${esc(thLabel)}</span>
-                    <span class="cave-ctrl-hint">起点 ${Math.max(1, Math.trunc(Number(sl.from) || 1))}F · ${esc(remInfo.text)}</span>
+                    <span class="cave-ctrl-hint">起点 ${Math.max(1, Math.trunc(Number(sl.from) || 1))}F${exactTag} · ${esc(remInfo.text)}</span>
                     ${monChips}
                   </div>`;
                 }).join("")}
@@ -5169,6 +5338,9 @@
           optCaveLootEl.innerHTML = "";
           return;
         }
+        const isExact = Boolean(loot.isExact);
+        const exactRes = !isBatchView ? (simOrLoot?.exactRes || null) : null;
+        const fmtVal = (v) => (isExact ? Math.round(v || 0).toLocaleString("zh-CN") : fmtDrop(v));
         const g = loot.geodes || [0, 0, 0, 0, 0];
         const totalGeodesNonSupreme = g[0] + g[1] + g[2] + g[3];
         const it = loot.items || {};
@@ -5180,56 +5352,148 @@
           ? (loot.plateBoostTypes || [])
           : (extraCfg?.enemyTypes || theme.enemyTypes || []);
         const themeTypeText = plateTypes.map((t) => typeNameMap[t] || t).join("/");
-        const geodeLabels = ["普通晶洞", "罕见晶洞", "稀有晶洞", "传说晶洞", "至尊晶洞"];
+        const geodeLabels = UG_GEODE_CN;
         const geodeTags = geodeLabels
           .map((lbl, idx) => {
-            if (idx === 4 && !optsMeta?.megaUnlocked) return "";
+            if (idx === 4 && !optsMeta?.megaUnlocked && !g[4]) return "";
             if (!g[idx] && idx !== 4) return "";
             const cls = idx === 4 ? "is-supreme" : idx === 3 ? "is-legend" : idx === 2 ? "is-rare" : "";
-            return `<span class="cave-loot-pill ${cls}"><span>${lbl}</span><strong>${fmtDrop(g[idx])}</strong></span>`;
+            return `<span class="cave-loot-pill ${cls}"><span>${lbl}</span><strong>${fmtVal(g[idx])}</strong></span>`;
           })
           .filter(Boolean)
           .join("");
 
         const itemChips = [
-          it.rareCandy > 0 ? `<div class="cave-loot-chip"><span>神奇糖果</span><strong>×${fmtDrop(it.rareCandy)}</strong></div>` : "",
+          it.rareCandy > 0 ? `<div class="cave-loot-chip"><span>神奇糖果</span><strong>×${fmtVal(it.rareCandy)}</strong></div>` : "",
           expCandies > 0
-            ? `<div class="cave-loot-chip"><span>经验糖果</span><strong>×${fmtDrop(expCandies)}</strong><small>${[
-                it.expCandyBig > 0 ? `特大 ${fmtDrop(it.expCandyBig)}` : "",
-                it.expCandyXL > 0 ? `XL ${fmtDrop(it.expCandyXL)}` : "",
-                it.expCandyM > 0 ? `中 ${fmtDrop(it.expCandyM)}` : "",
-                it.expCandyS > 0 ? `小 ${fmtDrop(it.expCandyS)}` : ""
+            ? `<div class="cave-loot-chip"><span>经验糖果</span><strong>×${fmtVal(expCandies)}</strong><small>${[
+                it.expCandyBig > 0 ? `特大 ${fmtVal(it.expCandyBig)}` : "",
+                it.expCandyXL > 0 ? `XL ${fmtVal(it.expCandyXL)}` : "",
+                it.expCandyM > 0 ? `中 ${fmtVal(it.expCandyM)}` : "",
+                it.expCandyS > 0 ? `小 ${fmtVal(it.expCandyS)}` : ""
               ].filter(Boolean).join(" · ")}</small></div>`
             : "",
           allBerries > 0
-            ? `<div class="cave-loot-chip"><span>树果合计</span><strong>×${fmtDrop(allBerries)}</strong><small>${[
-                it.berry2 > 0 ? `高阶果 ${fmtDrop(it.berry2)}` : "",
-                it.starfBerry > 0 ? `星桃果 ${fmtDrop(it.starfBerry)}` : "",
-                it.berry > 0 ? `常规果 ${fmtDrop(it.berry)}` : ""
+            ? `<div class="cave-loot-chip"><span>树果合计</span><strong>×${fmtVal(allBerries)}</strong><small>${[
+                it.berry2 > 0 ? `高阶果 ${fmtVal(it.berry2)}` : "",
+                it.starfBerry > 0 ? `星桃果 ${fmtVal(it.starfBerry)}` : "",
+                it.berry > 0 ? `常规果 ${fmtVal(it.berry)}` : ""
               ].filter(Boolean).join(" · ")}</small></div>`
             : "",
           stones + evoItems > 0
-            ? `<div class="cave-loot-chip"><span>进化石 / 道具</span><strong>×${fmtDrop(stones + evoItems)}</strong><small>石 ${fmtDrop(stones)} · 道具 ${fmtDrop(evoItems)}</small></div>`
+            ? `<div class="cave-loot-chip"><span>进化石 / 道具</span><strong>×${fmtVal(stones + evoItems)}</strong><small>石 ${fmtVal(stones)} · 道具 ${fmtVal(evoItems)}</small></div>`
             : "",
           loot.fossils > 0
-            ? `<div class="cave-loot-chip is-accent"><span>化石宝可梦</span><strong>×${fmtDrop(loot.fossils)}</strong><small>75F+ 掉落 · 含异色判定</small></div>`
+            ? `<div class="cave-loot-chip is-accent"><span>化石宝可梦</span><strong>×${fmtVal(loot.fossils)}</strong><small>${isExact ? "物种与等级已确定 · 异色领取时判定" : "75F+ 掉落 · 含异色判定"}</small></div>`
             : "",
           loot.plates > 0
-            ? `<div class="cave-loot-chip is-gold"><span>阿尔宙斯石板</span><strong>×${fmtDrop(loot.plates)}</strong><small>${themeTypeText ? `${esc(themeTypeText)}系石板权重 ×4` : "受主题属性 ×4 加权"}</small></div>`
+            ? `<div class="cave-loot-chip is-gold"><span>阿尔宙斯石板</span><strong>×${fmtVal(loot.plates)}</strong><small>${isExact ? "本趟已锁定新石板（见下方明细）" : (themeTypeText ? `${esc(themeTypeText)}系石板权重 ×4` : "受主题属性 ×4 加权")}</small></div>`
             : "",
           optsMeta?.kalosDone && loot.megaStoneChance > 0 && g[4] > 0
-            ? `<div class="cave-loot-chip is-purple"><span>地下专属 Mega 石</span><strong>${(loot.megaStoneChance * 100).toFixed(1)}%</strong><small>${isBatchView ? "整批合并至少出 1 颗概率" : "卡洛斯通关后开至尊晶洞 10%（10 颗起保底）"}</small></div>`
+            ? `<div class="cave-loot-chip is-purple"><span>地下专属 Mega 石</span><strong>${(loot.megaStoneChance * 100).toFixed(1)}%</strong><small>${isBatchView ? "整批合并至少出 1 颗概率" : "开至尊晶洞时判定（10%，10 颗起保底）"}</small></div>`
             : ""
         ].filter(Boolean).join("");
 
+        // Exact named drop breakdown + live recall comparison when reading save slot.res directly
+        let exactDetailHtml = "";
+        if (isExact && loot.exactDetails) {
+          const ed = loot.exactDetails;
+          const bayPrefix = (entry) => (isBatchView && Number.isInteger(entry?.bay) ? `槽#${entry.bay + 1} ` : "");
+          const blocks = [];
+
+          // 1) In-flight recall comparison for single active mining bay
+          if (!isBatchView && exactRes && !exactRes.done && exactRes.currentFloor < exactRes.effectiveFloor) {
+            const curLt = exactRes.currentLoot || loot;
+            const curGeoAll = (curLt.geodes || [0, 0, 0, 0, 0]).reduce((a, b) => a + b, 0);
+            const finGeoAll = g.reduce((a, b) => a + b, 0);
+            const upRares = exactRes.upcomingRareDrops || [];
+            const upRareText = upRares.length
+              ? `<div class="cave-recall-warn">⏳ <strong>前方还有高价值掉落（切勿提前召回）：</strong>${upRares.map((ev) => `<span class="cave-exact-pill ${ev.kind === "plate" ? "is-gold" : ev.kind === "fossil" ? "is-accent" : ev.tier === 4 ? "is-supreme" : "is-legend"}">${esc(formatUgRareEventShort(ev))}</span>`).join("")}</div>`
+              : `<div class="cave-recall-safe">✓ 当前层之后暂无石板 / 化石 / 传说及以上晶洞（剩余为常规金币、碎片与低阶晶洞）</div>`;
+            blocks.push(`
+              <div class="cave-recall-compare">
+                <div class="cave-recall-row">
+                  <div class="cave-recall-col">
+                    <span class="cave-recall-lbl">此刻提前召回（${exactRes.currentFloor}F 已落袋）</span>
+                    <strong>₽${(curLt.money || 0).toLocaleString("zh-CN")} · ${curLt.directShards || 0} 直接碎 · 晶洞 ${curGeoAll} 颗</strong>
+                    <small>总折算 ${(curLt.shardEq || 0).toLocaleString("zh-CN")} 碎</small>
+                  </div>
+                  <div class="cave-recall-arrow">→</div>
+                  <div class="cave-recall-col is-final">
+                    <span class="cave-recall-lbl">等待打完（${exactRes.finalFloor}F 确定带回）</span>
+                    <strong>₽${(loot.money || 0).toLocaleString("zh-CN")} · ${loot.directShards || 0} 直接碎 · 晶洞 ${finGeoAll} 颗</strong>
+                    <small>总折算 ${(loot.shardEq || 0).toLocaleString("zh-CN")} 碎（+${Math.max(0, (loot.shardEq || 0) - (curLt.shardEq || 0)).toLocaleString("zh-CN")} 碎）</small>
+                  </div>
+                </div>
+                ${upRareText}
+              </div>
+            `);
+          }
+
+          // 2) Named Plates (new + duplicate-converted)
+          const platePills = [
+            ...(ed.newPlates || []).map((p) => `<span class="cave-exact-pill is-gold">🏅 ${esc(bayPrefix(p))}${esc(typeNameMap[p.type] || p.type)}系石板 @${p.floor}F</span>`),
+            ...(ed.dupPlates || []).map((p) => `<span class="cave-exact-pill is-muted">♻️ ${esc(bayPrefix(p))}${esc(typeNameMap[p.type] || p.type)}系石板(已有→${esc(UG_GEODE_CN[p.convertedGeodeTier] || "晶洞")}) @${p.floor}F</span>`)
+          ];
+          if (platePills.length) {
+            blocks.push(`<div class="cave-exact-row"><span class="cave-loot-row-label">确定石板</span><div class="cave-exact-pill-row">${platePills.join("")}</div></div>`);
+          }
+
+          // 3) Named Fossils
+          const fossilPills = (ed.fossils || []).map((f) =>
+            `<button type="button" class="cave-exact-pill is-accent" data-qdex-id="${f.id}">🦴 ${esc(bayPrefix(f))}${esc(getMonName(f.id))} Lv.${f.lv} @${f.floor}F</button>`
+          );
+          if (fossilPills.length) {
+            blocks.push(`<div class="cave-exact-row"><span class="cave-loot-row-label">确定化石</span><div class="cave-exact-pill-row">${fossilPills.join("")}<span class="cave-exact-note">物种与等级出发即定，异色在领取时判定</span></div></div>`);
+          }
+
+          // 4) Named Items
+          const rawItemEntries = Object.entries(ed.rawItems || {})
+            .filter(([, cnt]) => cnt > 0)
+            .sort((a, b) => {
+              const ia = UG_ITEM_ORDER.indexOf(a[0]);
+              const ib = UG_ITEM_ORDER.indexOf(b[0]);
+              if (ia !== -1 && ib !== -1) return ia - ib;
+              if (ia !== -1) return -1;
+              if (ib !== -1) return 1;
+              return b[1] - a[1];
+            });
+          if (rawItemEntries.length) {
+            const itemPills = rawItemEntries.map(([id, cnt]) =>
+              `<span class="cave-exact-pill${id === "rare-candy" ? " is-rare" : ""}">${esc(getUgItemCn(id))} ×${cnt}</span>`
+            );
+            blocks.push(`<div class="cave-exact-row"><span class="cave-loot-row-label">确定道具明细</span><div class="cave-exact-pill-row">${itemPills.join("")}</div></div>`);
+          }
+
+          if (blocks.length) {
+            exactDetailHtml = `<div class="cave-exact-detail-box">${blocks.join("")}</div>`;
+          }
+        }
+
         const sphVal = isBatchView ? (loot.totalSph || extraCfg?.totalSph || 0) : (simOrLoot?.sph || 0);
-        const subText = isBatchView
-          ? `起步 <strong>${loot.fromFloor}F</strong> → 整批均推至 <strong>${extraCfg?.avgFloorExact ?? loot.avgFloor}F</strong>（合计净推进 ${loot.floorsCleared} 层 · 击破 ${loot.guards} 守卫 · 均 ${loot.avgDurationMin}m / 最长 ${loot.maxDurationMin}m · 倍率 ×${(loot.mult || 1.2).toFixed(2)}）`
-          : `起步 <strong>${loot.fromFloor}F</strong> → 均推至 <strong>${loot.toFloor}F</strong>（净推进 ${loot.floorsCleared} 层 · 击破 ${loot.guards} 守卫 · 约 ${simOrLoot.durationMin} 分钟 · 掉落倍率 ×${(loot.mult || 1.2).toFixed(2)}）`;
-        const titleText = isBatchView
-          ? `${esc(labelPrefix)}合并预计带回（实机 v0.6.292 掉落模型）`
-          : `${esc(labelPrefix)}单趟预计带回（实机 v0.6.292 掉落模型）`;
-        const totalShardLabel = isBatchView ? "整批总碎片等值" : "单趟总碎片等值";
+        let subText;
+        if (isExact && !isBatchView && exactRes) {
+          const curClause = (!exactRes.done && exactRes.currentFloor < exactRes.effectiveFloor)
+            ? `（当前挖至 <strong>${exactRes.currentFloor}F</strong>）`
+            : "";
+          const foeTxt = exactRes.lostFoeId ? `·${esc(getMonName(exactRes.lostFoeId))}` : "";
+          subText = `起步 <strong>${loot.fromFloor}F</strong> → <strong>实机确定 ${loot.toFloor}F</strong>${curClause}（净推进 ${loot.floorsCleared} 层 · 击破 ${loot.guards} 守卫 · <strong>${esc(exactRes.lostLabel)}${foeTxt}</strong> · 实耗时 ${simOrLoot.durationMin} 分钟 · 倍率 ×${(loot.mult || 1.2).toFixed(2)}）`;
+        } else if (isExact && isBatchView) {
+          subText = `全部 ${loot.exactBayCount || ""} 槽直读存档 slot.res · 起步 <strong>${loot.fromFloor}F</strong> → 确定均推至 <strong>${extraCfg?.avgFloorExact ?? loot.avgFloor}F</strong>（合计净推进 ${loot.floorsCleared} 层 · 击破 ${loot.guards} 守卫 · 均 ${loot.avgDurationMin}m / 最长 ${loot.maxDurationMin}m）`;
+        } else {
+          subText = isBatchView
+            ? `起步 <strong>${loot.fromFloor}F</strong> → 整批均推至 <strong>${extraCfg?.avgFloorExact ?? loot.avgFloor}F</strong>（合计净推进 ${loot.floorsCleared} 层 · 击破 ${loot.guards} 守卫 · 均 ${loot.avgDurationMin}m / 最长 ${loot.maxDurationMin}m · 倍率 ×${(loot.mult || 1.2).toFixed(2)}）`
+            : `起步 <strong>${loot.fromFloor}F</strong> → 均推至 <strong>${loot.toFloor}F</strong>（净推进 ${loot.floorsCleared} 层 · 击破 ${loot.guards} 守卫 · 约 ${simOrLoot.durationMin} 分钟 · 掉落倍率 ×${(loot.mult || 1.2).toFixed(2)}）`;
+        }
+        const titleBadge = isExact ? `<span class="tag tag-teal cave-exact-badge">🎯 实机直读 · 100%确定</span>` : "";
+        const titleText = isExact
+          ? `${titleBadge}${esc(labelPrefix)}${isBatchView ? "合并" : ""}确定带回（直读存档 slot.res）`
+          : (isBatchView
+            ? `${esc(labelPrefix)}合并预计带回（实机 v0.6.292 掉落模型）`
+            : `${esc(labelPrefix)}单趟预计带回（实机 v0.6.292 掉落模型）`);
+        const totalShardLabel = isExact
+          ? (isBatchView ? "整批确定总碎片等值" : "本趟确定总碎片等值")
+          : (isBatchView ? "整批总碎片等值" : "单趟总碎片等值");
         const toggleHtml = extraCfg?.toggleHtml || "";
 
         optCaveLootEl.hidden = false;
@@ -5246,28 +5510,29 @@
           </div>
           <div class="cave-loot-kpis">
             <div class="cave-loot-kpi">
-              <span class="cave-loot-kpi-label">金币 ₽</span>
+              <span class="cave-loot-kpi-label">${isExact ? "确定金币 ₽" : "金币 ₽"}</span>
               <strong class="cave-loot-kpi-val">${(loot.money || 0).toLocaleString("zh-CN")}</strong>
               <span class="cave-loot-kpi-meta">战斗 ${(loot.fightMoney || 0).toLocaleString("zh-CN")} + 挖墙 ${(loot.wallMoney || 0).toLocaleString("zh-CN")}</span>
             </div>
             <div class="cave-loot-kpi">
-              <span class="cave-loot-kpi-label">直接活动碎片</span>
-              <strong class="cave-loot-kpi-val">${fmtDrop(loot.directShards)}</strong>
+              <span class="cave-loot-kpi-label">${isExact ? "确定直接碎片" : "直接活动碎片"}</span>
+              <strong class="cave-loot-kpi-val">${fmtVal(loot.directShards)}</strong>
               <span class="cave-loot-kpi-meta">挖墙碎片 + 守卫必掉</span>
             </div>
             <div class="cave-loot-kpi">
               <span class="cave-loot-kpi-label">晶洞折算碎片</span>
               <strong class="cave-loot-kpi-val">${(loot.geodeShardEq || 0).toLocaleString("zh-CN")}</strong>
-              <span class="cave-loot-kpi-meta">含 10%/6%/3% 链式升阶</span>
+              <span class="cave-loot-kpi-meta">${isExact ? "晶洞数已确定 · 按开启链式升阶折算" : "含 10%/6%/3% 链式升阶"}</span>
             </div>
             <div class="cave-loot-kpi is-highlight">
               <span class="cave-loot-kpi-label">${totalShardLabel}</span>
               <strong class="cave-loot-kpi-val">${(loot.shardEq || 0).toLocaleString("zh-CN")} 碎</strong>
-              <span class="cave-loot-kpi-meta">共约 ${fmtDrop(totalGeodesNonSupreme)} 颗晶洞${optsMeta?.megaUnlocked && g[4] > 0 ? ` + 至尊 ${fmtDrop(g[4])}` : ""}</span>
+              <span class="cave-loot-kpi-meta">共${isExact ? "" : "约"} ${fmtVal(totalGeodesNonSupreme)} 颗晶洞${(optsMeta?.megaUnlocked || g[4] > 0) && g[4] > 0 ? ` + 至尊 ${fmtVal(g[4])}` : ""}</span>
             </div>
           </div>
-          ${geodeTags ? `<div class="cave-loot-geodes"><span class="cave-loot-row-label">5 档晶洞期望</span><div class="cave-loot-pill-row">${geodeTags}</div></div>` : ""}
+          ${geodeTags ? `<div class="cave-loot-geodes"><span class="cave-loot-row-label">${isExact ? "5 档晶洞确定获得" : "5 档晶洞期望"}</span><div class="cave-loot-pill-row">${geodeTags}</div></div>` : ""}
           ${itemChips ? `<div class="cave-loot-grid">${itemChips}</div>` : ""}
+          ${exactDetailHtml}
         `;
       };
 
@@ -5297,6 +5562,12 @@
         let fossils = 0, plates = 0, guards = 0, floorsCleared = 0, sumFloor = 0, totalSph = 0, sumDur = 0, maxDur = 0;
         let noMega = 1;
         const plateTypes = new Set();
+        const isExact = valid.every((ev) => Boolean(ev.isExact && ev.loot?.isExact));
+        const mergedRawItems = {};
+        const mergedNewPlates = [];
+        const mergedDupPlates = [];
+        const mergedFossils = [];
+        const mergedRareEvents = [];
         for (const ev of valid) {
           const lt = ev.loot;
           money += lt.money || 0;
@@ -5319,9 +5590,20 @@
           for (const tp of (ev.themeTypes || [])) {
             if (tp !== "normal") plateTypes.add(tp);
           }
+          if (lt.exactDetails) {
+            for (const [id, cnt] of Object.entries(lt.exactDetails.rawItems || {})) {
+              mergedRawItems[id] = (mergedRawItems[id] || 0) + cnt;
+            }
+            for (const p of (lt.exactDetails.newPlates || [])) mergedNewPlates.push({ ...p, bay: ev.bay });
+            for (const p of (lt.exactDetails.dupPlates || [])) mergedDupPlates.push({ ...p, bay: ev.bay });
+            for (const f of (lt.exactDetails.fossils || [])) mergedFossils.push({ ...f, bay: ev.bay });
+            for (const r of (lt.exactDetails.rareEvents || [])) mergedRareEvents.push({ ...r, bay: ev.bay });
+          }
         }
         const n = valid.length;
         return {
+          isExact,
+          exactBayCount: n,
           fromFloor: Math.min(...valid.map((ev) => ev.fromFloor || 1)),
           toFloor: Math.round(sumFloor / n),
           avgFloor: Math.round(sumFloor / n),
@@ -5332,19 +5614,30 @@
           money: Math.round(money),
           fightMoney: Math.round(fightMoney),
           wallMoney: Math.round(wallMoney),
-          directShards: Math.round(directShards * 10) / 10,
+          directShards: isExact ? Math.round(directShards) : Math.round(directShards * 10) / 10,
           geodeShardEq: Math.round(geodeShardEq),
           shardEq: Math.round(shardEq),
-          geodes: geodes.map((v) => Math.round(v * 100) / 100),
-          gemsNonSupreme: Math.round((geodes[0] + geodes[1] + geodes[2] + geodes[3]) * 100) / 100,
-          fossils: Math.round(fossils * 100) / 100,
-          plates: Math.round(plates * 100) / 100,
+          geodes: isExact ? geodes.map((v) => Math.round(v)) : geodes.map((v) => Math.round(v * 100) / 100),
+          gemsNonSupreme: isExact
+            ? Math.round(geodes[0] + geodes[1] + geodes[2] + geodes[3])
+            : Math.round((geodes[0] + geodes[1] + geodes[2] + geodes[3]) * 100) / 100,
+          fossils: isExact ? Math.round(fossils) : Math.round(fossils * 100) / 100,
+          plates: isExact ? Math.round(plates) : Math.round(plates * 100) / 100,
           plateBoostTypes: [...plateTypes],
           megaStoneChance: Math.round((1 - noMega) * 1000) / 1000,
           totalSph: Math.round(totalSph),
           avgDurationMin: Math.round(sumDur / n),
           maxDurationMin: maxDur,
-          items: Object.fromEntries(Object.entries(items).map(([k, v]) => [k, Math.round(v * 100) / 100]))
+          items: Object.fromEntries(Object.entries(items).map(([k, v]) => [k, isExact ? Math.round(v) : Math.round(v * 100) / 100])),
+          exactDetails: isExact
+            ? {
+                rawItems: mergedRawItems,
+                newPlates: mergedNewPlates,
+                dupPlates: mergedDupPlates,
+                fossils: mergedFossils,
+                rareEvents: mergedRareEvents
+              }
+            : null
         };
       };
 
@@ -5713,7 +6006,7 @@
 
           const nextSig = bayDescriptors.map((d) => `${d.bay}:${d.nextTheme}`).join(",");
           const activeSig = activeSlots
-            .map((sl) => `${sl.bay ?? ""}:${sl.theme}:${sl.from}:${sl.start}:${sl.end}:${sl.recalled ? 1 : 0}:${(sl.mons || []).map((m) => `${m.uid || m.id}:${m.level}:${m.rank}:${m.shiny ? 1 : 0}`).join(".")}`)
+            .map((sl) => `${sl.bay ?? ""}:${sl.theme}:${sl.from}:${sl.start}:${sl.end}:${sl.recalled ? 1 : 0}:${sl.recalledAt || 0}:${sl.res ? `${sl.res.floors}:${sl.res.loot?.length || 0}:${sl.res.lost || ""}` : "mc"}:${(sl.mons || []).map((m) => `${m.uid || m.id}:${m.level}:${m.rank}:${m.shiny ? 1 : 0}`).join(".")}`)
             .join(";");
           const usedSig = [...excludeUidSet].sort().join(",");
           const liveBaysCache = (window._caveLiveBaysCache ||= new Map());
@@ -5736,31 +6029,33 @@
             usedSig
           ].join("|");
 
+          const monsByUid = new Map();
+          for (const m of (importedSave.mons || [])) {
+            if (m?.uid) monsByUid.set(String(m.uid), m);
+          }
+          const evalActiveBay = (desc, nowMs) => SIM.evaluateActiveUndergroundSlot(
+            { ...desc.activeSlot, bay: desc.bay },
+            {
+              nowMs,
+              runs: 14,
+              maxWildDex,
+              megaUnlocked,
+              kalosDone,
+              stoneDry,
+              remainingMegaStones,
+              remainingPlates,
+              ownedPlates: importedSave.underPlates || [],
+              monsByUid
+            }
+          );
+
           let cachedLive = liveBaysCache.get(liveCacheKey);
           if (!cachedLive) {
-            const monsByUid = new Map();
-            for (const m of (importedSave.mons || [])) {
-              if (m?.uid) monsByUid.set(String(m.uid), m);
-            }
             const activeEvalsByBay = new Map();
             const nowEvalMs = Date.now();
             for (const desc of bayDescriptors) {
               if (!desc.activeSlot || !SIM?.evaluateActiveUndergroundSlot) continue;
-              const ev = SIM.evaluateActiveUndergroundSlot(
-                { ...desc.activeSlot, bay: desc.bay },
-                {
-                  nowMs: nowEvalMs,
-                  runs: 14,
-                  maxWildDex,
-                  megaUnlocked,
-                  kalosDone,
-                  stoneDry,
-                  remainingMegaStones,
-                  remainingPlates,
-                  monsByUid
-                }
-              );
-              activeEvalsByBay.set(desc.bay, ev);
+              activeEvalsByBay.set(desc.bay, evalActiveBay(desc, nowEvalMs));
             }
 
             let excludedCooldownCount = 0;
@@ -5862,6 +6157,15 @@
           }
 
           const { activeEvalsByBay, dispatchBatch, nextWaveBatch, excludedCooldownCount } = cachedLive;
+          const nowRenderMs = Date.now();
+          // Always refresh live currentFloor / recall comparison for slots carrying exact slot.res (<0.2ms, zero Monte Carlo)
+          if (SIM?.evaluateActiveUndergroundSlot) {
+            for (const desc of bayDescriptors) {
+              if (desc.activeSlot?.res) {
+                activeEvalsByBay.set(desc.bay, evalActiveBay(desc, nowRenderMs));
+              }
+            }
+          }
           const dispatchByBay = new Map();
           for (const sq of (dispatchBatch?.squads || [])) {
             if (sq.bay !== undefined && sq.bay !== null) dispatchByBay.set(sq.bay, sq);
@@ -5884,7 +6188,6 @@
           };
 
           const isPreviewMode = caveLivePreviewNext && activeSlots.length > 0;
-          const nowRenderMs = Date.now();
           let readyClaimCount = 0;
           for (const desc of bayDescriptors) {
             if (desc.activeSlot) {
@@ -5913,11 +6216,14 @@
           const objMeta = CAVE_BATCH_OBJECTIVES.find((o) => o.id === caveBatchObjective) || CAVE_BATCH_OBJECTIVES[0];
 
           // Top KPIs
+          const allActiveExact = Boolean(combinedActiveLoot?.isExact);
           const kpiMainLoot = (dispatchLoot && (isPreviewMode || dispatchSquads.length > 0)) ? dispatchLoot : combinedActiveLoot;
           const kpiFloorText = (dispatchSquads.length > 0)
             ? `<span class="tag tag-teal">均 ${dispatchSum.avgFloorExact ?? dispatchSum.avgFloor}F</span> <span style="font-size:0.78rem;color:var(--ink-soft);">最高 ${dispatchSum.maxFloor}F</span>`
             : combinedActiveLoot
-              ? `<span class="tag tag-gold">在洞均 ${combinedActiveLoot.avgFloorExact}F</span>`
+              ? (allActiveExact
+                ? `<span class="tag tag-teal">🎯 确定均 ${combinedActiveLoot.avgFloorExact}F</span>`
+                : `<span class="tag tag-gold">在洞均 ${combinedActiveLoot.avgFloorExact}F</span>`)
               : "—";
           const kpiModeLabel = isPreviewMode
             ? `收完后全 ${slotsMax} 槽下波预演`
@@ -5927,7 +6233,9 @@
             : `${(dispatchSum.totalSph || combinedActiveLoot?.totalSph || 0).toLocaleString("zh-CN")} 碎/时`;
           const kpiRightSub = readyClaimCount > 0 && !isPreviewMode
             ? "游戏内收取并点「🔄 刷新存档续配」自动换新队"
-            : `已排除 ${excludeUidSet.size} 只不可用个体 · 零重复 UID`;
+            : (allActiveExact && !dispatchSquads.length
+              ? `实机直读 slot.res · 已排除 ${excludeUidSet.size} 只不可用个体`
+              : `已排除 ${excludeUidSet.size} 只不可用个体 · 零重复 UID`);
 
           optSummaryEl.innerHTML = `
             <div class="opt-kpi-row">
@@ -5937,14 +6245,14 @@
                 <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">剩余 ${remainingRuns}/${perDay} 趟 · 优化：${esc(objMeta.short)}</div>
               </div>
               <div class="opt-kpi-box">
-                <div class="opt-kpi-label">${isPreviewMode ? "下波全槽预计均层" : (dispatchSquads.length ? "空闲待派预计均层" : "在洞队伍预计均层")}</div>
+                <div class="opt-kpi-label">${isPreviewMode ? "下波全槽预计均层" : (dispatchSquads.length ? "空闲待派预计均层" : (allActiveExact ? "在洞队伍实机确定均层" : "在洞队伍预计均层"))}</div>
                 <div class="opt-kpi-val">${kpiFloorText}</div>
-                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">起步 ${fromFloor}F${activeSlots.length && !isPreviewMode && combinedActiveLoot ? ` · 在洞预计均 ${combinedActiveLoot.avgFloorExact}F` : ""}</div>
+                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">起步 ${fromFloor}F${activeSlots.length && !isPreviewMode && combinedActiveLoot ? ` · ${allActiveExact ? "在洞确定均" : "在洞预计均"} ${combinedActiveLoot.avgFloorExact}F` : ""}</div>
               </div>
               <div class="opt-kpi-box">
-                <div class="opt-kpi-label">${isPreviewMode ? "下波预计总带回碎片" : (dispatchSquads.length ? "待派槽预计带回碎片" : "在洞槽预计带回碎片")}</div>
+                <div class="opt-kpi-label">${isPreviewMode ? "下波预计总带回碎片" : (dispatchSquads.length ? "待派槽预计带回碎片" : (allActiveExact ? "在洞槽实机确定带回" : "在洞槽预计带回碎片"))}</div>
                 <div class="opt-kpi-val">${kpiMainLoot ? `<strong>${kpiMainLoot.shardEq.toLocaleString("zh-CN")} 碎</strong>` : "—"}</div>
-                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${kpiMainLoot ? `₽${kpiMainLoot.money.toLocaleString("zh-CN")} · 晶洞 ${fmtDrop(kpiMainLoot.gemsNonSupreme ?? 0)}` : "暂无可用队伍"}</div>
+                <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${kpiMainLoot ? `₽${kpiMainLoot.money.toLocaleString("zh-CN")} · 晶洞 ${kpiMainLoot.isExact ? Math.round(kpiMainLoot.gemsNonSupreme ?? 0) : fmtDrop(kpiMainLoot.gemsNonSupreme ?? 0)}` : "暂无可用队伍"}</div>
               </div>
               <div class="opt-kpi-box">
                 <div class="opt-kpi-label">${readyClaimCount > 0 && !isPreviewMode ? "收取提醒 · 自动续配" : "联合续配效率"}</div>
@@ -5999,11 +6307,68 @@
                   </div>`;
                 }).join("");
 
+                const isEvExact = Boolean(ev?.isExact && ev?.exactRes);
                 const actGeodes = ev?.loot?.geodes ? ev.loot.geodes.slice(0, 4).reduce((a, c) => a + c, 0) : 0;
-                const footLeft = ev?.valid
-                  ? `预计带回 ${ev.shardEq.toLocaleString("zh-CN")} 碎 · 晶洞 ${fmtDrop(actGeodes)} · ₽${(ev.loot?.money || 0).toLocaleString("zh-CN")}`
-                  : `起点 ${Math.max(1, Math.trunc(Number(sl.from) || 1))}F`;
-                const footRight = ev?.valid ? `${ev.sph.toLocaleString("zh-CN")}/时 · 约 ${ev.durationMin}m` : "点击查看详情";
+                const actSupreme = ev?.loot?.geodes?.[4] || 0;
+                const footLeft = isEvExact
+                  ? `🎯 确定带回 ${ev.shardEq.toLocaleString("zh-CN")} 碎 · 晶洞 ${Math.round(actGeodes)}${actSupreme > 0 ? `+至${Math.round(actSupreme)}` : ""} · ₽${(ev.loot?.money || 0).toLocaleString("zh-CN")}`
+                  : (ev?.valid
+                    ? `预计带回 ${ev.shardEq.toLocaleString("zh-CN")} 碎 · 晶洞 ${fmtDrop(actGeodes)} · ₽${(ev.loot?.money || 0).toLocaleString("zh-CN")}`
+                    : `起点 ${Math.max(1, Math.trunc(Number(sl.from) || 1))}F`);
+                const footRight = ev?.valid
+                  ? `${ev.sph.toLocaleString("zh-CN")}/时 · ${isEvExact ? "实耗时" : "约"} ${ev.durationMin}m`
+                  : "点击查看详情";
+
+                let exactFloorBadgeHtml = ev?.valid
+                  ? `<span class="cave-squad-floor">预计均 ${ev.avgFloor}F</span>`
+                  : `<span class="cave-squad-floor">起点 ${Math.max(1, Math.trunc(Number(sl.from) || 1))}F</span>`;
+                let exactStopNoteHtml = "";
+                let exactRibbonHtml = "";
+                if (isEvExact) {
+                  const er = ev.exactRes;
+                  if (ev.status === "recalled") {
+                    exactFloorBadgeHtml = `<span class="cave-squad-floor is-exact">🎯 召回结算 ${er.effectiveFloor}F</span>`;
+                  } else if (ev.status === "ready") {
+                    exactFloorBadgeHtml = `<span class="cave-squad-floor is-exact">🎯 实机确定 ${er.finalFloor}F</span>`;
+                  } else {
+                    exactFloorBadgeHtml = `<span class="cave-squad-floor is-exact">🎯 当前 <span data-cave-live-floor="${b}">${er.currentFloor}F</span> → 最终 ${er.finalFloor}F</span>`;
+                  }
+                  const foeNameTxt = er.lostFoeId ? `·${esc(getMonName(er.lostFoeId))}` : "";
+                  exactStopNoteHtml = `<span class="cave-bay-stop-tag">${esc(er.lostLabel)}${foeNameTxt}</span>`;
+
+                  const ed = ev.loot?.exactDetails || {};
+                  const ribbonTags = [];
+                  for (const p of (ed.newPlates || [])) {
+                    ribbonTags.push(`<span class="cave-exact-pill is-gold">🏅 ${esc(typeNameMap[p.type] || p.type)}系石板 @${p.floor}F</span>`);
+                  }
+                  if (actSupreme > 0) {
+                    ribbonTags.push(`<span class="cave-exact-pill is-supreme">💎 至尊晶洞 ×${Math.round(actSupreme)}</span>`);
+                  }
+                  if ((ev.loot?.geodes?.[3] || 0) > 0) {
+                    ribbonTags.push(`<span class="cave-exact-pill is-legend">✨ 传说晶洞 ×${Math.round(ev.loot.geodes[3])}</span>`);
+                  }
+                  for (const f of (ed.fossils || [])) {
+                    ribbonTags.push(`<span class="cave-exact-pill is-accent">🦴 ${esc(getMonName(f.id))} @${f.floor}F</span>`);
+                  }
+                  if ((ev.loot?.items?.rareCandy || 0) > 0) {
+                    ribbonTags.push(`<span class="cave-exact-pill is-rare">🍬 神奇糖果 ×${Math.round(ev.loot.items.rareCandy)}</span>`);
+                  }
+                  const upRares = (!er.done && er.upcomingRareDrops?.length) ? er.upcomingRareDrops : [];
+                  const upHint = upRares.length
+                    ? `<div class="cave-bay-upcoming-hint">⏳ 前方待落袋：${upRares.slice(0, 4).map((x) => esc(formatUgRareEventShort(x))).join(" · ")}${upRares.length > 4 ? ` 等 ${upRares.length} 项` : ""}（勿提前召回）</div>`
+                    : "";
+                  if (ribbonTags.length || upHint) {
+                    exactRibbonHtml = `<div class="cave-bay-exact-ribbon">
+                      <div class="cave-bay-exact-head"><span class="cave-exact-mini-tag">🎯 实机直读确定掉落</span><span>直接碎片 ${ev.loot.directShards || 0} · 点击卡片展开全部明细</span></div>
+                      ${ribbonTags.length ? `<div class="cave-exact-pill-row">${ribbonTags.join("")}</div>` : ""}
+                      ${upHint}
+                    </div>`;
+                  } else {
+                    exactRibbonHtml = `<div class="cave-bay-exact-ribbon is-compact">
+                      <div class="cave-bay-exact-head"><span class="cave-exact-mini-tag">🎯 实机直读</span><span>直接碎片 ${ev.loot.directShards || 0} · 击破 ${er.guards} 守卫 · 点击卡片查看完整道具与召回对比</span></div>
+                    </div>`;
+                  }
+                }
 
                 // Embedded next-wave preview box for this active bay
                 const nwSq = nextWaveByBay.get(b) || null;
@@ -6036,7 +6401,7 @@
                   nextWaveHtml = `<div class="cave-bay-nextwave"><div class="cave-nextwave-head"><span>本槽下波排队主题：<strong>待收取后由游戏分配</strong></span></div></div>`;
                 }
 
-                return `<div class="cave-squad-card cave-bay-card is-active-mining ${remInfo.ready ? "is-ready-claim" : ""} ${isActCard ? "is-active" : ""}" role="button" tabindex="0" aria-selected="${isActCard}" data-cave-live-bay="${b}" data-cave-bay-state="active">
+                return `<div class="cave-squad-card cave-bay-card is-active-mining ${remInfo.ready ? "is-ready-claim" : ""} ${isEvExact ? "has-exact-res" : ""} ${isActCard ? "is-active" : ""}" role="button" tabindex="0" aria-selected="${isActCard}" data-cave-live-bay="${b}" data-cave-bay-state="active">
                   <div class="cave-squad-head">
                     <div class="cave-squad-title">
                       <span class="cave-squad-rank">槽 #${b + 1}</span>
@@ -6045,14 +6410,16 @@
                     </div>
                     <div class="cave-bay-head-right">
                       <span class="cave-bay-countdown ${remInfo.tone}" data-cave-countdown-end="${enMs}" data-cave-recalled="${sl.recalled ? 1 : 0}">${esc(remInfo.text)}</span>
-                      <span class="cave-squad-floor">${ev?.valid ? `预计均 ${ev.avgFloor}F` : `起点 ${Math.max(1, Math.trunc(Number(sl.from) || 1))}F`}</span>
+                      ${exactFloorBadgeHtml}
                     </div>
                   </div>
                   <div class="cave-bay-progress-row">
                     <span>起点 ${Math.max(1, Math.trunc(Number(sl.from) || 1))}F</span>
                     ${enMs > stMs ? `<div class="cave-bay-progress-bar"><div class="cave-bay-progress-fill ${remInfo.ready ? "is-ready" : ""}" style="width:${pct}%" data-cave-progress-start="${stMs}" data-cave-progress-end="${enMs}" data-cave-recalled="${sl.recalled ? 1 : 0}"></div></div><span>${pct}%</span>` : ""}
+                    ${exactStopNoteHtml}
                   </div>
                   <div class="cave-squad-members">${membersHtml}</div>
+                  ${exactRibbonHtml}
                   ${nextWaveHtml}
                   <div class="cave-squad-foot"><span>${esc(footLeft)}</span><span>${esc(footRight)}</span></div>
                 </div>`;
@@ -6138,8 +6505,8 @@
           }
           const liveLootToggleHtml = `<div class="cave-loot-toggle" role="tablist" aria-label="槽位掉落汇总视图">
             ${hasIdleLoot ? `<button type="button" class="cave-loot-tab ${caveLiveLootView === "idle" ? "is-active" : ""}" data-cave-live-loot="idle">${isPreviewMode ? `下波 ${dispatchSquads.length} 槽合计` : `待派 ${dispatchSquads.length} 槽合计`}</button>` : ""}
-            ${hasActiveLoot ? `<button type="button" class="cave-loot-tab ${caveLiveLootView === "active" ? "is-active" : ""}" data-cave-live-loot="active">在洞 ${activeEvalList.length} 槽预计</button>` : ""}
-            <button type="button" class="cave-loot-tab ${caveLiveLootView === "bay" ? "is-active" : ""}" data-cave-live-loot="bay">槽#${inspectedBay + 1}·${esc(inspThemeShort)}</button>
+            ${hasActiveLoot ? `<button type="button" class="cave-loot-tab ${caveLiveLootView === "active" ? "is-active" : ""}" data-cave-live-loot="active">${allActiveExact ? `🎯 在洞 ${activeEvalList.length} 槽确定` : `在洞 ${activeEvalList.length} 槽预计`}</button>` : ""}
+            <button type="button" class="cave-loot-tab ${caveLiveLootView === "bay" ? "is-active" : ""}" data-cave-live-loot="bay">${inspIsActive && inspEval?.isExact ? "🎯 " : ""}槽#${inspectedBay + 1}·${esc(inspThemeShort)}</button>
           </div>`;
 
           if (caveLiveLootView === "idle" && hasIdleLoot) {
@@ -6192,6 +6559,14 @@
           </div>`;
 
           if (inspIsActive && inspEval) {
+            const isInspExact = Boolean(inspEval.isExact && inspEval.exactRes);
+            const inspReasonText = isInspExact
+              ? `当前正在【${inspThemeShort}】挖矿（起点 ${inspEval.fromFloor}F${inspEval.status === "mining" ? ` · 当前 ${inspEval.currentFloor}F` : ""}）· 🎯 实机直读确定 ${inspEval.effectiveFloor}F（${inspEval.exactRes.lostLabel}）· 确定带回 ${inspEval.shardEq.toLocaleString("zh-CN")} 碎`
+              : `当前正在【${inspThemeShort}】挖矿（起点 ${inspEval.fromFloor}F）· 预计均推至 ${inspEval.avgFloor}F · 预计带回 ${inspEval.shardEq.toLocaleString("zh-CN")} 碎`;
+            const inspMetaLeft = isInspExact
+              ? `🎯 确定 <strong>${inspEval.effectiveFloor}F</strong> · ${inspEval.shardEq.toLocaleString("zh-CN")}碎`
+              : `预计均 <strong>${inspEval.avgFloor}F</strong> · ${inspEval.shardEq.toLocaleString("zh-CN")}碎`;
+            const inspMetaRight = `${inspEval.sph.toLocaleString("zh-CN")}/时 · ${isInspExact ? "实耗时" : "约"} ${inspEval.durationMin}m`;
             const actCards = (inspEval.squad || []).map((m, i) => {
               const nm = getMonName(m.id);
               const mu = m.matchup || getMatchup(m, inspThemeId, maxWildDex);
@@ -6200,15 +6575,15 @@
                 id: m.id,
                 name: nm,
                 slotLabel: `槽${inspectedBay + 1}#${i + 1}`,
-                slotTone: "is-gold",
-                badgeHtml: `<span class="tag tag-gold">${esc(inspThemeShort)}·挖矿中</span><span class="tag tag-cobalt">Lv.${m.level || 100}${m.rank ? ` R${m.rank}` : ""}${m.shiny ? " ★" : ""}</span>`,
+                slotTone: isInspExact ? "is-teal" : "is-gold",
+                badgeHtml: `<span class="tag ${isInspExact ? "tag-teal" : "tag-gold"}">${esc(inspThemeShort)}·${isInspExact ? "实机直读" : "挖矿中"}</span><span class="tag tag-cobalt">Lv.${m.level || 100}${m.rank ? ` R${m.rank}` : ""}${m.shiny ? " ★" : ""}</span>`,
                 shiny: Boolean(m.shiny),
                 mon: monObj,
                 fromSave: true,
                 extraBannerHtml: renderCaveMatchupBanner(mu, inspThemeShort),
-                reason: `当前正在【${inspThemeShort}】挖矿（起点 ${inspEval.fromFloor}F）· 预计均推至 ${inspEval.avgFloor}F · 预计带回 ${inspEval.shardEq.toLocaleString("zh-CN")} 碎`,
-                metaLeft: `预计均 <strong>${inspEval.avgFloor}F</strong> · ${inspEval.shardEq.toLocaleString("zh-CN")}碎`,
-                metaRight: `${inspEval.sph.toLocaleString("zh-CN")}/时 · 约 ${inspEval.durationMin}m`
+                reason: inspReasonText,
+                metaLeft: inspMetaLeft,
+                metaRight: inspMetaRight
               });
             }).join("");
             const nwSq = nextWaveByBay.get(inspectedBay);
@@ -6264,8 +6639,8 @@
                   <td><span class="tag tag-cobalt">${esc(tasteLbl)}</span></td>
                   <td>${(m.types || SIM?.monInfo?.(m.id)?.t || []).map((t) => typePillHtml(t)).join(" ")}</td>
                   <td>${renderCaveMatchupChips(mu, false) || "—"}</td>
-                  <td>${ev?.valid ? `<span class="tag tag-gold">${ev.avgFloor}F</span> · <strong>${ev.shardEq.toLocaleString("zh-CN")} 碎</strong>` : "—"}</td>
-                  <td>${ev?.valid ? `${ev.sph.toLocaleString("zh-CN")}/时 (${ev.durationMin}m)` : "挖矿中"}</td>
+                  <td>${ev?.valid ? `<span class="tag ${ev.isExact ? "tag-teal" : "tag-gold"}">${ev.isExact ? `🎯 ${ev.effectiveFloor}F` : `${ev.avgFloor}F`}</span> · <strong>${ev.shardEq.toLocaleString("zh-CN")} 碎</strong>` : "—"}</td>
+                  <td>${ev?.valid ? `${ev.sph.toLocaleString("zh-CN")}/时 (${ev.durationMin}m)${ev.isExact && ev.exactRes ? ` · ${esc(ev.exactRes.lostLabel)}` : ""}` : "挖矿中"}</td>
                 </tr>`);
               }
               const nwSq = nextWaveByBay.get(b);
@@ -8347,6 +8722,7 @@
         const bIdx = Number(card.dataset.caveLiveBay);
         if (!Number.isInteger(bIdx)) return;
         caveLiveInspectBay = bIdx;
+        caveLiveLootView = "bay";
         renderOptimizer();
         return;
       }
@@ -8507,7 +8883,7 @@
     }
     const benchBtn = e.target.closest("[data-bench-jump]");
     if (benchBtn) {
-      const [mode, target] = String(benchBtn.dataset.benchJump || "").split(":");
+      const [mode, target, tierArg] = String(benchBtn.dataset.benchJump || "").split(":");
       if (mode === "cave") {
         switchWorkspace("cave", target || null);
       } else if (mode) {
@@ -8517,6 +8893,14 @@
         populateOptTargets();
         if (target && [...optTargetEl.options].some((o) => o.value === target)) {
           optTargetEl.value = target;
+        }
+        if (mode === "boss" && tierArg !== undefined && tierArg !== "" && optBossTierEl) {
+          const opt6 = optBossTierEl.querySelector?.('option[value="6"]');
+          if (opt6 && Number(tierArg) === 6) {
+            opt6.hidden = false;
+            opt6.disabled = false;
+          }
+          optBossTierEl.value = String(tierArg);
         }
         renderOptimizer();
         switchWorkspace("optimizer");
@@ -8879,7 +9263,7 @@
         <strong>v${esc(model.version)} 就业驱动升阶与双系宝石通用规则</strong>
         <ul class="ed-bullets">
           <li><strong>双系宝石通用</strong>：双属性宝可梦（如烈咬陆鲨 龙/地面、班基拉斯 岩石/恶）可自由合并消耗两系库存宝石升阶，因此本榜不再按 18 系拆散，直接统一按实机出场率排 T0~T3。</li>
-          <li><strong>反推养成逻辑</strong>：先按洞窟、糖果塔、联盟与团战出场率确定高优必刷神兽（T0 必刷必闪 / T1 推荐 / T2 可暂缓），再优先推荐用来打这些高优神兽精英 I–V 与洞窟的主力；点击任意「⚔️ 打神兽 / ⛏️ 洞窟 / 🍬 糖果」标签即可展开具体目标。</li>
+          <li><strong>反推养成逻辑</strong>：先按洞窟、糖果塔、联盟与团战出场率确定高优必刷神兽（含 60 只普通神兽 + 8 只传说 Mega 团本，分 T0/T1/T2），再优先推荐用来打这些神兽精英 I–V 与 Mega ★ 异色抓取的主力；点击任意「⚔️ 神兽 / ⛏️ 洞窟 / 🍬 糖果」标签即可展开具体目标。</li>
           <li>胡地、耿鬼、暴鲤龙、电龙、大钢蛇、黑鲁加、波士可多拉、电击兽、电击魔兽、迷唇姐和巨翅飞鱼用稀有宝石；勾魂眼和大嘴娃用罕见宝石；8 只至尊 Mega 使用至尊宝石（晶洞产出，柜台不售）。</li>
         </ul>
       </div>`;
@@ -8986,6 +9370,7 @@
     const matchesScene = (c, sc) => {
       if (sc === "all") return true;
       if (sc === "boss") return (c.t0BossCount + c.t1BossCount) > 0 || (c.bossTargets?.length || 0) >= 2;
+      if (sc === "megaBoss") return (c.megaBossCount || (c.bossTargets || []).filter((b) => b.isMegaBoss).length) > 0;
       if (sc === "cave") return (c.caveThemes?.length || 0) > 0;
       if (sc === "candy") return (c.candyTypes?.length || 0) >= 2;
       if (sc === "league") return (c.leagueRegions?.length || 0) > 0;
@@ -9011,6 +9396,7 @@
     const sceneOptions = [
       { id: "all", label: "全部就业方向" },
       { id: "boss", label: "⚔️ 打高优神兽" },
+      { id: "megaBoss", label: "🟣 打 Mega 神兽" },
       { id: "cave", label: "⛏️ 地下洞窟" },
       { id: "candy", label: "🍬 糖果工厂" },
       { id: "league", label: "🏆 联盟精英" },
@@ -9136,32 +9522,57 @@
       if (!openScene) return "";
       if (openScene === "boss") {
         const list = c.bossTargets || [];
-        const groups = [
+        const megaList = list.filter((b) => b.isMegaBoss);
+        const normalList = list.filter((b) => !b.isMegaBoss);
+        const fmtMegaMode = (modes) => {
+          const arr = Array.isArray(modes) ? modes : ["E5"];
+          const has5 = arr.includes("E5");
+          const has6 = arr.includes("C6");
+          if (has5 && has6) return "E5+★异色";
+          if (has6) return "★异色";
+          return "E5";
+        };
+        const megaGroupHtml = megaList.length
+          ? `<div class="gr-drill-group">
+              <span class="gr-drill-grp-lbl is-mega">🟣 Mega 神兽团本</span>
+              ${megaList
+                .map((b) => {
+                  const modes = Array.isArray(b.modes) ? b.modes : ["E5"];
+                  const jumpTier = modes.includes("C6") && !modes.includes("E5") ? "6" : "5";
+                  const modeTxt = fmtMegaMode(modes);
+                  return `<button type="button" class="gr-boss-jump-chip is-mega" data-bench-jump="boss:${b.id}:${jumpTier}" title="点击直达 ${esc(b.name)} ${jumpTier === "6" ? "★异色抓取" : "精英 V"} 配队">${esc(b.name)} <em class="gr-boss-mode-tag">${esc(b.prio)}·${esc(modeTxt)}</em> ↗</button>`;
+                })
+                .join("")}
+            </div>`
+          : `<div class="gr-drill-group"><span class="gr-drill-grp-lbl is-mega">🟣 Mega 神兽团本</span><span class="gr-drill-empty-note">暂无 8 大 Mega 神兽主力出场（主攻常规神兽精英）</span></div>`;
+        const normalGroups = [
           { prio: "T0", lbl: "🔥 T0 必刷必闪", cls: "is-t0" },
           { prio: "T1", lbl: "⭐ T1 推荐刷取", cls: "is-t1" },
           { prio: "T2", lbl: "⏸ T2 可暂缓", cls: "is-t2" }
         ]
           .map((g) => {
-            const sub = list.filter((b) => b.prio === g.prio);
+            const sub = normalList.filter((b) => b.prio === g.prio);
             if (!sub.length) return "";
             return `<div class="gr-drill-group">
               <span class="gr-drill-grp-lbl ${g.cls}">${esc(g.lbl)}</span>
               ${sub
                 .map(
                   (b) =>
-                    `<button type="button" class="gr-boss-jump-chip ${g.cls}" data-bench-jump="boss:${b.id}" title="点击直达 ${esc(b.name)} 精英配队">${esc(b.name)} ↗</button>`
+                    `<button type="button" class="gr-boss-jump-chip ${g.cls}" data-bench-jump="boss:${b.id}:5" title="点击直达 ${esc(b.name)} 精英 V 配队">${esc(b.name)} ↗</button>`
                 )
                 .join("")}
             </div>`;
           })
           .filter(Boolean)
           .join("");
+        const headMegaTag = megaList.length ? ` · 含 Mega 神兽 ${megaList.length} 只` : "";
         return `<div class="gr-drill-drawer" data-drill-panel="boss">
           <div class="gr-drill-head">
-            <span>⚔️ ${esc(c.name)} 精英 V 对策神兽明细（共 ${list.length} 只 · 点击直达配队）</span>
+            <span>⚔️ ${esc(c.name)} 精英 V &amp; Mega 团本对策明细（共 ${list.length} 只${headMegaTag} · 点击直达配队）</span>
             <button type="button" class="gr-drill-close" data-gem-drill-close="1">收起 ✕</button>
           </div>
-          ${groups || `<span style="font-size:0.72rem;color:var(--ink-soft);">暂无神兽精英主力出场记录。</span>`}
+          ${megaGroupHtml}
+          ${normalGroups || (!megaList.length ? `<span style="font-size:0.72rem;color:var(--ink-soft);">暂无神兽精英主力出场记录。</span>` : "")}
         </div>`;
       }
       if (openScene === "cave") {
@@ -9225,7 +9636,7 @@
       const rankBg = c.tier === "T0" ? "var(--accent)" : c.tier === "T1" ? "var(--cobalt)" : c.tier === "T2" ? "var(--teal)" : "var(--ink-muted)";
 
       const rarBadge = c.isSupreme
-        ? `<span class="tag tag-purple" style="font-size:0.62rem;padding:0 5px;">至尊</span>`
+        ? `<span class="tag tag-purple" style="font-size:0.62rem;padding:0 5px;">至尊</span>${c.isMega ? `<span class="tag tag-cobalt" style="font-size:0.62rem;padding:0 5px;">Mega神兽</span>` : ""}`
         : c.isMega
           ? `<span class="tag tag-cobalt" style="font-size:0.62rem;padding:0 5px;">Mega</span>`
           : `<span class="tag tag-muted" style="font-size:0.62rem;padding:0 5px;">${esc(c.rarityName || "稀有")}</span>`;
@@ -9251,14 +9662,16 @@
       const sceneBtns = [];
       const openScene = openGemDrillKey.startsWith(`${c.id}:`) ? openGemDrillKey.split(":")[1] : "";
       if (c.bossTargets && c.bossTargets.length) {
+        const megaCnt = c.megaBossCount || c.bossTargets.filter((b) => b.isMegaBoss).length;
         const hiCnt = (c.t0BossCount || 0) + (c.t1BossCount || 0);
         const hiLabel = c.t0BossCount
           ? `T0×${c.t0BossCount}${c.t1BossCount ? `/T1×${c.t1BossCount}` : ""}`
           : hiCnt
             ? `T1×${c.t1BossCount}`
             : `仅T2暂缓`;
+        const megaPart = megaCnt > 0 ? `含Mega×${megaCnt} · ` : "";
         sceneBtns.push(
-          `<button type="button" class="gr-scene-btn is-boss ${openScene === "boss" ? "is-open" : ""}" data-gem-drill="${c.id}:boss" aria-expanded="${openScene === "boss"}" title="点击查看具体克制哪几只神兽">⚔️ 神兽 ${c.bossTargets.length}（${hiLabel}）${openScene === "boss" ? "▴" : "▾"}</button>`
+          `<button type="button" class="gr-scene-btn is-boss ${openScene === "boss" ? "is-open" : ""}" data-gem-drill="${c.id}:boss" aria-expanded="${openScene === "boss"}" title="点击查看具体克制哪几只普通与 Mega 神兽">⚔️ 神兽 ${c.bossTargets.length}（${megaPart}${hiLabel}）${openScene === "boss" ? "▴" : "▾"}</button>`
         );
       }
       if (c.caveThemes && c.caveThemes.length) {
@@ -9402,6 +9815,7 @@
   ];
   let activeP2dView = "bossLoop";
   let activeP2dBossTier = "all";
+  let activeP2dBossKind = "all";
   let activeP2dBossOnlyUnfinished = false;
   let activeP2dScenario = "overall";
   let activeP2dPool = "all";
@@ -9424,15 +9838,25 @@
 
     if (activeP2dView === "bossLoop" && gp?.bossPriority?.length) {
       const allBosses = gp.bossPriority;
-      const tierCounts = {
+      const kindCounts = {
         all: allBosses.length,
-        T0: allBosses.filter((b) => b.tier === "T0").length,
-        T1: allBosses.filter((b) => b.tier === "T1").length,
-        T2: allBosses.filter((b) => b.tier === "T2").length
+        mega: allBosses.filter((b) => b.isMegaBoss).length,
+        normal: allBosses.filter((b) => !b.isMegaBoss).length
+      };
+      const kindFiltered = activeP2dBossKind === "mega"
+        ? allBosses.filter((b) => b.isMegaBoss)
+        : activeP2dBossKind === "normal"
+          ? allBosses.filter((b) => !b.isMegaBoss)
+          : allBosses;
+      const tierCounts = {
+        all: kindFiltered.length,
+        T0: kindFiltered.filter((b) => b.tier === "T0").length,
+        T1: kindFiltered.filter((b) => b.tier === "T1").length,
+        T2: kindFiltered.filter((b) => b.tier === "T2").length
       };
       let filtered = activeP2dBossTier === "all"
-        ? allBosses
-        : allBosses.filter((b) => b.tier === activeP2dBossTier);
+        ? kindFiltered
+        : kindFiltered.filter((b) => b.tier === activeP2dBossTier);
       if (activeP2dBossOnlyUnfinished && importedSave) {
         filtered = filtered.filter((b) => {
           const sv = getGemsSaveVariants(b.id);
@@ -9441,10 +9865,22 @@
       }
 
       const bossSections = [
-        { key: "T0", cls: "is-b1", title: "🔥 T0 必刷必闪 · 核心神兽靶标", sub: "在地下洞窟、糖果塔、联盟与团战出场极高——优先练克制非传说主力打通其精英 I–V 并开启 1% 闪光" },
-        { key: "T1", cls: "is-b2", title: "⭐ T1 推荐刷取 · 进阶神兽靶标", sub: "在部分主题洞窟、糖果塔或团战有亮眼表现，T0 成型后按需跟进" },
+        { key: "T0", cls: "is-b1", title: "🔥 T0 必刷必闪 · 核心神兽靶标", sub: "在地下洞窟、糖果塔、联盟与团战出场极高——优先练克制非传说主力打通其精英 I–V 与 Mega ★ 异色抓取" },
+        { key: "T1", cls: "is-b2", title: "⭐ T1 推荐刷取 · 进阶神兽靶标", sub: "在部分主题洞窟、糖果塔或 Mega 团战有亮眼表现，T0 成型后按需跟进" },
         { key: "T2", cls: "is-b4", title: "⏸ T2 就业偏窄 · 可先暂缓", sub: "日常洞窟/糖果塔出场率低，资源紧张时无需急着专门为其练克制队" }
       ];
+
+      const renderCounterChips = (arr) => (arr || [])
+        .map((c) => {
+          const csv = getGemsSaveVariants(c.id);
+          const cRankTag = importedSave && csv.owned ? `<em style="color:var(--teal);font-style:normal;">R${csv.maxRank || 0}</em>` : "";
+          return `<button type="button" class="p2d-counter-chip" data-qdex-id="${c.id}" title="点击查看 ${esc(c.name)} 详情（${esc(c.isMega ? "Mega" : c.rarityName)}）">
+            <img src="${getPokeSpriteUrl(c.id, Boolean(csv.shiny && !csv.norm))}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />
+            <span>${esc(c.name)}</span>
+            ${cRankTag}
+          </button>`;
+        })
+        .join("");
 
       const renderBossCard = (b) => {
         const sv = getGemsSaveVariants(b.id);
@@ -9452,19 +9888,21 @@
         const cardCls = b.tier === "T0" ? "is-t0" : b.tier === "T1" ? "is-t1" : "is-t2";
         const badgeCls = b.tier === "T0" ? "tag-red" : b.tier === "T1" ? "tag-gold" : "tag-muted";
         const saveHtml = renderGemsVariantBadges(b.id, { showMissing: true, compact: true, includeShinyWord: true });
-        const countersHtml = (b.topCounters || [])
-          .map((c) => {
-            const csv = getGemsSaveVariants(c.id);
-            const cRankTag = importedSave && csv.owned ? `<em style="color:var(--teal);font-style:normal;">R${csv.maxRank || 0}</em>` : "";
-            return `<button type="button" class="p2d-counter-chip" data-qdex-id="${c.id}" title="点击查看 ${esc(c.name)} 详情（${esc(c.isMega ? "Mega" : c.rarityName)}）">
-              <img src="${getPokeSpriteUrl(c.id, Boolean(csv.shiny && !csv.norm))}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />
-              <span>${esc(c.name)}</span>
-              ${cRankTag}
-            </button>`;
-          })
-          .join("");
+        const countersHtml = renderCounterChips(b.topCounters);
+        const chromaHtml = b.isMegaBoss && Array.isArray(b.chromaCounters) && b.chromaCounters.length
+          ? `<div class="p2d-chroma-row">
+              <span class="p2d-chroma-lbl">★ 异色抓取（Capture ✨）核心主力</span>
+              <div class="p2d-counter-chips">${renderCounterChips(b.chromaCounters)}</div>
+            </div>`
+          : "";
+        const jumpBtnsHtml = b.isMegaBoss
+          ? `<div class="p2d-boss-jump-group">
+              <button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="boss:${b.id}:5">精英 V ↗</button>
+              <button type="button" class="btn-secondary p2d-jump-btn is-chroma" data-bench-jump="boss:${b.id}:6">★ 异色抓取 ↗</button>
+            </div>`
+          : `<button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="boss:${b.id}:5">神兽配队 ↗</button>`;
 
-        return `<article class="p2d-boss-card ${cardCls}" data-boss-prio-id="${b.id}">
+        return `<article class="p2d-boss-card ${cardCls}${b.isMegaBoss ? " is-mega-boss" : ""}" data-boss-prio-id="${b.id}">
           <div class="p2d-boss-top">
             <button type="button" class="gr-uni-sprite-btn" data-qdex-id="${b.id}" title="查看 ${esc(b.name)} 详情">
               <span class="gr-cand-rank" style="background:${b.tier === "T0" ? "var(--accent)" : b.tier === "T1" ? "var(--gold)" : "var(--ink-muted)"};">#${b.rank}</span>
@@ -9478,7 +9916,7 @@
               </div>
               <div class="gr-cand-meta">
                 ${(b.types || []).map((t) => typePillHtml(t)).join("")}
-                ${b.isMegaBoss ? `<span class="tag tag-purple" style="font-size:0.62rem;padding:0 5px;">Mega 团本</span>` : ""}
+                ${b.isMegaBoss ? `<span class="tag tag-purple" style="font-size:0.62rem;padding:0 5px;">Mega 神兽团本</span>` : ""}
               </div>
               ${saveHtml}
             </div>
@@ -9487,10 +9925,11 @@
           <div class="p2d-boss-note">${esc(b.deferNote)}</div>
           <div class="p2d-counter-box">
             <div class="p2d-counter-head">
-              <span>反推推荐：打它精英 I–V 先练这些非传说 / Mega 主力</span>
-              <button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="boss:${b.id}">神兽配队 ↗</button>
+              <span>${b.isMegaBoss ? "反推：精英 V 主力" : "反推推荐：打它精英 I–V 先练这些非传说 / Mega 主力"}</span>
+              ${jumpBtnsHtml}
             </div>
             <div class="p2d-counter-chips">${countersHtml}</div>
+            ${chromaHtml}
           </div>
         </article>`;
       };
@@ -9532,6 +9971,12 @@
             </div>
           </div>
           <div class="gr-toolbar" style="margin-bottom:14px;">
+            <div class="gr-toolbar-row">
+              <span class="gr-filter-label">神兽类别</span>
+              <button type="button" class="gr-chip-btn ${activeP2dBossKind === "all" ? "is-active" : ""}" data-p2d-boss-kind="all">全部神兽 (${kindCounts.all})</button>
+              <button type="button" class="gr-chip-btn ${activeP2dBossKind === "mega" ? "is-active" : ""}" data-p2d-boss-kind="mega">🟣 仅 Mega 神兽团本 (${kindCounts.mega})</button>
+              <button type="button" class="gr-chip-btn ${activeP2dBossKind === "normal" ? "is-active" : ""}" data-p2d-boss-kind="normal">仅普通神兽 (${kindCounts.normal})</button>
+            </div>
             <div class="gr-toolbar-row">
               <span class="gr-filter-label">神兽优先级</span>
               <button type="button" class="gr-chip-btn ${activeP2dBossTier === "all" ? "is-active" : ""}" data-p2d-boss-tier="all">全部 (${tierCounts.all})</button>
@@ -9824,6 +10269,12 @@
       const viewBtn = e.target.closest("[data-p2d-view]");
       if (viewBtn) {
         activeP2dView = viewBtn.dataset.p2dView;
+        renderPriority2D();
+        return;
+      }
+      const bossKindBtn = e.target.closest("[data-p2d-boss-kind]");
+      if (bossKindBtn) {
+        activeP2dBossKind = bossKindBtn.dataset.p2dBossKind;
         renderPriority2D();
         return;
       }
@@ -11037,6 +11488,7 @@
       openGemDrillKey,
       activeP2dView,
       activeP2dBossTier,
+      activeP2dBossKind,
       activeP2dScenario,
       activeP2dPool,
       activeP2dShowMode,

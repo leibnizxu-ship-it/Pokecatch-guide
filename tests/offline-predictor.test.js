@@ -193,73 +193,78 @@ test("formatOfflineResult outputs shinies, legends, gems, fled shinies, tower, p
     formatted.lines,
     formatted.items.map((x) => x.text)
   );
+  assert.equal(formatted.items[0].kind, "stats", "Simulation stats summary must be pinned at index 0");
+  assert.ok(
+    formatted.items[0].text.includes("模拟统计 · 离线推进 40 分钟（快速模式命中即停） · 实战 87 场 · 捕获 6 只 · 本机用时 1.8 秒")
+  );
   assert.ok(formatted.lines.some((l) => l.includes("★ 异色神兽 超梦 · 离线 40 分（12:40:00）")));
   assert.ok(formatted.lines.some((l) => l.includes("◆ 普通神兽 雷公 · 离线 60 分（13:00:00）")));
   assert.ok(formatted.lines.some((l) => l.includes("★ 异色进化石 喷火龙进化石Ｘ · 离线 50 分")));
   assert.ok(formatted.lines.some((l) => l.includes("1 只野生异色未能抓获逃跑")));
   assert.ok(formatted.lines.some((l) => l.includes("糖果工厂 · 推进至第 35 层（+15 层） · 战利品 +4 神奇糖果")));
-  assert.ok(formatted.lines.some((l) => l.includes("培育屋（8h）· +48 颗糖果 · 产蛋 2 枚（★ 含异色蛋 1 枚：小火龙闪、杰尼龟）")));
-  assert.ok(formatted.lines.some((l) => l.includes("传说区域 · 急冻鸟 现在可打 · 第 2 次尝试")));
-  assert.ok(formatted.lines.some((l) => l.includes("建议 12:43 之后再进")));
-  assert.ok(formatted.lines.some((l) => l.includes("实际建议 12:58 之后再进")));
-  assert.ok(formatted.lines.some((l) => l.includes("快速模式")));
-  assert.ok(formatted.lines.some((l) => l.includes("捕获明细（共 6 只，显示前 1 只）· 超梦 ★异色[团体战] @离线 40 分 / 12:40")));
-  assert.ok(
-    formatted.lines.some((l) =>
-      l.includes("模拟统计 · 引擎推进 4612 步 · 共 87 场战斗 · 捕获 6 只 · 本机计算耗时 1.8 秒 · 快速模式于离线 40 分钟命中提前结束")
-    )
-  );
+  assert.ok(formatted.lines.some((l) => l.includes("培育屋（8h 预估）· +48 颗糖果 · 产蛋 2 枚（★ 含异色蛋 1 枚：小火龙闪、杰尼龟）")));
+  assert.ok(formatted.lines.some((l) => l.includes("传说区域 · 急冻鸟（当前可打 · 第 2 次尝试）")));
+  assert.ok(formatted.lines.some((l) => l.includes("建议 12:43 后再进游戏")));
+  assert.ok(formatted.lines.some((l) => l.includes("实际建议 12:58 后再进")));
+  assert.ok(formatted.lines.some((l) => l.includes("快速模式已提前停止")));
+  assert.ok(formatted.lines.some((l) => l.includes("捕获明细（共 6 只，展示前 1 只）· 超梦 ★异色 · 团体战（离线 40 分 / 12:40）")));
+
+  // Actionable timing row must appear BEFORE secondary items (pension/zones)
+  const timingIdx = formatted.items.findIndex((x) => x.kind === "timing");
+  const zoneIdx = formatted.items.findIndex((x) => x.kind === "zone");
+  assert.ok(timingIdx > 0 && zoneIdx > timingIdx, "Timing guidance must appear before secondary tower/pension/zone rows");
 
   // Verify explanatory sub hints on key items
-  const timingItem = formatted.items.find((x) => x.kind === "timing");
+  const timingItem = formatted.items[timingIdx];
   assert.ok(timingItem && timingItem.sub && timingItem.sub.includes("+3 分钟缓冲"));
-  const anchorItem = formatted.items.find((x) => x.kind === "meta" && x.text.includes("锚点"));
+  const anchorItem = formatted.items.find((x) => x.kind === "meta" && x.text.includes("时间锚点"));
   assert.ok(anchorItem && anchorItem.sub && anchorItem.sub.includes("lastTick"));
   const earlyItem = formatted.items.find((x) => x.kind === "meta" && x.text.includes("快速模式"));
   assert.ok(earlyItem && earlyItem.sub && earlyItem.sub.includes("取消勾选"));
   const zoneItem = formatted.items.find((x) => x.kind === "zone" && x.text.includes("传说区域"));
   assert.ok(zoneItem && zoneItem.sub && zoneItem.sub.includes("精英 I–V"));
   const detailItem = formatted.items.find((x) => x.kind === "detail");
-  assert.ok(detailItem && detailItem.sub && detailItem.sub.includes("[来源]") && detailItem.sub.includes("糖果"));
-  const statsItem = formatted.items.find((x) => x.kind === "stats");
+  assert.ok(detailItem && detailItem.sub && detailItem.sub.includes("糖果"));
+  const statsItem = formatted.items[0];
   assert.ok(
     statsItem &&
       statsItem.sub &&
+      statsItem.sub.includes("4,612 步") &&
       statsItem.sub.includes("20 万步") &&
-      statsItem.sub.includes("场战斗") &&
-      statsItem.sub.includes("本机浏览器测算耗时")
+      statsItem.sub.includes("本机用时")
   );
 });
 
 test("formatOfflineResult clearly explains single Mega Raid shiny capture, >6 capture cap, 8h full coverage, and 200k step cap", () => {
   const tick = new Date(2026, 11, 21, 12, 0, 0, 0).getTime();
 
-  // Exact scenario: Mega Latias shiny in Legendary Mega Raid, 2279 steps, 5 battles, 1 capture, 3.1s
+  // Exact scenario: Mega Latias shiny in Legendary Mega Raid, 2279 steps, 5 battles, 1 capture, 3.1s, with sub-minute seconds (42m 32s -> consistent 42 分 everywhere!)
   const raidRes = pred.formatOfflineResult(
     {
       steps: 2279,
       battles: 5,
       captures: 1,
       wallMs: 3100,
-      elapsed: 18 * 60000,
+      elapsed: 42 * 60000 + 35000,
       done: false,
       early: true,
-      shinies: [{ at: 18 * 60000, id: 73801, name: "超级拉帝亚斯", tag: "legend" }],
-      legends: [{ at: 18 * 60000, id: 73801, name: "超级拉帝亚斯", shiny: true, tag: "legend" }],
-      allCaps: [{ at: 18 * 60000, id: 73801, name: "超级拉帝亚斯", shiny: true, where: "传说超级团体战", tag: "legend" }]
+      shinies: [{ at: 42 * 60000 + 32000, id: 73801, name: "超级拉帝亚斯", tag: "legend" }],
+      legends: [{ at: 42 * 60000 + 32000, id: 73801, name: "超级拉帝亚斯", shiny: true, tag: "legend" }],
+      allCaps: [{ at: 42 * 60000 + 32000, id: 73801, name: "超级拉帝亚斯", shiny: true, where: "传说超级团体战", tag: "legend" }]
     },
     tick,
-    tick + 25 * 60000
+    tick + 50 * 60000
   );
+  assert.equal(raidRes.items[0].kind, "stats", "Stats summary must be pinned at the top");
+  assert.equal(
+    raidRes.items[0].text,
+    "模拟统计 · 离线推进 42 分钟（快速模式命中即停） · 实战 5 场 · 捕获 1 只 · 本机用时 3.1 秒"
+  );
+  assert.ok(raidRes.items[0].sub.includes("2,279 步"));
   const readyItem = raidRes.items.find((x) => x.kind === "timing-ready");
   assert.ok(readyItem && readyItem.sub && readyItem.sub.includes("+3 分钟"));
   const raidDetail = raidRes.items.find((x) => x.kind === "detail");
-  assert.equal(raidDetail.text, "捕获明细（共 1 只）· 超级拉帝亚斯 ★异色[传说超级团体战] @离线 18 分 / 12:18");
-  const raidStats = raidRes.items.find((x) => x.kind === "stats");
-  assert.equal(
-    raidStats.text,
-    "模拟统计 · 引擎推进 2279 步 · 共 5 场战斗 · 捕获 1 只 · 本机计算耗时 3.1 秒 · 快速模式于离线 18 分钟命中提前结束"
-  );
+  assert.equal(raidDetail.text, "捕获明细（共 1 只）· 超级拉帝亚斯 ★异色 · 传说超级团体战（离线 42 分 / 12:42）");
 
   // >6 captures + missing at + at:0 + English source fallback + full 8h coverage
   const manyCaps = [];
@@ -286,14 +291,14 @@ test("formatOfflineResult clearly explains single Mega Raid shiny capture, >6 ca
     tick,
     tick
   );
+  assert.equal(fullRes.items[0].kind, "stats");
+  assert.ok(fullRes.items[0].text.includes("完整推演 8 小时"));
   const manyDetail = fullRes.items.find((x) => x.kind === "detail");
-  assert.ok(manyDetail.text.startsWith("捕获明细（共 8 只，显示前 6 只）· "));
-  assert.ok(manyDetail.text.includes("宝可梦1[野外] @离线 0 分 / 12:00"));
-  assert.ok(manyDetail.text.includes("；宝可梦2[未知来源]；"));
-  assert.ok(manyDetail.text.includes("宝可梦3 ★异色[Route 2] @离线 30 分 / 12:30"));
+  assert.ok(manyDetail.text.startsWith("捕获明细（共 8 只，展示前 6 只）· "));
+  assert.ok(manyDetail.text.includes("宝可梦1 · 野外（离线 0 分 / 12:00）"));
+  assert.ok(manyDetail.text.includes("；宝可梦2 · 未知来源；"));
+  assert.ok(manyDetail.text.includes("宝可梦3 ★异色 · Route 2（离线 30 分 / 12:30）"));
   assert.ok(!manyDetail.text.includes("宝可梦7"));
-  const fullStats = fullRes.items.find((x) => x.kind === "stats");
-  assert.ok(fullStats.text.includes("模拟覆盖 8 小时满程"));
 
   // 200k step cap truncation (done: false, early: false)
   const capStepRes = pred.formatOfflineResult(
@@ -309,10 +314,10 @@ test("formatOfflineResult clearly explains single Mega Raid shiny capture, >6 ca
     tick,
     tick
   );
+  assert.equal(capStepRes.items[0].kind, "stats");
+  assert.ok(capStepRes.items[0].text.includes("推演至 20 万步上限（已覆盖 3 小时 20 分）"));
   const emptyCapItem = capStepRes.items.find((x) => x.kind === "empty");
   assert.ok(emptyCapItem && emptyCapItem.sub && emptyCapItem.sub.includes("20 万步上限"));
-  const capStepStats = capStepRes.items.find((x) => x.kind === "stats");
-  assert.ok(capStepStats.text.includes("达到 20 万步上限提前结束（已推演离线 3 小时 20 分）"));
 });
 
 test("formatOfflineResult enforces Elite/League 15m freeze floor, 8h cap warning, duplicate zone clear, multi-zone sub dedup, and empty team", () => {
@@ -343,8 +348,8 @@ test("formatOfflineResult enforces Elite/League 15m freeze floor, 8h cap warning
     tick
   );
   assert.equal(freezeRes.recommendedAt, tick + 18 * 60000);
-  assert.ok(freezeRes.lines.some((l) => l.includes("离线 ≤15 分钟将冻结挂机进度")));
-  assert.ok(freezeRes.lines.some((l) => l.includes("建议 12:18 之后再进")));
+  assert.ok(freezeRes.lines.some((l) => l.includes("离线 ≤15 分钟会冻结进度")));
+  assert.ok(freezeRes.lines.some((l) => l.includes("建议 12:18 后再进游戏")));
   const freezeWarn = freezeRes.items.find((x) => x.kind === "warn");
   assert.ok(freezeWarn && freezeWarn.sub && freezeWarn.sub.includes("精英 I–V"));
   const freezeTiming = freezeRes.items.find((x) => x.kind === "timing");
@@ -369,7 +374,7 @@ test("formatOfflineResult enforces Elite/League 15m freeze floor, 8h cap warning
   );
   assert.ok(capRes.recommendedAt <= tick + pred.HORIZON_MS);
   assert.ok(capRes.lines.some((l) => l.includes("◆ 传说区域通关 亚克诺姆 · 离线 479 分")));
-  assert.ok(capRes.lines.some((l) => l.includes("离线结算上限 8 小时")));
+  assert.ok(capRes.lines.some((l) => l.includes("离线结算封顶 8 小时")));
   const capTiming = capRes.items.find((x) => x.kind === "timing");
   assert.ok(capTiming && capTiming.sub && capTiming.sub.includes("8 小时离线封顶"));
 });
@@ -381,13 +386,14 @@ test("formatOfflineResult clearly reports no legends encountered and no-progress
     tick,
     tick
   );
-  assert.ok(formatted.lines.some((l) => l.includes("本次 8 小时没遇到团体战神兽（共抓到 3 只）")));
+  assert.equal(formatted.items[0].kind, "stats");
+  assert.ok(formatted.lines.some((l) => l.includes("本次 8 小时未命中神兽（共捕获 3 只）")));
   const emptyItem = formatted.items.find((x) => x.kind === "empty");
   assert.ok(emptyItem && emptyItem.sub && emptyItem.sub.includes("普通捕获"));
 
   const stuck = pred.formatOfflineResult({ done: true, steps: 0, battles: 0, captures: 0 }, tick, tick);
   const stuckWarn = stuck.items.find((x) => x.kind === "warn");
-  assert.ok(stuckWarn && stuckWarn.text.includes("模拟没推进") && stuckWarn.sub && stuckWarn.sub.includes("常见原因"));
+  assert.ok(stuckWarn && stuckWarn.text.includes("模拟未推进") && stuckWarn.sub && stuckWarn.sub.includes("自动保存"));
 });
 
 test("renderItems renders main/sub spans safely via textContent and prevents XSS injection", () => {
