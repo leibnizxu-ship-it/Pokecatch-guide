@@ -2335,7 +2335,12 @@
         optTargetEl.value = target;
       }
       if (mode === "boss" && tier !== undefined && optBossTierEl) {
-        optBossTierEl.value = tier;
+        const opt6 = optBossTierEl.querySelector?.('option[value="6"]');
+        if (opt6 && Number(tier) === 6) {
+          opt6.hidden = false;
+          opt6.disabled = false;
+        }
+        optBossTierEl.value = String(tier);
       }
       renderOptimizer();
       switchWorkspace("optimizer");
@@ -3388,16 +3393,42 @@
       const bossId = Number(optTargetEl.value);
       const boss = data.bossProfiles.find((b) => b.id === bossId) || data.bossProfiles[0];
       const isMegaBoss = Boolean(model.megaStats[boss.id]);
-      const rawEliteTier = Math.min(5, Math.max(0, Number(optBossTierEl?.value || 0)));
+      const maxTier = isMegaBoss ? 6 : 5;
+      const rawEliteTier = Math.min(maxTier, Math.max(0, Number(optBossTierEl?.value || 0)));
       const noEliteMode = !isMegaBoss && boss.hasElite === false && rawEliteTier >= 1;
       const eliteTier = isMegaBoss ? Math.max(1, rawEliteTier) : (noEliteMode ? 0 : rawEliteTier);
-      if (isMegaBoss && optBossTierEl && Number(optBossTierEl.value) < 1) optBossTierEl.value = String(eliteTier);
-      const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V"];
-      const eliteMult = Math.pow(1.15, eliteTier);
-      // Real Boss HP from Edison v0.5.191 engine (0% error, handles custom 4x-weakness Boss HP multipliers like Ho-Oh 46,620 / Articuno 34,128)
-      const bossStats = calcFullStats(boss.base, 100, false, eliteTier, true);
+      const isChromaTier = isMegaBoss && eliteTier === 6;
+      const rankTier = isChromaTier ? 5 : eliteTier;
+      if (optBossTierEl) {
+        const opt6 = optBossTierEl.querySelector?.('option[value="6"]') || Array.from(optBossTierEl.options || []).find((o) => String(o.value) === "6");
+        if (opt6) {
+          opt6.hidden = !isMegaBoss;
+          opt6.disabled = !isMegaBoss;
+        }
+        if (Number(optBossTierEl.value) !== eliteTier) optBossTierEl.value = String(eliteTier);
+      }
+      const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V", "★ 异色抓取"];
+      const shinyStatBonus = model.SHINY_STAT_BONUS ?? 0.1;
+      const eliteMult = Math.pow(1.15, rankTier) * (isChromaTier ? (1 + shinyStatBonus) : 1);
+      // Real Boss stats & HP from live v0.6.292 engine (for Mega Raid Capture ✨: enemy rank 5 + shiny +10% all stats, full Elite V knobs)
+      const bossStats = calcFullStats(boss.base, 100, isChromaTier, rankTier, true, shinyStatBonus);
       const edisonBoss = EDISON?.bosses?.[boss.id] || null;
-      const bossEstHp = EDISON?.hpMap?.[boss.id]?.[eliteTier] || Math.round(bossStats[0] * 28.6);
+      const simZone = window.POKECATCH_SIM_ENGINE?.zoneInfo?.(boss.id) || null;
+      const simZoneKn = simZone?.knobs?.[rankTier] || null;
+      const exactBossStats = simZoneKn && window.POKECATCH_SIM_ENGINE?.computeStats
+        ? window.POKECATCH_SIM_ENGINE.computeStats({
+            id: boss.id,
+            level: 100,
+            rank: rankTier,
+            shiny: isChromaTier,
+            shinyBonus: shinyStatBonus,
+            hpMult: 4.5 * simZoneKn.hp
+          })
+        : null;
+      const bossEstHp = exactBossStats?.hp
+        || (isChromaTier
+          ? Math.round((EDISON?.hpMap?.[boss.id]?.[5] || bossStats[0] * 28.6) * (1 + shinyStatBonus))
+          : (EDISON?.hpMap?.[boss.id]?.[rankTier] || Math.round(bossStats[0] * 28.6)));
       const FIGHT_ROUNDS = Math.min(32, Math.max(11, Math.round(13.5 * (bossEstHp / 20500))));
       const useStatusModel = Boolean(optStatusEl ? optStatusEl.checked : true);
       const bossImmunePoison = boss.types.includes("steel") || boss.types.includes("poison");
@@ -3405,7 +3436,7 @@
       const bossImmunePara = boss.types.includes("electric");
       const bossIsSpecial = boss.base[3] >= boss.base[1];
       const ELITE_RESIST = [1, 0.92, 0.84, 0.76, 0.68, 0.60];
-      const eliteStatusCap = ELITE_RESIST[eliteTier] ?? 1;
+      const eliteStatusCap = ELITE_RESIST[rankTier] ?? 1;
 
       const CC_ROLES = {
         "败露球菇": "sleep", "妙蛙花": "sleep", "罗丝雷朵": "sleep",
@@ -3427,8 +3458,8 @@
         : candidates;
       function scoreBossMon(mon, monTasteMult = tasteMult) {
         const rawRank = Number(mon.rank || 0);
-        const effRank = eliteTier >= 1 && rawRank > eliteTier
-          ? eliteTier + (rawRank - eliteTier) * (model.ELITE?.OVER ?? 0.1)
+        const effRank = rankTier >= 1 && rawRank > rankTier
+          ? rankTier + (rawRank - rankTier) * (model.ELITE?.OVER ?? 0.1)
           : rawRank;
         const stA = calcFullStats(mon.base, mon.level, mon.shiny, effRank, true, mon.shinyBonus);
         const hasRealTaste = Boolean(mon.saveTaste && typeof mon.saveTaste === "object");
@@ -3979,7 +4010,7 @@
       } else if (sim.winRate >= 40) {
         verdictHtml = `<span class="tag tag-gold">${ratePrefix} ${sim.winRate.toFixed(0)}% · 均倒 ${sim.avgKOs.toFixed(1)} 只 · 建议补口味/升阶</span>`;
       } else {
-        const recRank = Math.min(5, Math.max(2, eliteTier));
+        const recRank = Math.min(5, Math.max(2, rankTier));
         verdictHtml = `<span class="tag tag-red">${ratePrefix} ${sim.winRate.toFixed(0)}% · 建议主力升至 R${recRank} + 口味 +20%</span>`;
       }
 
@@ -4029,6 +4060,11 @@
 
       const bossBottomNotes = [];
       if (noEliteMode) bossBottomNotes.push(`<p class="region-summary">该神兽暂无独立精英关，已按普通难度（×1.00）求解。</p>`);
+      if (isChromaTier) {
+        bossBottomNotes.push(
+          `<p class="region-summary"><strong>超级团体战 · 异色抓取实机机制（v0.6.292）：</strong>需先完成普通形态首捕（同精英 I 面板，1%/胜）并通关精英 I–V 后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong>（综合面板 ×2.21，且无常规神兽的 <code>ELITE_CHROMA</code> 血量折扣），等效坦度较精英 V 提升约 +21%、速度 +10%。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜），队伍仍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+        );
+      }
       if (statusNote) bossBottomNotes.push(`<p class="region-summary">异常策略：${statusNote.replace(/^ · /, "")}</p>`);
       if (bossBottomNotes.length) setOptBottomNotes(bossBottomNotes.join(""));
 
@@ -4083,24 +4119,34 @@
           return out;
         };
 
-        const ladderHtml = eliteLabels
-          .map((lbl, idx) => {
-            const info = bvAll?.[idx] || null;
-            const steadyRef = edisonBoss?.steady?.[idx] || edisonBoss?.min?.[idx];
+        const displayTierIndices = isMegaBoss ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4, 5];
+        const ladderHtml = displayTierIndices
+          .map((idx) => {
+            const lbl = eliteLabels[idx];
+            const isChromaStep = isMegaBoss && idx === 6;
+            const info = idx <= 5 ? (bvAll?.[idx] || null) : null;
+            const steadyRef = idx <= 5 ? (edisonBoss?.steady?.[idx] || edisonBoss?.min?.[idx]) : null;
             const isAct = idx === eliteTier;
-            const disabled = (idx === 0 && isMegaBoss) || (idx >= 1 && boss.hasElite === false) || (Boolean(bvAll) && !info);
+            const disabled = (idx === 0 && isMegaBoss) || (idx >= 1 && boss.hasElite === false) || (!isChromaStep && Boolean(bvAll) && !info);
             if (disabled) {
               return `<button type="button" class="tier-step-btn is-disabled" disabled><span class="tier-step-name">${lbl}</span><span class="tier-step-rank">${idx === 0 && isMegaBoss ? "无普通模式" : "无独立精英"}</span><span class="tier-step-meta">—</span></button>`;
             }
-            const rankStr = `敌 R${idx}`;
-            const tierMultStr = `×${Math.pow(1.15, idx).toFixed(2)}`;
-            const tierRewardStr = idx === 0
-              ? "不限传说"
-              : isMegaBoss
-                ? (idx === 5 ? "至尊宝石·1%闪" : GAME_RULES_V61.MEGA_RAID_FRAME_TIERS.includes(idx) ? "专属边框" : "至尊宝石")
-                : (idx === 5 ? "专属边框·1%闪" : GAME_RULES_V61.ELITE_FRAME_TIERS.includes(idx) ? "专属边框" : "传说宝石");
+            const rankStr = isChromaStep ? "敌 R5 ★" : `敌 R${idx}`;
+            const tierMultVal = isChromaStep
+              ? Math.pow(1.15, 5) * (1 + shinyStatBonus)
+              : Math.pow(1.15, idx);
+            const tierMultStr = `×${tierMultVal.toFixed(2)}`;
+            const tierRewardStr = isChromaStep
+              ? "1%闪捕"
+              : idx === 0
+                ? "不限传说"
+                : isMegaBoss
+                  ? (GAME_RULES_V61.MEGA_RAID_FRAME_TIERS.includes(idx) ? "专属边框" : "至尊宝石")
+                  : (idx === 5 ? "专属边框·1%闪" : GAME_RULES_V61.ELITE_FRAME_TIERS.includes(idx) ? "专属边框" : "传说宝石");
             const subStr = `${tierMultStr} · ${tierRewardStr}`;
-            const tipStr = `${lbl}（敌 R${idx} · ${tierMultStr} · ${idx === 0 ? "不限传说" : "限1传说"} · ${tierRewardStr}${info?.minTier ? ` · 历史无Mega参考门槛：${info.minTier}` : ""}）`;
+            const tipStr = isChromaStep
+              ? `${lbl}（敌 R5 ★ · ${tierMultStr} 全属性+10% · 无血量折扣 · 限1传说·限1 Mega · 通关精英 V 后解锁 · 每胜 1% 异色捕获）`
+              : `${lbl}（敌 R${idx} · ${tierMultStr} · ${idx === 0 ? "不限传说" : "限1传说"}${isMegaBoss && idx === 1 ? " · 普通首捕同面板" : ""} · ${tierRewardStr}${info?.minTier ? ` · 历史无Mega参考门槛：${info.minTier}` : ""}）`;
             let metaCls = "";
             let metaText = "";
             if (useSaveTierRates) {
@@ -4115,6 +4161,15 @@
               const wr = Math.round(sim.winRate || 0);
               metaCls = tierRateTone(wr);
               metaText = `全图鉴 ${wr}% · ${Number(sim.avgTurns || 0).toFixed(1)}回`;
+            } else if (isChromaStep) {
+              const liveHit = window._bossOptCache?.get(makeBossOptKey(6, "live", legalCandidates.length));
+              if (liveHit?.sim) {
+                const lwr = Math.round(liveHit.sim.winRate || 0);
+                metaCls = tierRateTone(lwr);
+                metaText = `全图鉴 ${lwr}% · ${Number(liveHit.sim.avgTurns || 0).toFixed(1)}回`;
+              } else {
+                metaText = "全属性+10% · 点击求解";
+              }
             } else if (steadyRef) {
               metaText = `全图鉴参考 ${steadyRef.wr}% · ${steadyRef.turns}回`;
             } else if (info?.minCost != null) {
@@ -4122,7 +4177,7 @@
             } else {
               metaText = idx === 0 ? "普通难度" : `精英 ${idx} 阶`;
             }
-            return `<button type="button" class="tier-step-btn ${isAct ? "is-active" : ""}" data-tier-step="${idx}" title="${esc(tipStr)}">
+            return `<button type="button" class="tier-step-btn${isChromaStep ? " is-chroma" : ""}${isAct ? " is-active" : ""}" data-tier-step="${idx}" title="${esc(tipStr)}">
               <span class="tier-step-name">${lbl}</span>
               <span class="tier-step-rank">${esc(rankStr)}</span>
               <span class="tier-step-sub">${esc(subStr)}</span>
@@ -4220,7 +4275,76 @@
               </div>
             </div>`
           : "";
-        optTestedTiersEl.innerHTML = `<div class="tier-ladder-strip">${ladderHtml}</div>${varsHtml}`;
+        let chromaFarmHtml = "";
+        if (isChromaTier) {
+          const e5Stats = simZoneKn && window.POKECATCH_SIM_ENGINE?.computeStats
+            ? window.POKECATCH_SIM_ENGINE.computeStats({ id: boss.id, level: 100, rank: 5, shiny: false, hpMult: 4.5 * simZoneKn.hp })
+            : null;
+          const curBossHp = exactMain?.bossHp || bossEstHp;
+          const curBossSpe = exactMain?.bossStats?.spe || exactBossStats?.spe || bossStats[5];
+          const e5Hp = e5Stats?.hp || Math.round(curBossHp / (1 + shinyStatBonus));
+          const e5Spe = e5Stats?.spe || Math.round(curBossSpe / (1 + shinyStatBonus));
+          const curWr = Math.round(sim.winRate || 0);
+          const curTurns = Number(sim.avgTurns || 0);
+          const farmBadge = curWr >= 95 && curTurns <= 12
+            ? `<span class="tag tag-teal">极稳速刷</span>`
+            : curWr >= 85
+              ? `<span class="tag tag-teal">稳健刷闪</span>`
+              : curWr >= 50
+                ? `<span class="tag tag-gold">胜率偏低 · 建议先补强</span>`
+                : `<span class="tag tag-red">暂不建议开刷 · 先提升练度</span>`;
+          const estRunsText = curWr > 0
+            ? `期望需打 <strong>约 ${Math.round(100 / (curWr / 100))} 场</strong>（获 100 胜 · 约 ${Math.round((100 / (curWr / 100)) * curTurns).toLocaleString("zh-CN")} 回合）`
+            : `当前阵容胜率 0%，建议先对照 <strong>全图鉴 R5★ 方案</strong> 补齐核心克制并升至 R5 + 满口味`;
+          const e5Ref = solveExactBossTeam(legalCandidates, poolMode, 5);
+          let squadShiftText = "";
+          if (e5Ref?.squad?.length && top6.length) {
+            const e5Ids = new Set(e5Ref.squad.map((s) => s.id));
+            const curIds = new Set(top6.map((it) => it.mon.id));
+            const addedNames = top6.filter((it) => !e5Ids.has(it.mon.id)).map((it) => it.mon.name);
+            const removedNames = e5Ref.squad
+              .filter((s) => !curIds.has(s.id))
+              .map((s) => s._mon?.name || getPokeRichMeta(s.id)?.n || `#${s.id}`);
+            if (addedNames.length || removedNames.length) {
+              squadShiftText = `较精英 V 自动换阵：换下 <strong>${esc(removedNames.join("、") || "—")}</strong> → 换上 <strong>${esc(addedNames.join("、") || "—")}</strong>，以抗住异色首领 +10% 伤害与 +21% 等效血量。`;
+            } else {
+              const fragile = top6.slice().sort((a, b) => (a.simSurvPct ?? 100) - (b.simSurvPct ?? 100))[0];
+              if (fragile && (fragile.simSurvPct ?? 100) < 95) {
+                squadShiftText = `沿用精英 V 阵容最优；但异色首领伤害与速度均 +10%，队内承压最高位为 <strong>${esc(fragile.mon.name)}</strong>（存活 ${fragile.simSurvPct}%），优先补其阶位/口味或异色加成。`;
+              } else {
+                squadShiftText = `沿用精英 V 阵容即可全员高存活稳刷（均倒 ${Number(sim.avgKOs || 0).toFixed(1)} 只），适合在周二 24h 窗口内持续挂机冲 1% 异色捕获。`;
+              }
+            }
+          } else {
+            squadShiftText = `优先选用抗性耐打 + 高效克制主力（可搭配 1 名稳健异常手），避免脆皮输出在 +10% 伤害下过早倒下。`;
+          }
+          chromaFarmHtml = `<div class="chroma-farm-banner" data-chroma-farm="1">
+            <div class="chroma-farm-head">
+              <div class="chroma-farm-title">★ 超级团体战 · 异色抓取配队与刷闪建议 ${farmBadge}</div>
+              <span class="tag tag-gold">敌 R5 ★ · 1% 高级球捕获 · 无保底</span>
+            </div>
+            <div class="chroma-farm-grid">
+              <div class="chroma-farm-card">
+                <div class="chroma-farm-card-kicker">异色首领强化（对比精英 V）</div>
+                血量 <strong>${e5Hp.toLocaleString("zh-CN")} → ${curBossHp.toLocaleString("zh-CN")} HP</strong>（+10%）<br/>
+                速度 <strong>${e5Spe} → ${curBossSpe}</strong>（+${curBossSpe - e5Spe}），无血量折扣，等效坦度 <strong>+21%</strong>。
+              </div>
+              <div class="chroma-farm-card">
+                <div class="chroma-farm-card-kicker">1% 闪捕效率推演（期望 100 胜）</div>
+                50%/90% 累计分别需约 69 / 230 胜。<br/>
+                按当前队（${curWr}% · ${curTurns.toFixed(1)}回）：${estRunsText}。
+              </div>
+              <div class="chroma-farm-card">
+                <div class="chroma-farm-card-kicker">配队调整要点</div>
+                ${squadShiftText}
+              </div>
+            </div>
+            <div class="chroma-farm-foot">
+              解锁与规则：每周二巴黎时间 00:00 限时 24h 开放；需先完成普通形态首捕（同精英 I 面板，1%/胜）并通关精英 I–V 后解锁异色抓取。出战严格遵循 <strong>限 1 传说 + 限 1 Mega + 同种禁重（普/闪互斥）</strong>。
+            </div>
+          </div>`;
+        }
+        optTestedTiersEl.innerHTML = `<div class="tier-ladder-strip${isMegaBoss ? " has-chroma" : ""}">${ladderHtml}</div>${varsHtml}${chromaFarmHtml}`;
       }
 
       if (edTeam) {
@@ -4289,12 +4413,18 @@
       } else {
         const ccVal = sim.avgFreeTurns >= 0.2 ? `+${sim.avgFreeTurns.toFixed(1)} 轮` : "0 轮";
         const debuffVal = sim.avgPlayerDebuffs >= 0.2 ? `均受 ${sim.avgPlayerDebuffs.toFixed(1)} 次` : "极低";
+        const targetMultTag = isChromaTier
+          ? `<span class="tag tag-gold">★ ×${eliteMult.toFixed(2)}</span>`
+          : `<span class="tag tag-muted">×${eliteMult.toFixed(2)}</span>`;
+        const targetSpeStr = isChromaTier
+          ? ` · 速度 ${exactMain?.bossStats?.spe || exactBossStats?.spe || bossStats[5]}`
+          : "";
         optSummaryEl.innerHTML = `
           <div class="opt-kpi-row">
             <div class="opt-kpi-box">
               <div class="opt-kpi-label">挑战目标 · ${eliteLabels[eliteTier]}（${poolLabel}）</div>
-              <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])} <span class="tag tag-muted">×${eliteMult.toFixed(2)}</span></div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">血量 <strong>${(exactMain?.bossHp || bossEstHp).toLocaleString("zh-CN")} HP</strong>${eliteTier >= 1 ? " · 限1传说" : ""}${tasteTagLabel} ${noEliteTag}</div>
+              <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])} ${targetMultTag}</div>
+              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">血量 <strong>${(exactMain?.bossHp || bossEstHp).toLocaleString("zh-CN")} HP</strong>${targetSpeStr}${eliteTier >= 1 ? (isMegaBoss ? " · 限1传说·限1 Mega" : " · 限1传说") : ""}${tasteTagLabel} ${noEliteTag}</div>
             </div>
             <div class="opt-kpi-box">
               <div class="opt-kpi-label">100局胜率 / 养成成本</div>
@@ -8278,6 +8408,7 @@
     }
     const tierBtn = e.target.closest("[data-tier-step]");
     if (tierBtn && optBossTierEl) {
+      window._bossVariantSel = null;
       optBossTierEl.value = tierBtn.dataset.tierStep;
       renderOptimizer();
       return;
@@ -9801,7 +9932,7 @@
                     <td style="white-space:nowrap;">${esc(rs.burstName || "—")}</td>
                     <td style="font-size:12.5px;">${e1List} <span class="tag tag-teal">${rs.e1?.winRate ?? 0}% · ${rs.e1?.avgTurns ?? 0}回</span></td>
                     <td style="white-space:nowrap;"><span class="tag ${(rs.e5?.winRate || 0) >= 80 ? "tag-teal" : "tag-gold"}">${rs.e5?.winRate ?? 0}%</span></td>
-                    <td style="white-space:nowrap;"><button type="button" class="btn-ghost" data-kalos-opt-boss="${m.id}" style="padding:3px 8px; font-size:12px;">去配队 →</button></td>
+                    <td style="white-space:nowrap;"><button type="button" class="btn-ghost" data-kalos-opt-boss="${m.id}" style="padding:3px 8px; font-size:12px;">去配队 →</button> <button type="button" class="btn-ghost" data-kalos-opt-boss="${m.id}" data-kalos-opt-tier="6" style="padding:3px 8px; font-size:12px; color:var(--gold);">★ 异色抓取</button></td>
                   </tr>`;
               })
               .join("")}
@@ -10749,17 +10880,27 @@
   /* =========================================================
      DELEGATED HANDLERS FOR KALOS / MEGA FILTERS & OPTIMIZER JUMPS
      ========================================================= */
-  function jumpToOptimizerTarget(mode, targetId) {
+  function jumpToOptimizerTarget(mode, targetId, tier) {
     if (mode === "cave") {
-      if (typeof switchWorkspace === "function") switchWorkspace("cave", targetId || null, false);
+      if (typeof switchWorkspace === "function") switchWorkspace("cave", targetId || null, true);
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-    if (typeof switchWorkspace === "function") switchWorkspace("optimizer", mode, false);
+    if (typeof switchWorkspace === "function") switchWorkspace("optimizer", mode, true);
     if (optTargetEl && targetId != null) {
       optTargetEl.value = String(targetId);
-      optTargetEl.dispatchEvent(new Event("change"));
     }
+    if (mode === "boss" && tier !== undefined && optBossTierEl) {
+      const opt6 = optBossTierEl.querySelector?.('option[value="6"]') || Array.from(optBossTierEl.options || []).find((o) => String(o.value) === "6");
+      if (opt6 && Number(tier) === 6) {
+        opt6.hidden = false;
+        opt6.disabled = false;
+      }
+      optBossTierEl.value = String(tier);
+    }
+    window._bossVariantSel = null;
+    if (mode === "boss") renderBossPicker(true);
+    renderOptimizer();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -10772,7 +10913,7 @@
     }
     const bossJump = e.target.closest("[data-kalos-opt-boss]");
     if (bossJump) {
-      jumpToOptimizerTarget("boss", bossJump.dataset.kalosOptBoss);
+      jumpToOptimizerTarget("boss", bossJump.dataset.kalosOptBoss, bossJump.dataset.kalosOptTier);
       return;
     }
     const lgJump = e.target.closest("[data-kalos-opt-league]");

@@ -198,6 +198,17 @@
   const STAT_DEBUFF = { burn: ["atk", 0.75], poison: ["spa", 0.75], sleep: ["def", 0.75], freeze: ["spd", 0.75] };
   const ELITE_HURT = { 0: 60, 1: 44, 2: 48, 3: 52, 4: 56, 5: 60 };
   const ELITE_RESIST = { 0: 1, 1: 0.92, 2: 0.84, 3: 0.76, 4: 0.68, 5: 0.60 };
+  // Live v0.6.292 a.LegendZones.ELITE_CHROMA [hpMult, powerMult] applied on Capture ✨ (tier 6 / chroma).
+  // The 8 Legendary Mega Raids (71501..77191) are NOT in this table => [1, 1] (full Elite V knobs + enemy shiny +10% all stats).
+  const ELITE_CHROMA = {
+    144: [0.83, 1], 145: [0.9, 1.05], 146: [0.8, 1], 150: [0.85, 1], 151: [0.85, 1],
+    243: [0.85, 1], 244: [0.8, 1], 245: [0.85, 1], 249: [0.8, 1], 250: [0.8, 1], 251: [0.8, 1],
+    377: [1, 0.82], 378: [1, 0.82], 379: [0.89, 0.89], 380: [0.8, 1], 381: [0.82, 1], 382: [0.8, 1], 383: [1, 0.93], 384: [0.83, 1], 385: [0.8, 0.97], 386: [0.97, 0.85],
+    480: [0.6, 1.3], 481: [0.85, 1], 482: [0.83, 1], 483: [0.78, 1], 484: [0.65, 1.2], 485: [0.96, 0.8], 486: [0.89, 0.89], 487: [0.92, 0.9], 488: [0.8, 0.99], 491: [0.83, 1], 492: [0.85, 1], 494: [0.8, 1],
+    638: [0.72, 1.1], 639: [1.15, 0.7], 640: [0.89, 0.89], 641: [0.93, 0.93], 642: [0.85, 0.95], 643: [0.9, 0.95], 644: [0.88, 0.9], 645: [0.76, 1.05], 646: [0.88, 0.88], 647: [0.7, 1.1], 648: [0.85, 1], 649: [0.8, 1],
+    38601: [0.8, 1.04], 38602: [1, 0.85], 38603: [0.9, 1], 48701: [0.8, 1.05], 49201: [0.8, 1.05],
+    64101: [0.88, 0.89], 64201: [0.8, 1], 64501: [1.12, 0.72], 64601: [0.89, 0.89], 64602: [0.9, 0.9], 64801: [0.82, 1]
+  };
   const FADE = { sleep: [2, 1], freeze: [2, 1], paralysis: [3, 2, 1] };
   const RESIST_ON = { sleep: 1, freeze: 1, paralysis: 1 };
   const STRUGGLE = { key: "struggle", t: "normal", c: "p", p: 50, a: 98.18, typeless: true };
@@ -574,31 +585,44 @@
     };
   }
 
+  function resolveBossTierParams(bossId, eliteTier, opts) {
+    const raw = Number(eliteTier) || 0;
+    const isChroma = raw >= 6 || Boolean(opts && opts.chroma);
+    const rankTier = isChroma ? 5 : Math.min(5, Math.max(0, raw));
+    const effectiveTier = isChroma ? 6 : rankTier;
+    const z = TABLES.zones[bossId] || { counter: null, burst: null, weather: null, when: null, knobs: {} };
+    const baseKn = z.knobs[rankTier] || { hp: 3, power: rankTier ? 0.825 : 0.5 };
+    const chromaAdj = isChroma ? (ELITE_CHROMA[bossId] || (z.zid && ELITE_CHROMA[z.zid]) || [1, 1]) : [1, 1];
+    const kn = isChroma
+      ? { hp: baseKn.hp * chromaAdj[0], power: baseKn.power * chromaAdj[1] }
+      : baseKn;
+    const enemyShinyBonus = settings.SHINY_STAT_BONUS ?? 0.1;
+    return { isChroma, rankTier, effectiveTier, z, kn, chromaAdj, enemyShinyBonus };
+  }
+
   function simulateBossSquad(bossId, eliteTier, squadSpecs, runs, opts) {
     const nRuns = Math.max(1, runs || 100);
-    const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
+    const { isChroma, rankTier, effectiveTier, z, kn, enemyShinyBonus } = resolveBossTierParams(bossId, eliteTier, opts);
     const validSquad = (squadSpecs || []).filter(sp => sp && TABLES.dex[sp.id]);
     if (!TABLES.dex[bossId] || !validSquad.length) {
-      return { winRate: 0, avgTurns: 0, avgKOs: 0, bossHp: 0, runs: nRuns, valid: false };
+      return { winRate: 0, avgTurns: 0, avgKOs: 0, bossHp: 0, chroma: isChroma, runs: nRuns, valid: false };
     }
 
-    const z = TABLES.zones[bossId] || { counter: null, burst: null, weather: null, when: null, knobs: {} };
     const isMch = Boolean(z.mch);
     const hpBoost = isMch ? (settings.combat?.HP_BOOST ?? 1.1) : 1;
-    const kn = z.knobs[tier] || { hp: 3, power: tier ? 0.825 : 0.5 };
-    const aura = tier ? 1 : validSquad.reduce((sum, mon) => sum + (mon.shiny ? 1 :
+    const aura = rankTier ? 1 : validSquad.reduce((sum, mon) => sum + (mon.shiny ? 1 :
       Math.max(1, Math.min(100, mon.level || 100) / 100 * (settings.UNDERGROUND?.RANK_STAT ?? 1.15) ** (mon.rank || 0))), 0) / validSquad.length;
     const bossPower = kn.power * aura ** 2;
     const normalTurnScale = bossPower * (isMch ? (settings.combat?.ENEMY_DAMAGE?.wild ?? 0.85) : 1);
     const bossHpMult = 4.5 * kn.hp * aura * hpBoost;
     const weather = z.weather;
     const isNight = opts && opts.night !== undefined ? Boolean(opts.night) : (z.when === "night");
-    const hurtDiv = ELITE_HURT[tier] || 60;
-    const resistBase = ELITE_RESIST[tier] || 1;
+    const hurtDiv = ELITE_HURT[rankTier] || 60;
+    const resistBase = ELITE_RESIST[rankTier] || 1;
 
     const bossTypes = TABLES.dex[bossId].t;
     const bossPool = buildMovePool(bossId, 100, weather, isNight);
-    const bossStats = computeStats({ id: bossId, level: 100, rank: tier, shiny: false, hpMult: bossHpMult });
+    const bossStats = computeStats({ id: bossId, level: 100, rank: rankTier, shiny: isChroma, shinyBonus: enemyShinyBonus, hpMult: bossHpMult });
     const fixedBurst = wrapFixedMove(z.burst, bossTypes, weather, isNight);
     const fixedCounter = wrapFixedMove(z.counter, bossTypes, weather, isNight);
 
@@ -609,7 +633,7 @@
         id: sp.id,
         level: lv,
         rank: sp.rank || 0,
-        eliteCap: tier,
+        eliteCap: rankTier,
         shiny: Boolean(sp.shiny),
         shinyBonus: sp.shinyBonus,
         hpMult: hpBoost,
@@ -620,19 +644,19 @@
         isNight,
         ban: sp.ban || null,
         types: TABLES.dex[sp.id].t,
-        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, eliteCap: tier, shiny: Boolean(sp.shiny), shinyBonus: sp.shinyBonus, hpMult: hpBoost, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
+        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, eliteCap: rankTier, shiny: Boolean(sp.shiny), shinyBonus: sp.shinyBonus, hpMult: hpBoost, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
         pool: buildMovePool(sp.id, lv, weather, isNight, sp.ban)
       };
     });
 
-    let seed = (bossId * 9301 + tier * 49297 + nRuns * 233 + validSquad.reduce((a, s) => a + s.id * 17 + (s.rank || 0) * 31, 0)) >>> 0;
+    let seed = (bossId * 9301 + effectiveTier * 49297 + nRuns * 233 + validSquad.reduce((a, s) => a + s.id * 17 + (s.rank || 0) * 31, 0)) >>> 0;
     const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
     let wins = 0, sumTurns = 0, sumKOs = 0;
 
     for (let r = 0; r < nRuns; r++) {
       const boss = {
-        id: bossId, level: 100, rank: tier, hpMult: bossHpMult, weather, isNight,
+        id: bossId, level: 100, rank: rankTier, shiny: isChroma, hpMult: bossHpMult, weather, isNight,
         types: bossTypes, st: bossStats, pool: bossPool, hp: bossStats.hp,
         isBoss: true, rage: 0, rageMax: 8, status: null, confused: 0, sleep: 0, lost: 0, bit: 0, lockCd: 0, stCap: null, sr: 0, missedPrev: false
       };
@@ -832,41 +856,41 @@
       avgTurns: Number((sumTurns / nRuns).toFixed(1)),
       avgKOs: Number((sumKOs / nRuns).toFixed(1)),
       bossHp: bossStats.hp,
+      bossStats: { hp: bossStats.hp, atk: bossStats.atk, def: bossStats.def, spa: bossStats.spa, spd: bossStats.spd, spe: bossStats.spe },
+      chroma: isChroma,
       runs: nRuns,
       valid: true
     };
   }
 
   function scoreMonForBoss(bossId, eliteTier, spec, opts) {
-    const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
+    const { isChroma, rankTier, z, kn, enemyShinyBonus } = resolveBossTierParams(bossId, eliteTier, opts);
     if (!TABLES.dex[bossId] || !spec || !TABLES.dex[spec.id]) return null;
-    const z = TABLES.zones[bossId] || { counter: null, burst: null, weather: null, when: null, knobs: {} };
     const isMch = Boolean(z.mch);
     const hpBoost = isMch ? (settings.combat?.HP_BOOST ?? 1.1) : 1;
-    const kn = z.knobs[tier] || { hp: 3, power: tier ? 0.825 : 0.5 };
     const lv = Math.min(100, Math.max(1, spec.level || 100));
     const rawRank = Math.min(5, Math.max(0, Math.floor(spec.rank || 0)));
     const isShinyEff = Boolean(spec.shiny) && canBeShiny(spec.id);
     // Live v0.6.292 Normal Boss (tier 0) Aura: shiny mons contribute 1.0 (no Boss buff), while ranked non-shiny mons inflate Boss HP (×aura) and Power (×aura^2).
-    const monAura = tier ? 1 : (isShinyEff ? 1 : Math.max(1, (lv / 100) * Math.pow(settings.UNDERGROUND?.RANK_STAT ?? 1.15, rawRank)));
-    const marginalAura = tier ? 1 : (5 + monAura) / 6;
+    const monAura = rankTier ? 1 : (isShinyEff ? 1 : Math.max(1, (lv / 100) * Math.pow(settings.UNDERGROUND?.RANK_STAT ?? 1.15, rawRank)));
+    const marginalAura = rankTier ? 1 : (5 + monAura) / 6;
     const bossPower = kn.power * marginalAura * marginalAura;
     const normalTurnScale = bossPower * (isMch ? (settings.combat?.ENEMY_DAMAGE?.wild ?? 0.85) : 1);
     const bossHpMult = (1 + 0.7 * 5) * kn.hp * marginalAura * hpBoost;
     const weather = z.weather;
     const isNight = opts && opts.night !== undefined ? Boolean(opts.night) : (z.when === "night");
-    const hurtDiv = ELITE_HURT[tier] || 60;
+    const hurtDiv = ELITE_HURT[rankTier] || 60;
 
     const bossTypes = TABLES.dex[bossId].t;
     const bossPool = buildMovePool(bossId, 100, weather, isNight);
-    const bossStats = computeStats({ id: bossId, level: 100, rank: tier, shiny: false, hpMult: bossHpMult });
-    const bossObj = { id: bossId, level: 100, rank: tier, hpMult: bossHpMult, weather, isNight, types: bossTypes, st: bossStats, pool: bossPool, status: null, lockCd: 0, confused: 0 };
+    const bossStats = computeStats({ id: bossId, level: 100, rank: rankTier, shiny: isChroma, shinyBonus: enemyShinyBonus, hpMult: bossHpMult });
+    const bossObj = { id: bossId, level: 100, rank: rankTier, shiny: isChroma, hpMult: bossHpMult, weather, isNight, types: bossTypes, st: bossStats, pool: bossPool, status: null, lockCd: 0, confused: 0 };
 
     const monTypes = TABLES.dex[spec.id].t;
-    const monStats = computeStats({ id: spec.id, level: lv, rank: rawRank, eliteCap: tier, shiny: isShinyEff, shinyBonus: spec.shinyBonus, hpMult: hpBoost, taste: spec.taste || null, tastePct: spec.tastePct || 0, tasteStat: spec.tasteStat || null });
+    const monStats = computeStats({ id: spec.id, level: lv, rank: rawRank, eliteCap: rankTier, shiny: isShinyEff, shinyBonus: spec.shinyBonus, hpMult: hpBoost, taste: spec.taste || null, tastePct: spec.tastePct || 0, tasteStat: spec.tasteStat || null });
     const monPool = buildMovePool(spec.id, lv, weather, isNight, spec.ban);
     const monObj = {
-      id: spec.id, level: lv, rank: rawRank, eliteCap: tier, shiny: isShinyEff, shinyBonus: spec.shinyBonus,
+      id: spec.id, level: lv, rank: rawRank, eliteCap: rankTier, shiny: isShinyEff, shinyBonus: spec.shinyBonus,
       hpMult: hpBoost, taste: spec.taste || null, tastePct: spec.tastePct || 0, tasteStat: spec.tasteStat || null,
       weather, isNight, ban: spec.ban || null, types: monTypes, st: monStats, pool: monPool, status: null
     };
@@ -934,6 +958,7 @@
     const hpFactor = 1 / marginalAura;
     const value = myDps * hpFactor * Math.pow(Math.max(0.5, survTurns), 0.55) * speBonus;
     const burstValue = myDps * hpFactor * Math.pow(Math.max(0.5, survTurns), 0.25) * speBonus;
+    const tankValue = myDps * hpFactor * Math.pow(Math.max(0.5, survTurns), 0.85) * speBonus;
     const dotDps = hasRealDot ? (bossStats.hp / hurtDiv) * Math.min(1, (4 * dotProb) / (4 * dotProb + 1)) : 0;
     const dotVal = dotDps * Math.pow(Math.max(0.5, survTurns), 0.50);
     const paraVal = paraProb > 0.05 ? (bossStats.hp / hurtDiv) * Math.min(1, (2 * paraProb) / (2 * paraProb + 1)) * Math.pow(Math.max(0.5, survTurns), 0.50) : 0;
@@ -948,6 +973,7 @@
       survTurns: Number(survTurns.toFixed(1)),
       value,
       burstValue,
+      tankValue,
       statusValue,
       dotType,
       dotProb: Number(dotProb.toFixed(3)),
@@ -959,15 +985,18 @@
   }
 
   function optimizeBossSquad(bossId, eliteTier, candidateSpecs, opts) {
-    const tier = Math.min(5, Math.max(0, Number(eliteTier) || 0));
-    const elite = tier >= 1;
+    const { isChroma, rankTier, effectiveTier } = resolveBossTierParams(bossId, eliteTier, opts);
+    const tier = effectiveTier;
+    const elite = rankTier >= 1;
     const maxLeg = opts && opts.maxLeg !== undefined ? opts.maxLeg : (elite ? (settings.ELITE?.LEGENDS ?? 1) : 6);
     const oneSpecies = !(opts && opts.oneSpecies === false);
     const baseLegal = opts && typeof opts.isLegal === "function" ? opts.isLegal : () => true;
     const isLegal = (team, cand) =>
       isLegalAddition(team, cand, { elite, maxLeg, allowDupSpecies: !oneSpecies }) &&
       baseLegal(team, cand);
-    const simOpts = opts && opts.night !== undefined ? { night: Boolean(opts.night) } : undefined;
+    const simOpts = opts && (opts.night !== undefined || opts.chroma !== undefined)
+      ? { ...(opts.night !== undefined ? { night: Boolean(opts.night) } : {}), ...(opts.chroma !== undefined ? { chroma: Boolean(opts.chroma) } : {}) }
+      : undefined;
     const useStatus = !(opts && opts.useStatus === false);
 
     const scored = [];
@@ -1045,6 +1074,7 @@
 
     const byVal = scored.slice().sort(cmpBy(x => x.sc.value));
     const byBurst = scored.slice().sort(cmpBy(x => x.sc.burstValue));
+    const byTank = scored.slice().sort(cmpBy(x => x.sc.tankValue));
     const byEffBurst = scored.slice().sort(cmpBy(x => x.sc.eff * x.sc.burstValue));
     const byStatus = scored.filter(x => x.sc.statusValue > 0).sort(cmpBy(x => x.sc.statusValue));
 
@@ -1060,6 +1090,7 @@
     addSeed(valSeed);
     addSeed(fillLegal(byBurst, []));
     addSeed(fillLegal(byEffBurst, []));
+    if (isChroma || rankTier >= 4) addSeed(fillLegal(byTank, []));
     // Only test a dedicated status seed if useStatus is enabled and valSeed does NOT already include a strong DOT unit
     const valHasStrongDot = valSeed.some(x => x.sc.dotProb >= 0.20);
     if (useStatus && !valHasStrongDot && byStatus.length) {
@@ -1100,6 +1131,7 @@
       addBench(byVal, fastMode ? 2 : 4);
       addBench(byBurst, fastMode ? 2 : 4);
       addBench(byEffBurst, fastMode ? 2 : 4);
+      if (isChroma || rankTier >= 4) addBench(byTank, fastMode ? 1 : 3);
       addBench(byVal.filter(x => x.spec.shiny), fastMode ? 1 : 2);
       if (useStatus && !bestTeam.some(x => x.sc.dotProb >= 0.20)) addBench(byStatus, fastMode ? 1 : 2);
       const bench = Array.from(benchMap.values());
@@ -5668,6 +5700,7 @@
 
   const api = {
     LEAGUES,
+    ELITE_CHROMA,
     UG_LOOT,
     UG_START_BONUS,
     UG_WALL_FROM,

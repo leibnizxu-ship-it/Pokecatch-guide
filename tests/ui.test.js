@@ -326,14 +326,14 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and unified ?v=20261222k cache-busting", () => {
+test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and unified ?v=20261222l cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34d9d7d808/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222k"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222l"/);
   assert.match(HTML, /id="opt-cave-custom-diag"/);
   assert.match(HTML, /class="ws-tab"[^>]*data-ws="cave"/);
   assert.match(HTML, /data-ws-jump="cave"/);
@@ -342,7 +342,7 @@ test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and uni
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222k"), `Expected ?v=20261222k on ${src}`);
+    assert.ok(src.endsWith("?v=20261222l"), `Expected ?v=20261222l on ${src}`);
   }
 });
 
@@ -1923,4 +1923,112 @@ test("Standalone Underground Cave top-level nav (#cave) separates chrome cleanly
   assert.equal(api.isLegalTeamMember([normalZek], shinyZek, { isElite: true }), false, "Elite Boss / Elite League: Shiny+Normal Zekrom BLOCKED");
   assert.equal(window.POKECATCH_RAID_MODEL.fits([normalZek], shinyZek), true, "World Boss / Bloc Boss: Shiny+Normal Zekrom ALLOWED");
   assert.equal(window.POKECATCH_RAID_MODEL.fits([normalZek], normalZek2), false, "World Boss / Bloc Boss: 2 Normal Zekroms BLOCKED");
+});
+
+test("Mega Raid Shiny Capture (tier 6 / Capture ✨) matches v0.6.292 enemy +10% all-stat math, ladder UI, farming panel, and non-Mega clamping", () => {
+  const { window, byId } = bootAppSandbox();
+  const api = window.__POKECATCH_UI_API;
+  const SIM = window.POKECATCH_SIM_ENGINE;
+
+  // 1) Engine exact v0.6.292 math on Mega Mewtwo Y (#71502) & Regular Mewtwo (#150)
+  const squad = [
+    { id: 250, level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct: 0.2, tasteStat: "atk" },
+    { id: 589, level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct: 0.2, tasteStat: "atk" },
+    { id: 72121, level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct: 0.2, tasteStat: "atk" },
+    { id: 442, level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct: 0.2, tasteStat: "atk" },
+    { id: 212, level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct: 0.2, tasteStat: "atk" },
+    { id: 623, level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct: 0.2, tasteStat: "atk" }
+  ];
+  const simE5 = SIM.simulateBossSquad(71502, 5, squad, 40);
+  const simChroma = SIM.simulateBossSquad(71502, 6, squad, 40);
+  assert.equal(simE5.bossHp, 32754, "Mega Mewtwo Y Elite V exact HP must be 32,754");
+  assert.equal(simE5.bossStats.spe, 573, "Mega Mewtwo Y Elite V exact Spe must be 573");
+  assert.equal(simChroma.chroma, true);
+  assert.equal(simChroma.bossHp, 36045, "Mega Mewtwo Y Shiny Capture exact HP must be 36,045 (+10%, no ELITE_CHROMA discount)");
+  assert.equal(simChroma.bossStats.spe, 630, "Mega Mewtwo Y Shiny Capture exact Spe must be 630 (+10%)");
+  assert.equal(simChroma.bossStats.spa, 869, "Mega Mewtwo Y Shiny Capture exact SpA must be 869 (+10%)");
+  assert.equal(simChroma.winRate, 100);
+
+  // Regular Legendary (#150 Mewtwo) DOES apply ELITE_CHROMA[150] = [0.85, 1] + shiny +10%
+  const mE5 = SIM.simulateBossSquad(150, 5, squad, 20);
+  const mChroma = SIM.simulateBossSquad(150, 6, squad, 20);
+  assert.ok(mChroma.bossHp < mE5.bossHp, "Regular Mewtwo chroma applies ELITE_CHROMA 0.85 HP adj (0.85 * 1.10 = 0.935x)");
+  assert.ok(mChroma.bossStats.spe > mE5.bossStats.spe, "Regular Mewtwo chroma still gets +10% speed");
+
+  // 2) UI: Mega Raid Boss (#71502) shows 7-step ladder with ★ 异色抓取 (data-tier-step="6") & fixes Elite V subtext
+  api.switchWorkspace("optimizer", "boss", false);
+  byId.get("opt-pool").value = "live";
+  byId.get("opt-target").value = "71502";
+  byId.get("opt-boss-tier").value = "6";
+  api.renderOptimizer();
+
+  const testedHtml = byId.get("opt-tested-tiers").innerHTML;
+  const sumHtml = byId.get("opt-summary").innerHTML;
+  const teamHtml = byId.get("opt-best-team").innerHTML;
+  const notesHtml = byId.get("opt-bottom-notes").innerHTML;
+
+  assert.match(testedHtml, /tier-ladder-strip has-chroma/);
+  assert.match(testedHtml, /data-tier-step="6"/);
+  assert.match(testedHtml, /★ 异色抓取/);
+  assert.match(testedHtml, /敌 R5 ★/);
+  assert.match(testedHtml, /×2\.21 · 1%闪捕/);
+  assert.match(testedHtml, /data-tier-step="5"[\s\S]*?<span class="tier-step-sub">×2\.01 · 至尊宝石<\/span>/, "Mega Raid Elite V should display 至尊宝石 (separate from tier 6 异色抓取)");
+  assert.match(testedHtml, /data-chroma-farm="1"/, "Shiny Capture farming recommendation banner must render");
+  assert.match(testedHtml, /32,754 → 36,045 HP/, "Banner must compare Elite V HP vs Shiny Capture exact HP");
+  assert.match(testedHtml, /573 → 630/, "Banner must compare Elite V Speed vs Shiny Capture exact Speed");
+  assert.match(testedHtml, /(较精英 V 自动换阵|沿用精英 V 阵容)/, "Banner must report squad comparison vs Elite V");
+  assert.doesNotMatch(testedHtml, /最脆位为[\s\S]*?存活 100%/, "Must never call a 100%-survival mon the most fragile slot");
+  assert.match(sumHtml, /★ ×2\.21/);
+  assert.match(sumHtml, /36,045 HP/);
+  assert.match(sumHtml, /速度 630/);
+  assert.match(notesHtml, /超级团体战 · 异色抓取实机机制/);
+  assert.doesNotMatch(testedHtml + sumHtml + teamHtml + notesHtml, /\bNaN\b|\bundefined\b/);
+
+  // 3) Save mode also computes live save win rate on tier 6 and keeps legality
+  const saveForMega = {
+    trainer: { name: "MegaChromaTester", tag: "7777" },
+    money: 50000,
+    stats: { playMs: 7200000 },
+    mons: [
+      { id: 250, uid: "m1", level: 100, rank: 5, shiny: true, reg: "johto" },
+      { id: 589, uid: "m2", level: 100, rank: 5, shiny: true, reg: "unova" },
+      { id: 72121, uid: "m3", level: 100, rank: 5, shiny: true, reg: "johto" },
+      { id: 442, uid: "m4", level: 100, rank: 5, shiny: true, reg: "sinnoh" },
+      { id: 212, uid: "m5", level: 100, rank: 5, shiny: true, reg: "johto" },
+      { id: 623, uid: "m6", level: 100, rank: 5, shiny: true, reg: "unova" }
+    ],
+    team: ["m1", "m2", "m3", "m4", "m5", "m6"],
+    adv: { badges: ["Maître", "Maître Kalos"] }
+  };
+  api.applySaveText(JSON.stringify(saveForMega), { source: "file" }, false, false, true);
+  byId.get("opt-pool").value = "save";
+  byId.get("opt-target").value = "71502";
+  byId.get("opt-boss-tier").value = "6";
+  api.renderOptimizer();
+  const saveTestedHtml = byId.get("opt-tested-tiers").innerHTML;
+  assert.match(saveTestedHtml, /data-tier-step="6"[\s\S]*?存档 \d+% · [\d.]+回/);
+  assert.match(saveTestedHtml, /data-chroma-farm="1"/);
+  assert.doesNotMatch(saveTestedHtml + byId.get("opt-summary").innerHTML, /\bNaN\b|\bundefined\b/);
+
+  // 4) Switching from Mega Raid (tier 6) to Regular Legendary (#382 Kyogre) clamps cleanly to tier 5 and restores 6-step ladder
+  byId.get("opt-target").value = "382";
+  api.renderOptimizer();
+  assert.equal(byId.get("opt-boss-tier").value, "5", "Switching from Mega Raid tier 6 to regular Legendary must clamp to tier 5");
+  assert.doesNotMatch(byId.get("opt-tested-tiers").innerHTML, /data-tier-step="6"/);
+  assert.doesNotMatch(byId.get("opt-tested-tiers").innerHTML, /data-chroma-farm="1"/);
+
+  // 5) Quick-jump button from #mega table jumps directly to target Mega Raid boss on tier 6 (★ 异色抓取) and updates hash
+  window.location.hash = "#mega";
+  api.applyHashRoute();
+  assert.equal(api.getState().activeSysId, "mega");
+  const fakeJumpBtn = {
+    dataset: { kalosOptBoss: "73841", kalosOptTier: "6" },
+    closest: (sel) => (sel === "[data-kalos-opt-boss]" ? fakeJumpBtn : null)
+  };
+  window.document.dispatchEvent({ type: "click", target: fakeJumpBtn });
+  assert.equal(api.getState().activeOptMode, "boss");
+  assert.equal(byId.get("opt-target").value, "73841", "#mega ★ 异色抓取 jump must select Mega Rayquaza #73841");
+  assert.equal(byId.get("opt-boss-tier").value, "6", "#mega ★ 异色抓取 jump must activate tier 6");
+  assert.match(byId.get("opt-tested-tiers").innerHTML, /data-chroma-farm="1"/);
+  assert.equal(window.location.hash, "#optimizer");
 });
