@@ -66,7 +66,7 @@
   const shinyStandaloneEl = document.getElementById("shiny-open-standalone");
   const predictStandaloneEl = document.getElementById("predict-open-standalone");
 
-  const VIEWER_CACHE_VER = "20261222z";
+  const VIEWER_CACHE_VER = "20261223a";
   const VIEWER_SHINY_URLS = {
     wild: `viewer/路闪与捕捉.html?v=${VIEWER_CACHE_VER}`,
     egg: `viewer/蛋闪.html?v=${VIEWER_CACHE_VER}`
@@ -4210,7 +4210,13 @@
     const night = optNightEl.checked;
     const tasteMult = !optTasteEl || optTasteEl.disabled ? 1 : Number(optTasteEl.value || 1);
     const tasteTagLabel = tasteMult > 1 ? ` · 口味 ×${tasteMult.toFixed(1)}` : "";
-    if (optDetailsDrawerEl) optDetailsDrawerEl.open = poolMode === "save";
+    if (optDetailsDrawerEl) {
+      optDetailsDrawerEl.open = poolMode === "save";
+      const sumEl = optDetailsDrawerEl.querySelector("summary");
+      if (sumEl && activeOptMode !== "train" && window._optDrawerDefaultSummary) {
+        sumEl.textContent = window._optDrawerDefaultSummary;
+      }
+    }
     if (optTestedTiersEl) optTestedTiersEl.innerHTML = "";
 
     const candidates = getCandidateRoster(
@@ -5510,25 +5516,44 @@
       const trainPref = optTrainPrefEl?.value === "speed" ? "speed" : "save";
       const tierNames = ["普通难度", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V", "★ 异色抓取"];
       const tierShort = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V", "★ 异色抓取"];
-
-      if (optTestedTiersEl) {
-        const tiersToShow = isMegaBoss
-          ? [1, 2, 3, 4, 5, 6]
-          : (boss.hasElite === false ? [0, 6] : [0, 1, 2, 3, 4, 5, 6]);
-        const ladderBtns = tiersToShow.map((t) => {
-          const active = t === eliteTier;
-          const rkHint = t === 0 ? "Lv.100" : `目标 R${t >= 5 ? 5 : t}`;
-          return `<button type="button" class="tier-step-btn ${active ? "is-active" : ""} ${t === 6 ? "is-chroma" : ""}" data-tier-step="${t}">
-            <span class="tier-step-lbl">${tierShort[t]}</span>
-            <span class="tier-step-val">${rkHint}</span>
-          </button>`;
-        }).join("");
-        optTestedTiersEl.innerHTML = `<div class="tier-ladder-strip has-chroma">${ladderBtns}</div>`;
+      const tierMults = [1.0, 1.15, 1.32, 1.52, 1.75, 2.01, 2.21];
+      const drawerSummaryEl = optDetailsDrawerEl?.querySelector("summary");
+      if (drawerSummaryEl) {
+        if (!window._optDrawerDefaultSummary) window._optDrawerDefaultSummary = drawerSummaryEl.textContent;
+        drawerSummaryEl.textContent = "展开定向培养优先级路线与高分替补池（默认展开）";
       }
 
+      const buildTrainLadderHtml = (activeWrText) => [0, 1, 2, 3, 4, 5, 6].map((t) => {
+        const disabled = (isMegaBoss && t === 0) || (!isMegaBoss && boss.hasElite === false && t >= 1 && t <= 5);
+        if (disabled) {
+          return `<button type="button" class="tier-step-btn is-disabled" disabled>
+            <span class="tier-step-name">${tierShort[t]}</span>
+            <span class="tier-step-rank">${t === 0 && isMegaBoss ? "无普通模式" : "无独立精英"}</span>
+            <span class="tier-step-meta">—</span>
+          </button>`;
+        }
+        const active = t === eliteTier;
+        const isChromaStep = t === 6;
+        const rankStr = isChromaStep ? "敌 R5 ★" : `敌 R${t}`;
+        const goalRk = t === 0 ? "目标 Lv.100" : `目标 R${t >= 5 ? 5 : t}`;
+        const subStr = `×${tierMults[t].toFixed(2)} · ${goalRk}`;
+        const metaStr = active && activeWrText
+          ? activeWrText
+          : (t === 0 ? "不限传说" : isChromaStep ? "1% 闪捕 · 限1传说" : "限1传说 · 宝石");
+        return `<button type="button" class="tier-step-btn${isChromaStep ? " is-chroma" : ""}${active ? " is-active" : ""}" data-tier-step="${t}">
+          <span class="tier-step-name">${tierShort[t]}</span>
+          <span class="tier-step-rank">${rankStr}</span>
+          <span class="tier-step-sub">${subStr}</span>
+          <span class="tier-step-meta${active ? " is-ok" : ""}">${metaStr}</span>
+        </button>`;
+      }).join("");
+
       if (!importedSave || !SIM || !TP) {
+        if (optTestedTiersEl) {
+          optTestedTiersEl.innerHTML = `<div class="tier-ladder-strip has-chroma">${buildTrainLadderHtml("")}</div>`;
+        }
         optSummaryEl.innerHTML = `
-          <div class="callout callout-cobalt" style="margin-top: 8px;">
+          <div class="callout callout-cobalt" style="margin-bottom: 12px;">
             <strong>定向培养需要读取你的本地存档：</strong>请先点击顶栏「🔄 读取存档」或前往总览页导入存档 JSON，系统将仅基于你已拥有的宝可梦测算培养路线、宝石缺口与最优 6 人队。
             <div style="margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;">
               <button type="button" class="btn btn-primary" data-ws-jump="overview">前往同步存档 →</button>
@@ -5557,9 +5582,14 @@
           const maxLeg = eliteTier >= 1 ? 1 : 6;
           const simOpts = { night };
           const scoreMap = new Map();
+          const scMetaMap = new Map();
           for (const c of cands) {
             const sc = SIM.scoreMonForBoss(boss.id, eliteTier, c.spec, simOpts);
-            if (sc) scoreMap.set(c.key, sc.score);
+            if (sc) {
+              const effScore = Math.max(Number(sc.value) || 0, Number(sc.statusValue) || 0);
+              scoreMap.set(c.key, effScore);
+              scMetaMap.set(c.key, sc);
+            }
           }
 
           const potOpt = cands.length
@@ -5606,20 +5636,19 @@
 
           const gemSummary = TP.summarizeGemNeeds(team, importedSave.underGems || {});
 
-          // Measure marginal win-rate drop if each member stays at current build (for training priority order)
           const impacts = team.map((r, idx) => {
             const trial = team.map((m, j) => (j === idx
               ? { id: m.id, level: m.current.level, rank: m.current.rank, shiny: m.current.shiny, shinyBonus: m.current.shinyBonus, taste: m.current.taste || null }
               : m.spec));
             const s = SIM.simulateBossSquad(boss.id, eliteTier, trial, 50, simOpts);
             const drop = Math.max(0, (simMaxed.winRate || 0) - (s?.winRate || 0));
-            return { rec: r, idx, drop, withoutWr: s?.winRate || 0, score: scoreMap.get(r.key) || 0, burden: TP.trainingBurden(r) };
+            return { rec: r, idx, drop, withoutWr: s?.winRate || 0, score: scoreMap.get(r.key) || 0, scMeta: scMetaMap.get(r.key) || null, burden: TP.trainingBurden(r) };
           });
 
           const teamKeySet = new Set(team.map((r) => r.key));
           const bench = cands
             .filter((r) => !teamKeySet.has(r.key))
-            .map((r) => ({ rec: r, score: scoreMap.get(r.key) || 0, burden: TP.trainingBurden(r) }))
+            .map((r) => ({ rec: r, score: scoreMap.get(r.key) || 0, scMeta: scMetaMap.get(r.key) || null, burden: TP.trainingBurden(r) }))
             .sort((a, b) => b.score - a.score)
             .slice(0, 10);
 
@@ -5627,85 +5656,101 @@
           cache.set(cacheKey, plan);
         }
 
-        const { team, simMaxed, simCurrent, gemSummary, impacts, bench, swapped, candsCount } = plan;
+        const { simMaxed, simCurrent, gemSummary, impacts, bench, swapped, candsCount } = plan;
         const curWr = Math.round(simCurrent?.winRate || 0);
         const maxWr = Math.round(simMaxed?.winRate || 0);
         const wrCls = maxWr >= 90 ? "tag-teal" : maxWr >= 60 ? "tag-gold" : "tag-red";
         const targetRankGoal = TP.targetRankForTier(eliteTier, 0, false);
         const targetLbl = eliteTier === 0 ? "Lv.100 · +20%主味" : `Lv.100 · R${targetRankGoal} · +20%主味`;
-        const priceNote = gemSummary.total.supremeMissing > 0
-          ? `缺 ${gemSummary.total.missing} 颗（含 ${gemSummary.total.supremeMissing} 颗至尊宝石 · 商店项 ${gemSummary.total.price.toLocaleString("zh-CN")} ₽）`
-          : (gemSummary.total.missing > 0
-            ? `缺 ${gemSummary.total.missing} 颗 · 约 ${gemSummary.total.price.toLocaleString("zh-CN")} ₽`
-            : "库存已全部覆盖（0 缺口）");
-        const tierBreakdownHtml = gemSummary.byTier.length
-          ? `<div class="train-gem-strip">${gemSummary.byTier.map((g) => {
-              const cls = g.missing === 0 ? "tag-teal" : g.tier === 4 ? "tag-red" : "tag-gold";
-              const costTxt = g.tier === 4 ? "晶洞/团本获取" : `${g.price.toLocaleString("zh-CN")} ₽`;
-              return `<span class="train-gem-pill"><span class="tag ${cls}">${esc(g.name)}宝石</span> 需 ${g.need} · 库抵 ${g.covered} · <strong>缺 ${g.missing}</strong>${g.missing > 0 ? ` (${costTxt})` : ""}</span>`;
-            }).join("")}</div>`
-          : "";
+
+        const gemValHtml = gemSummary.total.missing === 0
+          ? `<span class="tag tag-teal">0 缺口 · 库存已够</span>`
+          : (gemSummary.total.supremeMissing > 0
+            ? `缺 ${gemSummary.total.missing} 颗 <span class="tag tag-red">含至尊 ${gemSummary.total.supremeMissing}</span>`
+            : `缺 ${gemSummary.total.missing} 颗 <span class="tag tag-gold">${gemSummary.total.price.toLocaleString("zh-CN")} ₽</span>`);
+        const gemSubHtml = gemSummary.total.supremeMissing > 0
+          ? `共需 ${gemSummary.total.need} 颗 · 库存抵扣 ${gemSummary.total.covered} 颗 · 商店项 ${gemSummary.total.price.toLocaleString("zh-CN")} ₽`
+          : `共需 ${gemSummary.total.need} 颗 · 库存已抵扣 ${gemSummary.total.covered} 颗`;
 
         optSummaryEl.innerHTML = `
           <div class="opt-kpi-row">
             <div class="opt-kpi-box">
               <div class="opt-kpi-label">定向目标 · ${esc(tierNames[eliteTier])}</div>
-              <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])}</div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">从 <strong>${candsCount}</strong> 只已拥有最终形态求解 · ${targetLbl}</div>
+              <div class="opt-kpi-val">${esc(boss.name.split(" (")[0])} <span class="tag tag-muted">×${tierMults[eliteTier].toFixed(2)}</span></div>
+              <div class="train-kpi-sub">从 <strong>${candsCount}</strong> 只已拥有最终形态求解 · ${targetLbl}</div>
             </div>
             <div class="opt-kpi-box">
               <div class="opt-kpi-label">胜率对比（同队当前 → 达标）</div>
-              <div class="opt-kpi-val">${curWr}% → <span class="tag ${wrCls}">${maxWr}%</span></div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">达标均 ${Number(simMaxed?.avgTurns || 0).toFixed(1)} 回合 · 均倒 ${Number(simMaxed?.avgKOs || 0).toFixed(1)} 只</div>
+              <div class="opt-kpi-val"><span class="tag ${wrCls}">当前 ${curWr}% → 达标 ${maxWr}%</span></div>
+              <div class="train-kpi-sub">达标均 ${Number(simMaxed?.avgTurns || 0).toFixed(1)} 回合 · 均倒 ${Number(simMaxed?.avgKOs || 0).toFixed(1)} 只</div>
             </div>
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">升阶宝石总缺口（已扣库存）</div>
-              <div class="opt-kpi-val">需 ${gemSummary.total.need} / 抵 ${gemSummary.total.covered}</div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${priceNote}</div>
+              <div class="opt-kpi-label">升阶宝石缺口（已扣库存）</div>
+              <div class="opt-kpi-val">${gemValHtml}</div>
+              <div class="train-kpi-sub">${gemSubHtml}</div>
             </div>
             <div class="opt-kpi-box">
-              <div class="opt-kpi-label">省资源优化 / 偏好</div>
+              <div class="opt-kpi-label">培养策略 / 省资源优化</div>
               <div class="opt-kpi-val">${trainPref === "save" ? "同胜率省资源" : "极致回合数"}</div>
-              <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">${swapped.length ? `已同胜率替换 ${swapped.length} 位更省资源成员` : "当前组合已是最优平衡解"}</div>
+              <div class="train-kpi-sub">${swapped.length ? `已同胜率替换 ${swapped.length} 位更省资源成员` : "当前组合已是最优平衡解"}</div>
             </div>
-          </div>
-          ${tierBreakdownHtml}`;
+          </div>`;
 
-        const prioritySorted = impacts.slice().sort((a, b) => b.drop - a.drop || (gemSummary.perMon[b.rec.key]?.missing || 0) - (gemSummary.perMon[a.rec.key]?.missing || 0));
-        const prioOrderMap = new Map(prioritySorted.map((x, i) => [x.rec.key, i + 1]));
+        const gemBarHtml = gemSummary.byTier.length
+          ? `<div class="train-gem-bar">
+              <span class="train-gem-bar-lbl">宝石库存抵扣</span>
+              <div class="train-gem-strip">${gemSummary.byTier.map((g) => {
+                const cls = g.missing === 0 ? "tag-teal" : g.tier === 4 ? "tag-red" : "tag-gold";
+                const costTxt = g.tier === 4 ? "晶洞/团本获取" : `${g.price.toLocaleString("zh-CN")} ₽`;
+                return `<span class="train-gem-pill"><span class="tag ${cls}">${esc(g.name)}宝石</span><span>需 ${g.need} · 库抵 ${g.covered} · <strong>缺 ${g.missing}</strong>${g.missing > 0 ? ` (${costTxt})` : ""}</span></span>`;
+              }).join("")}</div>
+            </div>`
+          : "";
 
-        optBestTeamEl.innerHTML = team.map((rec, idx) => {
+        if (optTestedTiersEl) {
+          optTestedTiersEl.innerHTML = `<div class="tier-ladder-strip has-chroma">${buildTrainLadderHtml(`达标 ${maxWr}% · ${Number(simMaxed?.avgTurns || 0).toFixed(1)}回`)}</div>${gemBarHtml}`;
+        }
+
+        // 按培养优先级 #1 -> #6 排序渲染卡片，与下方明细表顺序完全一致
+        const prioritySorted = impacts.slice().sort((a, b) =>
+          b.drop - a.drop ||
+          b.score - a.score ||
+          (gemSummary.perMon[b.rec.key]?.missing || 0) - (gemSummary.perMon[a.rec.key]?.missing || 0)
+        );
+
+        optBestTeamEl.innerHTML = prioritySorted.map((imp, i) => {
+          const rec = imp.rec;
+          const prio = i + 1;
           const gInfo = gemSummary.perMon[rec.key] || { need: 0, covered: 0, missing: 0, price: 0, tier: rec.gemTier };
-          const imp = impacts[idx];
-          const prio = prioOrderMap.get(rec.key) || idx + 1;
           const mainFlav = rec.target.tasteStat === "atk" ? "辣(物攻)" : "涩(特攻)";
           const lvGap = Math.max(0, 100 - rec.current.level);
           const rkGap = Math.max(0, rec.target.rank - rec.current.rank);
           const badges = [
-            `<span class="tag tag-cobalt">Lv.${rec.current.level}${lvGap ? `→100` : ""}</span>`,
+            `<span class="tag tag-cobalt">Lv.${rec.current.level}${lvGap ? "→100" : ""}</span>`,
             `<span class="tag ${rkGap ? "tag-gold" : "tag-teal"}">R${rec.current.rank}${rkGap ? `→R${rec.target.rank}` : " 已达标"}</span>`,
-            rec.shiny ? `<span class="tag tag-gold">★ 已有闪</span>` : "",
+            rec.shiny ? `<span class="tag tag-gold">★ 闪</span>` : "",
             formatActivityBadge(rec, true)
           ].filter(Boolean).join(" ");
           const gemTxt = gInfo.need === 0
             ? "阶位已达标"
             : (gInfo.missing === 0
               ? `需 ${gInfo.need} 颗（库存已够）`
-              : `缺 ${gInfo.missing}/${gInfo.need} 颗${TP.TIER_NAMES[gInfo.tier] || ""}宝石${gInfo.tier === 4 ? "" : ` (${gInfo.price.toLocaleString("zh-CN")} ₽)`}`);
-          const impactTxt = imp && imp.drop > 0
+              : `缺 ${gInfo.missing}/${gInfo.need} ${TP.TIER_NAMES[gInfo.tier] || ""}宝石${gInfo.tier === 4 ? "" : ` (${gInfo.price.toLocaleString("zh-CN")} ₽)`}`);
+          const impactTxt = imp.drop > 0
             ? `培养优先级 #${prio}：未养满时全队胜率降 ${imp.drop.toFixed(0)}%`
-            : `培养优先级 #${prio}：${lvGap || rkGap ? "补齐等级/阶位稳固容错" : "已接近目标练度"}`;
+            : `培养优先级 #${prio}：${lvGap || rkGap ? "补齐等级与阶位稳固容错" : "已接近目标练度"}`;
+          const scoreTxt = `战力分 ${Math.round(imp.score).toLocaleString("zh-CN")}`;
           return renderRichPokeCard({
             id: rec.id,
             name: rec.name,
-            slotLabel: `P${prio}`,
+            slotLabel: `#${prio}`,
             slotTone: prio <= 2 ? "is-gold" : "",
             badgeHtml: badges,
             shiny: rec.shiny,
-            flavorOverride: `${mainFlav} +20%${rec.current.tasteLv ? ` (当前 ${rec.current.tasteLv}/25)` : ""}`,
+            flavorOverride: `${mainFlav} +20%${rec.current.tasteLv ? ` (${rec.current.tasteLv}/25)` : ""}`,
             reason: impactTxt,
             metaLeft: gemTxt,
-            metaRight: `单宠评分 ${Math.round(imp?.score || 0)}`
+            metaRight: scoreTxt
           });
         }).join("");
 
@@ -5718,8 +5763,8 @@
             <th>阶位进度</th>
             <th>主味进度</th>
             <th>宝石缺口（已扣库存）</th>
-            <th>未练时胜率降幅</th>
-            <th>定位 / 评分</th>
+            <th>未练胜率降幅</th>
+            <th>单宠战力分</th>
           </tr>`;
         const coreRows = prioritySorted.map((x, i) => {
           const r = x.rec;
@@ -5729,33 +5774,34 @@
             ? `<span class="tag tag-teal">已达标</span>`
             : g.missing === 0
               ? `<span class="tag tag-teal">需 ${g.need} · 库存够</span>`
-              : `<span class="tag ${g.tier === 4 ? "tag-red" : "tag-gold"}">缺 ${g.missing}/${g.need} (${esc(TP.TIER_NAMES[g.tier] || "")})</span>${g.tier === 4 ? "" : ` <span style="font-size:0.74rem;color:var(--ink-soft);">${g.price.toLocaleString("zh-CN")} ₽</span>`}`;
+              : `<span class="tag ${g.tier === 4 ? "tag-red" : "tag-gold"}">缺 ${g.missing}/${g.need} (${esc(TP.TIER_NAMES[g.tier] || "")})</span>${g.tier === 4 ? "" : ` <span class="train-sub-muted">${g.price.toLocaleString("zh-CN")} ₽</span>`}`;
           return `
             <tr>
-              <td class="boss-id"><strong>#${i + 1}</strong></td>
+              <td class="boss-id">#${i + 1}</td>
               <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${r.id}">${esc(r.name)}</button>${r.shiny ? " ★" : ""} ${formatActivityBadge(r, true)}</td>
               <td>Lv.${r.current.level} → <strong>100</strong></td>
               <td>R${r.current.rank} → <strong>R${r.target.rank}</strong></td>
-              <td>${mainFlav} (${r.current.tasteLv}/25)</td>
+              <td><span class="tag tag-cobalt">${mainFlav}</span> <span class="train-sub-muted">${r.current.tasteLv}/25</span></td>
               <td>${gemCell}</td>
               <td><span class="tag ${x.drop >= 20 ? "tag-red" : x.drop > 0 ? "tag-gold" : "tag-muted"}">${x.drop > 0 ? `-${x.drop.toFixed(0)}%` : "0%"}</span></td>
-              <td><span class="tag tag-gold">核心 · ${Math.round(x.score)}</span></td>
+              <td><span class="tag tag-gold">${Math.round(x.score).toLocaleString("zh-CN")}</span></td>
             </tr>`;
         }).join("");
         const benchRows = bench.map((x) => {
           const r = x.rec;
           const mainFlav = r.target.tasteStat === "atk" ? "辣(物攻)" : "涩(特攻)";
           const need = TP.gemsNeeded(r.current.rank, r.target.rank);
+          const effTag = x.scMeta?.eff >= 2 ? ` <span class="tag tag-teal">×${x.scMeta.eff}</span>` : "";
           return `
             <tr>
               <td class="boss-id"><span class="tag tag-muted">替补</span></td>
-              <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${r.id}">${esc(r.name)}</button>${r.shiny ? " ★" : ""} ${formatActivityBadge(r, true)}</td>
+              <td class="boss-name"><button type="button" class="pk-name-link" data-qdex-id="${r.id}">${esc(r.name)}</button>${r.shiny ? " ★" : ""}${effTag} ${formatActivityBadge(r, true)}</td>
               <td>Lv.${r.current.level} → 100</td>
               <td>R${r.current.rank} → R${r.target.rank}</td>
-              <td>${mainFlav} (${r.current.tasteLv}/25)</td>
+              <td><span class="tag tag-cobalt">${mainFlav}</span> <span class="train-sub-muted">${r.current.tasteLv}/25</span></td>
               <td><span class="tag tag-muted">需 ${need} 颗 (${esc(TP.TIER_NAMES[r.gemTier] || "")})</span></td>
               <td>—</td>
-              <td><span class="tag tag-cobalt">替补 · ${Math.round(x.score)}</span></td>
+              <td><span class="tag tag-cobalt">${Math.round(x.score).toLocaleString("zh-CN")}</span></td>
             </tr>`;
         }).join("");
         optTableBodyEl.innerHTML = coreRows + benchRows;

@@ -135,8 +135,9 @@ test("refineTeamForProgress preserves exact slot order and never regresses win r
   const scoreMap = new Map();
   cands.forEach((c) => {
     const sc = SIM.scoreMonForBoss(73831, 1, c.spec);
-    if (sc) scoreMap.set(c.key, sc.score);
+    if (sc) scoreMap.set(c.key, Math.max(Number(sc.value) || 0, Number(sc.statusValue) || 0));
   });
+  assert.ok(Math.max(...scoreMap.values()) > 0, "scoreMonForBoss should yield positive combat value");
   const potOpt = SIM.optimizeBossSquad(73831, 1, cands.map((c) => c.spec), { maxLeg: 1, isLegal });
   const potRecs = potOpt.squad.map((sp) => cands.find((c) => c.id === sp.id)).filter(Boolean);
 
