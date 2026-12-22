@@ -11,7 +11,7 @@
       content="Poke'Catch v0.6.292 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、历史榜单、18 系宝石升阶、全图鉴补全与闪光/老虎机预测。"
     />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23d94834' stroke='%23161e2e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="styles.css?v=20261222w" />
+    <link rel="stylesheet" href="styles.css?v=20261222y" />
   </head>
   <body class="layout-sidebar">
     <div class="app-shell">
@@ -92,7 +92,7 @@
               </div>
 
               <div class="header-save-actions">
-                <button id="header-refresh-save-btn" type="button" class="header-refresh-btn" title="一键读取或实时刷新最新游戏存档（安装油猴 v1.2 后零跳转直拉，未安装也可直接选文件）">
+                <button id="header-refresh-save-btn" type="button" class="header-refresh-btn" title="一键读取或实时刷新最新游戏存档（安装油猴 v1.3 后零跳转直拉，未安装也可直接选文件）">
                   🔄 读取存档
                 </button>
                 <button id="header-us-guide-btn" type="button" class="header-guide-btn" data-open-us-guide="1" title="查看油猴脚本安装攻略（装好后可零跳转一键拉取最新存档）">
@@ -128,7 +128,7 @@
             <div id="save-dropzone" class="save-primary-bar dropzone-card">
               <div class="save-primary-info">
                 <span class="save-primary-title">同步本地存档</span>
-                <span class="save-primary-hint">安装油猴 v1.2 后点顶栏「🔄 读取存档」零跳转直拉 · 也可导入/拖入/Ctrl+V 粘贴 JSON</span>
+                <span class="save-primary-hint">安装油猴 v1.3 后点顶栏「🔄 读取存档」零跳转直拉 · 也可导入/拖入/Ctrl+V 粘贴 JSON</span>
               </div>
               <div class="sync-actions">
                 <input id="save-file-input" type="file" accept=".json,application/json" hidden />
@@ -143,7 +143,7 @@
             <div id="save-summary" class="save-summary" hidden></div>
 
             <details class="compact-details">
-              <summary>其他同步方式与说明（一键书签 · 油猴脚本 v1.2 · 独立查看器）</summary>
+              <summary>其他同步方式与说明（一键书签 · 油猴脚本 v1.3 · 独立查看器）</summary>
               <div class="compact-details-body">
                 <div class="sync-methods-2">
                   <article class="sync-card">
@@ -162,14 +162,14 @@
 
                   <article class="sync-card">
                     <div>
-                      <h3>油猴脚本 v1.2 <span class="tag tag-teal">推荐 · 零跳转秒拉</span></h3>
+                      <h3>油猴脚本 v1.3 <span class="tag tag-teal">推荐 · 零跳转秒拉</span></h3>
                       <ul class="ed-bullets">
                         <li>在攻略站直接点顶栏<strong>「🔄 读取存档」</strong>实时拉取最新存档</li>
                         <li>每 <strong>5 秒</strong>后台静默同步，切回本页自动刷新全站推荐</li>
                       </ul>
                     </div>
                     <div class="sync-actions">
-                      <a class="btn btn-primary" href="pokecatch-guide-sync.user.js" target="_blank" rel="noopener">⚡ 一键安装 v1.2</a>
+                      <a class="btn btn-primary" href="pokecatch-guide-sync.user.js" target="_blank" rel="noopener">⚡ 一键安装 v1.3</a>
                       <button type="button" class="btn btn-secondary" data-open-us-guide="1">📖 安装攻略</button>
                       <a class="btn btn-secondary" href="pokecatch-guide-sync.user.js" download="pokecatch-guide-sync.user.js">下载文件</a>
                     </div>
@@ -669,7 +669,7 @@
             <a id="shiny-open-standalone" class="viewer-standalone-link" href="viewer/路闪与捕捉.html" target="_blank" rel="noopener">新标签页打开 ↗</a>
           </div>
 
-          <iframe id="shiny-viewer-frame" class="viewer-frame" data-default-src="viewer/路闪与捕捉.html?v=20261222w" title="闪光与蛋闪预测"></iframe>
+          <iframe id="shiny-viewer-frame" class="viewer-frame" data-default-src="viewer/路闪与捕捉.html?v=20261222y" title="闪光与蛋闪预测"></iframe>
         </section>
 
         <!-- =========================================================
@@ -690,7 +690,7 @@
             <a id="predict-open-standalone" class="viewer-standalone-link" href="viewer/老虎机.html" target="_blank" rel="noopener">新标签页打开 ↗</a>
           </div>
 
-          <iframe id="predict-viewer-frame" class="viewer-frame" data-default-src="viewer/老虎机.html?v=20261222w" title="老虎机与预测工具"></iframe>
+          <iframe id="predict-viewer-frame" class="viewer-frame" data-default-src="viewer/老虎机.html?v=20261222y" title="老虎机与预测工具"></iframe>
         </section>
 
         <!-- =========================================================
@@ -946,7 +946,7 @@
         <div class="us-guide-head">
           <div>
             <p class="view-kicker">3 步开启零跳转直拉存档</p>
-            <h2 id="us-guide-title" class="us-guide-title">油猴脚本安装攻略（v1.2）</h2>
+            <h2 id="us-guide-title" class="us-guide-title">油猴脚本安装攻略（v1.3）</h2>
           </div>
           <button type="button" id="us-guide-close-btn" class="btn btn-secondary us-close-btn">关闭 (Esc)</button>
         </div>
@@ -979,14 +979,14 @@
           <article class="us-step-card">
             <div class="us-step-head">
               <span class="us-step-num">2</span>
-              <h3>一键安装同步脚本 v1.2</h3>
+              <h3>一键安装同步脚本 v1.3</h3>
             </div>
             <ul class="ed-bullets">
-              <li>装好扩展后，点下方<strong>「⚡ 一键安装 / 更新 v1.2」</strong>，浏览器会自动弹出油猴安装页，点<strong>「安装」</strong>或<strong>「重新安装」</strong>即可。</li>
+              <li>装好扩展后，点下方<strong>「⚡ 一键安装 / 更新 v1.3」</strong>，浏览器会自动弹出油猴安装页，点<strong>「安装」</strong>或<strong>「重新安装」</strong>即可。</li>
               <li>若点击后直接显示源码未弹窗：可点<strong>「下载 .user.js」</strong>拖入浏览器，或在油猴面板「添加新脚本」粘贴。</li>
             </ul>
             <div class="sync-actions">
-              <a class="btn btn-primary" href="pokecatch-guide-sync.user.js" target="_blank" rel="noopener">⚡ 一键安装 / 更新 v1.2</a>
+              <a class="btn btn-primary" href="pokecatch-guide-sync.user.js" target="_blank" rel="noopener">⚡ 一键安装 / 更新 v1.3</a>
               <a class="btn btn-secondary" href="pokecatch-guide-sync.user.js" download="pokecatch-guide-sync.user.js">下载 .user.js</a>
               <button type="button" id="us-copy-url-btn" class="btn btn-secondary">复制脚本链接</button>
             </div>
@@ -998,8 +998,8 @@
               <h3>刷新游戏页并一键读取</h3>
             </div>
             <ul class="ed-bullets">
-              <li>打开或刷新一次游戏页 <a href="https://pokecatch-online.app/" target="_blank" rel="noopener"><strong>pokecatch-online.app ↗</strong></a>（让脚本读取一次本地存档）。</li>
-              <li>回到本攻略站，随时点顶部<strong>「🔄 读取存档 / 刷新存档」</strong>即可零跳转秒拉最新存档；切回页面也会自动静默刷新。</li>
+              <li>打开或<strong>刷新一次</strong>游戏页 <a href="https://pokecatch-online.app/" target="_blank" rel="noopener"><strong>pokecatch-online.app ↗</strong></a>，确认右下角出现悬浮按钮<strong>「📊 同步到攻略页」</strong>（表示脚本已成功注入并读到存档）。</li>
+              <li>回到本攻略站并刷新一次，随时点顶部<strong>「🔄 读取存档 / 刷新存档」</strong>即可零跳转秒拉最新存档；切回页面也会自动静默刷新。</li>
             </ul>
           </article>
         </div>
@@ -1007,8 +1007,8 @@
         <div class="us-faq-box">
           <div class="us-faq-title">常见问题与隐私说明</div>
           <ul class="ed-bullets">
-            <li><strong>提示「拉取超时」：</strong>检查是否已在扩展页开启「开发者模式 / 允许用户脚本」，并确认游戏页曾打开或刷新过一次。</li>
-            <li><strong>旧版 v1.0 / v1.1 升级：</strong>点第 2 步「一键安装 / 更新 v1.2」覆盖即可支持多端口与顶栏主动秒拉。</li>
+            <li><strong>提示「未检测到游戏存档」或「拉取超时」：</strong>检查是否已在扩展详情开启「允许用户脚本 / 开发者模式」，刷新游戏页确认右下角有「📊 同步到攻略页」按钮，且游戏页与攻略页在同一浏览器（非跨无痕窗口）。</li>
+            <li><strong>旧版 v1.0 / v1.1 / v1.2 升级：</strong>点第 2 步「一键安装 / 更新 v1.3」覆盖，修复 Chrome MV3 跨标签异步竞态与后台节流导致的拉空/超时问题。</li>
             <li><strong>本地隐私：</strong>仅在浏览器本地读取 <code>gachamon-save-v1</code>，通过油猴本地存储同步给攻略站，零联网上传、不读取任何账号信息。</li>
           </ul>
         </div>
@@ -1017,18 +1017,18 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261222w"></script>
-    <script src="dex-data.js?v=20261222w"></script>
-    <script src="secrets-data.js?v=20261222w"></script>
-    <script src="edison-data.js?v=20261222w"></script>
-    <script src="edison-extra-data.js?v=20261222w"></script>
-    <script src="kalos-data.js?v=20261222w"></script>
-    <script src="model-data.js?v=20261222w"></script>
-    <script src="plugin-extra-data.js?v=20261222w"></script>
-    <script src="sim-engine.js?v=20261222w"></script>
-    <script src="guide-models.js?v=20261222w"></script>
-    <script src="raid-model.js?v=20261222w"></script>
-    <script src="offline-predictor.js?v=20261222w"></script>
-    <script src="app.js?v=20261222w"></script>
+    <script src="data.js?v=20261222y"></script>
+    <script src="dex-data.js?v=20261222y"></script>
+    <script src="secrets-data.js?v=20261222y"></script>
+    <script src="edison-data.js?v=20261222y"></script>
+    <script src="edison-extra-data.js?v=20261222y"></script>
+    <script src="kalos-data.js?v=20261222y"></script>
+    <script src="model-data.js?v=20261222y"></script>
+    <script src="plugin-extra-data.js?v=20261222y"></script>
+    <script src="sim-engine.js?v=20261222y"></script>
+    <script src="guide-models.js?v=20261222y"></script>
+    <script src="raid-model.js?v=20261222y"></script>
+    <script src="offline-predictor.js?v=20261222y"></script>
+    <script src="app.js?v=20261222y"></script>
   </body>
 </html>

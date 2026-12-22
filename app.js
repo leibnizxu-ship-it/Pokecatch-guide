@@ -66,7 +66,7 @@
   const shinyStandaloneEl = document.getElementById("shiny-open-standalone");
   const predictStandaloneEl = document.getElementById("predict-open-standalone");
 
-  const VIEWER_CACHE_VER = "20261222w";
+  const VIEWER_CACHE_VER = "20261222y";
   const VIEWER_SHINY_URLS = {
     wild: `viewer/路闪与捕捉.html?v=${VIEWER_CACHE_VER}`,
     egg: `viewer/蛋闪.html?v=${VIEWER_CACHE_VER}`
@@ -842,7 +842,7 @@
     const wrapped = parsed?.localStorage?.["gachamon-save-v1"];
     const unwrapped = wrapped != null ? (typeof wrapped === "string" ? JSON.parse(wrapped) : wrapped) : parsed;
     const raw = window.GuideModels.unpack(unwrapped);
-    if (raw?.trainer && Array.isArray(raw.mons) && raw.mons.every(m => m && Number.isInteger(m.id))) return raw;
+    if (raw?.trainer && Array.isArray(raw.mons) && raw.mons.every(m => m && Number.isInteger(Number(m.id)))) return raw;
     throw new Error("未找到有效的 Poke'Catch 存档字段（gachamon-save-v1）。");
   }
 
@@ -1965,7 +1965,7 @@
 
   async function triggerOneClickSaveRefresh() {
     if (refreshInFlight) return;
-    // 1) If Tampermonkey v1.2+ userscript is active, pull live from open game tab immediately!
+    // 1) If Tampermonkey v1.2+/v1.3+ userscript is active, pull live from open game tab immediately!
     if (userscriptReady) {
       setRefreshBtnLoading(true);
       const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -1973,9 +1973,9 @@
       setTimeout(() => {
         if (refreshInFlight) {
           setRefreshBtnLoading(false);
-          showToast("拉取超时：请确认油猴脚本已更新至 v1.2 且游戏页曾打开过");
+          showToast("拉取超时：请确认油猴脚本已更新至 v1.3、已开启「允许用户脚本」，且游戏页已刷新打开");
         }
-      }, 1800);
+      }, 3500);
       return;
     }
     // 2) If user previously picked a local JSON file via File System Access API, re-read it in 1 click!
@@ -2123,19 +2123,28 @@
       }
       return;
     }
-    if (e.origin !== "https://pokecatch-online.app" && e.origin !== location.origin) return;
+    const allowedGameOrigin =
+      e.origin === "https://pokecatch-online.app" ||
+      e.origin === "https://www.pokecatch-online.app" ||
+      /^https:\/\/[a-z0-9-]+\.pokecatch-online\.pages\.dev$/i.test(e.origin);
+    const samePageOrigin =
+      location.origin === "null" ? (e.origin === "null" || e.origin === "") : e.origin === location.origin;
+    if (!allowedGameOrigin && !samePageOrigin) return;
     if (e.data.type === "pokecatch-userscript-ready") {
-      userscriptReady = true;
-      userscriptVersion = String(e.data.version || "1.1");
-      if (headerRefreshBtnEl) {
-        headerRefreshBtnEl.title = `已连接油猴脚本 v${userscriptVersion}：点击立即实时拉取游戏最新存档`;
-      }
-      syncUserscriptGuideStatus();
+      markUserscriptReady(e.data.version || "1.1");
       return;
     }
     if (e.data.type === "pokecatch-sync-empty") {
       setRefreshBtnLoading(false);
-      showToast("未检测到游戏存档：请先打开一次 pokecatch-online.app 游戏页");
+      showToast("未检测到游戏存档：请先打开或刷新 pokecatch-online.app 游戏页（确认右下角出现「同步到攻略页」按钮）");
+      return;
+    }
+    if (e.data.type === "pokecatch-sync-error") {
+      setRefreshBtnLoading(false);
+      const detail = String(e.data.message || "油猴存储读写异常");
+      errorEl.hidden = false;
+      errorEl.textContent = `油猴同步失败：${detail}`;
+      showToast(`油猴同步失败：${detail}`);
       return;
     }
     if (e.data.type !== "pokecatch-save-sync" || typeof e.data.saveJson !== "string") return;
@@ -2154,8 +2163,10 @@
       }
     } catch (err) {
       setRefreshBtnLoading(false);
+      const msg = `同步失败：${err.message || "数据格式无效"}`;
       errorEl.hidden = false;
-      errorEl.textContent = `同步失败：${err.message || "数据格式无效"}`;
+      errorEl.textContent = msg;
+      showToast(msg);
     }
   });
 
@@ -2166,6 +2177,15 @@
   const usGuideStatusEl = document.getElementById("us-guide-status");
   const usGuideStatusTextEl = document.getElementById("us-guide-status-text");
   const usCopyUrlBtnEl = document.getElementById("us-copy-url-btn");
+
+  function markUserscriptReady(ver) {
+    userscriptReady = true;
+    userscriptVersion = String(ver || "1.1");
+    if (headerRefreshBtnEl) {
+      headerRefreshBtnEl.title = `已连接油猴脚本 v${userscriptVersion}：点击立即实时拉取游戏最新存档`;
+    }
+    syncUserscriptGuideStatus();
+  }
 
   function syncUserscriptGuideStatus() {
     if (!usGuideStatusEl || !usGuideStatusTextEl) return;
@@ -2180,6 +2200,8 @@
 
   function openUserscriptGuideModal() {
     if (!usGuideModalEl) return;
+    const domVer = document.documentElement?.dataset?.pokecatchUserscript;
+    if (domVer && !userscriptReady) markUserscriptReady(domVer);
     syncUserscriptGuideStatus();
     window.postMessage({ type: "pokecatch-userscript-ping" }, "*");
     usGuideModalEl.hidden = false;
@@ -2218,7 +2240,10 @@
     });
   }
 
-  // Probe if userscript already loaded before app.js
+  // Probe if userscript already loaded before app.js (both DOM marker and postMessage)
+  if (document.documentElement?.dataset?.pokecatchUserscript) {
+    markUserscriptReady(document.documentElement.dataset.pokecatchUserscript);
+  }
   window.postMessage({ type: "pokecatch-userscript-ping" }, "*");
 
   // =========================================================

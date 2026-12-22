@@ -326,15 +326,15 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34dfb8a4eb / v1.2, standalone Cave nav, eager viewer mounting, and unified ?v=20261222w cache-busting", () => {
+test("index.html uses v0.6.292 / 34dfb8a4eb / v1.3, standalone Cave nav, eager viewer mounting, and unified ?v=20261222y cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
-  assert.doesNotMatch(HTML, /一键安装 v1\.1/);
+  assert.doesNotMatch(HTML, /一键安装 v1\.[12]/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34dfb8a4eb/);
   assert.match(HTML, /12 月 21 日/);
-  assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222w"/);
+  assert.match(HTML, /油猴.*v1\.3/);
+  assert.match(HTML, /href="styles\.css\?v=20261222y"/);
   assert.match(HTML, /id="overview-daily-cockpit"/);
   assert.match(HTML, /id="boss-scan-panel"/);
   assert.match(HTML, /id="offpred-alert-bar"/);
@@ -347,7 +347,7 @@ test("index.html uses v0.6.292 / 34dfb8a4eb / v1.2, standalone Cave nav, eager v
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222w"), `Expected ?v=20261222w on ${src}`);
+    assert.ok(src.endsWith("?v=20261222y"), `Expected ?v=20261222y on ${src}`);
   }
 });
 
@@ -355,11 +355,11 @@ test("switching to #predict and #shiny immediately mounts their viewer iframe sr
   const { window: win, byId } = bootAppSandbox("#predict");
   const predictFrame = byId.get("predict-viewer-frame");
   const shinyFrame = byId.get("shiny-viewer-frame");
-  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20261222w");
+  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20261222y");
   assert.equal(shinyFrame.getAttribute("src"), null);
   const shinyTab = [...win.document.querySelectorAll(".ws-tab")].find((b) => b.dataset.ws === "shiny");
   shinyTab.click();
-  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20261222w");
+  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20261222y");
 });
 
 test("styles.css defines missing UI utility classes & fixes desktop clipping breakpoints", () => {
