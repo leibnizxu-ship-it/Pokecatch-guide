@@ -326,14 +326,14 @@ function bootAppSandbox(initialHash = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and unified ?v=20261222l cache-busting", () => {
+test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and unified ?v=20261222m cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.match(HTML, /v0\.6\.292/);
   assert.match(HTML, /34d9d7d808/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.2/);
-  assert.match(HTML, /href="styles\.css\?v=20261222l"/);
+  assert.match(HTML, /href="styles\.css\?v=20261222m"/);
   assert.match(HTML, /id="opt-cave-custom-diag"/);
   assert.match(HTML, /class="ws-tab"[^>]*data-ws="cave"/);
   assert.match(HTML, /data-ws-jump="cave"/);
@@ -342,7 +342,7 @@ test("index.html uses v0.6.292 / 34d9d7d808 / v1.2, standalone Cave nav, and uni
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 13);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261222l"), `Expected ?v=20261222l on ${src}`);
+    assert.ok(src.endsWith("?v=20261222m"), `Expected ?v=20261222m on ${src}`);
   }
 });
 
@@ -2031,4 +2031,60 @@ test("Mega Raid Shiny Capture (tier 6 / Capture ✨) matches v0.6.292 enemy +10%
   assert.equal(byId.get("opt-boss-tier").value, "6", "#mega ★ 异色抓取 jump must activate tier 6");
   assert.match(byId.get("opt-tested-tiers").innerHTML, /data-chroma-farm="1"/);
   assert.equal(window.location.hash, "#optimizer");
+});
+
+test("#view-offline provides structured 4-step workflow, metric glossary, v0.6.292 offline rules matrix, FAQ, and styled offpred classes with zero undefined CSS vars", () => {
+  const offlineMatch = HTML.match(/<section id="view-offline"[\s\S]*?<\/section>\s*<\/div>\s*<\/main>/);
+  assert.ok(offlineMatch, "#view-offline section must exist in index.html");
+  const offlineHtml = offlineMatch[0];
+
+  // A. 4-step workflow
+  assert.match(offlineHtml, /id="offpred-guide"/);
+  assert.match(offlineHtml, /离线预测详细说明/);
+  assert.match(offlineHtml, /4 步正确挂机流程/);
+  assert.match(offlineHtml, /lastTick/);
+  assert.match(offlineHtml, /立刻关闭游戏页面/);
+  assert.match(offlineHtml, /\+3 分钟缓冲/);
+
+  // B. Result sample breakdown & metric glossary
+  assert.match(offlineHtml, /超级拉帝亚斯闪\[传说超级团体战\]/);
+  assert.match(offlineHtml, /2279 步/);
+  assert.match(offlineHtml, /步数/);
+  assert.match(offlineHtml, /200,000/);
+  assert.match(offlineHtml, /场战斗/);
+  assert.match(offlineHtml, /捕获只数/);
+  assert.match(offlineHtml, /本机计算耗时/);
+  assert.match(offlineHtml, /快速模式 vs 完整 8 小时/);
+
+  // C. v0.6.292 offline rules matrix
+  assert.match(offlineHtml, /v0\.6\.292 各玩法离线结算生效规则对照/);
+  assert.match(offlineHtml, /支持离线推进/);
+  assert.match(offlineHtml, /Capture ✨/);
+  assert.match(offlineHtml, /冻结 \/ 限制注意/);
+  assert.match(offlineHtml, /≤15 分钟/);
+  assert.match(offlineHtml, /单次离线结算封顶 8 小时/);
+  assert.match(offlineHtml, /金色蔓莓果/);
+  assert.match(offlineHtml, /PC 仓库/);
+
+  // D. Collapsible FAQ using .rule-notes-details
+  assert.match(offlineHtml, /<details class="rule-notes-details offpred-faq-details">/);
+  assert.match(offlineHtml, /模拟没推进/);
+  assert.match(offlineHtml, /纯本地零上传/);
+
+  // Stylesheet coverage & zero undefined CSS variables
+  for (const cls of [
+    /\.offpred-item-main\s*\{/,
+    /\.offpred-item-sub\s*\{/,
+    /\.offpred-guide\s*\{/,
+    /\.offpred-steps-grid\s*\{/,
+    /\.offpred-sample-box\s*\{/,
+    /\.offpred-glossary-grid\s*\{/,
+    /\.offpred-rules-grid\s*\{/
+  ]) {
+    assert.match(CSS, cls, `styles.css must style ${cls}`);
+  }
+  const definedVars = new Set([...CSS.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)].map((m) => m[1]));
+  const usedCssVars = [...CSS.matchAll(/var\((--[a-zA-Z0-9_-]+)\s*\)/g)].map((m) => m[1]);
+  const undefinedCssVars = [...new Set(usedCssVars.filter((v) => !definedVars.has(v)))];
+  assert.deepEqual(undefinedCssVars, [], "styles.css must have zero undefined CSS variables");
 });

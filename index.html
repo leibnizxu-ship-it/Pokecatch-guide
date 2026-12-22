@@ -11,7 +11,7 @@
       content="Poke'Catch v0.6.292 模块化攻略工作台：本地同步存档、公式求解神兽/Mega/联盟/洞窟最优阵容、历史榜单、18 系宝石升阶、全图鉴补全与闪光/老虎机预测。"
     />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3Cpath d='M2 16a14 14 0 0 1 28 0Z' fill='%23d94834' stroke='%23161e2e' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%23fff' stroke='%23161e2e' stroke-width='2.5'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="styles.css?v=20261222l" />
+    <link rel="stylesheet" href="styles.css?v=20261222m" />
   </head>
   <body class="layout-sidebar">
     <div class="app-shell">
@@ -725,11 +725,180 @@
             </div>
 
             <div id="offpred-body" class="offpred-body"></div>
+          </div>
 
-            <div class="offpred-note">
-              <p><strong>使用说明：</strong>种子 = 关窗那一刻的存档时间（<code>lastTick</code>）。结果会自动加上 <strong>3 分钟缓冲</strong>，建议到点之后再进游戏；早几分钟进去还抓不到，刷新一次即可结算。</p>
-              <p><strong>多形态与精英战：</strong>神兽识别复用游戏自身 <code>isLegend()</code>，支持多形态与原始/超级形态中文后缀；传说区域精英战不计入离线结算，仅作状态提示。算完又玩了一会儿的话，建议时间要顺延同样的时长。</p>
+          <div id="offpred-guide" class="panel offpred-guide" role="region" aria-labelledby="offpred-guide-title">
+            <div class="offpred-guide-head">
+              <div>
+                <p class="view-kicker">Offline Hang-up Guide · v0.6.292</p>
+                <h3 id="offpred-guide-title" class="offpred-guide-title">离线预测详细说明</h3>
+              </div>
+              <div class="ed-pills offpred-guide-pills">
+                <span class="ed-pill is-accent">单次封顶 <strong>8 小时</strong></span>
+                <span class="ed-pill is-teal">默认 <strong>+3 分钟</strong>缓冲</span>
+                <span class="ed-pill">精英/联盟 <strong>15 分钟</strong>冻结</span>
+                <span class="ed-pill">引擎上限 <strong>200,000</strong> 步</span>
+              </div>
             </div>
+
+            <!-- A. 4-step workflow -->
+            <div class="offpred-guide-block">
+              <h4 class="offpred-block-title"><span class="offpred-block-tag">A</span>4 步正确挂机流程（快速上手）</h4>
+              <ol class="offpred-steps-grid">
+                <li class="offpred-step-card">
+                  <div class="offpred-step-head">
+                    <span class="offpred-step-num">1</span>
+                    <strong class="offpred-step-title">切好目标并保存</strong>
+                  </div>
+                  <p class="offpred-step-desc">先在游戏内切好目标路线 / 团体战 / 对战塔层并等待自动保存（或在顶栏点「🔄 读取存档」一键同步最新存档）。</p>
+                </li>
+                <li class="offpred-step-card">
+                  <div class="offpred-step-head">
+                    <span class="offpred-step-num">2</span>
+                    <strong class="offpred-step-title">推演未来 8 小时</strong>
+                  </div>
+                  <p class="offpred-step-desc">点击「现在就算」读取此刻存档的 <code>lastTick</code> 时间种子，在本地沙盒中推演未来 8 小时离线收益。</p>
+                </li>
+                <li class="offpred-step-card">
+                  <div class="offpred-step-head">
+                    <span class="offpred-step-num">3</span>
+                    <strong class="offpred-step-title">记下时间立刻关窗</strong>
+                  </div>
+                  <p class="offpred-step-desc">记下「建议进游戏时间」后<strong>立刻关闭游戏页面</strong>，期间不要再进游戏操作（否则 <code>lastTick</code> 与随机序列都会改变）。</p>
+                </li>
+                <li class="offpred-step-card">
+                  <div class="offpred-step-head">
+                    <span class="offpred-step-num">4</span>
+                    <strong class="offpred-step-title">到点重进触发结算</strong>
+                  </div>
+                  <p class="offpred-step-desc">等到建议时间（已含 <strong>+3 分钟缓冲</strong>，宁晚勿早）后再重新打开或刷新游戏触发离线结算。</p>
+                </li>
+              </ol>
+            </div>
+
+            <!-- B. Result breakdown & glossary -->
+            <div class="offpred-guide-block">
+              <h4 class="offpred-block-title"><span class="offpred-block-tag">B</span>结果明细与术语逐项解读</h4>
+
+              <div class="offpred-sample-box" aria-label="典型输出示例拆解">
+                <div class="offpred-sample-row">
+                  <code class="offpred-sample-code">捕获明细 · 超级拉帝亚斯闪[传说超级团体战]</code>
+                  <div class="offpred-sample-tags">
+                    <span class="offpred-sample-tag is-shiny"><code>闪</code> / <code>★</code> = 异色形态</span>
+                    <span class="offpred-sample-tag"><code>[...]</code> = 捕获来源玩法/路线</span>
+                    <span class="offpred-sample-tag">重复神兽 = 自动转糖果</span>
+                  </div>
+                </div>
+                <div class="offpred-sample-row">
+                  <code class="offpred-sample-code">模拟 · 2279 步 · 5 场战斗 · 捕获 1 只 · 3.1 秒</code>
+                  <div class="offpred-sample-tags">
+                    <span class="offpred-sample-tag"><code>2279 步</code> = 引擎状态帧</span>
+                    <span class="offpred-sample-tag"><code>5 场战斗</code> = 实际打完场次</span>
+                    <span class="offpred-sample-tag"><code>捕获 1 只</code> = 总捕获数</span>
+                    <span class="offpred-sample-tag is-teal"><code>3.1 秒</code> = 本机计算耗时</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="offpred-glossary-grid">
+                <article class="offpred-glossary-card">
+                  <div class="offpred-glossary-head">
+                    <h5>捕获明细</h5>
+                    <span class="offpred-glossary-badge">名称 · 异色 · 来源</span>
+                  </div>
+                  <ul class="offpred-glossary-list">
+                    <li><strong>异色标记（<code>闪</code> / <code>★</code>）：</strong>宝可梦名称后的 <code>闪</code> 或 <code>★</code> 表示异色形态（如 <code>超级拉帝亚斯闪</code>）。</li>
+                    <li><strong>来源方括号（<code>[...]</code>）：</strong>标明捕获地点或玩法，如 <code>[传说超级团体战]</code>、<code>[异色团体战]</code> 或具体野外路线名；后方括号附带离线分钟与钟表时刻。</li>
+                    <li><strong>重复神兽自动转糖果：</strong>已拥有的同种神兽在离线抓获后会自动转化为对应糖果，仍会计入捕获明细与统计。</li>
+                  </ul>
+                </article>
+
+                <article class="offpred-glossary-card">
+                  <div class="offpred-glossary-head">
+                    <h5>模拟统计 4 项指标</h5>
+                    <span class="offpred-glossary-badge">步 / 场战斗 / 捕获 / 秒</span>
+                  </div>
+                  <ul class="offpred-glossary-list">
+                    <li><strong>步数（如 <code>2279 步</code>）：</strong>游戏引擎内部推进的状态帧数（上限 <code>200,000</code> 步），不是角色走路步数，也不等同于离线分钟数。</li>
+                    <li><strong>场战斗（如 <code>5 场战斗</code>）：</strong>离线模拟中实际打完的对战场次（例如超级团本异色抓取 1% 捕获率，显示 5 场捕获 1 只即代表离线连打 5 场、第 5 场成功抓获）。</li>
+                    <li><strong>捕获只数（如 <code>捕获 1 只</code>）：</strong>离线期间成功收入 PC 仓库或转糖果的总捕获数。</li>
+                    <li><strong>本机计算耗时（如 <code>3.1 秒</code>）：</strong>本机浏览器跑完这段离线模拟实际花费的<strong>计算时间</strong>，不是游戏内挂机时长。</li>
+                  </ul>
+                </article>
+
+                <article class="offpred-glossary-card">
+                  <div class="offpred-glossary-head">
+                    <h5>时间锚点与 +3 分钟缓冲</h5>
+                    <span class="offpred-glossary-badge">lastTick 种子</span>
+                  </div>
+                  <ul class="offpred-glossary-list">
+                    <li><strong>种子固定为关窗瞬间：</strong>随机序列由关窗保存瞬间的 <code>lastTick</code> 唯一决定。</li>
+                    <li><strong>+3 分钟缓冲（宁晚勿早）：</strong>建议进游戏时间已自动叠加 3 分钟缓冲；早进哪怕几分钟都可能尚未推进到目标战斗节点。</li>
+                    <li><strong>算完又继续游玩：</strong>若测算后又在游戏内游玩了一会儿，建议重进时间需向后顺延相同时间，或重新同步最新存档再算。</li>
+                  </ul>
+                </article>
+
+                <article class="offpred-glossary-card">
+                  <div class="offpred-glossary-head">
+                    <h5>快速模式 vs 完整 8 小时</h5>
+                    <span class="offpred-glossary-badge">推演范围</span>
+                  </div>
+                  <ul class="offpred-glossary-list">
+                    <li><strong>勾选「快速模式」：</strong>命中第一只神兽或团本通关时提前停止，以节省本机计算时间（遇到普通野外闪光<strong>不会</strong>停止）。</li>
+                    <li><strong>取消勾选（完整 8 小时）：</strong>完整推演满 8 小时窗口，可排查后续是否还有更多闪光、蛋闪、超级进化石或对战塔层数收益。</li>
+                  </ul>
+                </article>
+              </div>
+            </div>
+
+            <!-- C. v0.6.292 offline mechanics matrix -->
+            <div class="offpred-guide-block">
+              <h4 class="offpred-block-title"><span class="offpred-block-tag">C</span>v0.6.292 各玩法离线结算生效规则对照</h4>
+              <div class="offpred-rules-grid">
+                <article class="offpred-rule-card is-ok">
+                  <h5 class="offpred-rule-title">✅ 支持离线推进</h5>
+                  <ul class="offpred-rule-list">
+                    <li><strong>野外挂机：</strong>常规路线捕获与路闪（异色判定正常生效）。</li>
+                    <li><strong>每日异色团体战：</strong>支持离线推进与异色抓取结算。</li>
+                    <li><strong>超级团体战普通 / 异色抓取（<code>Capture</code> / <code>Capture ✨</code>）：</strong>均支持离线连打推进，直至成功捕获或满 8 小时。</li>
+                    <li><strong>普通神兽区域捕获 &amp; 天气 Mega 章节遭遇：</strong>支持离线推进捕获与超级进化石掉落。</li>
+                    <li><strong>对战塔 &amp; 糖果工厂：</strong>自动推层并结算战利品（跨周触发周结算）。</li>
+                    <li><strong>培育屋：</strong>离线 8 小时正常累计产蛋（含蛋闪）与产糖果。</li>
+                  </ul>
+                </article>
+
+                <article class="offpred-rule-card is-warn">
+                  <h5 class="offpred-rule-title">⚠️ 冻结 / 限制注意</h5>
+                  <ul class="offpred-rule-list">
+                    <li><strong>神兽精英 I–V 与联盟精英战（15 分钟冻结）：</strong>离线 <strong>≤15 分钟</strong> 内会冻结进度不推进；超过 15 分钟则自动退出挑战并回退按野外路线结算。</li>
+                    <li><strong>单次离线结算封顶 8 小时：</strong>超过 <strong>8 小时</strong> 会被截断，请勿晚于上限时间重进，否则时间轴会顺延偏移。</li>
+                    <li><strong>出战队伍为空不会推进：</strong>队伍中至少需上阵 1 只宝可梦，否则离线期间零战斗、零推进。</li>
+                    <li><strong>异色逃跑与仓库满格：</strong>缺少<strong>金色蔓莓果</strong>会导致野生异色逃跑，<strong>PC 仓库</strong>满格会导致野生异色直接错过；挂机前请先补果并留出空位。</li>
+                  </ul>
+                </article>
+              </div>
+            </div>
+
+            <!-- D. Collapsible FAQ -->
+            <details class="rule-notes-details offpred-faq-details">
+              <summary>常见问题（FAQ）：到点时间误差、提示「模拟没推进」、本地隐私零上传说明</summary>
+              <div class="rule-notes-body offpred-faq-body">
+                <dl class="offpred-faq-list">
+                  <div class="offpred-faq-item">
+                    <dt class="offpred-faq-q">Q1. 为什么实际到点时间会有几分钟误差？</dt>
+                    <dd class="offpred-faq-a">浏览器后台节流、游戏自动保存间隔与服务器校时之间可能存在少量漂移，因此建议重进时间默认附加 <strong>+3 分钟缓冲</strong>（宁晚勿早）。若测算后又回到游戏操作，存档 <code>lastTick</code> 会随之更新，需把建议时间顺延相同游玩时长，或点顶栏重新同步存档后再算一次。</dd>
+                  </div>
+                  <div class="offpred-faq-item">
+                    <dt class="offpred-faq-q">Q2. 为什么提示「模拟没推进」？</dt>
+                    <dd class="offpred-faq-a">常见原因有三种：① 出战队伍为空（需至少上阵 1 只宝可梦）；② 存档时停留在冻结或不可离线推进的场景（例如刚进入神兽精英 I–V / 联盟精英战且离线 ≤15 分钟）；③ 切换场景后尚未触发游戏自动保存。切好目标路线/团本、等待自动保存后重新同步再算即可。</dd>
+                  </div>
+                  <div class="offpred-faq-item">
+                    <dt class="offpred-faq-q">Q3. 为什么说纯本地零上传？会修改游戏存档吗？</dt>
+                    <dd class="offpred-faq-a">本工具仅通过浏览器只读获取公开游戏页代码，在隔离的隐藏沙盒 <code>iframe</code> 内注入你的本地存档副本，并直接调用游戏原版 <code>Adventure.offline(8h)</code> 完成推演；全程纯本地运行、零上传任何存档或账号信息，也不会改写你的真实游戏存档。</dd>
+                  </div>
+                </dl>
+              </div>
+            </details>
           </div>
         </section>
           </div>
@@ -841,18 +1010,18 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=20261222l"></script>
-    <script src="dex-data.js?v=20261222l"></script>
-    <script src="secrets-data.js?v=20261222l"></script>
-    <script src="edison-data.js?v=20261222l"></script>
-    <script src="edison-extra-data.js?v=20261222l"></script>
-    <script src="kalos-data.js?v=20261222l"></script>
-    <script src="model-data.js?v=20261222l"></script>
-    <script src="plugin-extra-data.js?v=20261222l"></script>
-    <script src="sim-engine.js?v=20261222l"></script>
-    <script src="guide-models.js?v=20261222l"></script>
-    <script src="raid-model.js?v=20261222l"></script>
-    <script src="offline-predictor.js?v=20261222l"></script>
-    <script src="app.js?v=20261222l"></script>
+    <script src="data.js?v=20261222m"></script>
+    <script src="dex-data.js?v=20261222m"></script>
+    <script src="secrets-data.js?v=20261222m"></script>
+    <script src="edison-data.js?v=20261222m"></script>
+    <script src="edison-extra-data.js?v=20261222m"></script>
+    <script src="kalos-data.js?v=20261222m"></script>
+    <script src="model-data.js?v=20261222m"></script>
+    <script src="plugin-extra-data.js?v=20261222m"></script>
+    <script src="sim-engine.js?v=20261222m"></script>
+    <script src="guide-models.js?v=20261222m"></script>
+    <script src="raid-model.js?v=20261222m"></script>
+    <script src="offline-predictor.js?v=20261222m"></script>
+    <script src="app.js?v=20261222m"></script>
   </body>
 </html>
