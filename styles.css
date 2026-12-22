@@ -8720,9 +8720,23 @@ button.cave-loot-tile:hover {
   color: var(--ink);
 }
 
+/* Targeted Training Gem Breakdown Strip */
+.train-gem-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
 
-
-
-
-
+.train-gem-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
 
