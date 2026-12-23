@@ -2,6 +2,38 @@
   const data = window.POKECATCH_GUIDE_DATA;
   if (!data) return;
 
+  // Strict MV3 CSP: single capturing error listener handles data-img-err attributes
+  document.addEventListener("error", (e) => {
+    const el = e.target;
+    if (!el || el.tagName !== "IMG") return;
+    const mode = el.getAttribute("data-img-err");
+    if (!mode) return;
+    if (mode === "hide") {
+      el.style.display = "none";
+    } else if (mode === "dim") {
+      el.style.opacity = "0.2";
+    } else if (mode === "fallback") {
+      const fb = el.getAttribute("data-fallback-src");
+      if (fb && !el.dataset.fbTried) {
+        el.dataset.fbTried = "1";
+        el.src = fb;
+      } else {
+        el.style.opacity = "0.2";
+      }
+    }
+  }, true);
+
+  // Compact layout toggle when embedded inside Chrome/Edge Side Panel (?embed=sidepanel)
+  try {
+    const searchStr = typeof location !== "undefined" ? String(location.search || "") : "";
+    const isSidepanelEmbed = typeof URLSearchParams === "function"
+      ? new URLSearchParams(searchStr).get("embed") === "sidepanel"
+      : /(?:^\?|&)embed=sidepanel(?:&|$)/.test(searchStr);
+    if (isSidepanelEmbed && document.body) {
+      document.body.classList.add("is-sidepanel");
+    }
+  } catch (_) {}
+
   const model = window.POKECATCH_MODEL;
   let importedSave = null;
   const typeNameMap = Object.fromEntries(data.types.map((t) => [t.id, t.name]));
@@ -181,6 +213,8 @@
     mega: ["guides", "systems", "mega"],
     "main-story": ["guides", "main"],
     cave: ["cave"],
+    underground: ["cave"],
+    bosses: ["optimizer", "boss"],
     legendary: ["optimizer", "boss"],
     candy: ["optimizer", "candy"],
     elite: ["optimizer", "league"],
@@ -718,7 +752,7 @@
     gsResultsEl.innerHTML = currentGsMatches
       .map((m, idx) => {
         const spriteHtml = m.id
-          ? `<img class="gs-sprite" src="${getPokeSpriteUrl(m.id, false)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
+          ? `<img class="gs-sprite" src="${getPokeSpriteUrl(m.id, false)}" alt="" loading="lazy" data-img-err="hide" />`
           : "";
         return `
         <button type="button" class="gs-item${idx === activeGsIdx ? " is-active" : ""}" data-gs-idx="${idx}">
@@ -909,7 +943,7 @@
     return `${UG_ASSET_BASE}items/${UG_FOSSIL_ITEM_ID[speciesId] || "old-amber"}.png`;
   }
   function ugIconImgHtml(url, alt, cls = "ug-loot-ic") {
-    return `<img class="${cls}" src="${esc(url)}" alt="${esc(alt || "")}" loading="lazy" onerror="this.style.display='none'" />`;
+    return `<img class="${cls}" src="${esc(url)}" alt="${esc(alt || "")}" loading="lazy" data-img-err="hide" />`;
   }
   const UG_ITEM_CN = {
     "rare-candy": "神奇糖果",
@@ -1082,7 +1116,7 @@
   }
 
   function buildSaveState(saveObj, meta) {
-    const { dexOwnedSet, shinyProgress, mons, ownedById, ownedByVariant, underActiveSlots, pensionMons } = window.GuideModels.collection(saveObj, dexData.regions);
+    const { dexOwnedSet, shinyProgress, mons, borrowedMons, lentUids, ownedById, ownedByVariant, underActiveSlots, pensionMons } = window.GuideModels.collection(saveObj, dexData.regions);
     const monsByUid = new Map(mons.map(m => [m.uid, m]));
     const teamMons = (saveObj.team || []).map(uid => monsByUid.get(uid)).filter(Boolean);
     const dexCount = [...dexOwnedSet].filter(id => id >= 1 && id <= 721).length;
@@ -1175,7 +1209,7 @@
       trainerName: `${saveObj.trainer?.name || "训练师"}#${saveObj.trainer?.tag || "0000"}`,
       playHours: ((Number.isFinite(playMs) ? playMs : 0) / 3600000).toFixed(1),
       money: (Number.isFinite(moneyNum) ? moneyNum : 0).toLocaleString("zh-CN"),
-      dexCount, mons, shinyProgress, link: saveObj.link,
+      dexCount, mons, borrowedMons: borrowedMons || [], lentUids: lentUids || [], shinyProgress, link: saveObj.link,
       candyBadges: badges,
       kalosDone,
       maxWildDex,
@@ -2304,6 +2338,379 @@
   const optCaveControlsEl = document.getElementById("opt-cave-controls");
   const optCaveMultiSquadEl = document.getElementById("opt-cave-multisquad");
   const optCaveCustomDiagEl = document.getElementById("opt-cave-custom-diag");
+  const optBossCustomDiagEl = document.getElementById("opt-boss-custom-diag");
+
+  const bossCustomState = {
+    source: "save", // "save" | "dex"
+    runs: 100,
+    slots: [null, null, null, null, null, null],
+    searches: ["", "", "", "", "", ""],
+    lastContext: null,
+    seededKey: ""
+  };
+
+  function getBossCustomCatalog(source) {
+    const SIM = window.POKECATCH_SIM_ENGINE;
+    const isSave = source === "save" && Boolean(importedSave);
+    const out = [];
+    const seenKey = new Set();
+    if (isSave) {
+      // 1) FriendLend borrowed copies (save.fl.copies)
+      for (const bm of importedSave.borrowedMons || []) {
+        const id = Number(bm.id);
+        if (!Number.isInteger(id) || (SIM && !SIM.monInfo(id))) continue;
+        const key = `b:${bm.uid}`;
+        if (seenKey.has(key)) continue;
+        seenKey.add(key);
+        const nm = getMonName(id);
+        out.push({
+          key,
+          uid: String(bm.uid),
+          id,
+          name: nm,
+          level: bm.level || 100,
+          rank: bm.rank || 0,
+          shiny: Boolean(bm.shiny),
+          shinyBonus: bm.shinyBonus || 0,
+          taste: bm.taste || null,
+          borrowed: true,
+          lentFrom: bm.lentFrom || "",
+          label: `[借入${bm.lentFrom ? "·" + bm.lentFrom : ""}] ${nm}${bm.shiny ? " ★" : ""} Lv.${bm.level || 100} R${bm.rank || 0}`
+        });
+      }
+      // 2) Owned mons sorted by rank/level/shiny desc, deduped by (id, shiny, rank, level) to keep dropdown crisp
+      const ownedSorted = (importedSave.mons || []).slice().sort((a, b) => {
+        return (b.rank || 0) - (a.rank || 0) || (b.level || 0) - (a.level || 0) || (b.shiny ? 1 : 0) - (a.shiny ? 1 : 0) || a.id - b.id;
+      });
+      const lentSet = new Set(importedSave.lentUids || []);
+      for (const m of ownedSorted) {
+        const id = Number(m.id);
+        if (!Number.isInteger(id) || (SIM && !SIM.monInfo(id))) continue;
+        const key = m.uid ? `u:${m.uid}` : `m:${id}:${m.shiny ? 1 : 0}:${m.rank || 0}:${m.level || 1}`;
+        if (seenKey.has(key)) continue;
+        seenKey.add(key);
+        const nm = getMonName(id);
+        const isLent = Boolean(m.uid && lentSet.has(String(m.uid)));
+        out.push({
+          key,
+          uid: m.uid ? String(m.uid) : key,
+          id,
+          name: nm,
+          level: m.level || 1,
+          rank: m.rank || 0,
+          shiny: Boolean(m.shiny),
+          shinyBonus: m.shinyBonus || 0,
+          taste: m.taste || null,
+          borrowed: false,
+          lent: isLent,
+          label: `${nm}${m.shiny ? " ★" : ""} Lv.${m.level || 1} R${m.rank || 0}${isLent ? " [已借出]" : ""}`
+        });
+      }
+      return out;
+    }
+    // Full Dex + Mega catalog
+    const allEntries = Array.isArray(data.optimizerRoster) ? data.optimizerRoster : [];
+    for (const r of allEntries) {
+      const id = Number(r.id);
+      if (!Number.isInteger(id) || (SIM && !SIM.monInfo(id))) continue;
+      const key = `d:${id}`;
+      if (seenKey.has(key)) continue;
+      seenKey.add(key);
+      const nm = r.name || getMonName(id);
+      out.push({
+        key,
+        uid: key,
+        id,
+        name: nm,
+        level: 100,
+        rank: 5,
+        shiny: true,
+        shinyBonus: model.combat?.SHINY_STAT_BONUS || 0.2,
+        taste: null,
+        borrowed: false,
+        label: `#${id} ${nm} (Lv.100 R5 ★)`
+      });
+    }
+    return out;
+  }
+
+  function seedBossCustomSlotsFromRec(recSquad) {
+    const next = [null, null, null, null, null, null];
+    const src = Array.isArray(recSquad) ? recSquad.slice(0, 6) : [];
+    for (let i = 0; i < src.length; i++) {
+      const it = src[i];
+      const m = it && it.mon ? it.mon : it;
+      if (!m || !Number.isInteger(Number(m.id))) continue;
+      const id = Number(m.id);
+      next[i] = {
+        key: m.uid ? `u:${m.uid}` : `d:${id}`,
+        uid: m.uid ? String(m.uid) : `d:${id}`,
+        id,
+        name: m.name || getMonName(id),
+        level: Math.max(1, Math.min(100, Math.floor(Number(m.level) || 100))),
+        rank: Math.max(0, Math.min(5, Math.floor(Number(m.rank) ?? (m.fromSave ? 0 : 5)))),
+        shiny: Boolean(m.shiny),
+        shinyBonus: Number(m.shinyBonus) || (m.shiny ? (model.combat?.SHINY_STAT_BONUS || 0.2) : 0),
+        taste: m.taste || null,
+        borrowed: Boolean(m.borrowed),
+        lentFrom: m.lentFrom || ""
+      };
+    }
+    bossCustomState.slots = next;
+  }
+
+  function renderBossCustomDiagPanel(ctxOverride) {
+    if (!optBossCustomDiagEl) return;
+    const ctx = ctxOverride || bossCustomState.lastContext;
+    if (!ctx || !ctx.boss) {
+      optBossCustomDiagEl.hidden = true;
+      optBossCustomDiagEl.innerHTML = "";
+      return;
+    }
+    bossCustomState.lastContext = ctx;
+    const SIM = window.POKECATCH_SIM_ENGINE;
+    if (!SIM || typeof SIM.simulateBossSquad !== "function") {
+      optBossCustomDiagEl.hidden = true;
+      return;
+    }
+
+    const effectiveSource = bossCustomState.source === "save" && importedSave ? "save" : "dex";
+    const bossSeedKey = `${ctx.boss.id}:${ctx.eliteTier}:${effectiveSource}`;
+    if (!bossCustomState.slots.some(Boolean) && bossCustomState.seededKey !== bossSeedKey && Array.isArray(ctx.recSquad) && ctx.recSquad.length) {
+      seedBossCustomSlotsFromRec(ctx.recSquad);
+      bossCustomState.seededKey = bossSeedKey;
+    }
+
+    const catalog = getBossCustomCatalog(effectiveSource);
+    const activeSlots = bossCustomState.slots.filter(Boolean);
+    const borrowedCount = activeSlots.filter((s) => s.borrowed).length;
+    const legendCount = activeSlots.filter((s) => typeof SIM.isLegendId === "function" ? SIM.isLegendId(s.id) : model.legend?.includes(baseSpeciesId(s.id))).length;
+    const megaCount = activeSlots.filter((s) => typeof SIM.isMegaId === "function" ? SIM.isMegaId(s.id) : s.id >= 70000 && s.id < 80000).length;
+    const baseCounts = new Map();
+    for (const s of activeSlots) {
+      const b = baseSpeciesId(s.id);
+      baseCounts.set(b, (baseCounts.get(b) || 0) + 1);
+    }
+    const dupSpecies = [...baseCounts.values()].some((c) => c > 1);
+
+    const ruleWarns = [];
+    if (ctx.eliteTier >= 1 && legendCount > 1) ruleWarns.push(`传说超限（${legendCount}/1）`);
+    if (megaCount > 1) ruleWarns.push(`Mega 超限（${megaCount}/1）`);
+    if (dupSpecies) ruleWarns.push("存在同种重复（普/闪互斥）");
+    if (borrowedCount > 1) ruleWarns.push(`借入超限（${borrowedCount}/1）`);
+
+    let simHtml = `<div class="cave-custom-empty">请在下方 6 个槽位中选择精灵，系统将立即按实机模型测算胜率。</div>`;
+    if (activeSlots.length > 0) {
+      const specs = activeSlots.map((s) => ({
+        id: s.id,
+        level: s.level,
+        rank: s.rank,
+        shiny: Boolean(s.shiny),
+        shinyBonus: s.shiny ? (s.shinyBonus || (model.combat?.SHINY_STAT_BONUS || 0.2)) : 0,
+        taste: s.taste || null
+      }));
+      const res = SIM.simulateBossSquad(ctx.boss.id, ctx.eliteTier, specs, bossCustomState.runs, ctx.exactSimOpts || {});
+      const wrPct = Math.round(Math.max(0, Math.min(1, Number(res?.winRate) || 0)) * 100);
+      const wrCls = wrPct >= 85 ? "tag-teal" : wrPct >= 40 ? "tag-gold" : "tag-red";
+      const avgTurns = Number(res?.avgTurns || 0).toFixed(1);
+      const avgFaints = Number(res?.avgFaints || 0).toFixed(1);
+      const recWr = Number.isFinite(ctx.recWinRate) ? Math.round(ctx.recWinRate) : null;
+      const diffTxt = recWr != null
+        ? (wrPct === recWr ? "与推荐队持平" : (wrPct > recWr ? `比推荐队高 +${wrPct - recWr}%` : `比推荐队低 ${wrPct - recWr}%`))
+        : "";
+      const chromaTxt = ctx.eliteTier === 6 && wrPct > 0
+        ? ` · 1% 异色期望约 ${Math.round(100 / (wrPct / 100))} 场`
+        : "";
+      simHtml = `
+        <div class="opt-kpi-row" style="margin:8px 0 10px;">
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">自选 ${activeSlots.length} 人队 · ${bossCustomState.runs} 局实机胜率</div>
+            <div class="opt-kpi-val"><span class="tag ${wrCls}" style="font-size:1rem;">胜率 ${wrPct}%</span>${borrowedCount > 0 ? ` <span class="tag tag-cobalt">含 ${borrowedCount} 只借入</span>` : ""}</div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:3px;">${esc(diffTxt)}${esc(chromaTxt)}</div>
+          </div>
+          <div class="opt-kpi-box">
+            <div class="opt-kpi-label">均耗时 / 战损</div>
+            <div class="opt-kpi-val">均 ${avgTurns} 回合 · 均倒 ${avgFaints} 只</div>
+            <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:3px;">目标：${esc(ctx.boss.name.split(" (")[0])} · ${esc(ctx.eliteLabel)}</div>
+          </div>
+        </div>
+        ${ruleWarns.length ? `<div style="margin-bottom:8px;display:flex;flex-wrap:wrap;gap:6px;">${ruleWarns.map((w) => `<span class="tag tag-red">⚠ ${esc(w)}</span>`).join("")}</div>` : ""}
+      `;
+    }
+
+    const borrowedAvailable = (importedSave?.borrowedMons || []).length;
+    const slotsHtml = bossCustomState.slots.map((sl, idx) => {
+      const q = String(bossCustomState.searches[idx] || "").trim().toLowerCase();
+      const filtered = q
+        ? catalog.filter((c) => c.name.toLowerCase().includes(q) || String(c.id).includes(q) || c.label.toLowerCase().includes(q)).slice(0, 80)
+        : catalog.slice(0, 120);
+      const selectedKey = sl ? sl.key : "";
+      let optsHtml = `<option value="">— 选择槽位 #${idx + 1} 精灵 —</option>`;
+      if (sl && !filtered.some((c) => c.key === selectedKey)) {
+        optsHtml += `<option value="${esc(selectedKey)}" selected>${esc(sl.borrowed ? "[借入] " : "")}${esc(sl.name)}${sl.shiny ? " ★" : ""} Lv.${sl.level} R${sl.rank}</option>`;
+      }
+      for (const c of filtered) {
+        optsHtml += `<option value="${esc(c.key)}" ${c.key === selectedKey ? "selected" : ""}>${esc(c.label)}</option>`;
+      }
+      const tuneHtml = sl ? `
+        <div class="cave-slot-tune" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center;">
+          <label style="font-size:0.75rem;">Lv <input type="number" class="cave-tune-input" style="width:52px;" min="1" max="100" value="${sl.level}" data-boss-custom-lv="${idx}"></label>
+          <select class="cave-tune-select" data-boss-custom-rank="${idx}" aria-label="槽位 ${idx + 1} 星阶">
+            ${[0, 1, 2, 3, 4, 5].map((r) => `<option value="${r}" ${sl.rank === r ? "selected" : ""}>R${r}</option>`).join("")}
+          </select>
+          <label style="font-size:0.75rem;display:inline-flex;align-items:center;gap:3px;cursor:pointer;">
+            <input type="checkbox" data-boss-custom-shiny="${idx}" ${sl.shiny ? "checked" : ""}> ★异色
+          </label>
+          ${sl.borrowed ? `<span class="tag tag-cobalt">借入${sl.lentFrom ? "·" + esc(sl.lentFrom) : ""}</span>` : ""}
+        </div>
+      ` : "";
+      return `
+        <div class="cave-custom-slot ${sl?.shiny ? "is-shiny" : ""} ${!sl ? "is-empty" : ""}">
+          <div class="cave-slot-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+            <strong style="font-size:0.82rem;">#${idx + 1}${sl ? ` ${esc(sl.name)}` : " 空槽位"}</strong>
+            ${sl ? `<button type="button" class="cave-slot-clear" data-boss-custom-clear="${idx}" title="移除">×</button>` : ""}
+          </div>
+          <input type="search" class="cave-slot-search" placeholder="搜索精灵名或编号..." value="${esc(bossCustomState.searches[idx] || "")}" data-boss-custom-search="${idx}">
+          <select class="select-input cave-slot-select" data-boss-custom-select="${idx}" aria-label="选择槽位 ${idx + 1} 精灵">${optsHtml}</select>
+          ${tuneHtml}
+        </div>
+      `;
+    }).join("");
+
+    optBossCustomDiagEl.hidden = false;
+    optBossCustomDiagEl.innerHTML = `
+      <div class="cave-custom-builder" style="margin-top:12px;">
+        <div class="cave-custom-head" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+          <div>
+            <strong>🧪 神兽自选 6 人配队 · 实机胜率测算</strong>
+            <span style="font-size:0.76rem;color:var(--ink-soft);margin-left:6px;">改动任意精灵/等级/星阶即刻重算${borrowedAvailable > 0 ? ` · 已读取 ${borrowedAvailable} 只好友借入精灵` : ""}</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+            <button type="button" class="cave-ctrl-btn ${effectiveSource === "save" ? "is-active" : ""}" data-boss-custom-src="save" ${!importedSave ? "disabled" : ""}>我的存档${borrowedAvailable > 0 ? `(+${borrowedAvailable}借)` : ""}</button>
+            <button type="button" class="cave-ctrl-btn ${effectiveSource === "dex" ? "is-active" : ""}" data-boss-custom-src="dex">全图鉴满配</button>
+            <button type="button" class="cave-ctrl-btn is-preset" data-boss-custom-action="load-rec">载入当前推荐队</button>
+            <button type="button" class="cave-ctrl-btn" data-boss-custom-action="clear-all">清空</button>
+            ${[100, 200, 500].map((n) => `<button type="button" class="cave-ctrl-btn ${bossCustomState.runs === n ? "is-active" : ""}" data-boss-custom-runs="${n}">${n}局</button>`).join("")}
+          </div>
+        </div>
+        ${simHtml}
+        <div class="cave-custom-slot-grid">${slotsHtml}</div>
+      </div>
+    `;
+  }
+
+  if (optBossCustomDiagEl) {
+    optBossCustomDiagEl.addEventListener("click", (e) => {
+      const srcBtn = e.target.closest("[data-boss-custom-src]");
+      if (srcBtn && !srcBtn.disabled) {
+        bossCustomState.source = srcBtn.getAttribute("data-boss-custom-src") === "save" ? "save" : "dex";
+        renderBossCustomDiagPanel();
+        return;
+      }
+      const runsBtn = e.target.closest("[data-boss-custom-runs]");
+      if (runsBtn) {
+        const n = Number(runsBtn.getAttribute("data-boss-custom-runs"));
+        if ([100, 200, 500].includes(n)) {
+          bossCustomState.runs = n;
+          renderBossCustomDiagPanel();
+        }
+        return;
+      }
+      const actBtn = e.target.closest("[data-boss-custom-action]");
+      if (actBtn) {
+        const act = actBtn.getAttribute("data-boss-custom-action");
+        if (act === "load-rec" && bossCustomState.lastContext?.recSquad) {
+          seedBossCustomSlotsFromRec(bossCustomState.lastContext.recSquad);
+          renderBossCustomDiagPanel();
+        } else if (act === "clear-all") {
+          bossCustomState.slots = [null, null, null, null, null, null];
+          bossCustomState.seededKey = bossCustomState.lastContext ? `${bossCustomState.lastContext.boss.id}:${bossCustomState.lastContext.eliteTier}:cleared` : "cleared";
+          renderBossCustomDiagPanel();
+        }
+        return;
+      }
+      const clearBtn = e.target.closest("[data-boss-custom-clear]");
+      if (clearBtn) {
+        const idx = Number(clearBtn.getAttribute("data-boss-custom-clear"));
+        if (idx >= 0 && idx < 6) {
+          bossCustomState.slots[idx] = null;
+          renderBossCustomDiagPanel();
+        }
+      }
+    });
+
+    optBossCustomDiagEl.addEventListener("change", (e) => {
+      const sel = e.target.closest("[data-boss-custom-select]");
+      if (sel) {
+        const idx = Number(sel.getAttribute("data-boss-custom-select"));
+        const val = sel.value;
+        if (!val) {
+          bossCustomState.slots[idx] = null;
+        } else {
+          const effSrc = bossCustomState.source === "save" && importedSave ? "save" : "dex";
+          const picked = getBossCustomCatalog(effSrc).find((c) => c.key === val);
+          if (picked) bossCustomState.slots[idx] = { ...picked };
+        }
+        renderBossCustomDiagPanel();
+        return;
+      }
+      const lvEl = e.target.closest("[data-boss-custom-lv]");
+      if (lvEl) {
+        const idx = Number(lvEl.getAttribute("data-boss-custom-lv"));
+        if (bossCustomState.slots[idx]) {
+          bossCustomState.slots[idx].level = Math.max(1, Math.min(100, Math.floor(Number(lvEl.value) || 1)));
+          renderBossCustomDiagPanel();
+        }
+        return;
+      }
+      const rkEl = e.target.closest("[data-boss-custom-rank]");
+      if (rkEl) {
+        const idx = Number(rkEl.getAttribute("data-boss-custom-rank"));
+        if (bossCustomState.slots[idx]) {
+          bossCustomState.slots[idx].rank = Math.max(0, Math.min(5, Math.floor(Number(rkEl.value) || 0)));
+          renderBossCustomDiagPanel();
+        }
+        return;
+      }
+      const shEl = e.target.closest("[data-boss-custom-shiny]");
+      if (shEl) {
+        const idx = Number(shEl.getAttribute("data-boss-custom-shiny"));
+        if (bossCustomState.slots[idx]) {
+          bossCustomState.slots[idx].shiny = Boolean(shEl.checked);
+          renderBossCustomDiagPanel();
+        }
+      }
+    });
+
+    optBossCustomDiagEl.addEventListener("input", (e) => {
+      const srch = e.target.closest("[data-boss-custom-search]");
+      if (srch) {
+        const idx = Number(srch.getAttribute("data-boss-custom-search"));
+        if (idx >= 0 && idx < 6) {
+          bossCustomState.searches[idx] = srch.value || "";
+          const sel = optBossCustomDiagEl.querySelector(`[data-boss-custom-select="${idx}"]`);
+          if (sel) {
+            const effSrc = bossCustomState.source === "save" && importedSave ? "save" : "dex";
+            const catalog = getBossCustomCatalog(effSrc);
+            const q = bossCustomState.searches[idx].trim().toLowerCase();
+            const filtered = q
+              ? catalog.filter((c) => c.name.toLowerCase().includes(q) || String(c.id).includes(q) || c.label.toLowerCase().includes(q)).slice(0, 80)
+              : catalog.slice(0, 120);
+            const sl = bossCustomState.slots[idx];
+            const selectedKey = sl ? sl.key : "";
+            let optsHtml = `<option value="">— 选择槽位 #${idx + 1} 精灵 —</option>`;
+            if (sl && !filtered.some((c) => c.key === selectedKey)) {
+              optsHtml += `<option value="${esc(selectedKey)}" selected>${esc(sl.borrowed ? "[借入] " : "")}${esc(sl.name)}${sl.shiny ? " ★" : ""} Lv.${sl.level} R${sl.rank}</option>`;
+            }
+            for (const c of filtered) {
+              optsHtml += `<option value="${esc(c.key)}" ${c.key === selectedKey ? "selected" : ""}>${esc(c.label)}</option>`;
+            }
+            sel.innerHTML = optsHtml;
+          }
+        }
+      }
+    });
+  }
   const optCaveLootEl = document.getElementById("opt-cave-loot");
   const optBestTeamEl = document.getElementById("opt-best-team");
   const optCaveCompareEl = document.getElementById("opt-cave-compare");
@@ -2381,7 +2788,7 @@
         ? ` · 剩${Math.min(100, Math.max(1, Math.round(r.avgBossHpLeft * 100)))}%`
         : ` · ${r.avgTurns.toFixed(1)}回`;
       return `<button type="button" class="boss-scan-chip ${tone}" data-scan-jump="${r.id}:${bossScanState.tier}" title="点击查看 ${esc(shortName)} ${tierLbl} 最优 6 人队">
-        <img src="${getPokeSpriteUrl(r.id)}" alt="${esc(shortName)}" loading="lazy" onerror="this.style.opacity='0.2'" />
+        <img src="${getPokeSpriteUrl(r.id)}" alt="${esc(shortName)}" loading="lazy" data-img-err="dim" />
         <span>${esc(shortName)}</span>
         <span class="scan-wr">${r.winRate}%</span>
         <span style="color:var(--ink-soft);font-size:0.69rem;">${hpNote}</span>
@@ -2695,7 +3102,7 @@
         const ownsShiny = Boolean(importedSave?.ownedByVariant?.get(`${b.id}:1`));
         return `<button type="button" class="boss-chip ${active ? "is-active" : ""}${ownsShiny ? " has-shiny" : ""}" role="option" aria-selected="${active}" data-boss-pick="${b.id}" title="${esc(b.name)}${ownsShiny ? "（存档已拥有闪光）" : ""}">
           ${ownsShiny ? `<span class="boss-chip-shiny" title="存档已拥有闪光">★</span>` : ""}
-          <img class="boss-chip-sprite" src="${sprite}" alt="${esc(shortName)}" loading="lazy" onerror="this.style.opacity='0.2'" />
+          <img class="boss-chip-sprite" src="${sprite}" alt="${esc(shortName)}" loading="lazy" data-img-err="dim" />
           <span class="boss-chip-name">${esc(shortName)}</span>
           <span class="boss-chip-types">${typesHtml}</span>
         </button>`;
@@ -2968,16 +3375,16 @@
       ownActBadge = varInfo ? formatActivityBadge(varInfo, true) : "";
     }
     const shinyTagHtml = shiny && !/闪光/.test(badgeHtml) ? `<span class="tag tag-gold">★ 闪光</span>` : "";
-    const spriteOnError = shiny
-      ? `if(!this.dataset.fb){this.dataset.fb='1';this.src='${normalSpriteUrl}';}else{this.style.opacity='0.2';}`
-      : `this.style.opacity='0.2'`;
+    const spriteErrAttrs = shiny
+      ? `data-img-err="fallback" data-fallback-src="${esc(normalSpriteUrl)}"`
+      : `data-img-err="dim"`;
 
     return `
       <div class="opt-squad-card${shiny ? " is-shiny" : ""}">
         <div class="pk-card-top">
           <button type="button" class="pk-sprite-btn" data-qdex-id="${id}" title="点击查看 ${esc(dispName)} 种族值 / 技能 / 克制 / 就业深度解析">
             <span class="pk-slot-num ${slotTone}">${esc(slotLabel)}</span>
-            <img class="pk-sprite-img" src="${spriteUrl}" alt="${esc(dispName)}" loading="lazy" onerror="${spriteOnError}" />
+            <img class="pk-sprite-img" src="${spriteUrl}" alt="${esc(dispName)}" loading="lazy" ${spriteErrAttrs} />
             ${shiny ? `<span class="pk-shiny-dot" title="异色">★</span>` : ""}
           </button>
           <div class="pk-title-col">
@@ -3090,7 +3497,7 @@
     const qdexOwnHtml = qdexOwnParts.join("");
     dlg.innerHTML = `
       <div class="qdex-head">
-        <div class="qdex-sprite-lg"><img src="${getPokeSpriteUrl(id, Boolean(ownShiny && !ownNormal))}" alt="${esc(pm.n)}" onerror="this.style.opacity='0.2'" /></div>
+        <div class="qdex-sprite-lg"><img src="${getPokeSpriteUrl(id, Boolean(ownShiny && !ownNormal))}" alt="${esc(pm.n)}" data-img-err="dim" /></div>
         <div style="flex:1;min-width:0;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <strong style="font-size:1.15rem;">${esc(pm.n)} <span style="font-size:0.84rem;color:var(--ink-soft);font-weight:600;">#${String(dexNum).padStart(3, "0")}</span></strong>
@@ -3553,12 +3960,12 @@
           const isSh = isSave ? Boolean(it.shiny) : false;
           const sprUrl = getPokeSpriteUrl(it.id, isSh);
           const normUrl = getPokeSpriteUrl(it.id, false);
-          const onErr = isSh
-            ? `if(!this.dataset.fb){this.dataset.fb='1';this.src='${normUrl}';}else{this.style.opacity='0.2';}`
-            : `this.style.opacity='0.2'`;
+          const errAttrs = isSh
+            ? `data-img-err="fallback" data-fallback-src="${esc(normUrl)}"`
+            : `data-img-err="dim"`;
           const meta = isSave ? `Lv.${it.level} R${it.rank}${it.busyParts.length ? ` · ${it.busyParts[0]}` : ""}` : it.typeZh;
           return `<button type="button" class="cave-slot-pick-chip" data-cave-custom-pick-slot="${slotIdx}" data-cave-custom-pick-val="${esc(it.val)}">
-            <img src="${sprUrl}" alt="${esc(it.name)}" loading="lazy" onerror="${onErr}" />
+            <img src="${sprUrl}" alt="${esc(it.name)}" loading="lazy" ${errAttrs} />
             <span>${esc(it.name)}${isSh ? " ★" : ""}</span>
             <span class="cave-nextwave-lv">${esc(meta)}</span>
           </button>`;
@@ -4197,6 +4604,10 @@
     if (optCaveCustomDiagEl && activeOptMode !== "cave") {
       optCaveCustomDiagEl.hidden = true;
       optCaveCustomDiagEl.innerHTML = "";
+    }
+    if (optBossCustomDiagEl && activeOptMode !== "boss" && activeOptMode !== "mega") {
+      optBossCustomDiagEl.hidden = true;
+      optBossCustomDiagEl.innerHTML = "";
     }
     if (optCaveLootEl && activeOptMode !== "cave") {
       optCaveLootEl.hidden = true;
@@ -5503,6 +5914,19 @@
           }
         )
         .join("");
+
+      // Render interactive 6-slot custom Boss squad win-rate calculator (supports save.fl.copies borrowed mons)
+      const recWrRaw = exactMain && Number.isFinite(exactMain.winRate)
+        ? (exactMain.winRate <= 1 ? exactMain.winRate * 100 : exactMain.winRate)
+        : (sim && Number.isFinite(sim.winRate) ? sim.winRate : null);
+      renderBossCustomDiagPanel({
+        boss,
+        eliteTier,
+        eliteLabel: eliteLabels[eliteTier],
+        exactSimOpts,
+        recSquad: top6,
+        recWinRate: recWrRaw
+      });
     } else if (activeOptMode === "train") {
       const SIM = window.POKECATCH_SIM_ENGINE || null;
       const TP = window.POKECATCH_TRAINING || null;
@@ -5908,10 +6332,10 @@
       const renderMemberSpriteHtml = (id, name, isShiny) => {
         const normalUrl = getPokeSpriteUrl(id, false);
         const spriteUrl = getPokeSpriteUrl(id, Boolean(isShiny));
-        const onErr = isShiny
-          ? `if(!this.dataset.fb){this.dataset.fb='1';this.src='${normalUrl}';}else{this.style.opacity='0.2';}`
-          : `this.style.opacity='0.2'`;
-        return `<img src="${spriteUrl}" alt="${esc(name)}" loading="lazy" onerror="${onErr}" />`;
+        const errAttrs = isShiny
+          ? `data-img-err="fallback" data-fallback-src="${esc(normalUrl)}"`
+          : `data-img-err="dim"`;
+        return `<img src="${spriteUrl}" alt="${esc(name)}" loading="lazy" ${errAttrs} />`;
       };
 
       const customEffectiveSource = resolveCustomSource(isSavePool);
@@ -6856,7 +7280,7 @@
                   const sprUrl = getPokeSpriteUrl(k.id, false);
                   return `<div class="cave-killer-row ${kIdx === 0 ? "is-top" : ""}">
                     <span class="cave-killer-rank">${kIdx + 1}</span>
-                    <img class="cave-killer-sprite" src="${sprUrl}" alt="${esc(kName)}" loading="lazy" onerror="this.style.opacity='0.2'" />
+                    <img class="cave-killer-sprite" src="${sprUrl}" alt="${esc(kName)}" loading="lazy" data-img-err="dim" />
                     <div class="cave-killer-info">
                       <button type="button" class="pk-name-link" data-qdex-id="${k.id}">${esc(kName)}</button>
                       <span class="tag ${k.isGuard ? "tag-red" : "tag-muted"}">${k.isGuard ? "守卫 2×" : "野怪"}</span>
@@ -10315,7 +10739,7 @@
       .map((n) => {
         const id = pokeIdByName(n);
         if (!id) return `<span class="p2d-chip">${esc(n)}</span>`;
-        return `<button type="button" class="p2d-chip" data-qdex-id="${id}"><img src="${getPokeSpriteUrl(id)}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />${esc(n)}</button>`;
+        return `<button type="button" class="p2d-chip" data-qdex-id="${id}"><img src="${getPokeSpriteUrl(id)}" alt="" loading="lazy" data-img-err="dim" />${esc(n)}</button>`;
       })
       .join("");
   }
@@ -10488,7 +10912,7 @@
               }
             }
             return `<button type="button" class="gr-matrix-chip is-b${e.batch || 1}" data-qdex-id="${e.id}" title="查看 ${esc(e.name)} 深度解析">
-              <img src="${getPokeSpriteUrl(e.id, useShinySprite)}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />
+              <img src="${getPokeSpriteUrl(e.id, useShinySprite)}" alt="" loading="lazy" data-img-err="dim" />
               <span>${esc(e.name)}</span>
               ${supTag}
               ${saveMini}
@@ -10685,7 +11109,7 @@
                     ? `本体R${baseBest.maxRank || 0}·待Mega`
                     : "待获取";
                 return `<button type="button" class="gr-next-chip" data-qdex-id="${cand.id}" title="${esc(cand.sceneSummary)}">
-                  <img src="${getPokeSpriteUrl(cand.id, useShiny)}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />
+                  <img src="${getPokeSpriteUrl(cand.id, useShiny)}" alt="" loading="lazy" data-img-err="dim" />
                   <span>${esc(cand.name)}</span>
                   <em>${esc(statusTxt)}</em>
                 </button>`;
@@ -10891,7 +11315,7 @@
         <div class="gr-uni-head">
           <button type="button" class="gr-uni-sprite-btn" data-qdex-id="${c.id}" title="查看 ${esc(c.name)} 深度解析">
             <span class="gr-cand-rank" style="background:${rankBg};">#${c.rank}</span>
-            <img src="${getPokeSpriteUrl(c.id, useShinySprite)}" alt="${esc(c.name)}" loading="lazy" onerror="this.style.opacity='0.2'" />
+            <img src="${getPokeSpriteUrl(c.id, useShinySprite)}" alt="${esc(c.name)}" loading="lazy" data-img-err="dim" />
             ${useShinySprite ? `<span class="pk-shiny-dot" title="异色">★</span>` : ""}
           </button>
           <div class="gr-uni-main">
@@ -11064,7 +11488,7 @@
           const csv = getGemsSaveVariants(c.id);
           const cRankTag = importedSave && csv.owned ? `<em style="color:var(--teal);font-style:normal;">R${csv.maxRank || 0}</em>` : "";
           return `<button type="button" class="p2d-counter-chip" data-qdex-id="${c.id}" title="点击查看 ${esc(c.name)} 详情（${esc(c.isMega ? "Mega" : c.rarityName)}）">
-            <img src="${getPokeSpriteUrl(c.id, Boolean(csv.shiny && !csv.norm))}" alt="" loading="lazy" onerror="this.style.opacity='0.2'" />
+            <img src="${getPokeSpriteUrl(c.id, Boolean(csv.shiny && !csv.norm))}" alt="" loading="lazy" data-img-err="dim" />
             <span>${esc(c.name)}</span>
             ${cRankTag}
           </button>`;
@@ -11093,7 +11517,7 @@
           <div class="p2d-boss-top">
             <button type="button" class="gr-uni-sprite-btn" data-qdex-id="${b.id}" title="查看 ${esc(b.name)} 详情">
               <span class="gr-cand-rank" style="background:${b.tier === "T0" ? "var(--accent)" : b.tier === "T1" ? "var(--gold)" : "var(--ink-muted)"};">#${b.rank}</span>
-              <img src="${getPokeSpriteUrl(b.id, useShinySprite)}" alt="${esc(b.name)}" loading="lazy" onerror="this.style.opacity='0.2'" />
+              <img src="${getPokeSpriteUrl(b.id, useShinySprite)}" alt="${esc(b.name)}" loading="lazy" data-img-err="dim" />
               ${useShinySprite ? `<span class="pk-shiny-dot" title="异色">★</span>` : ""}
             </button>
             <div class="gr-uni-main">
@@ -11241,7 +11665,7 @@
       return `<button type="button" class="p2d-tier-card" data-qdex-id="${item.id}" title="查看 ${esc(item.name)} 深度解析">
         <span class="p2d-tier-sprite">
           <span class="gr-cand-rank" style="${item.batch === 1 ? "background:var(--accent);" : item.batch === 2 ? "background:var(--cobalt);" : "background:var(--teal);"}">#${item.rank}</span>
-          <img src="${getPokeSpriteUrl(item.id, useShinySprite)}" alt="${esc(item.name)}" loading="lazy" onerror="this.style.opacity='0.2'" />
+          <img src="${getPokeSpriteUrl(item.id, useShinySprite)}" alt="${esc(item.name)}" loading="lazy" data-img-err="dim" />
           ${useShinySprite ? `<span class="pk-shiny-dot" title="异色">★</span>` : ""}
         </span>
         <span class="p2d-tier-body">
@@ -11294,7 +11718,7 @@
               ? `<span class="p2d-mon-metric">${esc(extraBadge)}</span>`
               : `<span class="p2d-mon-sub">${flav ? `<b>${esc(flav)}</b>` : ""}${pm?.b ? `<i>种族 ${pm.b}</i>` : ""}</span>`;
             return `<button type="button" class="p2d-mon-card" ${id ? `data-qdex-id="${id}"` : ""} title="查看 ${esc(n)} 深度解析">
-                ${id ? `<img src="${getPokeSpriteUrl(id, useShiny)}" alt="${esc(n)}" loading="lazy" onerror="this.style.opacity='0.2'" />` : ""}
+                ${id ? `<img src="${getPokeSpriteUrl(id, useShiny)}" alt="${esc(n)}" loading="lazy" data-img-err="dim" />` : ""}
                 <span class="p2d-mon-info">
                   <span class="p2d-mon-name">${esc(n)}</span>
                   <span class="p2d-mon-types">${types}</span>

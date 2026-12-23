@@ -242,7 +242,38 @@
       });
       return mon;
     });
-    return { dexOwnedSet, shinyProgress, mons, ownedById, ownedByVariant, underActiveSlots, pensionMons, tradingMons };
+    // FriendLend borrowed copies (save.fl.copies) & own lent list (save.eventTeams.lend)
+    const borrowedMons = [];
+    const flCopies = save.fl && typeof save.fl === "object" && save.fl.copies && typeof save.fl.copies === "object"
+      ? save.fl.copies
+      : null;
+    if (flCopies) {
+      for (const [copyKey, raw] of Object.entries(flCopies)) {
+        if (!raw || !Number.isInteger(Number(raw.id))) continue;
+        const id = Number(raw.id), base = baseOf(id);
+        const isShiny = Boolean(raw.shiny) && id !== 90225;
+        const region = regions.find(r => base >= r.start && base <= r.end);
+        const shinyBonus = isShiny ? (region ? shinyProgress[region.id].bonus : M.combat.SHINY_STAT_BONUS) : 0;
+        const level = Math.max(1, Math.min(100, Math.floor(+raw.level || 1)));
+        const rank = Math.max(0, Math.min(5, Math.floor(+raw.rank || 0)));
+        borrowedMons.push({
+          ...raw,
+          uid: raw.uid != null ? String(raw.uid) : String(copyKey),
+          id,
+          level,
+          rank,
+          shiny: isShiny,
+          shinyBonus,
+          borrowed: true,
+          lentFrom: raw.lent?.name ? String(raw.lent.name).split("#")[0] : ""
+        });
+      }
+    }
+    const lentUids = Array.isArray(save.eventTeams?.lend)
+      ? save.eventTeams.lend.map(x => String(x || "")).filter(Boolean)
+      : [];
+
+    return { dexOwnedSet, shinyProgress, mons, borrowedMons, lentUids, ownedById, ownedByVariant, underActiveSlots, pensionMons, tradingMons };
   }
 
   function acquisition(id, name) {

@@ -1,5 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
 const pred = require("../offline-predictor.js");
 
 test("fmtClock formats HH:MM:SS with zero padding", () => {
@@ -481,4 +484,230 @@ test("fmtCountdownHMS, armAlert, and disarmAlert track offline arrival reminder 
   const disarmed = pred.getAlertState();
   assert.equal(disarmed.armed, false);
   assert.equal(disarmed.targetAt, 0);
+});
+
+test("extractBundleUrls parses bundle/app.*.js and bundle/lang-zh-Hans.*.js from both index HTML and boot.js", () => {
+  const directHtml = `<!doctype html><html><head>
+    <script src="/bundle/lang-zh-Hans.d66374e368.js"></script>
+    <script src="https://pokecatch-online.app/bundle/app.2f61b064ef.js"></script>
+  </head></html>`;
+  const direct = pred.extractBundleUrls(directHtml, "https://pokecatch-online.app");
+  assert.equal(direct.appBundle, "app.2f61b064ef.js");
+  assert.equal(direct.appUrl, "https://pokecatch-online.app/bundle/app.2f61b064ef.js");
+  assert.equal(direct.langBundle, "lang-zh-Hans.d66374e368.js");
+  assert.equal(direct.langUrl, "https://pokecatch-online.app/bundle/lang-zh-Hans.d66374e368.js");
+
+  const bootShellHtml = `<!doctype html><html><head><script src="boot.js"></script></head></html>`;
+  const shellInfo = pred.extractBundleUrls(bootShellHtml, "https://pokecatch-online.app");
+  assert.equal(shellInfo.appUrl, "");
+  assert.equal(shellInfo.bootUrl, "https://pokecatch-online.app/boot.js");
+
+  const bootJs = `window.LANG_FILES={"zh-Hans":["https://pokecatch-online.app/bundle/lang-zh-Hans.aaaa111122.js"]};var n={js:"https://pokecatch-online.app/bundle/app.bbbb333344.js"};`;
+  const fromBoot = pred.extractBundleUrls(bootJs, "https://pokecatch-online.app");
+  assert.equal(fromBoot.appBundle, "app.bbbb333344.js");
+  assert.equal(fromBoot.appUrl, "https://pokecatch-online.app/bundle/app.bbbb333344.js");
+  assert.equal(fromBoot.langBundle, "lang-zh-Hans.aaaa111122.js");
+  assert.equal(fromBoot.langUrl, "https://pokecatch-online.app/bundle/lang-zh-Hans.aaaa111122.js");
+});
+
+test("MV3 extension sandbox adapter fetches & caches bundles, reuses hidden sandbox iframe, and speaks OFFPRED_SANDBOX_* without srcdoc", async () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "offline-predictor.js"), "utf8");
+  const fetchLog = [];
+  const postedToSandbox = [];
+  const winListeners = new Map();
+  const createdIframes = [];
+
+  const mockFetch = async (url) => {
+    fetchLog.push(String(url));
+    if (String(url) === "https://pokecatch-online.app/") {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "text/html" },
+        text: async () => `<!doctype html><html><head><script src="boot.js"></script></head></html>`
+      };
+    }
+    if (String(url) === "https://pokecatch-online.app/boot.js") {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/javascript" },
+        text: async () => `window.LANG_FILES={"zh-Hans":["https://pokecatch-online.app/bundle/lang-zh-Hans.1111222233.js"]};n={js:"https://pokecatch-online.app/bundle/app.4444555566.js"};`
+      };
+    }
+    if (String(url).endsWith("/bundle/app.4444555566.js")) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/javascript" },
+        text: async () => "/* mock app bundle */"
+      };
+    }
+    if (String(url).endsWith("/bundle/lang-zh-Hans.1111222233.js")) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/javascript" },
+        text: async () => "/* mock zh-Hans lang bundle */"
+      };
+    }
+    return { ok: false, status: 404, headers: { get: () => "text/plain" }, text: async () => "not found" };
+  };
+
+  function emitWindowMessage(data, source) {
+    for (const fn of winListeners.get("message") || []) {
+      fn({ data, source, origin: "null" });
+    }
+  }
+
+  const fakeStorage = new Map();
+  const mockFastCheckbox = { checked: true };
+  const fakeDoc = {
+    readyState: "complete",
+    body: {
+      appendChild(node) {
+        node.isConnected = true;
+        return node;
+      }
+    },
+    getElementById(id) {
+      if (id === "offpred-fast") return mockFastCheckbox;
+      return null;
+    },
+    createElement(tag) {
+      const listeners = new Map();
+      const attrs = {};
+      const node = {
+        tagName: tag.toUpperCase(),
+        style: {},
+        isConnected: false,
+        src: "",
+        srcdoc: undefined,
+        setAttribute(k, v) { attrs[k] = v; },
+        addEventListener(t, fn) {
+          if (!listeners.has(t)) listeners.set(t, []);
+          listeners.get(t).push(fn);
+        },
+        remove() { this.isConnected = false; },
+        contentWindow: {
+          postMessage(msg, targetOrigin) {
+            postedToSandbox.push({ msg, targetOrigin });
+            if (msg.type === "OFFPRED_SANDBOX_PING") {
+              setTimeout(() => emitWindowMessage({ type: "OFFPRED_SANDBOX_READY" }, node.contentWindow), 5);
+            } else if (msg.type === "OFFPRED_SANDBOX_RUN") {
+              setTimeout(() => {
+                emitWindowMessage({ type: "OFFPRED_SANDBOX_PROGRESS", reqId: msg.reqId, progress: 50, steps: 1000 }, node.contentWindow);
+                emitWindowMessage({
+                  type: "OFFPRED_SANDBOX_RESULT",
+                  reqId: msg.reqId,
+                  ok: true,
+                  result: {
+                    elapsed: 30 * 60000,
+                    done: false,
+                    steps: 1200,
+                    battles: 12,
+                    captures: 1,
+                    early: true,
+                    shinies: [{ at: 30 * 60000, id: 150, name: "超梦", tag: "legend" }],
+                    legends: [{ at: 30 * 60000, id: 150, name: "超梦", shiny: true, tag: "legend" }],
+                    allCaps: [{ at: 30 * 60000, id: 150, name: "超梦", shiny: true, where: "团体战", tag: "legend" }],
+                    events: [],
+                    gems: [],
+                    zones: [],
+                    wallMs: 250
+                  }
+                }, node.contentWindow);
+              }, 10);
+            }
+          }
+        }
+      };
+      if (tag === "iframe") createdIframes.push(node);
+      return node;
+    }
+  };
+
+  const sandboxCtx = {
+    window: null,
+    document: fakeDoc,
+    location: { protocol: "chrome-extension:", href: "chrome-extension://testext/guide/index.html#offline" },
+    localStorage: {
+      getItem: (k) => (fakeStorage.has(k) ? fakeStorage.get(k) : null),
+      setItem: (k, v) => fakeStorage.set(k, String(v))
+    },
+    fetch: mockFetch,
+    URL,
+    Date,
+    Math,
+    JSON,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Set,
+    RegExp,
+    Error,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    performance: { now: () => Date.now() },
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    }
+  };
+  sandboxCtx.window = sandboxCtx;
+  sandboxCtx.globalThis = sandboxCtx;
+
+  const ctx = vm.createContext(sandboxCtx);
+  vm.runInContext(src, ctx, { filename: "offline-predictor.js" });
+  const extApi = sandboxCtx.PokecatchOfflinePredictor;
+
+  assert.equal(extApi.isExtensionPage(), true);
+
+  const tick = 1797830000000;
+  const saveRaw = JSON.stringify({ lastTick: tick, mons: [{ id: 150, uid: "u1" }] });
+  extApi.syncSave(saveRaw);
+
+  // Run 1: fetches index + boot + app + lang, spawns offline-sandbox.html (never srcdoc!), runs simulation
+  await extApi.runPrediction();
+  assert.equal(createdIframes.length, 1);
+  assert.equal(createdIframes[0].src, "offline-sandbox.html");
+  assert.equal(createdIframes[0].srcdoc, undefined, "MV3 extension mode must NEVER use srcdoc");
+
+  const runMsg1 = postedToSandbox.find((p) => p.msg.type === "OFFPRED_SANDBOX_RUN");
+  assert.ok(runMsg1, "Must post OFFPRED_SANDBOX_RUN to sandbox iframe");
+  assert.equal(runMsg1.targetOrigin, "*", "MV3 sandbox opaque origin requires targetOrigin '*'");
+  assert.equal(runMsg1.msg.appCode, "/* mock app bundle */");
+  assert.equal(runMsg1.msg.langCode, "/* mock zh-Hans lang bundle */");
+  assert.equal(runMsg1.msg.saveJson, saveRaw);
+  assert.equal(runMsg1.msg.opts.tick, tick);
+  assert.equal(runMsg1.msg.opts.horizonMs, extApi.HORIZON_MS);
+  assert.equal(runMsg1.msg.opts.fastMode, true);
+  assert.equal(runMsg1.msg.opts.appBundle, "app.4444555566.js");
+  assert.equal(runMsg1.msg.opts.langBundle, "lang-zh-Hans.1111222233.js");
+
+  const st1 = extApi.getState();
+  assert.equal(st1.phase, "done");
+  assert.equal(st1.result.legends[0].name, "超梦");
+
+  // Run 2: reuses the SAME hidden sandbox iframe AND serves cached bundle JS without re-fetching bundle/*.js!
+  const fetchCountBeforeRun2 = fetchLog.length;
+  await extApi.runPrediction();
+  assert.equal(createdIframes.length, 1, "Must reuse existing sandbox iframe across runs");
+  const run2Fetches = fetchLog.slice(fetchCountBeforeRun2);
+  assert.ok(!run2Fetches.some((u) => u.includes("/bundle/app.")), "app bundle must be served from in-memory cache on Run 2");
+  assert.ok(!run2Fetches.some((u) => u.includes("/bundle/lang-zh-Hans.")), "lang bundle must be served from in-memory cache on Run 2");
+
+  // Non-extension https:// detection returns false
+  sandboxCtx.location.protocol = "https:";
+  assert.equal(extApi.isExtensionPage(), false);
+  sandboxCtx.__POKECATCH_EXT_SANDBOX_URL = "custom-sandbox.html";
+  assert.equal(extApi.isExtensionPage(), true);
+
+  extApi.disposeSandbox();
 });

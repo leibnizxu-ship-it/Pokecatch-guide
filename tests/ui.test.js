@@ -253,13 +253,20 @@ function createMiniDom(htmlSource) {
   return { document, byId, FakeElement };
 }
 
-function bootAppSandbox(initialHash = "") {
+function bootAppSandbox(initialHash = "", initialSearch = "") {
   const { document, byId, FakeElement } = createMiniDom(HTML);
   const storage = new Map();
   const winListeners = new Map();
   const windowObj = {
     document,
-    location: { href: `http://127.0.0.1:8090/${initialHash}`, hash: initialHash, origin: "http://127.0.0.1:8090" },
+    location: {
+      href: `http://127.0.0.1:8090/${initialSearch}${initialHash}`,
+      search: initialSearch,
+      hash: initialHash,
+      origin: "http://127.0.0.1:8090",
+      protocol: "http:"
+    },
+    URLSearchParams,
     history: { replaceState(_s, _t, url) { if (typeof url === "string" && url.startsWith("#")) windowObj.location.hash = url; } },
     localStorage: {
       getItem: (k) => (storage.has(k) ? storage.get(k) : null),
@@ -2771,4 +2778,93 @@ test("#dex classifies #474 Porygon-Z & #707 Klefki under special Casino (not wil
   assert.match(bodyHtml, /#556[\s\S]*?沙铃仙人掌[\s\S]*?游乐厅兑换[\s\S]*?1,000 代币/);
   assert.doesNotMatch(bodyHtml, /#201/);
   assert.doesNotMatch(bodyHtml, /\bNaN\b|\bundefined\b/);
+});
+
+test("MV3 strict CSP compliance: zero inline <script> blocks and zero inline HTML on*= attributes across index.html, app.js, and viewer/", () => {
+  const viewerDir = path.join(ROOT, "viewer");
+  const viewerHtmlFiles = fs.readdirSync(viewerDir).filter((f) => f.endsWith(".html"));
+  const viewerAssetJsFiles = fs.readdirSync(path.join(viewerDir, "assets")).filter((f) => f.endsWith(".js"));
+
+  const htmlTargets = [
+    { name: "index.html", content: HTML },
+    ...viewerHtmlFiles.map((f) => ({ name: `viewer/${f}`, content: fs.readFileSync(path.join(viewerDir, f), "utf8") }))
+  ];
+
+  for (const { name, content } of htmlTargets) {
+    // Every <script> tag must have a src attribute and an empty body
+    const scriptTags = [...content.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+    for (const m of scriptTags) {
+      assert.match(m[1], /\bsrc\s*=\s*"[^"]+"/i, `${name} contains <script> without src attribute`);
+      assert.equal(m[2].trim(), "", `${name} contains non-empty inline <script> body`);
+    }
+    const inlineHandler = content.match(/<[^>]*\bon[a-z]+\s*=/i);
+    assert.equal(inlineHandler, null, `${name} contains inline HTML event handler: ${inlineHandler && inlineHandler[0]}`);
+  }
+
+  const jsTargets = [
+    { name: "app.js", content: APP_SRC },
+    ...viewerAssetJsFiles.map((f) => ({ name: `viewer/assets/${f}`, content: fs.readFileSync(path.join(viewerDir, "assets", f), "utf8") }))
+  ];
+  // Match real HTML open tags with inline on*= attributes (including multiline tags & ${...} interpolations),
+  // without false-matching JS `<` comparisons followed lines later by `.onclick =` property assignments.
+  const htmlTagOnAttrRe = /<[a-z][a-z0-9-]*(?:\s+(?:[a-zA-Z0-9_:-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?|\$\{[^}]*\}))*\s+on[a-z]+\s*=/i;
+  const quotedOnAttrRe = /(?:^|[\s<])on[a-z]+\s*=\s*["']/i;
+  assert.ok(htmlTagOnAttrRe.test('<img src="x" onerror="this.style.opacity=\'0.2\'" />'));
+  assert.ok(htmlTagOnAttrRe.test('<img\n  src="${u}"\n  onerror="${e}" />'));
+  assert.ok(quotedOnAttrRe.test('<button onclick="foo()">x</button>'));
+
+  for (const { name, content } of jsTargets) {
+    const tagHit = content.match(htmlTagOnAttrRe);
+    assert.equal(tagHit, null, `${name} contains inline HTML event attribute in tag: ${tagHit && tagHit[0]}`);
+    const quotedHit = content.match(quotedOnAttrRe);
+    assert.equal(quotedHit, null, `${name} contains quoted inline HTML event attribute: ${quotedHit && quotedHit[0]}`);
+  }
+});
+
+test("delegated capturing error listener handles data-img-err hide, dim, and shiny fallback cleanly", () => {
+  const { document, FakeElement } = bootAppSandbox();
+
+  const imgHide = new FakeElement("img", "", { "data-img-err": "hide" }, false);
+  document.dispatchEvent({ type: "error", target: imgHide });
+  assert.equal(imgHide.style.display, "none");
+
+  const imgDim = new FakeElement("img", "", { "data-img-err": "dim" }, false);
+  document.dispatchEvent({ type: "error", target: imgDim });
+  assert.equal(imgDim.style.opacity, "0.2");
+
+  const imgFallback = new FakeElement("img", "", {
+    src: "https://example.test/shiny/150.png",
+    "data-img-err": "fallback",
+    "data-fallback-src": "https://example.test/normal/150.png"
+  }, false);
+  document.dispatchEvent({ type: "error", target: imgFallback });
+  assert.equal(imgFallback.src, "https://example.test/normal/150.png");
+  assert.equal(imgFallback.dataset.fbTried, "1");
+  assert.equal(imgFallback.style.opacity, undefined);
+
+  // Second error after fallback already tried -> dim to 0.2
+  document.dispatchEvent({ type: "error", target: imgFallback });
+  assert.equal(imgFallback.style.opacity, "0.2");
+});
+
+test("#underground hash route opens #cave cleanly and ?embed=sidepanel applies body.is-sidepanel compact CSS", () => {
+  const { window, document, byId } = bootAppSandbox("#underground", "?embed=sidepanel");
+  const api = window.__POKECATCH_UI_API;
+
+  assert.equal(api.getState().activeOptMode, "cave");
+  assert.equal(byId.get("view-optimizer").hidden, false);
+  const caveTab = [...document.querySelectorAll(".ws-tab")].find((b) => b.dataset.ws === "cave");
+  assert.equal(caveTab.classList.contains("is-active"), true);
+  assert.equal(document.body.classList.contains("is-sidepanel"), true);
+
+  // Default web boot (no ?embed=sidepanel) must NOT add is-sidepanel
+  const normalBoot = bootAppSandbox("#overview", "");
+  assert.equal(normalBoot.document.body.classList.contains("is-sidepanel"), false);
+
+  // Sidepanel compact CSS rules present in styles.css
+  assert.match(CSS, /body\.is-sidepanel\s*\{[^}]*overflow-x:\s*hidden;/);
+  assert.match(CSS, /body\.is-sidepanel\s+\.site-header[^{]*\{[^}]*position:\s*static;/);
+  assert.match(CSS, /body\.is-sidepanel\s+\.pk-stat-mini\s*\{[^}]*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(CSS, /body\.is-sidepanel\s+\.viewer-frame\s*\{[^}]*min-height:\s*460px;/);
+  assert.match(CSS, /body\.is-sidepanel\s+#daily-broadcast/);
 });

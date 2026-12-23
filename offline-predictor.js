@@ -21,6 +21,7 @@
   "use strict";
 
   const GAME_ORIGIN = "https://pokecatch-online.app";
+  const GAME_MIRRORS = [GAME_ORIGIN, "https://pokecatch-online.pages.dev", "https://pokecatch-online.netlify.app"];
   const GAME_SAVE_KEY = "gachamon-save-v1";
   const GAME_LANG_KEY = "pokecatch.lang";
   const GUIDE_CACHE_SAVE_KEY = "pokecatch_guide_cached_save_v1";
@@ -30,6 +31,16 @@
   const COLD_START_MIN_MS = 15000;
   const MAX_STEPS = 200005;
   const YIELD_SLICE_MS = 24;
+  const SANDBOX_READY_TIMEOUT_MS = 15000;
+  const SANDBOX_IDLE_TIMEOUT_MS = 60000;
+  const SANDBOX_PROTOCOL = Object.freeze({
+    PING: "OFFPRED_SANDBOX_PING",
+    READY: "OFFPRED_SANDBOX_READY",
+    RUN: "OFFPRED_SANDBOX_RUN",
+    CANCEL: "OFFPRED_SANDBOX_CANCEL",
+    PROGRESS: "OFFPRED_SANDBOX_PROGRESS",
+    RESULT: "OFFPRED_SANDBOX_RESULT"
+  });
   const UNOWN_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!?";
 
   const LEGEND_DEX = [
@@ -864,13 +875,24 @@
     if (alertState.fired) return;
     alertState.fired = true;
     playAlertChime();
+    const title = "Poke'Catch 离线预测已到点！";
+    const body = `${alertState.hitLabel} 已越过 +3 分钟缓冲，现在可以重新打开游戏结算。`;
+    let sentExtNotif = false;
     try {
-      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-        new Notification("Poke'Catch 离线预测已到点！", {
-          body: `${alertState.hitLabel} 已越过 +3 分钟缓冲，现在可以重新打开游戏结算。`
+      if (typeof chrome !== "undefined" && chrome.runtime && typeof chrome.runtime.sendMessage === "function") {
+        chrome.runtime.sendMessage({ type: "PCG_OFFLINE_NOTIFY", title, message: body }, () => {
+          void chrome.runtime.lastError;
         });
+        sentExtNotif = true;
       }
     } catch (_) {}
+    if (!sentExtNotif) {
+      try {
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          new Notification(title, { body });
+        }
+      } catch (_) {}
+    }
     if (typeof document !== "undefined") {
       document.title = "🔔 已到点可进游戏 · Poke'Catch";
     }
@@ -958,6 +980,369 @@
   let activeJob = null;
   let activeFrame = null;
 
+  // MV3 Extension Sandbox Adapter state (never used on https:// GitHub Pages or local http web)
+  const bundleCodeCache = new Map();
+  let sandboxFrame = null;
+  let sandboxFrameUrl = "";
+  let sandboxReady = false;
+  let sandboxListenerBound = false;
+  let sandboxReqSeq = 0;
+  let activeSandboxRun = null;
+  let sandboxReadyWaiters = [];
+
+  function isExtensionPage() {
+    return (
+      (typeof location !== "undefined" && location.protocol === "chrome-extension:") ||
+      Boolean(typeof window !== "undefined" && window.__POKECATCH_EXT_SANDBOX_URL)
+    );
+  }
+
+  function getSandboxUrl() {
+    return (typeof window !== "undefined" && window.__POKECATCH_EXT_SANDBOX_URL) || "offline-sandbox.html";
+  }
+
+  function resolveBundleUrl(raw, baseOrigin) {
+    if (!raw) return "";
+    try {
+      return new URL(raw, (baseOrigin || GAME_ORIGIN) + "/").href;
+    } catch (_) {
+      return raw;
+    }
+  }
+
+  function extractBundleUrls(sourceText, baseOrigin) {
+    const src = String(sourceText || "");
+    const origin = baseOrigin || GAME_ORIGIN;
+    const appMatch = src.match(/(?:https?:\/\/[^"'\s<>]+)?\/?bundle\/(app\.[0-9a-f]+\.js)(?:[?#][^"'\s<>]*)?/i);
+    const langMatch = src.match(/(?:https?:\/\/[^"'\s<>]+)?\/?bundle\/(lang-zh-Hans\.[0-9a-f]+\.js)(?:[?#][^"'\s<>]*)?/i);
+    let langUrl = langMatch ? resolveBundleUrl(langMatch[0], origin) : "";
+    let langBundle = langMatch ? langMatch[1] : "";
+    if (!langUrl) {
+      const zhMapMatch = src.match(/"zh-Hans"\s*:\s*\[\s*"([^"]+)"/);
+      if (zhMapMatch && zhMapMatch[1]) {
+        langUrl = resolveBundleUrl(zhMapMatch[1], origin);
+        const bn = langUrl.match(/\/(lang-zh-Hans\.[0-9a-f]+\.js)(?:[?#]|$)/i);
+        langBundle = bn ? bn[1] : "lang-zh-Hans.js";
+      }
+    }
+    const bootMatch = src.match(/<script[^>]+src=["']([^"']*boot(?:\.[0-9a-f]+)?\.js(?:\?[^"']*)?)["']/i);
+    return {
+      appUrl: appMatch ? resolveBundleUrl(appMatch[0], origin) : "",
+      appBundle: appMatch ? appMatch[1] : "",
+      langUrl,
+      langBundle,
+      bootUrl: bootMatch ? resolveBundleUrl(bootMatch[1], origin) : ""
+    };
+  }
+
+  function looksLikeHtmlDoc(resp, text) {
+    const ct = resp && resp.headers && typeof resp.headers.get === "function" ? String(resp.headers.get("content-type") || "") : "";
+    return /text\/html/i.test(ct) || /^\s*<(!doctype|html)/i.test(String(text || ""));
+  }
+
+  async function fetchTextChecked(url, options) {
+    const opts = options || {};
+    const resp = await fetch(url, opts.noStore ? { cache: "no-store" } : {});
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const text = await resp.text();
+    if (opts.expectJs && looksLikeHtmlDoc(resp, text)) {
+      throw new Error("CDN 返回了网页而非脚本：" + url);
+    }
+    return text;
+  }
+
+  async function fetchBundleCodeWithFallback(url, bundleName) {
+    if (bundleName && bundleCodeCache.has(bundleName)) {
+      return bundleCodeCache.get(bundleName);
+    }
+    const urls = [url];
+    try {
+      const parsedUrl = new URL(url);
+      for (let i = 0; i < GAME_MIRRORS.length; i++) {
+        const m = GAME_MIRRORS[i];
+        if (m !== parsedUrl.origin) urls.push(m + parsedUrl.pathname);
+      }
+    } catch (_) {}
+
+    let lastErr = null;
+    for (let i = 0; i < urls.length; i++) {
+      try {
+        const code = await fetchTextChecked(urls[i], { expectJs: true, noStore: i > 0 });
+        if (bundleName) bundleCodeCache.set(bundleName, code);
+        return code;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error("无法下载游戏脚本：" + url);
+  }
+
+  async function fetchGameBundles() {
+    let html = "";
+    let activeOrigin = GAME_ORIGIN;
+    let lastErr = null;
+    for (let i = 0; i < GAME_MIRRORS.length; i++) {
+      const origin = GAME_MIRRORS[i];
+      try {
+        html = await fetchTextChecked(origin + "/", { noStore: true });
+        activeOrigin = origin;
+        break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (!html) {
+      throw new Error("无法获取游戏引擎（" + ((lastErr && lastErr.message) || lastErr) + "），请确认网络可访问 pokecatch-online.app");
+    }
+
+    let info = extractBundleUrls(html, activeOrigin);
+    if (!info.appUrl || !info.langUrl) {
+      const bootUrl = info.bootUrl || activeOrigin + "/boot.js";
+      try {
+        const bootJs = await fetchTextChecked(bootUrl, { expectJs: true, noStore: true });
+        const fromBoot = extractBundleUrls(bootJs, activeOrigin);
+        if (!info.appUrl && fromBoot.appUrl) {
+          info.appUrl = fromBoot.appUrl;
+          info.appBundle = fromBoot.appBundle;
+        }
+        if (!info.langUrl && fromBoot.langUrl) {
+          info.langUrl = fromBoot.langUrl;
+          info.langBundle = fromBoot.langBundle;
+        }
+      } catch (e) {
+        if (!info.appUrl) {
+          throw new Error("无法读取游戏启动清单（" + ((e && e.message) || e) + "）");
+        }
+      }
+    }
+
+    if (!info.appUrl) {
+      throw new Error("未在游戏页面或 boot.js 中找到主引擎脚本（bundle/app.*.js）");
+    }
+
+    const [appCode, langCode] = await Promise.all([
+      fetchBundleCodeWithFallback(info.appUrl, info.appBundle),
+      info.langUrl ? fetchBundleCodeWithFallback(info.langUrl, info.langBundle).catch(() => "") : Promise.resolve("")
+    ]);
+
+    return {
+      appCode,
+      langCode,
+      appBundle: info.appBundle || "app.js",
+      langBundle: info.langBundle || ""
+    };
+  }
+
+  function clearBundleCache() {
+    bundleCodeCache.clear();
+  }
+
+  function resetSandboxRunWatchdog(run) {
+    if (!run) return;
+    if (run.timer) clearTimeout(run.timer);
+    run.timer = setTimeout(() => {
+      if (activeSandboxRun !== run) return;
+      activeSandboxRun = null;
+      run.reject(new Error("离线预测沙盒执行超时"));
+    }, SANDBOX_IDLE_TIMEOUT_MS);
+  }
+
+  function handleSandboxMessage(event) {
+    if (!sandboxFrame || !event || event.source !== sandboxFrame.contentWindow) return;
+    const msg = event.data;
+    if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return;
+
+    if (msg.type === SANDBOX_PROTOCOL.READY) {
+      sandboxReady = true;
+      const waiters = sandboxReadyWaiters;
+      sandboxReadyWaiters = [];
+      for (let i = 0; i < waiters.length; i++) {
+        waiters[i].resolve();
+      }
+      return;
+    }
+
+    if (msg.type === SANDBOX_PROTOCOL.PROGRESS) {
+      const run = activeSandboxRun;
+      if (run && msg.reqId === run.reqId) {
+        resetSandboxRunWatchdog(run);
+        if (typeof run.onProgress === "function") {
+          run.onProgress(msg);
+        }
+      }
+      return;
+    }
+
+    if (msg.type === SANDBOX_PROTOCOL.RESULT) {
+      const run = activeSandboxRun;
+      if (run && msg.reqId === run.reqId) {
+        if (run.timer) clearTimeout(run.timer);
+        activeSandboxRun = null;
+        if (msg.ok) {
+          run.resolve(msg.result);
+        } else {
+          run.reject(new Error(String(msg.error || "离线预测沙盒执行失败")));
+        }
+      }
+    }
+  }
+
+  function bindSandboxMessageListener() {
+    if (sandboxListenerBound || typeof window === "undefined") return;
+    sandboxListenerBound = true;
+    window.addEventListener("message", handleSandboxMessage);
+  }
+
+  function cancelSandboxRun() {
+    const run = activeSandboxRun;
+    if (!run) return;
+    if (run.timer) clearTimeout(run.timer);
+    activeSandboxRun = null;
+    try {
+      if (sandboxFrame && sandboxFrame.contentWindow) {
+        sandboxFrame.contentWindow.postMessage({ type: SANDBOX_PROTOCOL.CANCEL, reqId: run.reqId }, "*");
+      }
+    } catch (_) {}
+    run.reject(new Error("aborted"));
+  }
+
+  function disposeSandbox() {
+    cancelSandboxRun();
+    const waiters = sandboxReadyWaiters;
+    sandboxReadyWaiters = [];
+    for (let i = 0; i < waiters.length; i++) {
+      waiters[i].reject(new Error("aborted"));
+    }
+    if (sandboxFrame) {
+      try {
+        sandboxFrame.remove();
+      } catch (_) {}
+      sandboxFrame = null;
+    }
+    sandboxFrameUrl = "";
+    sandboxReady = false;
+  }
+
+  function postSandboxPing(ifr) {
+    try {
+      if (ifr && ifr.contentWindow) {
+        ifr.contentWindow.postMessage({ type: SANDBOX_PROTOCOL.PING }, "*");
+      }
+    } catch (_) {}
+  }
+
+  function ensureSandboxReady(timeoutMs) {
+    bindSandboxMessageListener();
+    const desiredUrl = getSandboxUrl();
+    const connected = sandboxFrame && sandboxFrame.isConnected !== false;
+    if (connected && sandboxFrameUrl === desiredUrl && sandboxReady) {
+      return Promise.resolve(sandboxFrame);
+    }
+
+    if (!connected || sandboxFrameUrl !== desiredUrl) {
+      if (sandboxFrame) {
+        try {
+          sandboxFrame.remove();
+        } catch (_) {}
+      }
+      const ifr = document.createElement("iframe");
+      ifr.id = "offline-sandbox-frame";
+      ifr.setAttribute("aria-hidden", "true");
+      ifr.style.cssText =
+        "position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;z-index:-1;";
+      ifr.src = desiredUrl;
+      ifr.addEventListener("load", () => postSandboxPing(ifr));
+      document.body.appendChild(ifr);
+      sandboxFrame = ifr;
+      sandboxFrameUrl = desiredUrl;
+      sandboxReady = false;
+    }
+
+    const waitMs = Number.isFinite(+timeoutMs) && +timeoutMs > 0 ? +timeoutMs : SANDBOX_READY_TIMEOUT_MS;
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        resolve: () => {
+          clearTimeout(timer);
+          clearInterval(pinger);
+          resolve(sandboxFrame);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          clearInterval(pinger);
+          reject(err);
+        }
+      };
+      const timer = setTimeout(() => {
+        sandboxReadyWaiters = sandboxReadyWaiters.filter((w) => w !== waiter);
+        clearInterval(pinger);
+        reject(new Error("离线预测沙盒未响应（" + desiredUrl + "）"));
+      }, waitMs);
+      const pinger = setInterval(() => {
+        if (sandboxReady) {
+          waiter.resolve();
+          return;
+        }
+        postSandboxPing(sandboxFrame);
+      }, 300);
+      sandboxReadyWaiters.push(waiter);
+      postSandboxPing(sandboxFrame);
+    });
+  }
+
+  async function runPredictionInSandbox(parsed, fastMode, my) {
+    const bundles = await fetchGameBundles();
+    if (my.aborted) throw new Error("aborted");
+
+    const ifr = await ensureSandboxReady();
+    if (my.aborted) throw new Error("aborted");
+
+    const reqId = "offpred-" + (++sandboxReqSeq) + "-" + Date.now();
+    const opts = {
+      tick: parsed.tick,
+      horizonMs: HORIZON_MS,
+      maxSteps: MAX_STEPS,
+      fastMode: Boolean(fastMode),
+      yieldSliceMs: YIELD_SLICE_MS,
+      appBundle: bundles.appBundle,
+      langBundle: bundles.langBundle
+    };
+
+    return new Promise((resolve, reject) => {
+      const run = {
+        reqId,
+        resolve,
+        reject,
+        timer: null,
+        onProgress: (msg) => {
+          if (my.aborted) return;
+          if (typeof msg.progress === "number" && Number.isFinite(msg.progress)) {
+            state.progress = Math.max(-1, Math.min(100, Math.round(msg.progress)));
+            render();
+          }
+        }
+      };
+      activeSandboxRun = run;
+      resetSandboxRunWatchdog(run);
+      try {
+        ifr.contentWindow.postMessage(
+          {
+            type: SANDBOX_PROTOCOL.RUN,
+            reqId,
+            appCode: bundles.appCode,
+            langCode: bundles.langCode,
+            saveJson: parsed.raw,
+            opts
+          },
+          "*"
+        );
+      } catch (e) {
+        if (run.timer) clearTimeout(run.timer);
+        if (activeSandboxRun === run) activeSandboxRun = null;
+        reject(e);
+      }
+    });
+  }
+
   function el(id) {
     return typeof document !== "undefined" ? document.getElementById(id) : null;
   }
@@ -986,6 +1371,7 @@
       activeJob.aborted = true;
       activeJob = null;
     }
+    cancelSandboxRun();
     cleanupFrame();
     if (state.phase === "running") {
       state.phase = state.tick ? "ready" : "nosave";
@@ -1135,6 +1521,18 @@
 
     let eng = null;
     try {
+      if (isExtensionPage()) {
+        const fastEl = el("offpred-fast");
+        const fastMode = fastEl ? !!fastEl.checked : true;
+        const sandboxResult = await runPredictionInSandbox(parsed, fastMode, my);
+        if (my.aborted) throw new Error("aborted");
+        state.result = sandboxResult;
+        state.phase = "done";
+        activeJob = null;
+        render();
+        return;
+      }
+
       eng = await buildSimFrame(parsed.raw, parsed.tick);
       if (my.aborted) throw new Error("aborted");
 
@@ -1622,6 +2020,7 @@
 
   return {
     GAME_ORIGIN,
+    GAME_MIRRORS,
     GAME_SAVE_KEY,
     GAME_LANG_KEY,
     GUIDE_CACHE_SAVE_KEY,
@@ -1630,10 +2029,16 @@
     ELITE_FREEZE_MS,
     COLD_START_MIN_MS,
     MAX_STEPS,
+    SANDBOX_PROTOCOL,
     LEGEND_DEX,
     LEGEND_NAMES,
     FORM_MAP,
     SPECIAL_NAMES,
+    isExtensionPage,
+    extractBundleUrls,
+    fetchGameBundles,
+    clearBundleCache,
+    disposeSandbox,
     fmtClock,
     fmtDuration,
     formatWhereLabel,

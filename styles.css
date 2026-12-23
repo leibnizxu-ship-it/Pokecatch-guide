@@ -8728,6 +8728,125 @@ button.cave-loot-tile:hover {
   line-height: 1.4;
 }
 
+/* ===== Side Panel Compact Embed Layout (?embed=sidepanel, 380-440px) ===== */
+body.is-sidepanel {
+  overflow-x: hidden;
+}
+
+body.is-sidepanel .app-shell,
+body.is-sidepanel .app-body {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+body.is-sidepanel .container,
+body.layout-sidebar.is-sidepanel .app-body .container {
+  width: 100%;
+  max-width: 100%;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+body.is-sidepanel .site-header,
+body.layout-sidebar.is-sidepanel .site-header {
+  position: static;
+  padding: 8px 10px;
+}
+
+body.is-sidepanel .header-top,
+body.layout-sidebar.is-sidepanel .header-top {
+  min-height: 0;
+  padding: 2px 0;
+  gap: 6px;
+}
+
+body.is-sidepanel .global-search-wrap,
+body.layout-sidebar.is-sidepanel .global-search-wrap {
+  flex: 1 1 160px;
+  max-width: 100%;
+}
+
+body.is-sidepanel .global-search-input {
+  padding: 6px 10px;
+  font-size: 0.82rem;
+}
+
+body.is-sidepanel .bookmarklet-box,
+body.is-sidepanel .userscript-box,
+body.is-sidepanel .sync-help-card,
+body.is-sidepanel #daily-broadcast,
+body.is-sidepanel #header-us-guide-btn,
+body.is-sidepanel #overview-us-guide-btn,
+body.is-sidepanel .save-panel .compact-details {
+  display: none !important;
+}
+
+body.is-sidepanel .app-main,
+body.is-sidepanel .main-content {
+  padding: 8px 10px 40px;
+  min-height: 0;
+}
+
+body.is-sidepanel .app-main > .container {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+body.is-sidepanel .panel,
+body.is-sidepanel .card {
+  padding: 10px 11px;
+  margin-bottom: 10px;
+}
+
+body.is-sidepanel .save-primary-bar {
+  padding: 9px 10px;
+  gap: 8px;
+}
+
+body.is-sidepanel .hero,
+body.is-sidepanel .page-head,
+body.is-sidepanel .view-header {
+  margin-bottom: 10px;
+  padding: 0;
+}
+
+body.is-sidepanel .view-header h1,
+body.is-sidepanel .view-header h2 {
+  font-size: 1.15rem;
+}
+
+body.is-sidepanel .ed-pills {
+  gap: 4px;
+  margin-top: 5px;
+}
+
+body.is-sidepanel .ed-pill {
+  font-size: 0.72rem;
+  padding: 2px 7px;
+}
+
+body.is-sidepanel .pk-stat-mini {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+body.is-sidepanel .viewer-frame {
+  min-height: 460px;
+  height: calc(100vh - 150px);
+  height: calc(100dvh - 150px);
+}
+
+body.is-sidepanel .module-band-grid,
+body.is-sidepanel .module-band-grid.is-cols-3 {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+body.is-sidepanel .site-footer {
+  padding: 10px 0;
+  font-size: 0.72rem;
+}
+
 .train-sub-muted {
   font-size: 0.74rem;
   color: var(--ink-soft);
