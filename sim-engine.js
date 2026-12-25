@@ -20,10 +20,19 @@
     }
   }
 
-  // The world boss has a separate, regular battle once the shield is broken.
+  // The world boss (#493) has wb=true and no in-game Elite I-V; once the shield breaks it uses the normal battle (hp: 3.9, power: 0.8).
+  // Knobs 1-5 only mirror CONFIG.ELITE.BASE ({ hp: 6, power: 1 }) as a defensive fallback if an elite tier is ever queried programmatically.
   TABLES.zones[493] = {
     zid: 493, counter: null, burst: "judgment", weather: null, when: null,
-    mega: false, knobs: { 0: { hp: 3.9, power: 0.8 } }
+    mega: false,
+    knobs: {
+      0: { hp: 3.9, power: 0.8 },
+      1: { hp: 6, power: 1 },
+      2: { hp: 6, power: 1 },
+      3: { hp: 6, power: 1 },
+      4: { hp: 6, power: 1 },
+      5: { hp: 6, power: 1 }
+    }
   };
 
   // Exact live v0.6.292 FORMS.single, CONFIG.TEAM_APART, SPECIALS.noShiny, and team legality rules (Bn / ho / So / Vo)
@@ -597,7 +606,7 @@
     const rankTier = isChroma ? 5 : Math.min(5, Math.max(0, raw));
     const effectiveTier = isChroma ? 6 : rankTier;
     const z = TABLES.zones[bossId] || { counter: null, burst: null, weather: null, when: null, knobs: {} };
-    const baseKn = z.knobs[rankTier] || { hp: 3, power: rankTier ? 0.825 : 0.5 };
+    const baseKn = z.knobs[rankTier] || { hp: rankTier ? 6 : 3, power: rankTier ? 1 : 0.5 };
     const chromaAdj = isChroma ? (ELITE_CHROMA[bossId] || (z.zid && ELITE_CHROMA[z.zid]) || [1, 1]) : [1, 1];
     const kn = isChroma
       ? { hp: baseKn.hp * chromaAdj[0], power: baseKn.power * chromaAdj[1] }
@@ -611,7 +620,7 @@
     const { isChroma, rankTier, effectiveTier, z, kn, enemyShinyBonus } = resolveBossTierParams(bossId, eliteTier, opts);
     const validSquad = (squadSpecs || []).filter(sp => sp && TABLES.dex[sp.id]);
     if (!TABLES.dex[bossId] || !validSquad.length) {
-      return { winRate: 0, avgTurns: 0, avgKOs: 0, avgBossHpLeft: 1, bossHp: 0, chroma: isChroma, runs: nRuns, valid: false };
+      return { winRate: 0, exactWinRate: 0, wins: 0, avgTurns: 0, avgKOs: 0, avgBossHpLeft: 1, bossHp: 0, chroma: isChroma, runs: nRuns, valid: false };
     }
 
     const isMch = Boolean(z.mch);
@@ -736,7 +745,8 @@
       return arr[k] || (arr[k] = resolveCounterMove(boss, t, fixedCounter, isMch));
     };
 
-    let seed = (bossId * 9301 + effectiveTier * 49297 + nRuns * 233 + validSquad.reduce((a, s) => a + s.id * 17 + (s.rank || 0) * 31, 0)) >>> 0;
+    const seedOffset = opts && Number.isFinite(Number(opts.seedOffset)) ? (Math.floor(Number(opts.seedOffset)) >>> 0) : 0;
+    let seed = (bossId * 9301 + effectiveTier * 49297 + nRuns * 233 + seedOffset + validSquad.reduce((a, s) => a + s.id * 17 + (s.rank || 0) * 31, 0)) >>> 0;
     const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
     const critChance = settings.combat?.CRIT_CHANCE ?? 1 / 24;
@@ -991,6 +1001,8 @@
 
     return {
       winRate: Math.round((wins / nRuns) * 100),
+      exactWinRate: Number(((wins / nRuns) * 100).toFixed(2)),
+      wins,
       avgTurns: Number((sumTurns / nRuns).toFixed(1)),
       avgKOs: Number((sumKOs / nRuns).toFixed(1)),
       avgBossHpLeft: Math.round((bossHpLeftSum / nRuns) * 1000) / 1000,
@@ -1622,7 +1634,7 @@
     const validSquad = (squadSpecs || []).filter(sp => sp && TABLES.dex[sp.id]);
     if (!league || !validSquad.length) {
       return {
-        winRate: 0, exactWinRate: 0, avgTurns: 0, avgKOs: 0, avgKOsPerTrainer: 0, totalKOs: 0,
+        winRate: 0, exactWinRate: 0, wins: 0, avgTurns: 0, avgKOs: 0, avgKOsPerTrainer: 0, totalKOs: 0,
         avgTrainersCleared: 0, avgSeqCleared: 0, avgFoeHpLeft: 1,
         trainerWinRates: [], runs: nRuns, valid: false
       };
@@ -1893,6 +1905,7 @@
     return {
       winRate: Math.round((fullWins / nRuns) * 100),
       exactWinRate: Number(((fullWins / nRuns) * 100).toFixed(2)),
+      wins: fullWins,
       avgTurns: Number((sumTurns / nRuns).toFixed(1)),
       avgKOs: totalKOs,
       avgKOsPerTrainer,
