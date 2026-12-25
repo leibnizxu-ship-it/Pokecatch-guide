@@ -1495,3 +1495,161 @@ test("summarizeUndergroundSlotRes & evaluateActiveUndergroundSlot read exact v0.
   assert.deepEqual(recEv.loot.geodes, [0, 0, 1, 1, 0]);
   assert.equal(recEv.loot.money, 455 * 2 + 1000);
 });
+
+test("simulateUndergroundSquad computes exact p20, riskScore, passFirstRate and uses squad-independent paired CRN by default", () => {
+  const strongSquad = [
+    { id: 64602, level: 100, rank: 5, shiny: true, shinyBonus: 0.2 },
+    { id: 644, level: 100, rank: 5, shiny: false },
+    { id: 483, level: 100, rank: 5, shiny: false }
+  ];
+  const altSquad = [
+    { id: 73841, level: 100, rank: 3, shiny: false },
+    { id: 382, level: 100, rank: 3, shiny: false },
+    { id: 250, level: 100, rank: 3, shiny: false }
+  ];
+  const weakSquad = [
+    { id: 10, level: 5, rank: 0 },
+    { id: 13, level: 5, rank: 0 },
+    { id: 19, level: 5, rank: 0 }
+  ];
+
+  // 1) Exact p20, riskScore, passFirstRate formulas verified against raw per-run floors
+  const nRuns = 25;
+  const sim = engine.simulateUndergroundSquad("flooded", strongSquad, nRuns, {
+    fromFloor: 150,
+    maxWildDex: 721,
+    _collectDetails: true
+  });
+  assert.equal(sim.valid, true);
+  const sortedFloors = sim._details.floors.slice().sort((a, b) => a - b);
+  const expectedP20 = sortedFloors[Math.floor((nRuns - 1) * 0.2)];
+  const expectedRisk = Math.round((0.9 * sim.avgFloor + 0.1 * expectedP20) * 10) / 10;
+  const expectedPassRate = Math.round((sim._details.floors.filter((f) => f >= 150).length / nRuns) * 1000) / 1000;
+  assert.equal(sim.p20, expectedP20);
+  assert.equal(sim.riskScore, expectedRisk);
+  assert.equal(sim.passFirstRate, expectedPassRate);
+  assert.ok(sim.minFloor <= sim.p20 && sim.p20 <= sim.maxFloor);
+  assert.equal(sim.passFirstRate, 1);
+
+  // Weak Lv5 squad at 150F fails first floor => passFirstRate === 0
+  const weakSim = engine.simulateUndergroundSquad("volcanic", weakSquad, 10, { fromFloor: 150 });
+  assert.equal(weakSim.valid, true);
+  assert.equal(weakSim.passFirstRate, 0);
+  assert.equal(weakSim.p20, 149);
+  assert.equal(weakSim.riskScore, 149);
+
+  // Invalid call still returns consistent 0 fields
+  const invalidSim = engine.simulateUndergroundSquad("unknown_theme", strongSquad, 5);
+  assert.equal(invalidSim.valid, false);
+  assert.equal(invalidSim.p20, 0);
+  assert.equal(invalidSim.riskScore, 0);
+  assert.equal(invalidSim.passFirstRate, 0);
+
+  // 2) Paired CRN shared-seed stability: competing squads get identical squad-independent seed by default & with paired: true
+  const expectedSharedSeed = ("flooded".charCodeAt(0) * 7919 + 150 * 101 + 20 * 37) >>> 0;
+  const sA = engine.simulateUndergroundSquad("flooded", strongSquad, 20, { fromFloor: 150, _collectDetails: true });
+  const sB = engine.simulateUndergroundSquad("flooded", altSquad, 20, { fromFloor: 150, _collectDetails: true });
+  const sAExplicit = engine.simulateUndergroundSquad("flooded", strongSquad, 20, { fromFloor: 150, paired: true, _collectDetails: true });
+  assert.equal(sA._details.seed, expectedSharedSeed);
+  assert.equal(sB._details.seed, expectedSharedSeed);
+  assert.equal(sAExplicit._details.seed, expectedSharedSeed);
+  assert.deepEqual(sA._details.floors, sAExplicit._details.floors);
+
+  // Explicit paired: false falls back to squad-dependent seed; explicit opts.seed always wins
+  const sAUnpaired = engine.simulateUndergroundSquad("flooded", strongSquad, 20, { fromFloor: 150, paired: false, _collectDetails: true });
+  const sBUnpaired = engine.simulateUndergroundSquad("flooded", altSquad, 20, { fromFloor: 150, paired: false, _collectDetails: true });
+  assert.notEqual(sAUnpaired._details.seed, sBUnpaired._details.seed);
+  const sCustomSeed = engine.simulateUndergroundSquad("flooded", strongSquad, 20, { fromFloor: 150, paired: true, seed: 123456, _collectDetails: true });
+  assert.equal(sCustomSeed._details.seed, 123456);
+});
+
+test("compareUndergroundStarts evaluates multi-start floors with paired CRN and applies PCCTripTime long-trip switch", () => {
+  const squad = [
+    { id: 64602, level: 100, rank: 5, shiny: true, shinyBonus: 0.2 },
+    { id: 644, level: 100, rank: 5, shiny: false },
+    { id: 483, level: 100, rank: 5, shiny: false }
+  ];
+
+  // 1) Default starts [1, 25, 50, 75, 100, 150] & schema verification
+  const cmp = engine.compareUndergroundStarts("flooded", squad, { runs: 12, maxWildDex: 721 });
+  assert.equal(cmp.theme, "flooded");
+  assert.deepEqual(cmp.rows.map((r) => r.fromFloor), [1, 25, 50, 75, 100, 150]);
+  for (const row of cmp.rows) {
+    assert.equal(typeof row.fromFloor, "number");
+    assert.equal(typeof row.avgFloor, "number");
+    assert.equal(typeof row.p20, "number");
+    assert.equal(typeof row.riskScore, "number");
+    assert.equal(typeof row.shardEq, "number");
+    assert.equal(typeof row.durationMin, "number");
+    assert.equal(typeof row.sph, "number");
+    assert.equal(typeof row.passFirstRate, "number");
+    assert.ok(row.loot && row.loot.shardEq === row.shardEq);
+    assert.equal(row.riskScore, Math.round((0.9 * row.avgFloor + 0.1 * row.p20) * 10) / 10);
+  }
+  assert.ok(cmp.bestByLoot && cmp.bestBySph && cmp.recommended);
+  assert.equal(cmp.bestByLoot.shardEq, Math.max(...cmp.rows.map((r) => r.shardEq)));
+  assert.equal(cmp.bestBySph.sph, Math.max(...cmp.rows.map((r) => r.sph)));
+
+  // 2) maxStartFloor filter & live alias normalization ("dark" -> "shadowy")
+  const filtered = engine.compareUndergroundStarts("dark", squad, { runs: 8, maxStartFloor: 75 });
+  assert.equal(filtered.theme, "shadowy");
+  assert.deepEqual(filtered.rows.map((r) => r.fromFloor), [1, 25, 50, 75]);
+
+  // 3) PCCTripTime long-trip switch:
+  // Use a squad starting from [1, 150] (or [1, 100, 150]) where 1F takes much longer than 150F,
+  // and verify both no-switch (high longTripMin) and switch (when bestByLoot is a long trip with a qualifying shorter alternative).
+  const noSwitch = engine.compareUndergroundStarts("flooded", squad, {
+    starts: [1, 50, 100, 150],
+    runs: 10,
+    longTripMin: 99999
+  });
+  assert.equal(noSwitch.switchedForTime, false);
+  assert.equal(noSwitch.timeSavedMin, 0);
+  assert.equal(noSwitch.recommended.fromFloor, noSwitch.bestByLoot.fromFloor);
+
+  // Trigger PCCTripTime switch with realistic mid-tier squad on [1, 25, 50, 75, 100, 150]
+  // Lower start floors take significantly longer (45s wallBase at 1F vs 10s at 150F);
+  // pick a squad + threshold where bestByLoot is a lower/longer floor and a higher start retains >= keepRatio & saves >= 30m.
+  const midSquad = [
+    { id: 384, level: 100, rank: 2 },
+    { id: 483, level: 100, rank: 2 },
+    { id: 445, level: 100, rank: 2 }
+  ];
+  const baseMid = engine.compareUndergroundStarts("tunnels", midSquad, {
+    starts: [1, 25, 50, 75, 100, 150],
+    runs: 10,
+    longTripMin: 99999
+  });
+  const bestDur = baseMid.bestByLoot.durationMin;
+  // Find if any shorter start saves >= 30 min; compute keepRatio that qualifies it cleanly to test the exact PCCTripTime branch
+  const shorterRows = baseMid.rows.filter((r) =>
+    r.fromFloor !== baseMid.bestByLoot.fromFloor &&
+    (bestDur - r.durationMin) >= 30 &&
+    r.passFirstRate >= 0.8
+  );
+  assert.ok(shorterRows.length > 0, "Expected at least one shorter qualifying start saving >=30 min");
+  const maxRatio = Math.max(...shorterRows.map((r) => r.shardEq / Math.max(1, baseMid.bestByLoot.shardEq)));
+  const triggered = engine.compareUndergroundStarts("tunnels", midSquad, {
+    starts: [1, 25, 50, 75, 100, 150],
+    runs: 10,
+    longTripMin: Math.min(300, bestDur),
+    keepRatio: Math.min(0.97, maxRatio - 0.001),
+    minSaveMin: 30,
+    minPassRate: 0.8
+  });
+  assert.equal(triggered.switchedForTime, true);
+  assert.notEqual(triggered.recommended.fromFloor, triggered.bestByLoot.fromFloor);
+  assert.equal(triggered.timeSavedMin, triggered.bestByLoot.durationMin - triggered.recommended.durationMin);
+  assert.ok(triggered.timeSavedMin >= 30);
+  assert.ok(triggered.recommended.passFirstRate >= 0.8);
+
+  // 4) Invalid inputs return clean empty result
+  const bad = engine.compareUndergroundStarts("invalid", squad);
+  assert.equal(bad.theme, null);
+  assert.deepEqual(bad.rows, []);
+  assert.equal(bad.bestByLoot, null);
+  assert.equal(bad.bestBySph, null);
+  assert.equal(bad.recommended, null);
+  assert.equal(bad.switchedForTime, false);
+  assert.equal(bad.timeSavedMin, 0);
+});

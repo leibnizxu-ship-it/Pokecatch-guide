@@ -711,3 +711,242 @@ test("MV3 extension sandbox adapter fetches & caches bundles, reuses hidden sand
 
   extApi.disposeSandbox();
 });
+
+test("hash53 and fixedRoll match live game 2-lane 53-bit hash verbatim", () => {
+  // Independent reference implementation from predict-engine.js (bs, gn, yn, Cn)
+  const refHash = (g) => {
+    const bs = [24348, 41597, 15337, 49222];
+    let Ee = 1779033703 ^ ((bs[0] << 16) | bs[1]);
+    let ma = 3144134277 ^ ((bs[2] << 16) | bs[3]);
+    for (let i = 0; i < g.length; i++) {
+      const ch = g.charCodeAt(i);
+      Ee = Math.imul(Ee ^ ch, 2654435761);
+      ma = Math.imul(ma ^ ch, 1597334677);
+    }
+    Ee = Math.imul(Ee ^ (Ee >>> 16), 2246822507) ^ Math.imul(ma ^ (ma >>> 13), 3266489909);
+    ma = Math.imul(ma ^ (ma >>> 16), 2246822507) ^ Math.imul(Ee ^ (Ee >>> 13), 3266489909);
+    return (4294967296 * (2097151 & ma) + (Ee >>> 0)) / 9007199254740992;
+  };
+
+  const save = { trainer: { id: "trainer-42", since: 1700000000000 } };
+  for (const [ctx, idx, sub] of [
+    ["geode0", 0, 0],
+    ["geode4", 12, 20],
+    ["geode4", 12, 21],
+    ["geode4", 12, 22],
+    ["fossil", 999, 0]
+  ]) {
+    const expected = refHash(`1700000000000:trainer-42|${ctx}|${idx}|${sub}`);
+    const actual = pred.fixedRoll(save, ctx, idx, sub);
+    assert.equal(actual, expected);
+    assert.ok(actual >= 0 && actual < 1);
+  }
+});
+
+test("predictUndergroundGeodes handles invalid saves, upgrade cascades, gem pools, Tier 4 stoneDry pity, and owned stone exclusion", () => {
+  // Invalid save / missing trainer
+  const bad = pred.predictUndergroundGeodes({});
+  assert.equal(bad.valid, false);
+  assert.deepEqual(bad.remainingStones, []);
+  assert.equal(bad.nextMegaStone, null);
+
+  // Basic multi-tier prediction with JSON-string save support
+  const baseSave = {
+    trainer: { id: "ug-tester", since: 1712345678901 },
+    under: { opened: [5, 3, 2, 1, 0], stoneDry: 0 }
+  };
+  const res = pred.predictUndergroundGeodes(JSON.stringify(baseSave), { count: 12 });
+  assert.equal(res.valid, true);
+  assert.deepEqual(res.opened, [5, 3, 2, 1, 0]);
+  assert.equal(res.stoneDry, 0);
+  assert.deepEqual(res.remainingStones, ["aerodactylite", "steelixite", "sablenite"]);
+
+  for (let tier = 0; tier <= 4; tier++) {
+    assert.equal(res.tiers[tier].length, 12);
+    for (let i = 0; i < 12; i++) {
+      const row = res.tiers[tier][i];
+      assert.equal(row.step, i + 1);
+      assert.equal(row.index, res.opened[tier] + i);
+      assert.equal(row.fromTier, tier);
+      if (tier < 4) {
+        assert.ok(row.toTier >= tier && row.toTier <= 3, "Tiers 0..3 must never upgrade to tier 4");
+      } else {
+        assert.equal(row.toTier, 4, "Tier 4 must remain tier 4");
+      }
+      assert.equal(row.upgraded, row.toTier > tier);
+      assert.ok(row.gemKey && row.gemKey.endsWith(":" + row.toTier));
+    }
+  }
+  assert.ok(res.nextMegaStone && ["aerodactylite", "steelixite", "sablenite"].includes(res.nextMegaStone.key));
+
+  // Verify Tier 4 stoneDry pity escalation & reset on hit:
+  // Start at stoneDry = 8 -> step 1 has pityRate 0.10, step 2 (dry=9) has 0.125, step 3 (dry=10) has 0.15;
+  // at dry = 44, pityRate = 1.0 (guaranteed hit and dryAfter resets to 0!)
+  const hardPitySave = {
+    trainer: { id: "pity-test", since: 1700000001000 },
+    under: { opened: [0, 0, 0, 0, 10], stoneDry: 44 }
+  };
+  const hardPity = pred.predictUndergroundGeodes(hardPitySave, { count: 3 });
+  assert.equal(hardPity.valid, true);
+  assert.equal(hardPity.stoneDry, 44);
+  const firstT4 = hardPity.tiers[4][0];
+  assert.equal(firstT4.dryBefore, 44);
+  assert.equal(firstT4.pityRate, 1);
+  assert.ok(firstT4.megaStone, "stoneDry=44 must guarantee a Mega Stone drop (pityRate=1)");
+  assert.equal(firstT4.dryAfter, 0, "stoneDry must reset to 0 after a hit");
+  assert.equal(hardPity.nextMegaStone.step, 1);
+  assert.equal(hardPity.nextMegaStone.index, 10);
+
+  // Verify exact pity step formula at dry = 8, 9, 10 (find a seed that misses at step 1 & 2)
+  let missSeed = null;
+  for (let k = 0; k < 200; k++) {
+    const candidate = { trainer: { id: "dry-" + k, since: 1700000000000 }, under: { opened: [0, 0, 0, 0, 0], stoneDry: 8 } };
+    if (pred.fixedRoll(candidate, "geode4", 0, 20) >= 0.1 && pred.fixedRoll(candidate, "geode4", 1, 20) >= 0.125) {
+      missSeed = candidate;
+      break;
+    }
+  }
+  assert.ok(missSeed, "Should find a seed that misses on dry=8 and dry=9");
+  const pityProg = pred.predictUndergroundGeodes(missSeed, { count: 4 });
+  assert.equal(pityProg.tiers[4][0].dryBefore, 8);
+  assert.equal(pityProg.tiers[4][0].pityRate, 0.1);
+  assert.equal(pityProg.tiers[4][0].dryAfter, 9);
+  assert.equal(pityProg.tiers[4][0].megaStone, null);
+  assert.equal(pityProg.tiers[4][1].dryBefore, 9);
+  assert.equal(pityProg.tiers[4][1].pityRate, 0.125);
+  assert.equal(pityProg.tiers[4][1].dryAfter, 10);
+  assert.equal(pityProg.tiers[4][1].megaStone, null);
+  assert.equal(pityProg.tiers[4][2].dryBefore, 10);
+  assert.ok(Math.abs(pityProg.tiers[4][2].pityRate - 0.15) < 1e-12);
+
+  // Owned-stone exclusion via save.items and save.megaStones
+  const ownedSave = {
+    trainer: { id: "owned-test", since: 1700000001000 },
+    under: { opened: [0, 0, 0, 0, 0], stoneDry: 44 },
+    items: { aerodactylite: 1 },
+    megaStones: ["steelixite"]
+  };
+  const ownedRes = pred.predictUndergroundGeodes(ownedSave, { count: 3 });
+  assert.deepEqual(ownedRes.remainingStones, ["sablenite"]);
+  assert.equal(ownedRes.tiers[4][0].megaStone.key, "sablenite");
+
+  // All 3 owned -> remainingStones empty, nextMegaStone null
+  const allOwnedSave = {
+    trainer: { id: "all-owned", since: 1700000001000 },
+    under: { opened: [0, 0, 0, 0, 0], stoneDry: 44 },
+    items: { aerodactylite: 1, steelixite: 1, sablenite: 1 }
+  };
+  const allOwnedRes = pred.predictUndergroundGeodes(allOwnedSave, { count: 3 });
+  assert.deepEqual(allOwnedRes.remainingStones, []);
+  assert.equal(allOwnedRes.nextMegaStone, null);
+  assert.equal(allOwnedRes.tiers[4][0].megaStone, null);
+
+  // Live-game save.mega.g normal-owned -> guaranteed shiny drop
+  const normalOwnedSave = {
+    trainer: { id: "mega-g-test", since: 1700000001000 },
+    under: { opened: [0, 0, 0, 0, 0], stoneDry: 44 },
+    items: { aerodactylite: 1, steelixite: 1 },
+    mega: { g: { sablenite: [1] }, s: {} }
+  };
+  const shinyForced = pred.predictUndergroundGeodes(normalOwnedSave, { count: 2 });
+  assert.deepEqual(shinyForced.remainingStones, ["sablenite"]);
+  assert.equal(shinyForced.tiers[4][0].megaStone.key, "sablenite");
+  assert.equal(shinyForced.tiers[4][0].megaStone.shiny, true);
+});
+
+test("predictUndergroundFossils predicts exact base (1/2048) and complete-dex (1/1024) shiny fossil indices", () => {
+  const invalid = pred.predictUndergroundFossils(null);
+  assert.equal(invalid.valid, false);
+  assert.deepEqual(invalid.baseUpcoming, []);
+  assert.deepEqual(invalid.completeDexUpcoming, []);
+
+  const save = { trainer: { id: "fossil-hunter", since: 1705000000000 }, fossilN: 17 };
+  const res = pred.predictUndergroundFossils(save, { count: 5 });
+  assert.equal(res.valid, true);
+  assert.equal(res.fossilN, 17);
+  assert.equal(res.baseUpcoming.length, 5);
+  assert.equal(res.completeDexUpcoming.length, 5);
+
+  for (const hit of res.baseUpcoming) {
+    assert.equal(hit.index, 17 + hit.dist - 1);
+    assert.ok(pred.fixedRoll(save, "fossil", hit.index, 0) < 1 / 2048);
+  }
+  for (const hit of res.completeDexUpcoming) {
+    assert.equal(hit.index, 17 + hit.dist - 1);
+    assert.ok(pred.fixedRoll(save, "fossil", hit.index, 0) < 2 / 2048);
+  }
+  // Complete-dex first hit must be at or before base first hit
+  assert.ok(res.completeDexUpcoming[0].index <= res.baseUpcoming[0].index);
+});
+
+test("optimizeFossilTakeOrder evaluates up to 4! = 24 permutations and finds strict shiny-improving order", () => {
+  const invalid = pred.optimizeFossilTakeOrder({});
+  assert.equal(invalid.valid, false);
+
+  const save = { trainer: { id: "order-opt", since: 1705000000000 }, fossilN: 0 };
+  const empty = pred.optimizeFossilTakeOrder(save, []);
+  assert.equal(empty.valid, true);
+  assert.equal(empty.totalFossils, 0);
+  assert.equal(empty.permutationsChecked, 0);
+  assert.deepEqual(empty.bestOrder, []);
+
+  // Locate an exact fossil index idx where 1/2048 <= roll < 2/2048 (shiny ONLY when dexComplete=true)
+  let dexOnlyIdx = -1;
+  for (let i = 0; i < 20000; i++) {
+    const r = pred.fixedRoll(save, "fossil", i, 0);
+    if (r >= 1 / 2048 && r < 2 / 2048) {
+      dexOnlyIdx = i;
+      break;
+    }
+  }
+  assert.ok(dexOnlyIdx >= 0, "Should find a dex-complete-only shiny fossil index");
+
+  // Put fossilN = dexOnlyIdx so offset 0 is the dex-only shiny roll!
+  // Baseline order: bay 0 (dexComplete: false, 1 fossil) then bay 1 (dexComplete: true, 1 fossil) -> 0 shinies on offset 0
+  // Swapped order: bay 1 first -> hits shiny on offset 0!
+  const optSave = { trainer: save.trainer, fossilN: dexOnlyIdx };
+  const twoSlots = [
+    { bay: 0, fossils: 1, dexComplete: false },
+    { bay: 1, fossils: 1, dexComplete: true }
+  ];
+  const opt2 = pred.optimizeFossilTakeOrder(optSave, twoSlots);
+  assert.equal(opt2.valid, true);
+  assert.equal(opt2.fossilN, dexOnlyIdx);
+  assert.equal(opt2.totalFossils, 2);
+  assert.equal(opt2.permutationsChecked, 2);
+  assert.ok(opt2.bestShinies > opt2.baselineShinies, "Swapping slots must strictly increase shiny count");
+  assert.deepEqual(opt2.bestOrder, [1, 0]);
+
+  // 4 slots -> exactly 4! = 24 permutations checked, and finds the optimal order
+  const fourSlots = [
+    { bay: 0, fossils: 1, dexComplete: false },
+    { bay: 1, fossils: 1, dexComplete: false },
+    { bay: 2, fossils: 1, dexComplete: false },
+    { bay: 3, fossils: 1, dexComplete: true }
+  ];
+  const opt4 = pred.optimizeFossilTakeOrder(optSave, fourSlots);
+  assert.equal(opt4.valid, true);
+  assert.equal(opt4.permutationsChecked, 24);
+  assert.equal(opt4.totalFossils, 4);
+  assert.ok(opt4.bestShinies > opt4.baselineShinies);
+  assert.equal(opt4.bestOrder[0], 3, "bay 3 (dexComplete: true) must be collected first to hit offset 0");
+
+  // Infer slots from save.under.slots (live-game res.loot format)
+  const inferredSave = {
+    trainer: save.trainer,
+    fossilN: dexOnlyIdx,
+    dexComplete: { kanto: false, hoenn: true },
+    under: {
+      slots: [
+        { bay: 0, res: { floors: 2, loot: [[{ k: "fossil", id: 138, reg: "kanto" }], []] } },
+        { bay: 2, res: { floors: 2, loot: [[], [{ k: "fossil", id: 345, reg: "hoenn" }]] } }
+      ]
+    }
+  };
+  const inferred = pred.optimizeFossilTakeOrder(inferredSave);
+  assert.equal(inferred.valid, true);
+  assert.equal(inferred.totalFossils, 2);
+  assert.equal(inferred.permutationsChecked, 2);
+  assert.ok(inferred.bestShinies > inferred.baselineShinies);
+  assert.deepEqual(inferred.bestOrder, [2, 0]);
+});

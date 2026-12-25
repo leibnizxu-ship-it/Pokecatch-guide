@@ -325,6 +325,7 @@ function bootAppSandbox(initialHash = "", initialSearch = "") {
     "guide-models.js",
     "raid-model.js",
     "training-planner.js",
+    "gem-planner.js",
     "app.js"
   ];
   for (const file of scripts) {
@@ -334,7 +335,7 @@ function bootAppSandbox(initialHash = "", initialSearch = "") {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.292 / 34dfb8a4eb / v1.3, standalone Cave nav, eager viewer mounting, and unified ?v=20261223a cache-busting", () => {
+test("index.html uses v0.6.292 / 34dfb8a4eb / v1.3, standalone Cave nav, eager viewer mounting, and unified ?v=20261225 cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.doesNotMatch(HTML, /一键安装 v1\.[12]/);
@@ -342,11 +343,14 @@ test("index.html uses v0.6.292 / 34dfb8a4eb / v1.3, standalone Cave nav, eager v
   assert.match(HTML, /34dfb8a4eb/);
   assert.match(HTML, /12 月 21 日/);
   assert.match(HTML, /油猴.*v1\.3/);
-  assert.match(HTML, /href="styles\.css\?v=20261223a"/);
+  assert.match(HTML, /href="styles\.css\?v=20261225"/);
   assert.match(HTML, /id="overview-daily-cockpit"/);
   assert.match(HTML, /id="boss-scan-panel"/);
   assert.match(HTML, /id="offpred-alert-bar"/);
   assert.match(HTML, /id="opt-cave-custom-diag"/);
+  assert.match(HTML, /id="opt-cave-start-compare"/);
+  assert.match(HTML, /id="offpred-ug-rng"/);
+  assert.match(HTML, /id="save-gem-planner"/);
   assert.match(HTML, /data-opt-mode="train"/);
   assert.match(HTML, /class="ws-tab"[^>]*data-ws="cave"/);
   assert.match(HTML, /data-ws-jump="cave"/);
@@ -354,9 +358,9 @@ test("index.html uses v0.6.292 / 34dfb8a4eb / v1.3, standalone Cave nav, eager v
   assert.doesNotMatch(HTML, /id="(shiny|predict)-viewer-frame"[^>]*loading="lazy"/, "Viewer iframes inside hidden sections must not use loading='lazy' (causes blank origin='null' race)");
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(scriptSrcs.length, 14);
+  assert.equal(scriptSrcs.length, 15);
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261223a"), `Expected ?v=20261223a on ${src}`);
+    assert.ok(src.endsWith("?v=20261225"), `Expected ?v=20261225 on ${src}`);
   }
 });
 

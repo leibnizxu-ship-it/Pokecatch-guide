@@ -2018,6 +2018,454 @@
     }, 1000);
   }
 
+  // ---------- Deterministic Underground RNG Prediction (live-game 1:1) ----------
+  const RNG_SEEDS = Object.freeze([24348, 41597, 15337, 49222]);
+  const UG_GEODE_UP = Object.freeze([0.1, 0.06, 0.03]);
+  const UG_MEGA_STONES = Object.freeze({
+    KEYS: Object.freeze(["aerodactylite", "steelixite", "sablenite"]),
+    RATE: 0.1,
+    PITY: Object.freeze({ FROM: 10, STEP: 0.025 }),
+    SHINY_FIRST: 0.1
+  });
+  const UG_GEM_TYPES = Object.freeze([
+    "normal", "fire", "water", "electric", "grass", "ice",
+    "fighting", "poison", "ground", "flying", "psychic", "bug",
+    "rock", "ghost", "dragon", "dark", "steel", "fairy"
+  ]);
+  // Supreme Mega pool types in live-game order (71501/71502/73801/73811/73821/73831/73841/77191)
+  const UG_SUPREME_GEM_TYPES = Object.freeze([
+    "psychic", "fighting", "dragon", "water", "ground", "fire", "flying", "rock", "fairy"
+  ]);
+  const UG_FOSSIL_BASE_RATE = 1 / 2048;
+  const UG_FOSSIL_DEX_RATE = 2 / 2048;
+
+  function hash53(text) {
+    const s = String(text == null ? "" : text);
+    let a = 1779033703 ^ ((RNG_SEEDS[0] << 16) | RNG_SEEDS[1]);
+    let b = 3144134277 ^ ((RNG_SEEDS[2] << 16) | RNG_SEEDS[3]);
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charCodeAt(i);
+      a = Math.imul(a ^ ch, 2654435761);
+      b = Math.imul(b ^ ch, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (4294967296 * (2097151 & b) + (a >>> 0)) / 9007199254740992;
+  }
+
+  function normalizeSaveObject(raw) {
+    if (!raw || (typeof raw !== "string" && typeof raw !== "object")) return null;
+    try {
+      let obj = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (obj && obj.localStorage && obj.localStorage[GAME_SAVE_KEY] != null) {
+        const inner = obj.localStorage[GAME_SAVE_KEY];
+        obj = typeof inner === "string" ? JSON.parse(inner) : inner;
+      }
+      return obj && typeof obj === "object" ? obj : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function hasValidTrainer(save) {
+    const t = save && typeof save === "object" && save.trainer && typeof save.trainer === "object" ? save.trainer : null;
+    return !!(t && t.id != null && t.since != null);
+  }
+
+  function fixedRoll(save, context, index, sub) {
+    const t = save && typeof save === "object" && save.trainer && typeof save.trainer === "object" ? save.trainer : {};
+    const since = t.since == null ? "" : String(t.since);
+    const id = t.id == null ? "" : String(t.id);
+    return hash53(since + ":" + id + "|" + context + "|" + index + "|" + (sub || 0));
+  }
+
+  function hasPositiveFlag(val) {
+    if (val === true) return true;
+    if (Array.isArray(val)) return val.some((x) => Number(x) > 0);
+    return Number(val) > 0;
+  }
+
+  function buildGeodeGemPools(opts) {
+    const custom = opts && opts.gemPools;
+    const pools = [];
+    for (let tier = 0; tier <= 4; tier++) {
+      if (custom && Array.isArray(custom[tier]) && custom[tier].length) {
+        pools[tier] = custom[tier].slice();
+      } else if (tier === 4) {
+        pools[tier] = UG_SUPREME_GEM_TYPES.map((tp) => tp + ":4");
+      } else {
+        pools[tier] = UG_GEM_TYPES.map((tp) => tp + ":" + tier);
+      }
+    }
+    return pools;
+  }
+
+  function readMegaStoneOwnership(save) {
+    const stateMap = new Map();
+    const items = save && save.items && typeof save.items === "object" ? save.items : null;
+    const megaStones = save && save.megaStones;
+    const mega = save && save.mega && typeof save.mega === "object" ? save.mega : null;
+    let anyOwned = false;
+
+    for (let i = 0; i < UG_MEGA_STONES.KEYS.length; i++) {
+      const key = UG_MEGA_STONES.KEYS[i];
+      let hasNormal = false;
+      let hasShiny = false;
+
+      if (mega) {
+        if (mega.g && hasPositiveFlag(mega.g[key])) hasNormal = true;
+        if (mega.s && hasPositiveFlag(mega.s[key])) hasShiny = true;
+      }
+
+      if (items && hasPositiveFlag(items[key])) {
+        hasNormal = true;
+        hasShiny = true;
+      }
+
+      if (Array.isArray(megaStones)) {
+        if (megaStones.indexOf(key) >= 0) {
+          hasNormal = true;
+          hasShiny = true;
+        }
+      } else if (megaStones && typeof megaStones === "object" && megaStones[key] != null) {
+        const entry = megaStones[key];
+        if (typeof entry === "object" && !Array.isArray(entry)) {
+          if (hasPositiveFlag(entry.normal)) hasNormal = true;
+          if (hasPositiveFlag(entry.shiny)) hasShiny = true;
+        } else if (hasPositiveFlag(entry)) {
+          hasNormal = true;
+          hasShiny = true;
+        }
+      }
+
+      if (hasNormal || hasShiny) anyOwned = true;
+      stateMap.set(key, [hasNormal, hasShiny]);
+    }
+    return { stateMap, anyOwned };
+  }
+
+  function predictUndergroundGeodes(save, opts) {
+    const s = normalizeSaveObject(save);
+    if (!s || !hasValidTrainer(s)) {
+      return {
+        valid: false,
+        opened: [0, 0, 0, 0, 0],
+        stoneDry: 0,
+        remainingStones: [],
+        tiers: { 0: [], 1: [], 2: [], 3: [], 4: [] },
+        nextMegaStone: null
+      };
+    }
+
+    const count = Math.max(1, Math.min(500, Math.floor(Number(opts && opts.count) || 10)));
+    const under = s.under && typeof s.under === "object" ? s.under : {};
+    const openedRaw = Array.isArray(under.opened) ? under.opened : [];
+    const opened = [0, 1, 2, 3, 4].map((t) => Math.max(0, Math.floor(Number(openedRaw[t]) || 0)));
+    const pools = buildGeodeGemPools(opts);
+
+    const { stateMap, anyOwned } = readMegaStoneOwnership(s);
+    const remainingStones = UG_MEGA_STONES.KEYS.filter((k) => {
+      const pair = stateMap.get(k);
+      return !(pair[0] && pair[1]);
+    });
+
+    const hasExplicitDry =
+      under.stoneDry !== null &&
+      under.stoneDry !== undefined &&
+      under.stoneDry !== "" &&
+      Number.isFinite(Number(under.stoneDry));
+    const initialStoneDry = hasExplicitDry
+      ? Math.max(0, Math.floor(Number(under.stoneDry)))
+      : anyOwned
+        ? 0
+        : Math.max(0, opened[4]);
+
+    const tiers = { 0: [], 1: [], 2: [], 3: [], 4: [] };
+    let dry = initialStoneDry;
+    let nextMegaStone = null;
+
+    for (let tier = 0; tier <= 4; tier++) {
+      const startIdx = opened[tier];
+      for (let i = 0; i < count; i++) {
+        const index = startIdx + i;
+        const roll = (sub) => fixedRoll(s, "geode" + tier, index, sub);
+        let to = tier;
+        while (to < 3 && roll(to) < UG_GEODE_UP[to]) to++;
+
+        let poolTier = to;
+        while (poolTier > 0 && !(pools[poolTier] && pools[poolTier].length)) poolTier--;
+        const pool = pools[poolTier] || [];
+        const gemIndex = pool.length ? Math.floor(roll(9) * pool.length) : -1;
+        const gemKey = gemIndex >= 0 ? pool[gemIndex] : null;
+        const gemType = gemKey ? String(gemKey).split(":")[0] : null;
+
+        const row = {
+          step: i + 1,
+          index,
+          fromTier: tier,
+          toTier: to,
+          upgraded: to > tier,
+          gemIndex,
+          gemKey,
+          gemType
+        };
+
+        if (tier === 4) {
+          const choices = UG_MEGA_STONES.KEYS.filter((k) => {
+            const pair = stateMap.get(k);
+            return !(pair[0] && pair[1]);
+          });
+          const pityRate = Math.min(
+            1,
+            UG_MEGA_STONES.RATE + Math.max(0, dry + 2 - UG_MEGA_STONES.PITY.FROM) * UG_MEGA_STONES.PITY.STEP
+          );
+          const dryBefore = dry;
+          let megaStone = null;
+
+          if (choices.length > 0) {
+            if (roll(20) < pityRate) {
+              dry = 0;
+              const stoneKey = choices[Math.min(choices.length - 1, Math.floor(roll(21) * choices.length))];
+              const pair = stateMap.get(stoneKey);
+              const shiny = pair[0] ? true : pair[1] ? false : roll(22) < UG_MEGA_STONES.SHINY_FIRST;
+              pair[shiny ? 1 : 0] = true;
+              megaStone = { key: stoneKey, shiny, pityRate, dryBefore, dryAfter: 0 };
+              if (!nextMegaStone) {
+                nextMegaStone = { step: i + 1, index, key: stoneKey, shiny, pityRate, dryBefore };
+              }
+            } else {
+              dry = dry + 1;
+            }
+          }
+
+          row.dryBefore = dryBefore;
+          row.dryAfter = dry;
+          row.pityRate = pityRate;
+          row.megaStone = megaStone;
+        }
+
+        tiers[tier].push(row);
+      }
+    }
+
+    // If no Mega Stone hit within the first `count` Tier 4 geodes, continue scanning up to hard pity (<= 45 rolls)
+    if (!nextMegaStone && remainingStones.length > 0) {
+      const maxExtra = 60;
+      for (let i = count; i < count + maxExtra; i++) {
+        const index = opened[4] + i;
+        const roll = (sub) => fixedRoll(s, "geode4", index, sub);
+        const choices = UG_MEGA_STONES.KEYS.filter((k) => {
+          const pair = stateMap.get(k);
+          return !(pair[0] && pair[1]);
+        });
+        if (!choices.length) break;
+        const pityRate = Math.min(
+          1,
+          UG_MEGA_STONES.RATE + Math.max(0, dry + 2 - UG_MEGA_STONES.PITY.FROM) * UG_MEGA_STONES.PITY.STEP
+        );
+        const dryBefore = dry;
+        if (roll(20) < pityRate) {
+          dry = 0;
+          const stoneKey = choices[Math.min(choices.length - 1, Math.floor(roll(21) * choices.length))];
+          const pair = stateMap.get(stoneKey);
+          const shiny = pair[0] ? true : pair[1] ? false : roll(22) < UG_MEGA_STONES.SHINY_FIRST;
+          pair[shiny ? 1 : 0] = true;
+          nextMegaStone = { step: i + 1, index, key: stoneKey, shiny, pityRate, dryBefore };
+          break;
+        } else {
+          dry = dry + 1;
+        }
+      }
+    }
+
+    return {
+      valid: true,
+      opened,
+      stoneDry: initialStoneDry,
+      remainingStones,
+      tiers,
+      nextMegaStone
+    };
+  }
+
+  function predictUndergroundFossils(save, opts) {
+    const s = normalizeSaveObject(save);
+    if (!s || !hasValidTrainer(s)) {
+      return {
+        valid: false,
+        fossilN: 0,
+        baseUpcoming: [],
+        completeDexUpcoming: []
+      };
+    }
+
+    const fossilN = Math.max(0, Math.floor(Number(s.fossilN) || 0));
+    const count = Math.max(1, Math.min(100, Math.floor(Number(opts && opts.count) || 5)));
+    const defaultScan = Math.max(40000, count * 12000);
+    const maxScan = Math.max(count, Math.min(200000, Math.floor(Number(opts && opts.maxScan) || defaultScan)));
+
+    const baseUpcoming = [];
+    const completeDexUpcoming = [];
+
+    for (let i = 0; i < maxScan && (baseUpcoming.length < count || completeDexUpcoming.length < count); i++) {
+      const index = fossilN + i;
+      const r = fixedRoll(s, "fossil", index, 0);
+      if (r < UG_FOSSIL_DEX_RATE) {
+        if (completeDexUpcoming.length < count) {
+          completeDexUpcoming.push({ dist: i + 1, index });
+        }
+        if (r < UG_FOSSIL_BASE_RATE && baseUpcoming.length < count) {
+          baseUpcoming.push({ dist: i + 1, index });
+        }
+      }
+    }
+
+    return {
+      valid: true,
+      fossilN,
+      baseUpcoming,
+      completeDexUpcoming
+    };
+  }
+
+  function normalizeFossilSlot(slot, idx, save) {
+    if (!slot || typeof slot !== "object") return null;
+    const bay = Number.isFinite(Number(slot.bay)) ? Number(slot.bay) : idx;
+    const slotDexComplete = Boolean(slot.dexComplete);
+    const dexMap = save && save.dexComplete && typeof save.dexComplete === "object" ? save.dexComplete : null;
+    const fossilList = [];
+
+    if (typeof slot.fossils === "number" && Number.isFinite(slot.fossils)) {
+      const n = Math.max(0, Math.floor(slot.fossils));
+      for (let i = 0; i < n; i++) {
+        fossilList.push({ dexComplete: slotDexComplete });
+      }
+    } else if (Array.isArray(slot.fossils)) {
+      for (let i = 0; i < slot.fossils.length; i++) {
+        const f = slot.fossils[i];
+        if (f && typeof f === "object") {
+          const dc = f.dexComplete != null ? Boolean(f.dexComplete) : (f.reg && dexMap ? Boolean(dexMap[f.reg]) : slotDexComplete);
+          fossilList.push({ dexComplete: dc, id: f.id, reg: f.reg });
+        } else {
+          fossilList.push({ dexComplete: slotDexComplete });
+        }
+      }
+    } else if (slot.res && Array.isArray(slot.res.loot)) {
+      const floors = Number.isFinite(Number(slot.res.floors)) ? Math.max(0, Math.floor(Number(slot.res.floors))) : slot.res.loot.length;
+      const limit = Math.min(floors, slot.res.loot.length);
+      for (let f = 0; f < limit; f++) {
+        const entries = slot.res.loot[f];
+        if (!Array.isArray(entries)) continue;
+        for (let j = 0; j < entries.length; j++) {
+          const e = entries[j];
+          if (e && e.k === "fossil") {
+            const dc = e.dexComplete != null ? Boolean(e.dexComplete) : (e.reg && dexMap ? Boolean(dexMap[e.reg]) : slotDexComplete);
+            fossilList.push({ dexComplete: dc, id: e.id, reg: e.reg });
+          }
+        }
+      }
+    }
+
+    return { bay, fossilList };
+  }
+
+  function optimizeFossilTakeOrder(save, slots) {
+    const s = normalizeSaveObject(save);
+    if (!s || !hasValidTrainer(s)) {
+      return {
+        valid: false,
+        fossilN: 0,
+        totalFossils: 0,
+        bestOrder: [],
+        bestShinies: 0,
+        baselineShinies: 0,
+        permutationsChecked: 0
+      };
+    }
+
+    const fossilN = Math.max(0, Math.floor(Number(s.fossilN) || 0));
+    const rawSlots = Array.isArray(slots)
+      ? slots
+      : (s.under && Array.isArray(s.under.slots) ? s.under.slots : []);
+
+    const normalized = [];
+    for (let i = 0; i < rawSlots.length && normalized.length < 4; i++) {
+      const ns = normalizeFossilSlot(rawSlots[i], i, s);
+      if (ns) normalized.push(ns);
+    }
+
+    const totalFossils = normalized.reduce((acc, sl) => acc + sl.fossilList.length, 0);
+    const k = normalized.length;
+    if (k === 0) {
+      return {
+        valid: true,
+        fossilN,
+        totalFossils: 0,
+        bestOrder: [],
+        bestShinies: 0,
+        baselineShinies: 0,
+        permutationsChecked: 0
+      };
+    }
+
+    // Precompute rolls for all offsets [0 .. totalFossils - 1]
+    const rolls = new Array(totalFossils);
+    for (let off = 0; off < totalFossils; off++) {
+      rolls[off] = fixedRoll(s, "fossil", fossilN + off, 0);
+    }
+
+    const evalPerm = (perm) => {
+      let off = 0;
+      let shinies = 0;
+      for (let p = 0; p < perm.length; p++) {
+        const list = normalized[perm[p]].fossilList;
+        for (let j = 0; j < list.length; j++) {
+          const rate = list[j].dexComplete ? UG_FOSSIL_DEX_RATE : UG_FOSSIL_BASE_RATE;
+          if (rolls[off] < rate) shinies++;
+          off++;
+        }
+      }
+      return shinies;
+    };
+
+    const indices = [];
+    for (let i = 0; i < k; i++) indices.push(i);
+
+    const perms = [];
+    const generate = (left, cur) => {
+      if (!left.length) {
+        perms.push(cur);
+        return;
+      }
+      for (let i = 0; i < left.length; i++) {
+        generate(left.slice(0, i).concat(left.slice(i + 1)), cur.concat([left[i]]));
+      }
+    };
+    generate(indices, []);
+
+    const baselineShinies = evalPerm(perms[0]);
+    let bestPerm = perms[0];
+    let bestShinies = baselineShinies;
+
+    for (let i = 1; i < perms.length; i++) {
+      const sc = evalPerm(perms[i]);
+      if (sc > bestShinies) {
+        bestShinies = sc;
+        bestPerm = perms[i];
+      }
+    }
+
+    return {
+      valid: true,
+      fossilN,
+      totalFossils,
+      bestOrder: bestPerm.map((idx) => normalized[idx].bay),
+      bestShinies,
+      baselineShinies,
+      permutationsChecked: perms.length
+    };
+  }
+
   return {
     GAME_ORIGIN,
     GAME_MIRRORS,
@@ -2034,6 +2482,16 @@
     LEGEND_NAMES,
     FORM_MAP,
     SPECIAL_NAMES,
+    RNG_SEEDS,
+    UG_GEODE_UP,
+    UG_MEGA_STONES,
+    UG_GEM_TYPES,
+    UG_SUPREME_GEM_TYPES,
+    hash53,
+    fixedRoll,
+    predictUndergroundGeodes,
+    predictUndergroundFossils,
+    optimizeFossilTakeOrder,
     isExtensionPage,
     extractBundleUrls,
     fetchGameBundles,

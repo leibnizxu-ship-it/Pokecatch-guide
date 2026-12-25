@@ -362,8 +362,13 @@
     if (targetNavWs === "predict") {
       switchPredictSub(subId || activePredictSub);
     }
-    if (targetNavWs === "offline" && window.PokecatchOfflinePredictor) {
-      window.PokecatchOfflinePredictor.syncSave(getCachedSaveRaw());
+    if (targetNavWs === "offline") {
+      if (window.PokecatchOfflinePredictor) {
+        window.PokecatchOfflinePredictor.syncSave(getCachedSaveRaw());
+      }
+      if (typeof renderOfflineUndergroundRng === "function") {
+        renderOfflineUndergroundRng();
+      }
     }
     if (updateHash) {
       history.replaceState(null, "", `#${targetNavWs}`);
@@ -1755,6 +1760,8 @@
       clearBtnEl.hidden = true;
       gemInventoryEl.hidden = true;
       gemInventoryEl.innerHTML = "";
+      if (typeof renderSaveGemPlanner === "function") renderSaveGemPlanner();
+      if (typeof renderOfflineUndergroundRng === "function") renderOfflineUndergroundRng();
       headerSavePillEl.classList.remove("is-synced");
       headerSaveTextEl.textContent = "未同步存档 · 点击同步";
       return;
@@ -1882,9 +1889,247 @@
         return esc((typeNameMap[type] || type) + (window.GuideModels.tierName[tier] || "") + " × " + Number(n));
       }).join("，")}${gemEntries.length > 8 ? " 等" : ""}）
     `;
+    renderSaveGemPlanner();
+    renderOfflineUndergroundRng();
   }
 
   let lastAppliedSig = "";
+  let lastRawSaveObj = null;
+  const saveGemPlannerEl = document.getElementById("save-gem-planner");
+  const offpredUgRngEl = document.getElementById("offpred-ug-rng");
+  let gemPlannerGoal = "max";
+  let gemPlannerFuseMode = "leftover";
+
+  function renderSaveGemPlanner() {
+    if (!saveGemPlannerEl) return;
+    const GP = window.POKECATCH_GEM_PLANNER;
+    if (!importedSave || !GP || typeof GP.planGems !== "function") {
+      saveGemPlannerEl.hidden = true;
+      saveGemPlannerEl.innerHTML = "";
+      return;
+    }
+    const tierNames = GP.TIERS || ["普通", "罕见", "稀有", "传说", "至尊"];
+    const rankMax = GP.RANK_MAX || 5;
+    const rawMons = Array.isArray(importedSave.mons) ? importedSave.mons : [];
+    const seenUids = new Set();
+    const candidates = [];
+    for (const m of rawMons) {
+      if (!m || !m.id) continue;
+      const uid = String(m.uid || `${m.id}_${m.shiny ? 1 : 0}_${m.rank || 0}`);
+      if (seenUids.has(uid)) continue;
+      seenUids.add(uid);
+      const rank = Math.max(0, Math.floor(Number(m.rank) || 0));
+      if (rank >= rankMax) continue;
+      const baseId = baseSpeciesId(m.id);
+      const tier = Number.isFinite(model?.tiers?.[m.id])
+        ? model.tiers[m.id]
+        : (Number.isFinite(model?.tiers?.[baseId]) ? model.tiers[baseId] : 0);
+      const pm = getPokeRichMeta(m.id, getMonName(m.id));
+      const types = Array.isArray(pm?.t) && pm.t.length ? pm.t : [];
+      if (!types.length) continue;
+      const isLeg = tier >= 3;
+      const priorityScore = (m.shiny ? 1000 : 0) + (tier * 180) + (rank * 60) + (Number(m.level) || 0);
+      candidates.push({
+        uid,
+        id: m.id,
+        name: getMonName(m.id),
+        types,
+        tier,
+        rank,
+        level: Number(m.level) || 1,
+        shiny: Boolean(m.shiny),
+        legend: isLeg,
+        _prio: priorityScore
+      });
+    }
+    candidates.sort((a, b) => b._prio - a._prio);
+    const targets = candidates.slice(0, 8);
+    if (!targets.length) {
+      saveGemPlannerEl.hidden = true;
+      saveGemPlannerEl.innerHTML = "";
+      return;
+    }
+    const plan = GP.planGems(importedSave.underGems || {}, targets, {
+      goal: gemPlannerGoal,
+      fuseMode: gemPlannerFuseMode,
+      allocation: "smart"
+    });
+    const gVals = typeof GP.geodeShardValues === "function" ? GP.geodeShardValues() : [54.07, 90.69, 179.9, 500, 2500];
+    const stratLabel = plan.strategy === "preserve" ? "高阶保留" : plan.strategy === "native" ? "优先原生" : "顺序分配";
+    const savedBadge = plan.saved > 0
+      ? `<span class="tag tag-teal">比贪心少缺 ${plan.saved} 颗</span>`
+      : (plan.savedGems > 0 ? `<span class="tag tag-teal">省合成料 ${plan.savedGems} 颗</span>` : "");
+    const recipesHtml = plan.recipes?.length
+      ? `<div class="gp-recipes">
+          <strong>最小合成方案（仅 0→1→2 档 3合1）：</strong>
+          ${plan.recipes.map((st) => {
+            const tyZh = typeNameMap[st.type] || st.type;
+            return `<span class="gp-recipe-pill">${esc(tyZh)}${esc(tierNames[st.fromTier] || "")}×${st.consumed} → <strong>${esc(tyZh)}${esc(tierNames[st.toTier] || "")}×${st.count}</strong></span>`;
+          }).join("")}
+        </div>`
+      : "";
+    const rowsHtml = plan.rows.map((r) => {
+      const targetR = gemPlannerGoal === "next" ? Math.min(rankMax, r.rank + 1) : rankMax;
+      const statusHtml = r.short === 0
+        ? `<span class="tag tag-teal">已够</span>`
+        : `<strong>缺 ${r.short}</strong> · ${r.buyable ? `${r.shardCost.toLocaleString("zh-CN")}碎` : "仅晶洞"}`;
+      return `<div class="gp-row">
+        <div class="gp-row-name">
+          <button type="button" class="pk-name-link" data-qdex-id="${r.id}">${esc(r.name)}${r.shiny ? " ★" : ""}</button>
+          <span class="tag tag-muted">R${r.rank}→${targetR}</span>
+          <span class="tag ${r.tier >= 3 ? "tag-purple" : "tag-cobalt"}">${esc(r.tierName || tierNames[r.tier] || "")}</span>
+        </div>
+        <div class="gp-row-meta">备 ${r.used}/${r.need} · ${statusHtml}</div>
+      </div>`;
+    }).join("");
+
+    saveGemPlannerEl.hidden = false;
+    saveGemPlannerEl.innerHTML = `
+      <div class="gp-head">
+        <div class="gp-title">
+          <span>全仓双属性宝石智能分配 &amp; 最小合成方案</span>
+          <span class="tag tag-cobalt">二分图·${esc(stratLabel)}</span>
+          ${savedBadge}
+        </div>
+        <div class="gp-controls">
+          <button type="button" class="gp-toggle-btn${gemPlannerGoal === "max" ? " is-active" : ""}" data-gp-goal="max">升满 R${rankMax}</button>
+          <button type="button" class="gp-toggle-btn${gemPlannerGoal === "next" ? " is-active" : ""}" data-gp-goal="next">只算下一星</button>
+          <button type="button" class="gp-toggle-btn${gemPlannerFuseMode === "leftover" ? " is-active" : ""}" data-gp-fuse="leftover">3合1折算</button>
+          <button type="button" class="gp-toggle-btn${gemPlannerFuseMode === "off" ? " is-active" : ""}" data-gp-fuse="off">不折算</button>
+        </div>
+      </div>
+      <div class="gp-summary-strip">
+        <span>目标 <strong>${plan.rows.length}</strong> 只（自动优先闪光/高阶）</span>
+        <span>可直接升阶 <strong>${plan.satisfiedCount}/${plan.rows.length}</strong></span>
+        <span>总缺口 <strong>${plan.totalShort}</strong> 颗（约 <strong>${plan.totalShardCost.toLocaleString("zh-CN")}</strong> 碎）</span>
+        <span>晶洞碎片等值：[${gVals.join(" / ")}]</span>
+      </div>
+      ${recipesHtml}
+      <div class="gp-rows">${rowsHtml}</div>
+    `;
+  }
+
+  if (saveGemPlannerEl) {
+    saveGemPlannerEl.addEventListener("click", (e) => {
+      const gBtn = e.target.closest("[data-gp-goal]");
+      if (gBtn) {
+        gemPlannerGoal = gBtn.dataset.gpGoal === "next" ? "next" : "max";
+        renderSaveGemPlanner();
+        return;
+      }
+      const fBtn = e.target.closest("[data-gp-fuse]");
+      if (fBtn) {
+        gemPlannerFuseMode = fBtn.dataset.gpFuse === "off" ? "off" : "leftover";
+        renderSaveGemPlanner();
+      }
+    });
+  }
+
+  function renderOfflineUndergroundRng() {
+    if (!offpredUgRngEl) return;
+    const OFF_UG = window.POKECATCH_OFFLINE_PREDICTOR || window.PokecatchOfflinePredictor;
+    if (!lastRawSaveObj || !OFF_UG) {
+      offpredUgRngEl.hidden = true;
+      offpredUgRngEl.innerHTML = "";
+      return;
+    }
+    const geodesRes = OFF_UG?.predictUndergroundGeodes?.(lastRawSaveObj) || null;
+    const fossilsRes = OFF_UG?.predictUndergroundFossils?.(lastRawSaveObj) || null;
+    const orderRes = OFF_UG?.optimizeFossilTakeOrder?.(lastRawSaveObj) || null;
+    if (!geodesRes?.valid && !fossilsRes?.valid && !orderRes?.valid) {
+      offpredUgRngEl.hidden = true;
+      offpredUgRngEl.innerHTML = "";
+      return;
+    }
+
+    const stoneNameMap = {
+      aerodactylite: "化石翼龙进化石",
+      steelixite: "大钢蛇进化石",
+      sablenite: "勾魂眼进化石"
+    };
+
+    let geodeBoxHtml = `<div class="offpred-ug-line">暂无晶洞数据</div>`;
+    if (geodesRes?.valid) {
+      const dry = Math.max(0, Number(geodesRes.stoneDry) || 0);
+      const curRate = Math.min(100, (0.1 + Math.max(0, dry + 2 - 10) * 0.025) * 100).toFixed(1);
+      const remArr = Array.isArray(geodesRes.remainingStones) ? geodesRes.remainingStones : [];
+      const remCount = Array.isArray(geodesRes.remainingStones)
+        ? remArr.length
+        : (Number.isFinite(Number(geodesRes.remainingStones)) ? Number(geodesRes.remainingStones) : 0);
+      const nm = geodesRes.nextMegaStone;
+      let nextStoneLine = remCount === 0 ? "地下专属 Mega 石已集齐" : "近期预测窗口内未命中 Mega 石";
+      if (nm && typeof nm === "object") {
+        const distVal = nm.dist != null ? nm.dist : (nm.offset != null ? nm.offset : (nm.step != null ? nm.step : null));
+        const stKey = nm.stone || nm.key || "";
+        const stZh = stoneNameMap[stKey] || stKey || "Mega 石";
+        nextStoneLine = `下颗：<strong>${esc(stZh)}${nm.shiny ? " ★异色" : ""}</strong>${distVal != null ? `（第 +${distVal} 颗至尊）` : ""}`;
+      } else if (Number.isFinite(Number(nm))) {
+        nextStoneLine = `下颗 Mega 石：<strong>第 +${Number(nm)} 颗至尊晶洞</strong>`;
+      }
+      const t4List = Array.isArray(geodesRes.tiers?.[4]) ? geodesRes.tiers[4] : [];
+      const t3List = Array.isArray(geodesRes.tiers?.[3]) ? geodesRes.tiers[3] : [];
+      const upCount = [0, 1, 2].reduce((acc, ti) => {
+        const arr = Array.isArray(geodesRes.tiers?.[ti]) ? geodesRes.tiers[ti] : [];
+        return acc + arr.filter((x) => x && x.upgraded).length;
+      }, 0);
+      geodeBoxHtml = `
+        <div class="offpred-ug-line">至尊空手保底：<strong>${dry}</strong> 次（当前概率 <strong>${curRate}%</strong> · 剩余 ${remCount} 颗）</div>
+        <div class="offpred-ug-line">${nextStoneLine}</div>
+        <div class="offpred-ug-line">前瞻序列：0–2档跳档 <strong>${upCount}</strong> 次 · 传说预览 ${t3List.length} 颗 · 至尊预览 ${t4List.length} 颗</div>
+      `;
+    }
+
+    let fossilBoxHtml = `<div class="offpred-ug-line">暂无化石计数数据</div>`;
+    if (fossilsRes?.valid) {
+      const fmtUpcoming = (list) => {
+        if (!Array.isArray(list) || !list.length) return "窗口内暂无";
+        return list.slice(0, 3).map((x) => `+${x.dist}(#${x.index})`).join("、");
+      };
+      fossilBoxHtml = `
+        <div class="offpred-ug-line">当前化石计数 <code>fossilN</code>：<strong>${Number(fossilsRes.fossilN) || 0}</strong></div>
+        <div class="offpred-ug-line">基础 1/2048 异色：<strong>${esc(fmtUpcoming(fossilsRes.baseUpcoming))}</strong></div>
+        <div class="offpred-ug-line">满图鉴 1/1024 异色：<strong>${esc(fmtUpcoming(fossilsRes.completeDexUpcoming))}</strong></div>
+      `;
+    }
+
+    let orderBoxHtml = `<div class="offpred-ug-line">当前无多槽待领化石</div>`;
+    if (orderRes?.valid) {
+      const bestOrd = Array.isArray(orderRes.bestOrder) ? orderRes.bestOrder : [];
+      const bestS = Number(orderRes.bestShinies) || 0;
+      const baseS = Number(orderRes.baselineShinies) || 0;
+      const gain = bestS - baseS;
+      const ordStr = bestOrd.length
+        ? bestOrd.map((b) => `槽${typeof b === "object" ? (b.bay ?? b.slot ?? "?") : b}`).join(" → ")
+        : "无待领槽位";
+      orderBoxHtml = `
+        <div class="offpred-ug-line">推荐领奖顺序：<strong>${esc(ordStr)}</strong></div>
+        <div class="offpred-ug-line">预计异色：<strong>${bestS}</strong> 只（默认顺序 ${baseS} 只）</div>
+        <div class="offpred-ug-line">${gain > 0 ? `<span class="tag tag-gold">改顺序多拿 +${gain} 只异色化石</span>` : "当前各领奖顺序结果一致"}</div>
+      `;
+    }
+
+    offpredUgRngEl.hidden = false;
+    offpredUgRngEl.innerHTML = `
+      <div class="offpred-ug-head">
+        <h3 class="offpred-ug-title">地下晶洞 / Mega 石保底 / 化石异色 &amp; 领奖顺序预测</h3>
+        <span class="tag tag-teal">确定性 fixedRoll · 本地实时读取</span>
+      </div>
+      <div class="offpred-ug-grid">
+        <div class="offpred-ug-box">
+          <div class="offpred-ug-box-title"><span>💎 晶洞与至尊 Mega 石保底</span></div>
+          ${geodeBoxHtml}
+        </div>
+        <div class="offpred-ug-box">
+          <div class="offpred-ug-box-title"><span>🦴 化石异色前瞻</span></div>
+          ${fossilBoxHtml}
+        </div>
+        <div class="offpred-ug-box">
+          <div class="offpred-ug-box-title"><span>🧭 多槽最优领奖顺序</span></div>
+          ${orderBoxHtml}
+        </div>
+      </div>
+    `;
+  }
 
   let userscriptReady = false;
   let savedFileHandle = null;
@@ -1912,6 +2157,7 @@
     const hadSave = Boolean(importedSave);
     const finalMeta = { source: meta?.source || "file", at: meta?.at || new Date().toISOString() };
     importedSave = buildSaveState(saveObj, finalMeta);
+    lastRawSaveObj = saveObj;
     lastAppliedSig = sanitizedJson;
     window._bossOptCache?.clear();
     window._bossSaveTierCache?.clear();
@@ -2084,6 +2330,7 @@
     window._caveLiveBaysCache?.clear();
     window._caveCustomOptRefCache?.clear();
     window._activeCaveSquadIdx = 0;
+    lastRawSaveObj = null;
     caveLivePreviewNext = false;
     caveLiveInspectBay = null;
     caveLiveLootView = "idle";
@@ -2712,6 +2959,7 @@
     });
   }
   const optCaveLootEl = document.getElementById("opt-cave-loot");
+  const optCaveStartCompareEl = document.getElementById("opt-cave-start-compare");
   const optBestTeamEl = document.getElementById("opt-best-team");
   const optCaveCompareEl = document.getElementById("opt-cave-compare");
   const optTableHeadEl = document.getElementById("opt-table-head");
@@ -4612,6 +4860,10 @@
     if (optCaveLootEl && activeOptMode !== "cave") {
       optCaveLootEl.hidden = true;
       optCaveLootEl.innerHTML = "";
+    }
+    if (optCaveStartCompareEl && activeOptMode !== "cave") {
+      optCaveStartCompareEl.hidden = true;
+      optCaveStartCompareEl.innerHTML = "";
     }
     if (optCaveCompareEl && activeOptMode !== "cave") {
       optCaveCompareEl.hidden = true;
@@ -6882,6 +7134,55 @@
       }
       setOptBottomNotes(caveBottomNotes.join(""));
 
+      const renderCaveStartCompare = (themeId, squadSpecs, optsCfg) => {
+        if (!optCaveStartCompareEl) return;
+        const cmpFn = window.POKECATCH_SIM_ENGINE?.compareUndergroundStarts;
+        if (!cmpFn || !themeId || !Array.isArray(squadSpecs) || !squadSpecs.length) {
+          optCaveStartCompareEl.hidden = true;
+          optCaveStartCompareEl.innerHTML = "";
+          return;
+        }
+        const cmp = cmpFn(themeId, squadSpecs, optsCfg || {});
+        if (!cmp || !Array.isArray(cmp.rows) || !cmp.rows.length) {
+          optCaveStartCompareEl.hidden = true;
+          optCaveStartCompareEl.innerHTML = "";
+          return;
+        }
+        const recFloor = cmp.recommended?.fromFloor;
+        const bestSphFloor = cmp.bestBySph?.fromFloor;
+        const recBadge = cmp.switchedForTime && cmp.recommended
+          ? `<span class="tag tag-gold">⏱ PCCTripTime 推荐 ${recFloor}F 起步（省时 ${Math.round(cmp.timeSavedMin || 0)}m）</span>`
+          : (cmp.recommended ? `<span class="tag tag-teal">推荐 ${recFloor}F 起步</span>` : "");
+        optCaveStartCompareEl.hidden = false;
+        optCaveStartCompareEl.innerHTML = `
+          <div class="cave-sc-head">
+            <span class="cave-sc-title">起始层收益 / 耗时对比</span>
+            ${recBadge}
+          </div>
+          <div class="cave-sc-strip">
+            ${cmp.rows.map((r) => {
+              const isRec = r.fromFloor === recFloor;
+              const isSph = r.fromFloor === bestSphFloor;
+              const cls = isRec ? (cmp.switchedForTime ? "is-time-switch" : "is-rec") : "";
+              const p20Tag = Number.isFinite(r.p20) ? `<span class="cave-p20-chip">P20 ${Math.round(r.p20)}F</span>` : "";
+              return `<div class="cave-sc-pill ${cls}">
+                <div class="cave-sc-pill-top">
+                  <span>${r.fromFloor}F 起步${isRec ? " ★" : ""}</span>
+                  ${p20Tag}
+                </div>
+                <div class="cave-sc-pill-meta">均 <strong>${Math.round(r.avgFloor || 0)}F</strong> · ${Math.round(r.shardEq || 0).toLocaleString("zh-CN")}碎</div>
+                <div class="cave-sc-pill-meta">${Math.round(r.sph || 0).toLocaleString("zh-CN")}/时${isSph ? " (最高)" : ""} · 约 ${Math.round(r.durationMin || 0)}m</div>
+              </div>`;
+            }).join("")}
+          </div>
+        `;
+      };
+
+      if (optCaveStartCompareEl) {
+        optCaveStartCompareEl.hidden = true;
+        optCaveStartCompareEl.innerHTML = "";
+      }
+
       const renderCaveLootCard = (simOrLoot, labelPrefix, optsMeta, extraCfg) => {
         if (!optCaveLootEl) return;
         const isBatchView = Boolean(extraCfg?.isBatchView);
@@ -8769,7 +9070,7 @@
               </div>
               <div class="opt-kpi-box">
                 <div class="opt-kpi-label">当前查看 · 第 ${activeIdx + 1} 队${activeIdx === 0 ? "（主力）" : ""}</div>
-                <div class="opt-kpi-val">${activeSim?.valid ? `<span class="tag tag-teal">均 ${activeSim.avgFloor}F</span> <span style="font-size:0.78rem;color:var(--ink-soft);">最高 ${activeSim.maxFloor}F</span>` : `起步 ${fromFloor}F`}</div>
+                <div class="opt-kpi-val">${activeSim?.valid ? `<span class="tag tag-teal">均 ${activeSim.avgFloor}F</span> ${Number.isFinite(activeSim.p20) ? `<span class="cave-p20-chip" title="20%分位稳定下限">P20 ${Math.round(activeSim.p20)}F</span> ` : ""}<span style="font-size:0.78rem;color:var(--ink-soft);">最高 ${activeSim.maxFloor}F</span>` : `起步 ${fromFloor}F`}</div>
                 <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">起步 ${activeSim?.fromFloor || fromFloor}F · 约 ${activeSim?.durationMin || "—"}m</div>
               </div>
               <div class="opt-kpi-box">
@@ -8790,6 +9091,9 @@
                     const floorBadge = sq.sim?.valid
                       ? `均 ${sq.sim.avgFloor}F · 最高 ${sq.sim.maxFloor}F`
                       : `预估 ${Math.round(sq.members.reduce((a, x) => a + (x.estFloor || 0), 0) / Math.max(1, sq.members.length))}F`;
+                    const p20Badge = sq.sim?.valid && Number.isFinite(sq.sim.p20)
+                      ? `<span class="cave-p20-chip" title="20%分位下限层数（稳定性）">P20 ${Math.round(sq.sim.p20)}F</span>`
+                      : "";
                     const sqGeodes = sq.sim?.loot?.geodes ? sq.sim.loot.geodes.slice(0, 4).reduce((a, b) => a + b, 0) : 0;
                     const footLeft = sq.sim?.valid
                       ? `碎 ${sq.sim.shardEq.toLocaleString("zh-CN")} · 晶洞 ${fmtDrop(sqGeodes)} · ₽${(sq.sim.loot?.money || 0).toLocaleString("zh-CN")}`
@@ -8821,7 +9125,7 @@
                         <div class="cave-squad-title">
                           <span class="cave-squad-rank ${isPrimary ? "is-primary" : ""}">${sqTitle}</span>
                         </div>
-                        <span class="cave-squad-floor">${floorBadge}</span>
+                        <span class="cave-squad-floor">${floorBadge} ${p20Badge}</span>
                       </div>
                       <div class="cave-squad-members">${membersHtml}</div>
                       <div class="cave-squad-foot"><span>${footLeft}</span><span>${footRight}</span></div>
@@ -8832,6 +9136,19 @@
           }
 
           renderCaveLootCard(activeSim, `第 ${activeIdx + 1} 队`, { megaUnlocked, kalosDone, arceusUnlocked }, { enemyTypes: theme.enemyTypes });
+          if (activeSquad?.members?.length) {
+            renderCaveStartCompare(theme.id, activeSquad.members.map((it) => toUgSpec(it.mon, it)), {
+              maxStartFloor: importedSave?.underBest || 150,
+              runs: 10,
+              megaUnlocked,
+              kalosDone,
+              arceusUnlocked,
+              stoneDry,
+              remainingMegaStones,
+              remainingPlates,
+              maxWildDex
+            });
+          }
 
           const displayMembers = activeSquad?.members || [];
           if (displayMembers.length) {
@@ -8956,7 +9273,7 @@
               </div>
               <div class="opt-kpi-box">
                 <div class="opt-kpi-label">20 局实机模拟均层</div>
-                <div class="opt-kpi-val">${ugSim?.valid ? `<span class="tag tag-teal">均 ${ugSim.avgFloor}F</span> <span style="font-size:0.78rem;color:var(--ink-soft);">最高 ${ugSim.maxFloor}F</span>` : "—"}</div>
+                <div class="opt-kpi-val">${ugSim?.valid ? `<span class="tag tag-teal">均 ${ugSim.avgFloor}F</span> ${Number.isFinite(ugSim.p20) ? `<span class="cave-p20-chip" title="20%分位稳定下限">P20 ${Math.round(ugSim.p20)}F</span> ` : ""}<span style="font-size:0.78rem;color:var(--ink-soft);">最高 ${ugSim.maxFloor}F</span>` : "—"}</div>
                 <div style="font-size:0.75rem;color:var(--ink-soft);margin-top:2px;">起步 ${ugSim?.fromFloor || fromFloor}F${tasteTagLabel}</div>
               </div>
               <div class="opt-kpi-box">
@@ -8972,6 +9289,18 @@
             </div>`;
 
           renderCaveLootCard(ugSim, "全图鉴满配最优队", { megaUnlocked: true, kalosDone: true, arceusUnlocked: true }, { enemyTypes: theme.enemyTypes });
+          if (liveCardsList.length) {
+            renderCaveStartCompare(theme.id, liveCardsList.map((item) => toUgSpec(item.mon)), {
+              maxStartFloor: 150,
+              runs: 10,
+              megaUnlocked: true,
+              kalosDone: true,
+              arceusUnlocked: true,
+              remainingMegaStones: 6,
+              remainingPlates: 17,
+              maxWildDex: 721
+            });
+          }
 
           if (liveCardsList.length) {
             caveDisplayedSquad = {

@@ -2812,7 +2812,7 @@
     const th = canonTheme ? ugThemePool(canonTheme, opts) : null;
     const validSquad = (squadSpecs || []).filter(sp => sp && TABLES.dex[sp.id]).slice(0, 3);
     if (!th || !validSquad.length) {
-      return { avgFloor: 0, maxFloor: 0, minFloor: 0, shardEq: 0, durationMin: 0, sph: 0, runs: 0, valid: false, loot: null };
+      return { avgFloor: 0, maxFloor: 0, minFloor: 0, p20: 0, riskScore: 0, passFirstRate: 0, shardEq: 0, durationMin: 0, sph: 0, runs: 0, valid: false, loot: null };
     }
     const nRuns = Math.max(1, runs || 20);
     const fromFloor = Math.max(1, Number(opts?.fromFloor) || 150);
@@ -2857,13 +2857,16 @@
       return tpl;
     });
 
-    const baseSeed = opts?.seed !== undefined
+    const usePaired = opts?.paired !== false;
+    const baseSeed = (opts?.seed !== undefined && opts?.seed !== null)
       ? (opts.seed >>> 0)
-      : (canonTheme.charCodeAt(0) * 7919 + fromFloor * 101 + nRuns * 37 + validSquad.reduce((a, s) => a + s.id * 19 + (s.rank || 0) * 41, 0)) >>> 0;
+      : (usePaired
+        ? (canonTheme.charCodeAt(0) * 7919 + fromFloor * 101 + nRuns * 37) >>> 0
+        : (canonTheme.charCodeAt(0) * 7919 + fromFloor * 101 + nRuns * 37 + validSquad.reduce((a, s) => a + s.id * 19 + (s.rank || 0) * 41, 0)) >>> 0);
     const rand = mulberry32(baseSeed);
 
     const collectDetails = Boolean(opts?._collectDetails);
-    let sumFloor = 0, maxFloor = 0, minFloor = 1000, sumSteps = 0;
+    let sumFloor = 0, maxFloor = 0, minFloor = 1000, sumSteps = 0, passFirstCount = 0;
     const clearedList = new Array(nRuns);
     const wipesList = collectDetails ? new Array(nRuns) : null;
     const foeTplCache = opts?._foeTplCache || new Map();
@@ -3016,6 +3019,7 @@
 
       clearedList[r] = cleared;
       if (collectDetails) wipesList[r] = wipeInfo;
+      if (cleared >= fromFloor) passFirstCount++;
       sumFloor += cleared;
       if (cleared > maxFloor) maxFloor = cleared;
       if (cleared < minFloor) minFloor = cleared;
@@ -3023,6 +3027,10 @@
     }
 
     const avgFloor = Math.round(sumFloor / nRuns);
+    const sortedCleared = clearedList.slice().sort((a, b) => a - b);
+    const p20 = sortedCleared[Math.floor((nRuns - 1) * 0.2)] ?? 0;
+    const riskScore = Math.round((0.9 * avgFloor + 0.1 * p20) * 10) / 10;
+    const passFirstRate = Math.round((passFirstCount / nRuns) * 1000) / 1000;
     // Exact Monte Carlo mean E[loot(cleared_r)] across runs (avoids Jensen bias at guard/band boundaries)
     const lootOpts = { megaUnlocked, kalosDone, remainingMegaStones, stoneDry, arceusUnlocked, remainingPlates };
     const lootCache = new Map();
@@ -3084,6 +3092,9 @@
       avgFloor,
       maxFloor,
       minFloor,
+      p20,
+      riskScore,
+      passFirstRate,
       shardEq,
       durationMin,
       sph,
@@ -3104,6 +3115,118 @@
       };
     }
     return result;
+  }
+
+  function compareUndergroundStarts(themeKey, squadSpecs, opts) {
+    const canonTheme = normalizeUndergroundTheme(themeKey);
+    const th = canonTheme ? ugThemePool(canonTheme, opts) : null;
+    const validSquad = (squadSpecs || []).filter(sp => sp && TABLES.dex[sp.id]).slice(0, 3);
+    const emptyRes = {
+      theme: canonTheme,
+      rows: [],
+      bestByLoot: null,
+      bestBySph: null,
+      recommended: null,
+      switchedForTime: false,
+      timeSavedMin: 0
+    };
+    if (!th || !validSquad.length) return emptyRes;
+
+    const rawStarts = Array.isArray(opts?.starts) && opts.starts.length
+      ? opts.starts
+      : [1, 25, 50, 75, 100, 150];
+    const hasMaxStart = opts?.maxStartFloor !== undefined && opts?.maxStartFloor !== null && Number.isFinite(Number(opts.maxStartFloor));
+    const maxStartFloor = hasMaxStart ? Math.floor(Number(opts.maxStartFloor)) : Infinity;
+    const startSet = new Set();
+    for (let i = 0; i < rawStarts.length; i++) {
+      const f = Math.floor(Number(rawStarts[i]));
+      if (Number.isFinite(f) && f >= 1 && f <= maxStartFloor) startSet.add(f);
+    }
+    const starts = Array.from(startSet).sort((a, b) => a - b);
+    if (!starts.length) return emptyRes;
+
+    const nRuns = Math.max(1, Number(opts?.runs) || 20);
+    const hasExplicitSeed = opts?.seed !== undefined && opts?.seed !== null;
+    const baseUserSeed = hasExplicitSeed ? (opts.seed >>> 0) : 0;
+    const sharedFoeCache = new Map();
+    const sharedOaCache = new Map();
+
+    const rows = starts.map((fromFloor) => {
+      const startSeed = hasExplicitSeed ? ((baseUserSeed + fromFloor * 101) >>> 0) : undefined;
+      const sim = simulateUndergroundSquad(canonTheme, validSquad, nRuns, {
+        ...opts,
+        fromFloor,
+        paired: true,
+        seed: startSeed,
+        _foeTplCache: sharedFoeCache,
+        _oaCache: sharedOaCache
+      });
+      return {
+        fromFloor,
+        avgFloor: sim.avgFloor,
+        p20: sim.p20,
+        riskScore: sim.riskScore,
+        shardEq: sim.shardEq,
+        durationMin: sim.durationMin,
+        sph: sim.sph,
+        passFirstRate: sim.passFirstRate,
+        loot: sim.loot
+      };
+    });
+
+    const bestByLoot = rows.slice().sort((a, b) =>
+      (b.shardEq - a.shardEq) ||
+      (b.riskScore - a.riskScore) ||
+      (a.durationMin - b.durationMin) ||
+      (a.fromFloor - b.fromFloor)
+    )[0];
+
+    const bestBySph = rows.slice().sort((a, b) =>
+      (b.sph - a.sph) ||
+      (b.shardEq - a.shardEq) ||
+      (b.riskScore - a.riskScore) ||
+      (a.durationMin - b.durationMin)
+    )[0];
+
+    const longTripMin = opts?.longTripMin ?? 300;
+    const keepRatio = opts?.keepRatio ?? 0.97;
+    const minSaveMin = opts?.minSaveMin ?? 30;
+    const minPassRate = opts?.minPassRate ?? 0.80;
+
+    let recommended = bestByLoot;
+    let switchedForTime = false;
+    let timeSavedMin = 0;
+
+    if (bestByLoot && bestByLoot.shardEq > 0 && bestByLoot.durationMin >= longTripMin) {
+      const eligible = rows.filter((row) =>
+        row.fromFloor !== bestByLoot.fromFloor &&
+        row.shardEq >= bestByLoot.shardEq * keepRatio &&
+        (bestByLoot.durationMin - row.durationMin) >= minSaveMin &&
+        row.passFirstRate >= minPassRate
+      );
+      if (eligible.length > 0) {
+        eligible.sort((a, b) =>
+          (a.durationMin - b.durationMin) ||
+          (b.sph - a.sph) ||
+          (b.shardEq - a.shardEq) ||
+          (b.riskScore - a.riskScore) ||
+          (a.fromFloor - b.fromFloor)
+        );
+        recommended = eligible[0];
+        switchedForTime = true;
+        timeSavedMin = bestByLoot.durationMin - recommended.durationMin;
+      }
+    }
+
+    return {
+      theme: canonTheme,
+      rows,
+      bestByLoot,
+      bestBySph,
+      recommended,
+      switchedForTime,
+      timeSavedMin
+    };
   }
 
   function normalizeCustomUgSpec(sp) {
@@ -3313,6 +3436,9 @@
         p75Floor: 0,
         minFloor: 0,
         maxFloor: 0,
+        p20: 0,
+        riskScore: 0,
+        passFirstRate: 0,
         milestones: [],
         wipeStats: { totalWipes: 0, guardWipes: 0, wildWipes: 0, guardWipePct: 0, wildWipePct: 0, topKillers: [] },
         loot: null,
@@ -3408,9 +3534,12 @@
     }
 
     // Resolve deterministic seed matching simulateUndergroundSquad so default parity & CRN compareSquad both hold
+    const usePaired = opts?.paired !== false;
     const resolvedSeed = (opts?.seed !== undefined && opts?.seed !== null)
       ? (opts.seed >>> 0)
-      : (canonTheme.charCodeAt(0) * 7919 + fromFloor * 101 + nRuns * 37 + squad.reduce((a, s) => a + s.id * 19 + (s.rank || 0) * 41, 0)) >>> 0;
+      : (usePaired
+        ? (canonTheme.charCodeAt(0) * 7919 + fromFloor * 101 + nRuns * 37) >>> 0
+        : (canonTheme.charCodeAt(0) * 7919 + fromFloor * 101 + nRuns * 37 + squad.reduce((a, s) => a + s.id * 19 + (s.rank || 0) * 41, 0)) >>> 0);
 
     const sharedFoeCache = new Map();
     const simBaseOpts = {
@@ -3446,6 +3575,9 @@
       avgFloorExact,
       maxFloor: rawSim.maxFloor,
       minFloor: rawSim.minFloor,
+      p20: rawSim.p20,
+      riskScore: rawSim.riskScore,
+      passFirstRate: rawSim.passFirstRate,
       shardEq: rawSim.shardEq,
       durationMin: rawSim.durationMin,
       sph: rawSim.sph,
@@ -3473,6 +3605,9 @@
           avgFloorExact: cmpAvgExact,
           maxFloor: cmpRaw.maxFloor,
           minFloor: cmpRaw.minFloor,
+          p20: cmpRaw.p20,
+          riskScore: cmpRaw.riskScore,
+          passFirstRate: cmpRaw.passFirstRate,
           shardEq: cmpRaw.shardEq,
           durationMin: cmpRaw.durationMin,
           sph: cmpRaw.sph,
@@ -3513,6 +3648,9 @@
       p75Floor,
       minFloor: rawSim.minFloor,
       maxFloor: rawSim.maxFloor,
+      p20: rawSim.p20,
+      riskScore: rawSim.riskScore,
+      passFirstRate: rawSim.passFirstRate,
       milestones,
       wipeStats,
       loot: rawSim.loot,
@@ -4522,6 +4660,7 @@
       stoneDry,
       arceusUnlocked,
       remainingPlates,
+      paired: true,
       _foeTplCache: sharedFoeCache,
       _allyTplCache: allyTplCache,
       _oaCache: sharedOaCache
@@ -4582,11 +4721,19 @@
       for (let ci = 0; ci < topCombos.length; ci++) {
         const item = topCombos[ci];
         const s = simulateUndergroundSquad(themeKey, item.proxies, screenRuns, { ...simCommonOpts, seed: sharedSeed });
-        // Primary: avgFloor & shardEq (daily trips are capped at 8-10/day); tie-break: sph
-        const metric = s.shardEq * 1000 + s.avgFloor * 10 + s.sph * 0.01;
+        // Primary: shardEq & riskScore (0.9*avgFloor + 0.1*p20); tie-break: avgFloor, sph
+        const risk = s.riskScore ?? s.avgFloor;
+        const metric = s.shardEq * 1000 + risk * 10 + s.avgFloor * 2 + s.sph * 0.01;
         screened.push({ item, s, metric });
       }
-      screened.sort((a, b) => b.metric - a.metric);
+      screened.sort((a, b) => {
+        const closeShard = Math.abs(a.s.shardEq - b.s.shardEq) <= Math.max(5, Math.max(a.s.shardEq, b.s.shardEq) * 0.005);
+        if (closeShard) {
+          const rDiff = (b.s.riskScore ?? b.s.avgFloor) - (a.s.riskScore ?? a.s.avgFloor);
+          if (Math.abs(rDiff) > 1e-9) return rDiff;
+        }
+        return b.metric - a.metric;
+      });
       // Re-verify top 3 finalists at full runs with shared CRN seed to eliminate screening variance
       const finalRuns = Math.max(4, Number(opts?.runs) || 16);
       const finalSeed = (themeKey.charCodeAt(0) * 15973 + fromFloor * 257 + finalRuns * 37) >>> 0;
@@ -4596,8 +4743,16 @@
       for (let fi = 0; fi < finalists.length; fi++) {
         const fItem = finalists[fi].item;
         const fSim = simulateUndergroundSquad(themeKey, fItem.proxies, finalRuns, { ...simCommonOpts, seed: finalSeed });
-        const fMetric = fSim.shardEq * 1000 + fSim.avgFloor * 10 + fSim.sph * 0.01;
-        if (fMetric > bestFinalMetric) {
+        const fRisk = fSim.riskScore ?? fSim.avgFloor;
+        const fMetric = fSim.shardEq * 1000 + fRisk * 10 + fSim.avgFloor * 2 + fSim.sph * 0.01;
+        let isBetter = !bestFinalSim || fMetric > bestFinalMetric;
+        if (bestFinalSim && Math.abs(fSim.shardEq - bestFinalSim.shardEq) <= Math.max(5, Math.max(fSim.shardEq, bestFinalSim.shardEq) * 0.005)) {
+          const bestRisk = bestFinalSim.riskScore ?? bestFinalSim.avgFloor;
+          if (Math.abs(fRisk - bestRisk) > 1e-9) {
+            isBetter = fRisk > bestRisk;
+          }
+        }
+        if (isBetter) {
           bestFinalMetric = fMetric;
           bestSquad = fItem.c;
           bestFinalSim = fSim;
@@ -5571,33 +5726,36 @@
 
     const singleSimObjVal = (sim) => {
       if (!sim || !sim.valid) return -1e9;
-      if (objective === "loot") return sim.shardEq + sim.avgFloor * 0.5 + sim.sph * 0.001;
-      if (objective === "floor") return sim.avgFloor * 1000 + sim.shardEq * 0.01 + sim.sph * 0.001;
-      if (objective === "sph") return sim.sph + sim.shardEq * 0.05 + sim.avgFloor * 0.5;
+      const risk = sim.riskScore ?? sim.avgFloor;
+      if (objective === "loot") return sim.shardEq + risk * 0.5 + sim.sph * 0.001;
+      if (objective === "floor") return sim.avgFloor * 1000 + risk * 10 + sim.shardEq * 0.01 + sim.sph * 0.001;
+      if (objective === "sph") return sim.sph + sim.shardEq * 0.05 + risk * 0.5;
       const nShard = sim.shardEq / Math.max(1, refScale.shardEq / K);
       const nFloor = Math.max(0, sim.avgFloor - (fromFloor - 1)) / refScale.floorGain;
       const nSph = sim.sph / Math.max(1, refScale.sph / K);
-      return 0.45 * nShard + 0.35 * nFloor + 0.20 * nSph + sim.avgFloor * 1e-4;
+      return 0.45 * nShard + 0.35 * nFloor + 0.20 * nSph + risk * 1e-4;
     };
 
     const batchMetric = (sims) => {
       const k = sims.length;
       if (!k) return -1e18;
-      let sumShard = 0, sumFloor = 0, sumSph = 0;
+      let sumShard = 0, sumFloor = 0, sumSph = 0, sumRisk = 0;
       for (let i = 0; i < k; i++) {
         const s = sims[i];
         sumShard += s.shardEq || 0;
         sumFloor += s.avgFloor || 0;
         sumSph += s.sph || 0;
+        sumRisk += (s.riskScore ?? s.avgFloor) || 0;
       }
       const avgF = sumFloor / k;
-      if (objective === "loot") return sumShard + avgF * 0.5 + sumSph * 0.001;
-      if (objective === "floor") return avgF * 1000 + sumShard * 0.01 + sumSph * 0.001;
-      if (objective === "sph") return sumSph + sumShard * 0.05 + avgF * 0.5;
+      const avgRisk = sumRisk / k;
+      if (objective === "loot") return sumShard + avgRisk * 0.5 + sumSph * 0.001;
+      if (objective === "floor") return avgF * 1000 + avgRisk * 10 + sumShard * 0.01 + sumSph * 0.001;
+      if (objective === "sph") return sumSph + sumShard * 0.05 + avgRisk * 0.5;
       const nShard = sumShard / refScale.shardEq;
       const nFloor = Math.max(0, avgF - (fromFloor - 1)) / refScale.floorGain;
       const nSph = sumSph / refScale.sph;
-      return 0.45 * nShard + 0.35 * nFloor + 0.20 * nSph + avgF * 1e-4;
+      return 0.45 * nShard + 0.35 * nFloor + 0.20 * nSph + avgRisk * 1e-4;
     };
 
     // Calibrated per-theme real-sim objective weight for ranking theme tuples before real-sim evaluation
@@ -6106,7 +6264,7 @@
       winningRaw.sort((a, b) => {
         const diff = singleSimObjVal(b.sim) - singleSimObjVal(a.sim);
         if (Math.abs(diff) > 1e-9) return diff;
-        return (b.sim.avgFloor - a.sim.avgFloor) || (b.sim.shardEq - a.sim.shardEq);
+        return ((b.sim.riskScore ?? b.sim.avgFloor) - (a.sim.riskScore ?? a.sim.avgFloor)) || (b.sim.avgFloor - a.sim.avgFloor) || (b.sim.shardEq - a.sim.shardEq);
       });
     }
 
@@ -6438,6 +6596,7 @@
     ugExpectedLoot,
     ugExpectedShards,
     simulateUndergroundSquad,
+    compareUndergroundStarts,
     predictUndergroundCustomSquad,
     optimizeUndergroundSquad,
     optimizeUndergroundBatch,
