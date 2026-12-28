@@ -48,7 +48,13 @@
   const BUNDLE_RE = /\/bundle\/(app\.[0-9a-f]+\.js)(?:[?#]|$)/;
   const LANG_RE = /\/bundle\/(lang-zh-Hans\.[0-9a-f]+\.js)(?:[?#]|$)/;
 
-  const runtime = (() => { try { return root.chrome && root.chrome.runtime && root.chrome.runtime.getURL ? root.chrome.runtime : null; } catch (e) { return null; } })();
+  const runtime = (() => {
+    try {
+      if (root.chrome?.runtime?.getURL) return root.chrome.runtime;
+      if (root.browser?.runtime?.getURL) return root.browser.runtime;
+    } catch (_) {}
+    return null;
+  })();
   // 兼容旧工具箱内嵌的引擎源码。
   const embed = (() => { try { return root.PCC_EMBED && Array.isArray(root.PCC_EMBED.engine) ? root.PCC_EMBED : null; } catch (e) { return null; } })();
   const loader = root.__PCC_US_ENGINE_LOADER__;
@@ -64,11 +70,18 @@
   const pending = new Map();
   const BOOT_TIMEOUT = 45000;
   function randToken() {
-    try {
-      const a = new Uint32Array(4);
-      root.crypto.getRandomValues(a);
-      return Array.from(a, (x) => x.toString(16).padStart(8, '0')).join('');
-    } catch (e) { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
+    const a = root.crypto.getRandomValues(new Uint32Array(4));
+    return Array.from(a, (x) => x.toString(16).padStart(8, '0')).join('');
+  }
+
+  function loadExtensionSources() {
+    const files = ['trip-time.js','engine-core.js','engine-world.js','engine-tasks.js',
+      'battle-port-adapter.js','training-custom-sim.js','engine.js'];
+    return Promise.all(files.map(async file => {
+      const res = await root.fetch(runtime.getURL('sandbox/' + file), {credentials:'omit', redirect:'error'});
+      if (!res.ok) throw new Error('无法读取扩展引擎脚本 ' + file);
+      return res.text();
+    }));
   }
 
   function scriptUrl(re) {
@@ -114,7 +127,7 @@
   }
   async function fetchOne(url, noStore) {
     // A script tag or a resource timing entry can be inserted by unrelated page scripts.
-    if (loader && !trustedGameUrl(url)) throw new Error('游戏脚本地址无效');
+    if ((loader || runtime) && !trustedGameUrl(url)) throw new Error('游戏脚本地址无效');
     const opts = { credentials: sameOrigin(url) ? 'same-origin' : 'omit' };
     if (noStore) opts.cache = 'no-store';
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -122,7 +135,7 @@
     const timer = ctrl ? root.setTimeout(() => ctrl.abort(), FETCH_TIMEOUT) : 0;
     try {
       const res = await root.fetch(url, opts);
-      if (loader && res.url && !trustedGameUrl(res.url)) throw new Error('游戏脚本重定向无效');
+      if ((loader || runtime) && res.url && !trustedGameUrl(res.url)) throw new Error('游戏脚本重定向无效');
       if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
       const body = await res.text();
       if (looksHtml(res, body)) throw new Error('下载到的不是游戏脚本（CDN 返回了网页）');
@@ -380,10 +393,11 @@
       iframe.setAttribute('aria-hidden', 'true');
       iframe.tabIndex = -1;
       const frameURL = kind === 'iframe' ? new URL(runtime.getURL('sandbox/engine.html')) : null;
-      const targetOrigin = frameURL ? frameURL.origin : '*';
+      // MV3 sandbox pages and srcdoc have opaque origins. The engine checks parent + URL token.
+      const targetOrigin = frameURL && loader ? frameURL.origin : '*';
       if (!frameURL) iframe.setAttribute('sandbox', 'allow-scripts');
       else if (loader) {
-        if (targetOrigin === root.location.origin) throw new Error('引擎中转页必须跨源');
+        if (targetOrigin === root.location.origin) throw new Error('托管引擎页必须跨源');
         iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
       }
       if (frameURL) iframe.src = frameURL.href + '#' + token;
@@ -403,10 +417,17 @@
 
   async function startEngine(myBoot, sources, args) {
     const kinds = loader ? ['worker','srcdoc', ...(runtime ? ['iframe'] : []),'inline']
-      : [runtime ? 'iframe' : 'srcdoc'];
+      : !runtime ? ['srcdoc']
+      : mobile ? ['worker','iframe','srcdoc','inline'] : ['iframe','worker','srcdoc'];
+    // Load once per boot, only if needed. A failed local read must not block the native frame.
+    let localSources;
     for (const kind of kinds) {
       let timer;
       try {
+        if (kind !== 'iframe' && !sources) {
+          sources = await (localSources ??= loadExtensionSources());
+          if (myBoot !== bootSeq) throw new Error('引擎已关闭');
+        }
         await connect(kind, sources);
         if (myBoot !== bootSeq) throw new Error('引擎已关闭');
         return await Promise.race([

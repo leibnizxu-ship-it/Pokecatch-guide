@@ -1282,13 +1282,21 @@
     ui.render(true);
     notifyPlanUpdated('run-start');
     try {
-      if(st.considerFriends){
+      let considerFriends=st.considerFriends;
+      if(considerFriends){
         refreshingFriends=true;st.stage='刷新好友助战';ui.render();
+        const checkPlanning=()=>{
+          if(gen!==st.gen||byPilot&&!PCC.pilot?.state?.active)throw Error('已停止规划。');
+          if(!byPilot&&PCC.pilot?.state?.active)throw Error('请先暂停自动化，再刷新好友助战。');
+        };
         try{
-          await PCC.friends.refresh(()=>{
-            if(gen!==st.gen||byPilot&&!PCC.pilot?.state?.active)throw Error('已停止规划。');
-            if(!byPilot&&PCC.pilot?.state?.active)throw Error('请先暂停自动化，再刷新好友助战。');
-          });
+          await PCC.friends.refresh(checkPlanning);
+        }catch(e){
+          checkPlanning();
+          if(e.name!=='TimeoutError'&&!/超时|timeout|(?:未找到|找不到|没有可用的).*按钮|没有收到新的好友列表|未能切换到指定页面/i.test(e.message))throw e;
+          considerFriends=PCC.friends.offers(save()).length>0;
+          if(!considerFriends)ui.toast({key:'plan-friends',title:'未自动刷新好友列表',
+            text:'已先按自有精灵演算。点一次右上角爱心或副本助战页后再重算即可纳入好友。',ttl:7000});
         }finally{refreshingFriends=false;ui.render();}
         if(gen!==st.gen)return;
       }
@@ -1336,7 +1344,7 @@
         }
       }
       const out = await engine.call('underPlan', {
-        allFriendRanks:!!PCC.fusion?.prefs.ugAllRanks,prizeMap82,carry82,continue81:!!remaining81,cadence81:st.cadence81,considerFriends:st.considerFriends,
+        allFriendRanks:!!PCC.fusion?.prefs.ugAllRanks,prizeMap82,carry82,continue81:!!remaining81,cadence81:st.cadence81,considerFriends,
         pool:fl.workers(),
         skipConfirm80:!!st.skipConfirm80,
         runs: st.runs || 0,
@@ -1452,7 +1460,7 @@
       if(refreshingFriends||st.running||staging)return;
       refreshingFriends=true;ui.render(true);
       try{
-        await PCC.friends.refresh();
+        await PCC.friends.refresh(null,{force:true});
         ui.toast({key:'plan-friends',title:'好友助战已刷新',ttl:3500});
       }catch(e){
         ui.toast({key:'plan-friends',title:'未能刷新好友助战',text:e.message||String(e),ttl:6500});

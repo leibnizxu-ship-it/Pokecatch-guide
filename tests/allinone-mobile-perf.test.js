@@ -113,6 +113,19 @@ const ns={get Adventure(){return {}},get Game(){return G},TYPES:{},POKEDEX:[],FO
 ns.__seal();`;
 const gameOrigin = 'https://pokecatch-online.app';
 const manifest = JSON.parse(read('allinone/manifest.json'));
+const engineFiles = ['trip-time.js','engine-core.js','engine-world.js','engine-tasks.js',
+  'battle-port-adapter.js','training-custom-sim.js','engine.js'];
+
+test('native sandbox is one accessible page with all seven packaged dependencies', () => {
+  assert.deepEqual(manifest.sandbox.pages, ['sandbox/engine.html','companion/viewer/offline-sandbox.html']);
+  const html = read('allinone/sandbox/engine.html');
+  assert.doesNotMatch(html, /<iframe/i);
+  assert.deepEqual([...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]), engineFiles);
+  for (const match of manifest.content_scripts[0].matches) {
+    const files = manifest.web_accessible_resources.filter(g => g.matches.includes(match)).flatMap(g => g.resources);
+    for (const file of ['engine.html', ...engineFiles]) assert.ok(files.includes('sandbox/' + file), file);
+  }
+});
 
 function client(t, mode, failFetch = '', setup = () => {}) {
   const frames = [], revoked = [], downloads = [], workers = [];
@@ -127,28 +140,14 @@ function client(t, mode, failFetch = '', setup = () => {}) {
     realm.self = realm;
     events(realm);
     vm.createContext(realm);
-    let engineRealm = realm;
     if (frame.srcdoc) {
       for (const [,source] of frame.srcdoc.matchAll(/<script>([\s\S]*?)<\/script>/gi)) vm.runInContext(source, realm);
     } else {
       const html = read('allinone/sandbox/engine.html');
-      assert.match(html, /sandbox="allow-scripts"/);
-      const inner = {contentWindow:{}};
-      realm.document = {getElementById:()=>inner};
       for (const [,file] of html.matchAll(/<script src="(.*?)"/g)) vm.runInContext(read('allinone/sandbox/'+file),realm);
-      engineRealm = {...realm,location:new URL(html.match(/<iframe[^>]+src="(.*?)"/)[1],realm.location),
-        parent:{postMessage(data,origin,ports) {
-          assert.equal(origin,realm.location.origin);
-          realm.dispatchEvent({type:'message',data,ports,origin:'null',source:inner.contentWindow});
-        }}};
-      events(engineRealm);
-      engineRealm.self = engineRealm;
-      vm.createContext(engineRealm);
-      for (const [,file] of read('allinone/sandbox/engine-frame.html').matchAll(/<script src="(.*?)"/g))
-        vm.runInContext(read('allinone/sandbox/' + file), engineRealm);
     }
     // Node VM contexts do not automatically discard iframe timers on removal.
-    t.after(() => engineRealm.PCCFusionSandbox?.release());
+    t.after(() => realm.PCCFusionSandbox?.release());
     frame.contentWindow = {postMessage(data, origin, ports) {
       frame.targetOrigin = origin;
       if (!frame.srcdoc && frame.sandbox && !frame.sandbox.includes('allow-same-origin')) throw Error('opaque origin');
@@ -201,6 +200,7 @@ function client(t, mode, failFetch = '', setup = () => {}) {
     },
     __PCC_GM_FETCH__:async (url, ms) => { downloads.push({url,ms}); return url.includes('app.') ? game : '/* language */'; }};
   if (mode !== 'extension') w.__PCC_US_ENGINE_LOADER__ = async () => JSON.parse(read('allinone/engine-us.js'));
+  else w.navigator = {userAgent:'Desktop'};
   w.window = w.self = w;
   setup(w);
   vm.runInNewContext(read('allinone/src/engine-client.js'), w,
@@ -234,7 +234,7 @@ for (const [label, mode, fallback] of [
   if (mode === 'worker') assert.equal(frames.length, 0);
   if (mode === 'inline') assert.equal(frames.length, 2);
   for (const host of frames) {
-    if (host.child.contentWindow) assert.equal(host.child.targetOrigin, host.child.srcdoc ? '*' : 'https://host.test');
+    if (host.child.contentWindow) assert.equal(host.child.targetOrigin, host.child.srcdoc || mode === 'extension' ? '*' : 'https://host.test');
     for (const el of [host, host.child]) {
       assert.doesNotMatch(el.style.cssText, /display\s*:\s*none/);
       assert.match(el.style.cssText, /width:1px!important/);
@@ -250,6 +250,74 @@ for (const [label, mode, fallback] of [
   engine.dispose();
   assert.equal(engine.transport, '');
   assert.ok(frames.every(f => f.removed));
+});
+
+for (const [phone, target, expected] of [
+  [true, 'worker', ['worker']],
+  [true, 'iframe', ['worker','iframe']],
+  [true, 'srcdoc', ['worker','iframe','srcdoc']],
+  [true, 'inline', ['worker','iframe','srcdoc','inline']],
+  [false, 'iframe', ['iframe']],
+  [false, 'worker', ['iframe','worker']],
+  [false, 'srcdoc', ['iframe','worker','srcdoc']]
+]) test('native ' + (phone ? 'iPhone' : 'desktop') + ' boots via ' + target, {timeout:5000}, async t => {
+  const attempts = [], local = [];
+  const {engine,frames,downloads} = client(t, target, '', w => {
+    delete w.__PCC_US_ENGINE_LOADER__;
+    w.navigator = {userAgent:phone ? 'iPhone Quetta' : 'Desktop'};
+    const base = 'chrome-extension://sample/';
+    w.chrome.runtime.getURL = file => base + file;
+    const fetch = w.fetch, append = w.document.documentElement.appendChild;
+    w.fetch = async url => {
+      if (w.document.scripts.some(s => s.src === url)) return fetch(url);
+      assert.ok(url.startsWith(base + 'sandbox/'), url);
+      const name = url.slice(base.length);
+      local.push(name);
+      return {ok:true,text:async () => read('allinone/' + name)};
+    };
+    w.Worker = class extends w.Worker {
+      constructor(url) { attempts.push('worker'); super(url); }
+    };
+    w.document.documentElement.appendChild = host => {
+      const kind = host.child.srcdoc ? 'srcdoc' : 'iframe';
+      attempts.push(kind);
+      if (kind !== target) return host.child.dispatchEvent({type:'error'});
+      append(host);
+    };
+  });
+  assert.equal((await engine.ensure()).version,'mobile-test');
+  if (engine.transport === 'inline') attempts.push('inline');
+  assert.deepEqual(attempts, expected);
+  assert.equal(engine.transport,target);
+  assert.equal(downloads.length,0);
+  assert.deepEqual(local, !phone && target === 'iframe' ? [] : engineFiles.map(f => 'sandbox/' + f));
+  if (target === 'iframe') {
+    assert.equal(frames[0].child.targetOrigin,'*');
+    assert.match(frames[0].child.src, /engine\.html#[0-9a-f]{32}$/);
+  }
+  assert.equal((await engine.call('load',{save:'{"mons":[]}'})).best,42);
+});
+
+test('native silent iframe times out and is removed before srcdoc takes over', {timeout:5000}, async t => {
+  let silent;
+  const {engine} = client(t,'srcdoc','',w => {
+    delete w.__PCC_US_ENGINE_LOADER__;
+    const fetch = w.fetch, append = w.document.documentElement.appendChild;
+    w.fetch = url => url.includes('/sandbox/') ? {ok:true,text:()=>read('allinone' + new URL(url).pathname)} : fetch(url);
+    w.setTimeout = (fn,ms) => setTimeout(fn,ms===15000 ? 20 : ms);
+    w.document.documentElement.appendChild = host => {
+      if (host.child.srcdoc) {
+        assert.ok(silent.removed);
+        return append(host);
+      }
+      silent = host;
+      host.child.contentWindow = {postMessage(_data,origin) { host.origin = origin; }};
+      host.child.dispatchEvent({type:'load'});
+    };
+  });
+  assert.equal((await engine.ensure()).version,'mobile-test');
+  assert.equal(silent.origin,'*');
+  assert.equal(engine.transport,'srcdoc');
 });
 
 test('inline has a null prototype, no manager, DOM or parent bindings and uses captured constructors', async t => {

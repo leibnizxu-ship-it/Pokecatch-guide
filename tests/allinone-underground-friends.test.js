@@ -85,6 +85,116 @@ test('malformed lend records cannot crash refresh, duplicate offers or displace 
   assert.equal(w.PCC.friends.offers(s).length, 0);
 });
 
+test('missed cloud_load: a live namespace read groups loans without network, secrets or navigation', async () => {
+  const s = save(), w = content(s), P = w.PCC, messages = [];
+  w.document = new EventTarget();
+  w.document.querySelector = () => null;
+  w.addEventListener('message', e => messages.push(e.data));
+  w.fetch = () => assert.fail('unexpected network access');
+  run(w,'src/ns-bridge.js');
+  w.cloud = {user:{token:'secret'},friends:[]};
+  w.live = [];
+  vm.runInContext('Object.freeze({Game:{},STORY:{},Adventure:{},WEATHER:{},Cloud:cloud,FriendLend:{offers:()=>live}})',w);
+  await tick();
+  w.live = ['x','y'].map(u => ({...loan(u),uid:'f:a:'+u,lent:{from:'a',name:'Alice',u,pts:80,token:'secret'},
+    taste:{h:'def',up:{atk:7,token:'secret'}}}));
+  w.document.dispatchEvent(new CustomEvent('pcc:friends-read'));
+  assert.deepEqual(plain(P.friends.offers(s).map(m=>m.uid)),['f:a:x','f:a:y']);
+  assert.equal(P.friends.list(s)[0].pts,80);
+  assert.deepEqual(plain(P.friends.offers(s)[0].taste),{h:'def',up:{atk:7}});
+  w.cloud.friends = [{...friend('b'),token:'secret'}, {...friend('c'),status:'pending'}];
+  await P.friends.refresh();
+  assert.deepEqual(plain(P.friends.offers(s).map(m=>m.uid)),['f:b:x']);
+  assert.ok(messages.some(m=>m.kind==='read'));
+  assert.doesNotMatch(JSON.stringify(messages),/secret/);
+  assert.equal(w.localStorage.getItem('gachamon-save-v1'),JSON.stringify(s));
+});
+
+test('a fresh fetch cache cannot race a newer asynchronous live snapshot into the planner', async () => {
+  const s = save(), w = content(s), P = w.PCC;
+  await w.sync([friend('old')]);
+  w.document = new EventTarget();
+  w.setTimeout = setTimeout;
+  w.clearTimeout = clearTimeout;
+  const post = w.postMessage;
+  w.postMessage = (...args) => setImmediate(()=>post(...args));
+  run(w,'src/ns-bridge.js');
+  w.friends = [];
+  vm.runInContext('Object.freeze({Game:{},STORY:{},Adventure:{},WEATHER:{},Friends:{accepted:friends}})',w);
+  await new Promise(resolve=>setTimeout(resolve,5));
+  w.friends.push(friend('current'));
+  await P.friends.refresh();
+  assert.equal(P.friends.offers(s)[0]?.uid,'f:current:x');
+  await tick();
+  await tick();
+  assert.equal(P.friends.offers(s)[0]?.uid,'f:current:x');
+});
+
+test('fresh snapshots avoid navigation, manual force and five-minute expiry require a new response', async () => {
+  const s = save(), w = content(s), P = w.PCC;
+  let time = now, clicks = 0, visits = 0;
+  w.Date = class extends Date { static now(){ return time; } };
+  w.document = new EventTarget();
+  w.document.querySelector = () => null;
+  w.setTimeout = fn => queueMicrotask(fn);
+  P.pilotSteps = {modal:()=>null,getScreen:()=> 'friends',select:()=>({}),actions:()=>({
+    screen:async()=>{visits++;},click:async()=>{clicks++;await w.sync([friend()]);},
+    wait:async(fn,msg,ms)=>{assert.ok(ms<=6000);assert.ok(fn(),msg);}
+  })};
+  await w.sync([friend()]);
+  await P.friends.refresh();
+  assert.equal(visits,0);
+  await P.friends.refresh(null,{force:true});
+  assert.equal(clicks,1);
+  time += 300001;
+  await P.friends.refresh();
+  assert.equal(clicks,2);
+});
+
+test('mobile friend screen can be opened from the heart outside #tabs', async () => {
+  const w = content(), P = w.PCC;
+  let active = 'underground';
+  const heart = {...element(),isConnected:true,click(){ active='friends'; }};
+  w.document = {...element(),body:element(),querySelector:sel=>sel==='.screen.active' ? {id:'screen-'+active}
+    : sel==='[data-screen="friends"]' ? heart : null};
+  w.CSS = {escape:String};
+  w.performance = {now:()=>10000};
+  w.setTimeout = fn => queueMicrotask(fn);
+  P.returnScreen = {visit:noop,closeBag:async()=>true,submit:fn=>fn()};
+  run(w,'src/pilot-steps.js');
+  await P.pilotSteps.actions(noop,noop).screen('friends');
+  assert.equal(active,'friends');
+});
+
+for (const scenario of ['timeout','missing button','cancel','account change']) {
+  test('underground planning handles friend refresh ' + scenario, async () => {
+    const w = content(), P = w.PCC, calls = [], notices = [];
+    if (scenario==='timeout') await w.sync([friend()]);
+    P.views = {};
+    P.ui = {onChange:noop,actions:{},render:noop,toast:m=>notices.push(m)};
+    P.store = {ready:Promise.resolve(),get:noop,set:noop};
+    P.app = {save:P.save.read()};
+    P.floorReview = {workers:()=>0,timeRule:()=>null};
+    P.engine = {supported:true,ensure:noop,sync:noop,call:async(cmd,args)=>{
+      if(cmd==='underPlan') calls.push(args.considerFriends);
+      return {ok:false,why:'test engine reached'};
+    }};
+    P.friends.refresh = async check => {
+      if (scenario==='cancel') { P.planner.cancel(true); check(); }
+      if (scenario==='account change') throw Error('游戏账号已变化，请重试。');
+      throw Error(scenario==='timeout'?'刷新好友列表超时':'未找到可用按钮 · 打开friends');
+    };
+    run(w,'src/under-plan.js');
+    await P.planner.compute({considerFriends:true,stableDay:false});
+    const resume = ['timeout','missing button'].includes(scenario);
+    assert.deepEqual(calls,resume ? [scenario==='timeout'] : [],P.planner.error);
+    assert.equal(P.planner.busy,false);
+    assert.equal(P.planner.getConfig().considerFriends,true);
+    if (scenario==='missing button') assert.match(JSON.stringify(notices),/自有精灵/);
+    if (scenario==='account change') assert.match(P.planner.error,/账号已变化/);
+  });
+}
+
 test('daily quota counts only three actual loans per lender, including rotated offers, and resets at Paris midnight', async () => {
   const s = save(), w = content(s), P = w.PCC;
   await w.sync([friend('a',[loan(),loan('y',6),loan('z',9)]),friend('ab')]);
@@ -382,8 +492,13 @@ test('ledger tracks borrowed party once, ignores partial records, respects compl
 
 function userscript(s) {
   const w = browser(s), store = new Map(), errors = [];
+  const events = new EventTarget();
+  // The generated content modules share a single document for visibility events.
+  require('node:events').setMaxListeners(64,events);
   Object.assign(w, {
     document:{...element(),readyState:'complete',head:element(),body:element(),documentElement:element(),
+      addEventListener:events.addEventListener.bind(events),removeEventListener:events.removeEventListener.bind(events),
+      dispatchEvent:events.dispatchEvent.bind(events),
       createElement:element,createElementNS:element,createTextNode:element,scripts:[]},
     sessionStorage:{getItem:()=>null,setItem:noop,removeItem:noop},navigator:{language:'zh-CN'},
     matchMedia:() => ({matches:false,addEventListener:noop}),MutationObserver:class {observe(){} disconnect(){}},
@@ -419,6 +534,19 @@ function userscript(s) {
   const send = (type, payload={}) => panel.chrome.runtime.sendMessage({type,...payload});
   return {w,store,send,isolated,errors};
 }
+
+test('GM release runtime reads live offers across the isolated window without a fetch', async () => {
+  const s = save(), {w,isolated,send,errors} = userscript(s);
+  w.offers = [];
+  vm.runInContext('Object.freeze({Game:{},STORY:{},Adventure:{},WEATHER:{},FriendLend:{offers:()=>offers}})',w);
+  await tick();
+  w.offers.push({...loan(),uid:'f:a:x',lent:{from:'a',name:'Alice'}});
+  await isolated.PCC.friends.refresh();
+  assert.equal(isolated.PCC.friends.offers(s)[0]?.uid,'f:a:x');
+  await tick();
+  assert.equal((await send('PCG_GET_STATE')).friendsSummary.lendMonCount,1);
+  assert.deepEqual(errors,[]);
+});
 
 test('GM shim + release runtime: fetch → isolated snapshot → worker → plan config and actual team RPC → withdrawal', {timeout:15000},async () => {
   const s = save(), {w,store,send,isolated,errors} = userscript(s);

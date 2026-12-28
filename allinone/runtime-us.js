@@ -2120,7 +2120,8 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   'use strict';
   const channel='pcc-friend-lend-v1',identity=s=>JSON.stringify([s?.trainer?.id,s?.trainer?.since]);
   const empty=[];
-  let snapshot=null,revision=0,cache=null,receivedAt=0;
+  let snapshot=null,revision=0,cache=null,receivedAt=0,responses=0;
+  const readers=new Set();
   const connected=()=>{try{return !!localStorage.getItem('pokecatch-cloud-user');}catch{return false;}};
   const list=s=>{
     if(!connected()){if(snapshot){snapshot=null;revision++;}return empty;}
@@ -2133,11 +2134,18 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     if(!v||!Array.isArray(v.list)||typeof v.raw!=='string')return;
     const owner=P.save.parse(v.raw);
     if(!owner?.trainer)return;
+    if(ev.data.replay&&snapshot&&v.at<=receivedAt){
+      for(const ready of readers)ready();
+      return;
+    }
     const next={owner:identity(owner),list:v.list.filter(f=>f?.status==='accepted'&&typeof f.uid==='string'&&f.uid.trim()&&Array.isArray(f.lend))};
     receivedAt=Number.isFinite(v.at)?v.at:Date.now();
-    if(JSON.stringify(next)===JSON.stringify(snapshot))return;
-    snapshot=next;revision++;
-    P.ui?.invalidate?.();P.ui?.scheduleRender?.(100);
+    if(!ev.data.replay&&!ev.data.live)responses++;
+    if(JSON.stringify(next)!==JSON.stringify(snapshot)){
+      snapshot=next;revision++;
+      P.ui?.invalidate?.();P.ui?.scheduleRender?.(100);
+    }
+    for(const ready of readers)ready();
   });
   const validSb=m=>m&&m.sb!=null&&m.sb!==''&&Number.isFinite(Number(m.sb))&&Number(m.sb)>=0?Math.min(20,Number(m.sb)):null;
   function offers(s){
@@ -2173,32 +2181,59 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   }
   const map=s=>new Map([...(s?.mons||[]),...offers(s)].map(m=>[String(m.uid),m]));
   const loaded=s=>connected()&&!!snapshot&&snapshot.owner===identity(s);
-  async function refresh(checkPlanning){
-    const steps=P.pilotSteps;
+  function requestFriends(){
+    if(typeof document!=='undefined')document.dispatchEvent(new CustomEvent('pcc:friends-read'));
+    window.postMessage({channel,kind:'read'},location.origin);
+  }
+  async function refresh(checkPlanning,opts){
     if(!connected())throw Error('请先登录游戏账号。');
-    const outside=steps.getScreen();
     const owner=identity(P.save.read());
-    const check=()=>{
+    const guard=()=>{
       if(checkPlanning)checkPlanning();
       else if(P.pilot?.state?.active)throw Error('请先暂停自动化，再刷新好友助战。');
       if(!connected()||identity(P.save.read())!==owner)throw Error('游戏账号已变化，请重试。');
+    };
+    guard();
+    const fresh=()=>loaded(P.save.read())&&Date.now()-receivedAt<300000;
+    // postMessage is asynchronous. Let the live read supersede even a still-fresh cache
+    // before engine.sync() copies the current offers into the simulation.
+    let timer,ready;
+    try{
+      await new Promise(resolve=>{
+        ready=()=>{if(fresh())resolve();};
+        readers.add(ready);
+        timer=setTimeout(resolve,350);
+        requestFriends();
+      });
+    }finally{
+      readers.delete(ready);
+      clearTimeout(timer);
+    }
+    guard();
+    if(!opts?.force&&fresh())return;
+    const steps=P.pilotSteps,outside=steps.getScreen();
+    let deadline=Date.now()+6000;
+    const check=()=>{
+      guard();
       if(steps.modal()||document.querySelector('#evt-pick.open'))throw Error('请先关闭游戏弹窗或编队窗口。');
+      if(Date.now()>=deadline)throw Error('刷新好友列表超时。');
     };
     check();
-    const actions=steps.actions(check,()=>{}),started=Date.now();
-    const updated=()=>loaded(P.save.read())&&receivedAt>=started;
+    const actions=steps.actions(check,()=>{}),before=responses;
+    const updated=()=>responses!==before&&loaded(P.save.read());
     const button=()=>steps.select('#screen-friends.active [data-fr-refresh]');
     try{
       await actions.screen('friends');
       // The game may already request the list as it opens the Friends screen.
-      await actions.wait(()=>updated()||button(),'游戏好友页暂时没有可用的刷新按钮。',10000);
+      await actions.wait(()=>updated()||button(),'游戏好友页暂时没有可用的刷新按钮。',deadline-Date.now());
       if(!updated()){
         await actions.click(button(),'刷新游戏好友列表',{refind:button});
-        await actions.wait(updated,'没有收到新的好友列表，请检查游戏内好友页。',12000);
+        await actions.wait(updated,'没有收到新的好友列表，请检查游戏内好友页。',deadline-Date.now());
       }
     }finally{
+      deadline=Infinity;
       if(outside&&outside!=='friends'&&steps.getScreen()==='friends'&&
-        steps.select('#tabs [data-screen="'+CSS.escape(outside)+'"]')){
+        steps.select('[data-screen="'+CSS.escape(outside)+'"]')){
         try{await actions.screen(outside);}catch{/* Keep the result if navigation fails. */}
       }
     }
@@ -2214,7 +2249,7 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
         return sb!=null?{...rest,sb}:rest;
       })
     }))});}};
-  window.postMessage({channel,kind:'read'},location.origin);
+  requestFriends();
 })(globalThis.PCC);
 
 },
@@ -4265,7 +4300,13 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   const BUNDLE_RE = /\/bundle\/(app\.[0-9a-f]+\.js)(?:[?#]|$)/;
   const LANG_RE = /\/bundle\/(lang-zh-Hans\.[0-9a-f]+\.js)(?:[?#]|$)/;
 
-  const runtime = (() => { try { return root.chrome && root.chrome.runtime && root.chrome.runtime.getURL ? root.chrome.runtime : null; } catch (e) { return null; } })();
+  const runtime = (() => {
+    try {
+      if (root.chrome?.runtime?.getURL) return root.chrome.runtime;
+      if (root.browser?.runtime?.getURL) return root.browser.runtime;
+    } catch (_) {}
+    return null;
+  })();
   // 兼容旧工具箱内嵌的引擎源码。
   const embed = (() => { try { return root.PCC_EMBED && Array.isArray(root.PCC_EMBED.engine) ? root.PCC_EMBED : null; } catch (e) { return null; } })();
   const loader = root.__PCC_US_ENGINE_LOADER__;
@@ -4281,11 +4322,18 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   const pending = new Map();
   const BOOT_TIMEOUT = 45000;
   function randToken() {
-    try {
-      const a = new Uint32Array(4);
-      root.crypto.getRandomValues(a);
-      return Array.from(a, (x) => x.toString(16).padStart(8, '0')).join('');
-    } catch (e) { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
+    const a = root.crypto.getRandomValues(new Uint32Array(4));
+    return Array.from(a, (x) => x.toString(16).padStart(8, '0')).join('');
+  }
+
+  function loadExtensionSources() {
+    const files = ['trip-time.js','engine-core.js','engine-world.js','engine-tasks.js',
+      'battle-port-adapter.js','training-custom-sim.js','engine.js'];
+    return Promise.all(files.map(async file => {
+      const res = await root.fetch(runtime.getURL('sandbox/' + file), {credentials:'omit', redirect:'error'});
+      if (!res.ok) throw new Error('无法读取扩展引擎脚本 ' + file);
+      return res.text();
+    }));
   }
 
   function scriptUrl(re) {
@@ -4331,7 +4379,7 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   }
   async function fetchOne(url, noStore) {
     // A script tag or a resource timing entry can be inserted by unrelated page scripts.
-    if (loader && !trustedGameUrl(url)) throw new Error('游戏脚本地址无效');
+    if ((loader || runtime) && !trustedGameUrl(url)) throw new Error('游戏脚本地址无效');
     const opts = { credentials: sameOrigin(url) ? 'same-origin' : 'omit' };
     if (noStore) opts.cache = 'no-store';
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -4339,7 +4387,7 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     const timer = ctrl ? root.setTimeout(() => ctrl.abort(), FETCH_TIMEOUT) : 0;
     try {
       const res = await root.fetch(url, opts);
-      if (loader && res.url && !trustedGameUrl(res.url)) throw new Error('游戏脚本重定向无效');
+      if ((loader || runtime) && res.url && !trustedGameUrl(res.url)) throw new Error('游戏脚本重定向无效');
       if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
       const body = await res.text();
       if (looksHtml(res, body)) throw new Error('下载到的不是游戏脚本（CDN 返回了网页）');
@@ -4597,10 +4645,11 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
       iframe.setAttribute('aria-hidden', 'true');
       iframe.tabIndex = -1;
       const frameURL = kind === 'iframe' ? new URL(runtime.getURL('sandbox/engine.html')) : null;
-      const targetOrigin = frameURL ? frameURL.origin : '*';
+      // MV3 sandbox pages and srcdoc have opaque origins. The engine checks parent + URL token.
+      const targetOrigin = frameURL && loader ? frameURL.origin : '*';
       if (!frameURL) iframe.setAttribute('sandbox', 'allow-scripts');
       else if (loader) {
-        if (targetOrigin === root.location.origin) throw new Error('引擎中转页必须跨源');
+        if (targetOrigin === root.location.origin) throw new Error('托管引擎页必须跨源');
         iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
       }
       if (frameURL) iframe.src = frameURL.href + '#' + token;
@@ -4620,10 +4669,17 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
 
   async function startEngine(myBoot, sources, args) {
     const kinds = loader ? ['worker','srcdoc', ...(runtime ? ['iframe'] : []),'inline']
-      : [runtime ? 'iframe' : 'srcdoc'];
+      : !runtime ? ['srcdoc']
+      : mobile ? ['worker','iframe','srcdoc','inline'] : ['iframe','worker','srcdoc'];
+    // Load once per boot, only if needed. A failed local read must not block the native frame.
+    let localSources;
     for (const kind of kinds) {
       let timer;
       try {
+        if (kind !== 'iframe' && !sources) {
+          sources = await (localSources ??= loadExtensionSources());
+          if (myBoot !== bootSeq) throw new Error('引擎已关闭');
+        }
         await connect(kind, sources);
         if (myBoot !== bootSeq) throw new Error('引擎已关闭');
         return await Promise.race([
@@ -11240,13 +11296,21 @@ summary:hover{color:var(--text)}
     ui.render(true);
     notifyPlanUpdated('run-start');
     try {
-      if(st.considerFriends){
+      let considerFriends=st.considerFriends;
+      if(considerFriends){
         refreshingFriends=true;st.stage='刷新好友助战';ui.render();
+        const checkPlanning=()=>{
+          if(gen!==st.gen||byPilot&&!PCC.pilot?.state?.active)throw Error('已停止规划。');
+          if(!byPilot&&PCC.pilot?.state?.active)throw Error('请先暂停自动化，再刷新好友助战。');
+        };
         try{
-          await PCC.friends.refresh(()=>{
-            if(gen!==st.gen||byPilot&&!PCC.pilot?.state?.active)throw Error('已停止规划。');
-            if(!byPilot&&PCC.pilot?.state?.active)throw Error('请先暂停自动化，再刷新好友助战。');
-          });
+          await PCC.friends.refresh(checkPlanning);
+        }catch(e){
+          checkPlanning();
+          if(e.name!=='TimeoutError'&&!/超时|timeout|(?:未找到|找不到|没有可用的).*按钮|没有收到新的好友列表|未能切换到指定页面/i.test(e.message))throw e;
+          considerFriends=PCC.friends.offers(save()).length>0;
+          if(!considerFriends)ui.toast({key:'plan-friends',title:'未自动刷新好友列表',
+            text:'已先按自有精灵演算。点一次右上角爱心或副本助战页后再重算即可纳入好友。',ttl:7000});
         }finally{refreshingFriends=false;ui.render();}
         if(gen!==st.gen)return;
       }
@@ -11294,7 +11358,7 @@ summary:hover{color:var(--text)}
         }
       }
       const out = await engine.call('underPlan', {
-        allFriendRanks:!!PCC.fusion?.prefs.ugAllRanks,prizeMap82,carry82,continue81:!!remaining81,cadence81:st.cadence81,considerFriends:st.considerFriends,
+        allFriendRanks:!!PCC.fusion?.prefs.ugAllRanks,prizeMap82,carry82,continue81:!!remaining81,cadence81:st.cadence81,considerFriends,
         pool:fl.workers(),
         skipConfirm80:!!st.skipConfirm80,
         runs: st.runs || 0,
@@ -11410,7 +11474,7 @@ summary:hover{color:var(--text)}
       if(refreshingFriends||st.running||staging)return;
       refreshingFriends=true;ui.render(true);
       try{
-        await PCC.friends.refresh();
+        await PCC.friends.refresh(null,{force:true});
         ui.toast({key:'plan-friends',title:'好友助战已刷新',ttl:3500});
       }catch(e){
         ui.toast({key:'plan-friends',title:'未能刷新好友助战',text:e.message||String(e),ttl:6500});
@@ -12734,7 +12798,8 @@ summary:hover{color:var(--text)}
        if(modal()||document.body.classList.contains('launching')||q('.lk-fx,.capture-fx,.rc-fx')){
          throw Object.assign(new Error('等待当前页面初始化或弹窗处理完成。'),{deferred:true});
        }
-       const tab=()=>q('#tabs [data-screen="'+id(to)+'"]');
+       const selector='[data-screen="'+id(to)+'"]';
+       const tab=()=>q('#tabs '+selector)||q(selector);
        const grpIn=tab()?.closest?.('.nav-grp-in');
        if(grpIn&&grpIn.inert){
          const head=grpIn.closest('.nav-grp')?.querySelector('.nav-grp-h');
@@ -28958,6 +29023,7 @@ summary:hover{color:var(--text)}
   let lastRuntimeSig = "";
   let lastRuntimeWho = "";
   let lastFriendsSig = "";
+  let lastFriendsAt = 0;
   let hudEnabled = false;
   let hudCollapsed = true;
   let latestSummary = null;
@@ -31147,6 +31213,8 @@ summary:hover{color:var(--text)}
     if (!isFriendMsg) return;
 
     const rawSnap = data.snapshot !== undefined ? data.snapshot : (data.payload !== undefined ? data.payload : data);
+    if (data.replay && rawSnap?.at <= lastFriendsAt) return;
+    lastFriendsAt = rawSnap?.at || 0;
     const sanitized = rawSnap === null ? { list: [], at: Date.now(), origin: root.location ? String(root.location.origin || "") : "" } : sanitizeFriendSnapshot(rawSnap);
     const trainer = rawSnap?.raw && root.PCC?.save?.parse(rawSnap.raw)?.trainer;
     if (trainer) sanitized.owner = JSON.stringify([trainer.id, trainer.since]);

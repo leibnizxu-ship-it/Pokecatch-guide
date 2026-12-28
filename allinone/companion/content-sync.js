@@ -85,6 +85,7 @@
   let lastRuntimeSig = "";
   let lastRuntimeWho = "";
   let lastFriendsSig = "";
+  let lastFriendsAt = 0;
   let hudEnabled = false;
   let hudCollapsed = true;
   let latestSummary = null;
@@ -2274,6 +2275,8 @@
     if (!isFriendMsg) return;
 
     const rawSnap = data.snapshot !== undefined ? data.snapshot : (data.payload !== undefined ? data.payload : data);
+    if (data.replay && rawSnap?.at <= lastFriendsAt) return;
+    lastFriendsAt = rawSnap?.at || 0;
     const sanitized = rawSnap === null ? { list: [], at: Date.now(), origin: root.location ? String(root.location.origin || "") : "" } : sanitizeFriendSnapshot(rawSnap);
     const trainer = rawSnap?.raw && root.PCC?.save?.parse(rawSnap.raw)?.trainer;
     if (trainer) sanitized.owner = JSON.stringify([trainer.id, trainer.since]);

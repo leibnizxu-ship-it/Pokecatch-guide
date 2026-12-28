@@ -274,7 +274,8 @@
        if(modal()||document.body.classList.contains('launching')||q('.lk-fx,.capture-fx,.rc-fx')){
          throw Object.assign(new Error('等待当前页面初始化或弹窗处理完成。'),{deferred:true});
        }
-       const tab=()=>q('#tabs [data-screen="'+id(to)+'"]');
+       const selector='[data-screen="'+id(to)+'"]';
+       const tab=()=>q('#tabs '+selector)||q(selector);
        const grpIn=tab()?.closest?.('.nav-grp-in');
        if(grpIn&&grpIn.inert){
          const head=grpIn.closest('.nav-grp')?.querySelector('.nav-grp-h');

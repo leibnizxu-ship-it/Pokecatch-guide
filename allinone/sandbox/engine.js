@@ -737,16 +737,6 @@
     attach(self.__PCC_INLINE_PORT__);
     return;
   }
-  if (self.parent && self.parent !== self && self.location?.pathname.endsWith('/engine-frame.html')) {
-    const channel = new MessageChannel();
-    channel.port1.onmessage = event => {
-      channel.port1.close();
-      if (event.ports[0]) attach(event.ports[0]);
-    };
-    // Target the bridge's URL origin. This document's security origin is opaque.
-    self.parent.postMessage({type:'pcc-sandbox-ready'}, new URL(self.location.href).origin, [channel.port2]);
-    return;
-  }
   const expectedToken = (self.__PCC_TOKEN || (self.location && self.location.hash ? self.location.hash.slice(1) : '')) || '';
   self.addEventListener('message', (event) => {
     if (port || event.source !== (self.parent || null) || !event.data || event.data.type !== 'pcc-port' || !event.ports || !event.ports[0]) return;

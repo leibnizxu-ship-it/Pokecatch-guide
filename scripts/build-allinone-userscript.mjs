@@ -107,7 +107,7 @@ function generate() {
   if (original !== version) write('manifest.json', JSON.stringify(manifest,null,2) + '\n');
   write('companion/sidepanel-us.html', makePanel());
   const files = ['engine-core.js','engine-world.js','engine-tasks.js','battle-port-adapter.js','training-custom-sim.js','engine.js'];
-  const listed = [...read('sandbox/engine-frame.html').matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
+  const listed = [...read('sandbox/engine.html').matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
   if (listed.join() !== ['trip-time.js', ...files].join()) throw Error('Check sandbox script order');
   const sources = files.map(file => read('sandbox/' + file));
   // engine-core uses PCCTripTime. Keep the same prerequisite as the native sandbox.
@@ -127,7 +127,7 @@ function generate() {
     JSON.stringify(manifest) + ', "' + digest + '", "' + engineDigest + '");', '})();', ''].join('\n');
   fs.writeFileSync(path.join(stage,entry), userscript);
   for (const file of [path.join(stage,entry), ...['gm-chrome-shim.js','engine-us.js','runtime-us.js','background.js',
-    'companion/bg-companion.js','companion/sidepanel.js','sandbox/engine-channel.js', ...main.js].map(f => path.join(assets,f))]) {
+    'companion/bg-companion.js','companion/sidepanel.js', ...listed.map(f => 'sandbox/' + f), ...main.js].map(f => path.join(assets,f))]) {
     execFileSync(process.execPath, ['--check',file], {stdio:'inherit'});
   }
   // Validate everything before touching the previous release. Only mirror managed resource trees.

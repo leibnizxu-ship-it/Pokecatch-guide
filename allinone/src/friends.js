@@ -3,7 +3,8 @@
   'use strict';
   const channel='pcc-friend-lend-v1',identity=s=>JSON.stringify([s?.trainer?.id,s?.trainer?.since]);
   const empty=[];
-  let snapshot=null,revision=0,cache=null,receivedAt=0;
+  let snapshot=null,revision=0,cache=null,receivedAt=0,responses=0;
+  const readers=new Set();
   const connected=()=>{try{return !!localStorage.getItem('pokecatch-cloud-user');}catch{return false;}};
   const list=s=>{
     if(!connected()){if(snapshot){snapshot=null;revision++;}return empty;}
@@ -16,11 +17,18 @@
     if(!v||!Array.isArray(v.list)||typeof v.raw!=='string')return;
     const owner=P.save.parse(v.raw);
     if(!owner?.trainer)return;
+    if(ev.data.replay&&snapshot&&v.at<=receivedAt){
+      for(const ready of readers)ready();
+      return;
+    }
     const next={owner:identity(owner),list:v.list.filter(f=>f?.status==='accepted'&&typeof f.uid==='string'&&f.uid.trim()&&Array.isArray(f.lend))};
     receivedAt=Number.isFinite(v.at)?v.at:Date.now();
-    if(JSON.stringify(next)===JSON.stringify(snapshot))return;
-    snapshot=next;revision++;
-    P.ui?.invalidate?.();P.ui?.scheduleRender?.(100);
+    if(!ev.data.replay&&!ev.data.live)responses++;
+    if(JSON.stringify(next)!==JSON.stringify(snapshot)){
+      snapshot=next;revision++;
+      P.ui?.invalidate?.();P.ui?.scheduleRender?.(100);
+    }
+    for(const ready of readers)ready();
   });
   const validSb=m=>m&&m.sb!=null&&m.sb!==''&&Number.isFinite(Number(m.sb))&&Number(m.sb)>=0?Math.min(20,Number(m.sb)):null;
   function offers(s){
@@ -56,32 +64,59 @@
   }
   const map=s=>new Map([...(s?.mons||[]),...offers(s)].map(m=>[String(m.uid),m]));
   const loaded=s=>connected()&&!!snapshot&&snapshot.owner===identity(s);
-  async function refresh(checkPlanning){
-    const steps=P.pilotSteps;
+  function requestFriends(){
+    if(typeof document!=='undefined')document.dispatchEvent(new CustomEvent('pcc:friends-read'));
+    window.postMessage({channel,kind:'read'},location.origin);
+  }
+  async function refresh(checkPlanning,opts){
     if(!connected())throw Error('请先登录游戏账号。');
-    const outside=steps.getScreen();
     const owner=identity(P.save.read());
-    const check=()=>{
+    const guard=()=>{
       if(checkPlanning)checkPlanning();
       else if(P.pilot?.state?.active)throw Error('请先暂停自动化，再刷新好友助战。');
       if(!connected()||identity(P.save.read())!==owner)throw Error('游戏账号已变化，请重试。');
+    };
+    guard();
+    const fresh=()=>loaded(P.save.read())&&Date.now()-receivedAt<300000;
+    // postMessage is asynchronous. Let the live read supersede even a still-fresh cache
+    // before engine.sync() copies the current offers into the simulation.
+    let timer,ready;
+    try{
+      await new Promise(resolve=>{
+        ready=()=>{if(fresh())resolve();};
+        readers.add(ready);
+        timer=setTimeout(resolve,350);
+        requestFriends();
+      });
+    }finally{
+      readers.delete(ready);
+      clearTimeout(timer);
+    }
+    guard();
+    if(!opts?.force&&fresh())return;
+    const steps=P.pilotSteps,outside=steps.getScreen();
+    let deadline=Date.now()+6000;
+    const check=()=>{
+      guard();
       if(steps.modal()||document.querySelector('#evt-pick.open'))throw Error('请先关闭游戏弹窗或编队窗口。');
+      if(Date.now()>=deadline)throw Error('刷新好友列表超时。');
     };
     check();
-    const actions=steps.actions(check,()=>{}),started=Date.now();
-    const updated=()=>loaded(P.save.read())&&receivedAt>=started;
+    const actions=steps.actions(check,()=>{}),before=responses;
+    const updated=()=>responses!==before&&loaded(P.save.read());
     const button=()=>steps.select('#screen-friends.active [data-fr-refresh]');
     try{
       await actions.screen('friends');
       // The game may already request the list as it opens the Friends screen.
-      await actions.wait(()=>updated()||button(),'游戏好友页暂时没有可用的刷新按钮。',10000);
+      await actions.wait(()=>updated()||button(),'游戏好友页暂时没有可用的刷新按钮。',deadline-Date.now());
       if(!updated()){
         await actions.click(button(),'刷新游戏好友列表',{refind:button});
-        await actions.wait(updated,'没有收到新的好友列表，请检查游戏内好友页。',12000);
+        await actions.wait(updated,'没有收到新的好友列表，请检查游戏内好友页。',deadline-Date.now());
       }
     }finally{
+      deadline=Infinity;
       if(outside&&outside!=='friends'&&steps.getScreen()==='friends'&&
-        steps.select('#tabs [data-screen="'+CSS.escape(outside)+'"]')){
+        steps.select('[data-screen="'+CSS.escape(outside)+'"]')){
         try{await actions.screen(outside);}catch{/* Keep the result if navigation fails. */}
       }
     }
@@ -97,5 +132,5 @@
         return sb!=null?{...rest,sb}:rest;
       })
     }))});}};
-  window.postMessage({channel,kind:'read'},location.origin);
+  requestFriends();
 })(globalThis.PCC);

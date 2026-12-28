@@ -16,7 +16,9 @@
     lend:(Array.isArray(f.lend)?f.lend:[]).filter(m=>m?.u!=null&&String(m.u).trim()&&Number.isInteger(m.id)&&m.id>0).slice(0,3).map(cleanMon)
   }));
   window.addEventListener('message',ev=>{
-    if(ev.source===window&&ev.origin===location.origin&&ev.data?.channel===channel&&ev.data.kind==='read')emit();
+    // A cache miss must not invalidate a live namespace snapshot. Logout still emits null.
+    if(snapshot&&ev.source===window&&ev.origin===location.origin&&ev.data?.channel===channel&&ev.data.kind==='read')
+      window.postMessage({channel,kind:'snapshot',snapshot,replay:true},location.origin);
   });
   const original=window.fetch;
   window.fetch=function(...args){
