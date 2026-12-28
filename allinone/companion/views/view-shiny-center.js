@@ -1,0 +1,645 @@
+/* Adapted from PokeCatch Tools v6.16.10 · https://github.com/SeaL773/pokecatch-tools
+MIT License
+
+Copyright (c) 2026 SeaL773
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+window.FusionUI=(()=>{
+  const $=s=>document.querySelector(s),names=window.PCC_DATA.species, name=id=>names[id]?.[0]||'#'+id;
+  const region=k=>PCC_DATA.regions.find(x=>x.key===k)?.name||k;
+  const item=k=>PCC_DATA.items[k]||k;
+  const chapter=i=>PCC_DATA.chapterNames[i]||'第 '+(i+1)+' 章';
+  const pc=x=>Number.isFinite(x)?+(x*100).toFixed(3)+'%':'—';
+  const time=x=>x?new Date(x).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
+  const WAY_LABEL={wild:'野外',egg:'蛋',raid:'团战',zone:'据点',evo:'进化',evolve:'进化',other:'其他'};
+  let gameOrigin='https://pokecatch-online.app';
+
+  function el(parent,tag,text,cls){
+    const e=document.createElement(tag);if(cls)e.className=cls;
+    if(text!=null)e.textContent=text;parent.append(e);return e;
+  }
+  const row=(p,text,c)=>el(p,'div',text,'frow '+(c||''));
+  const card=(p,t,cls)=>{const w=el(p,'div',null,'fcard'+(cls?' '+cls:''));if(t)el(w,'strong',t);return w};
+  const details=(p,t)=>{const w=el(p,'details',null,'fcard');el(w,'summary',t);return w};
+  const select=(p,list,selected)=>{const s=el(p,'select');for(const [k,v] of list)el(s,'option',v).value=k;if(selected!=null)s.value=selected;return s};
+  function button(p,t,run,cls){
+    const b=el(p,'button',t,cls);b.type='button';b.onclick=async(ev)=>{
+      ev?.stopPropagation?.();
+      b.disabled=true;try{await run(b)}catch(e){message(p,e.message)}finally{b.disabled=false}
+    };return b;
+  }
+  function message(p,t){let e=p.querySelector(':scope > .fmsg');if(!e)e=el(p,'div','','fmsg');e.textContent=t}
+
+  function spriteUrl(id,shiny=true){
+    const n=Math.trunc(Number(id));
+    if(!Number.isFinite(n)||n<=0)return '';
+    return gameOrigin+'/assets/pokemon/'+(shiny?'shiny/':'')+encodeURIComponent(String(n))+'.png';
+  }
+  function sprite(parent,id,{shiny=true,small=false,title}={}){
+    const n=Math.trunc(Number(id));
+    if(!Number.isFinite(n)||n<=0){
+      return el(parent,'span','?', 'fmon-fallback'+(small?' sm':''));
+    }
+    const img=document.createElement('img');
+    img.className='fmon-img'+(shiny?' is-shiny':'')+(small?' sm':'');
+    img.alt=name(n);
+    img.title=title||(name(n)+' #'+n);
+    img.loading='lazy';
+    img.decoding='async';
+    let triedNormal=!shiny;
+    img.addEventListener('error',()=>{
+      if(!triedNormal){
+        triedNormal=true;
+        img.classList.remove('is-shiny');
+        img.src=spriteUrl(n,false);
+      }else{
+        const fb=document.createElement('span');
+        fb.className='fmon-fallback'+(small?' sm':'');
+        fb.textContent='#'+n;
+        fb.title=img.title;
+        img.replaceWith(fb);
+      }
+    });
+    img.src=spriteUrl(n,shiny);
+    parent.append(img);
+    return img;
+  }
+
+  async function api(op,args={}){
+    const url=chrome.runtime.getManifest().host_permissions;
+    let tabs=await chrome.tabs.query({url,currentWindow:true});
+    if(!tabs.length)tabs=await chrome.tabs.query({url});
+    if(!tabs.length)throw Error('请先打开游戏并载入存档，再点刷新。');
+    const active=tabs.filter(t=>t.active);
+    const tab=tabs.length===1?tabs[0]:active.length===1?active[0]:null;
+    if(!tab)throw Error('有多个游戏标签，请在目标游戏所在窗口选中该标签并打开侧栏。');
+    try{if(tab.url)gameOrigin=new URL(tab.url).origin}catch{}
+    const r=await chrome.tabs.sendMessage(tab.id,{type:'PCC21',op,args}).catch(()=>null);
+    if(!r?.ok)throw Error(r?.error||'游戏尚未连接，请刷新游戏页面后重试。');
+    return r.data;
+  }
+
+  const prefs='pcgComp.qolPrefs', read=async()=>(await chrome.storage.local.get(prefs))[prefs]||{};
+  const pause=$('#fusionPause');
+  function showPause(p){if(!pause)return;pause.textContent=p.globalPause?'继续':'暂停';pause.classList.toggle('paused',!!p.globalPause)}
+  if(globalThis.chrome?.storage){
+    read().then(showPause);
+    chrome.storage.onChanged.addListener(c=>{if(c[prefs])showPause(c[prefs].newValue||{})});
+    if(pause)pause.onclick=async()=>{const old=await read();await chrome.storage.local.set({[prefs]:{...old,globalPause:!old.globalPause}})};
+  }
+  document.addEventListener('click',async e=>{
+    if(e.target.id!=='fusionDiag')return;
+    const r=await api('info').catch(()=>({})),p=await read();
+    const diag={extension:chrome.runtime.getManifest().version,build:String(r.build||'').match(/[a-f0-9]{10}/i)?.[0],engine:typeof r.engine==='string'?r.engine:'离线',synced:!!r.account,leader:!!r.leader,queue:r.ids?.length,paused:!!p.globalPause,fast:!!p.fastWrite};
+    try{await navigator.clipboard.writeText(JSON.stringify(diag));e.target.textContent='已复制'}catch{message(e.target.parentElement,JSON.stringify(diag))}
+  });
+
+  function mount(id,titles,views){
+    const parent=$('#panel-'+id),base=parent.firstElementChild,root=document.createElement('div');
+    root.className='f21';parent.prepend(root);
+    const nav=el(root,'div',null,'fnav'),content=el(root,'div');let current=0;
+    function render(i=current){
+      current=i;
+      if(base)base.hidden=i!==0;
+      [...nav.children].forEach((b,k)=>b.setAttribute('aria-pressed',String(i===k)));
+      content.replaceChildren();if(!views[i]||parent.hidden)return;
+      const body=el(content,'div'),loading=row(body,'正在读取…');
+      const refresh=()=>{if(current===i)render(i)};
+      Promise.resolve().then(()=>views[i](body,refresh)).catch(e=>{message(body,e.message)}).finally(()=>{
+        loading.remove();if(body.isConnected)button(body,'刷新',refresh,'frefresh');
+      });
+    }
+    titles.forEach((t,i)=>button(nav,t,()=>render(i)));
+    new MutationObserver(()=>{if(!parent.hidden)render()}).observe(parent,{attributes:true,attributeFilter:['hidden']});
+    render();return render;
+  }
+
+  function addBtn(p,id,inQueue,onChange){
+    const b=button(p,inQueue?'已在队列 ✓':'＋ 队列',async btn=>{
+      if(inQueue){
+        const cur=(await api('info')).ids||[];
+        const next=cur.filter(x=>x!==id);
+        await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
+        btn.textContent='＋ 队列';
+        if(onChange)onChange(next);
+      }else{
+        await api('add',{id});
+        btn.textContent='已加入 ✓';
+        if(onChange)onChange();
+      }
+    },inQueue?'fact':'');
+    return b;
+  }
+
+  function monRow(p,id,subText,{shiny=true,badge,badgeCls,inQueue=false,onQueueChange,hideAdd=false}={}){
+    const r=el(p,'div',null,'fmon-row');
+    sprite(r,id,{shiny});
+    const meta=el(r,'div',null,'fmon-meta');
+    const title=el(meta,'div',null,'fmon-title');
+    el(title,'span',name(id));
+    el(title,'span','#'+id,'fmuted');
+    if(badge)el(title,'span',badge,'fbadge'+(badgeCls?' '+badgeCls:''));
+    if(subText)el(meta,'div',subText,'fmon-sub');
+    if(!hideAdd)addBtn(r,id,inQueue,onQueueChange);
+    return r;
+  }
+
+  // 插件策略计算：基于各地区 shinyDexPlan 生成补齐所有异色的有序目标列表
+  function computeAllShinyStrategy(dexData,strategy,regionOrder,enabledRegions){
+    const list=Array.isArray(dexData)?dexData:[];
+    const seen=new Set(), targets=[], regionStats=new Map();
+    let totalFills=0;
+    const enabledSet=enabledRegions?new Set(enabledRegions):null;
+    const filtered=list.filter(d=>!enabledSet||enabledSet.has(d.key));
+
+    const pushItem=(d,v)=>{
+      const id=Math.trunc(Number(v?.id));
+      if(!Number.isFinite(id)||id<=0||seen.has(id))return;
+      if(v.way==='evolve')return; // 已有闪光可直进化，无需加入野外追捕队列
+      seen.add(id);
+      targets.push({id,reg:d.key,way:v.way,gain:v.gain||1,odds:v.odds||0,fills:Array.isArray(v.fills)?v.fills:[id]});
+      totalFills+=v.gain||1;
+      regionStats.set(d.key,(regionStats.get(d.key)||0)+1);
+    };
+
+    if(strategy==='wild'){
+      // 跨全地区优先野外高进化链收益 + 高遇率
+      const wildPool=[];
+      for(const d of filtered){
+        for(const v of d.plan||[]){
+          if(v.way==='wild')wildPool.push({d,v});
+        }
+      }
+      wildPool.sort((a,b)=>(b.v.gain||0)-(a.v.gain||0)||(b.v.odds||0)-(a.v.odds||0)||(a.v.id-b.v.id));
+      for(const {d,v} of wildPool)pushItem(d,v);
+      // 野外排完后如未满 100，继续补蛋/其他
+      for(const d of filtered){
+        for(const v of d.plan||[])if(v.way!=='wild')pushItem(d,v);
+      }
+    }else if(strategy==='region'){
+      // 按用户自定义地区顺序全图鉴补齐
+      const orderMap=new Map((regionOrder||[]).map((k,i)=>[k,i]));
+      const ordered=[...filtered].sort((a,b)=>(orderMap.get(a.key)??99)-(orderMap.get(b.key)??99));
+      for(const d of ordered){
+        const plan=[...(d.plan||[])].sort((a,b)=>{
+          const wa=a.way==='wild'?0:a.way==='egg'?1:2;
+          const wb=b.way==='wild'?0:b.way==='egg'?1:2;
+          return wa-wb||(b.gain||0)-(a.gain||0)||(b.odds||0)-(a.odds||0);
+        });
+        for(const v of plan)pushItem(d,v);
+      }
+    }else{
+      // 'tier' 最快冲档：优先距下一档加成 need 最小且未满的地区
+      const ordered=[...filtered].sort((a,b)=>{
+        const na=a.need==null?9999:a.need, nb=b.need==null?9999:b.need;
+        return na-nb||(a.all-a.n)-(b.all-b.n);
+      });
+      for(const d of ordered){
+        const plan=[...(d.plan||[])].sort((a,b)=>{
+          const wa=a.way==='wild'?0:a.way==='egg'?1:2;
+          const wb=b.way==='wild'?0:b.way==='egg'?1:2;
+          return wa-wb||(b.gain||0)-(a.gain||0)||(b.odds||0)-(a.odds||0);
+        });
+        for(const v of plan)pushItem(d,v);
+      }
+    }
+    const capped=targets.slice(0,100);
+    return {targets:capped,totalAvailable:targets.length,totalFills:capped.reduce((s,x)=>s+x.gain,0),regionStats};
+  }
+
+  // 插件一键补齐策略面板（复用于路闪领航 & 异色图鉴）
+  function renderStrategyCard(parent,dexData,onApplied){
+    const box=card(parent,'✦ 插件智能策略 · 一键补齐所有异色','fstrat-box');
+    if(!dexData?.length){row(box,'暂无已解锁地区图鉴数据','fmuted');return box}
+
+    let strat='tier';
+    let regOrder=dexData.map(d=>d.key);
+    const regEnabled=new Set(regOrder);
+
+    const modeBar=el(box,'div',null,'ffilter-bar');
+    const stratModes=[
+      ['tier','⚡ 最快冲档（推荐）'],
+      ['region','🌏 按地区顺序全补'],
+      ['wild','🎯 仅野外高收益优先']
+    ];
+    const modeBtns=[];
+    const regOrderWrap=el(box,'div',null,'freg-order');
+    const previewWrap=el(box,'div');
+
+    function drawRegOrder(){
+      regOrderWrap.replaceChildren();
+      regOrderWrap.hidden=strat!=='region';
+      if(strat!=='region')return;
+      el(regOrderWrap,'span','地区顺序：','fmuted');
+      regOrder.forEach((k,idx)=>{
+        const pill=el(regOrderWrap,'span',null,'freg-pill'+(regEnabled.has(k)?'':' off'));
+        const lbl=el(pill,'span',(idx+1)+'.'+region(k));
+        lbl.style.cursor='pointer';
+        lbl.title='点击启用/跳过该地区';
+        lbl.onclick=()=>{
+          if(regEnabled.has(k)){if(regEnabled.size>1)regEnabled.delete(k)}else regEnabled.add(k);
+          drawRegOrder();drawPreview();
+        };
+        if(idx>0){
+          const lb=el(pill,'button','←');lb.type='button';lb.title='前移';
+          lb.onclick=()=>{[regOrder[idx-1],regOrder[idx]]=[regOrder[idx],regOrder[idx-1]];drawRegOrder();drawPreview()};
+        }
+        if(idx<regOrder.length-1){
+          const rb=el(pill,'button','→');rb.type='button';rb.title='后移';
+          rb.onclick=()=>{[regOrder[idx+1],regOrder[idx]]=[regOrder[idx],regOrder[idx+1]];drawRegOrder();drawPreview()};
+        }
+      });
+    }
+
+    function drawPreview(){
+      previewWrap.replaceChildren();
+      const activeRegs=strat==='region'?[...regEnabled]:null;
+      const res=computeAllShinyStrategy(dexData,strat,regOrder,activeRegs);
+      const activeSet=activeRegs?new Set(activeRegs):null;
+      const evolveCount=dexData.filter(d=>!activeSet||activeSet.has(d.key)).reduce((s,d)=>s+(d.plan||[]).filter(v=>v.way==='evolve').length,0);
+      const summaryText=res.targets.length
+        ? `已计算 ${res.targets.length} 只目标（队列上限 100，总计缺口 ${res.totalAvailable} 只）· 预计可补齐 ＋${res.totalFills} 个异色图鉴位`
+          +(evolveCount?` · 另有 ${evolveCount} 只已有异色可直接进化`:'')
+        : evolveCount
+          ? `无需再野外追捕，另有 ${evolveCount} 只已有异色可直接进化补齐图鉴！`
+          : '所有选中地区的异色图鉴已全部补齐！';
+      el(previewWrap,'div',summaryText,'fmon-sub');
+      if(!res.targets.length)return;
+
+      const strip=el(previewWrap,'div',null,'fstrat-preview');
+      res.targets.slice(0,24).forEach((t,i)=>{
+        const chip=el(strip,'div',null,'fstrat-chip');
+        sprite(chip,t.id,{shiny:true,small:true,title:`#${i+1} ${name(t.id)}（${region(t.reg)} · ${WAY_LABEL[t.way]||t.way} · ＋${t.gain}）`});
+        el(chip,'span',String(i+1));
+      });
+      if(res.targets.length>24)el(strip,'span','…共 '+res.targets.length+' 只','fmuted');
+
+      const actions=el(previewWrap,'div',null,'fbar-actions');
+      button(actions,'一键写入追踪队列',async b=>{
+        const nextIds=res.targets.map(x=>x.id);
+        await api('config',{huntIds:nextIds});
+        b.textContent='已写入 '+nextIds.length+' 只 ✓';
+        if(onApplied)onApplied();
+      },'fact');
+      button(actions,'写入并切到追捕队列模式',async b=>{
+        const nextIds=res.targets.map(x=>x.id);
+        await api('config',{huntIds:nextIds,huntMode:'queue'});
+        b.textContent='已切至追捕队列 ✓';
+        if(onApplied)onApplied();
+      });
+    }
+
+    stratModes.forEach(([k,label])=>{
+      const b=button(modeBar,label,async()=>{
+        strat=k;
+        modeBtns.forEach(([mk,mb])=>mb.setAttribute('aria-pressed',String(mk===strat)));
+        drawRegOrder();drawPreview();
+      });
+      b.setAttribute('aria-pressed',String(k===strat));
+      modeBtns.push([k,b]);
+    });
+
+    drawRegOrder();
+    drawPreview();
+    return box;
+  }
+
+  // 分地区图鉴选择与追踪排序视图（收纳在「图鉴」Tab 内，自带紧凑追踪队列与领航控制）
+  let savedDexRegion=null, savedDexFilter='plan';
+  async function dex(p,refresh){
+    const [data,infoData]=await Promise.all([api('dex'),api('info').catch(()=>({ids:[],prefs:{}}))]);
+    if(!data.length){row(p,'暂无已解锁地区');return}
+
+    const q=infoData?.prefs||{}, account=infoData?.account, leader=infoData?.leader, note=infoData?.note||'原版 P0–P4';
+    const own=q.huntOwner===account, enabled=own&&q.shinyAuto;
+    let queueIds=[...(infoData?.ids||[])];
+    const rankOf=id=>queueIds.indexOf(id)+1;
+
+    // 1. 紧凑追踪队列与领航控制卡
+    const qc=card(p,'异色追踪队列 · '+(q.globalPause?'已暂停':leader?note:'等待主标签'));
+    const addRow=el(qc,'div',null,'fbar-actions');
+    const field=el(addRow,'input');field.placeholder='编号或完整名称';field.size=13;
+    button(addRow,'加入',async()=>{const v=field.value.trim();const id=+v||+Object.keys(names).find(i=>name(i)===v);if(!names[id])throw Error('请检查编号或名称');await api('add',{id});refresh()});
+    if(queueIds.length){
+      button(addRow,'清空队列',async()=>{await api('config',{huntIds:[],shinyAuto:false,huntMode:'pilot'});refresh()});
+    }
+    const qListWrap=el(qc,'div');
+    function paintQueue(){
+      qListWrap.replaceChildren();
+      if(!queueIds.length){
+        row(qListWrap,'队列为空（用下方一键策略生成，或直接点击地区图鉴里的精灵加入）','fmuted');
+        return;
+      }
+      const qList=el(qListWrap,'div',null,'fqueue-list');
+      const saveOrder=async next=>{
+        await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
+        queueIds=next;
+        paintQueue();paintRegion();
+      };
+      queueIds.forEach((id,idx)=>{
+        const itemEl=el(qList,'div',null,'fqueue-item');
+        el(itemEl,'span','#'+(idx+1),'fqueue-idx');
+        sprite(itemEl,id,{shiny:true,small:true});
+        el(itemEl,'span',name(id),'fqueue-name');
+        const ops=el(itemEl,'div',null,'fqueue-ops');
+        if(idx>0){
+          button(ops,'顶',()=>saveOrder([id,...queueIds.filter((_,k)=>k!==idx)]));
+          button(ops,'↑',()=>{const n=[...queueIds];[n[idx-1],n[idx]]=[n[idx],n[idx-1]];return saveOrder(n)});
+        }
+        if(idx<queueIds.length-1){
+          button(ops,'↓',()=>{const n=[...queueIds];[n[idx+1],n[idx]]=[n[idx],n[idx+1]];return saveOrder(n)});
+        }
+        button(ops,'×',()=>saveOrder(queueIds.filter((_,k)=>k!==idx)));
+      });
+    }
+    paintQueue();
+
+    const ctrlRow=el(qc,'div',null,'fbar-actions');
+    const mode=select(ctrlRow,[['pilot','原版 P0–P4'],['queue','追捕队列'],['elite','精英 ✦'],['chapter','重玩 · 目标'],['items','重玩 · 道具'],['steps','重玩 · 联盟步数']],own?q.huntMode:'pilot');
+    const steps=el(ctrlRow,'input');Object.assign(steps,{type:'number',min:1,max:99,value:q.replaySteps||7,title:'联盟步数'});steps.hidden=mode.value!=='steps';mode.onchange=()=>steps.hidden=mode.value!=='steps';
+    button(ctrlRow,'应用模式',async()=>{if(!queueIds.length&&['queue','elite','chapter'].includes(mode.value))throw Error('请先添加追捕目标');await api('config',{huntMode:mode.value,replaySteps:Math.max(1,Math.min(+steps.value,99))});refresh()});
+    button(ctrlRow,enabled?'关闭自动领航':'开启自动领航',async()=>{if(!enabled&&!queueIds.length)throw Error('请先添加目标');await api('config',{shinyAuto:!enabled});refresh()},'fact');
+
+    // 2. 插件一键补齐策略卡
+    renderStrategyCard(p,data,refresh);
+
+    // 3. 分地区异色图鉴精灵网格
+    const wrap=card(p,'分地区异色图鉴 · 点击精灵加入/移出追踪队列');
+    if(!savedDexRegion||!data.some(d=>d.key===savedDexRegion))savedDexRegion=data[0].key;
+
+    const regBar=el(wrap,'div',null,'freg-tabs');
+    const progWrap=el(wrap,'div',null,'freg-prog');
+    const filterBar=el(wrap,'div',null,'ffilter-bar');
+    const gridWrap=el(wrap,'div');
+
+    async function toggleQueue(id){
+      const idx=queueIds.indexOf(id);
+      if(idx<0&&queueIds.length>=100)throw Error('追踪队列已满 100 个目标，请先移出部分目标');
+      const next=idx>=0?queueIds.filter(x=>x!==id):[...queueIds,id];
+      await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
+      queueIds=next;
+      paintQueue();paintRegion();
+    }
+
+    function paintRegion(){
+      const d=data.find(x=>x.key===savedDexRegion)||data[0];
+      const gotSet=new Set(d.got||[]);
+      const planMap=new Map();
+      for(const v of d.plan||[])if(!planMap.has(v.id))planMap.set(v.id,v);
+
+      // 地区 tabs
+      regBar.replaceChildren();
+      for(const itemReg of data){
+        const b=button(regBar,`${region(itemReg.key)} ${itemReg.n}/${itemReg.all}`,async()=>{
+          savedDexRegion=itemReg.key;paintRegion();
+        });
+        b.setAttribute('aria-pressed',String(itemReg.key===d.key));
+      }
+
+      // 进度条
+      progWrap.replaceChildren();
+      const pct=d.all?Math.min(100,Math.round((d.n/d.all)*100)):0;
+      const head=el(progWrap,'div',null,'freg-head');
+      el(head,'span',`${region(d.key)} · ${d.n}/${d.all}（${pct}%）`);
+      el(head,'span',`距下档 ${d.need??'已满'} · 加成 ${pc(d.bonus)}`,'fbadge gold');
+      const bar=el(progWrap,'div',null,'freg-bar');
+      const fill=el(bar,'div',null,'freg-fill');
+      fill.style.width=pct+'%';
+
+      // 筛选 & 整区一键加入
+      filterBar.replaceChildren();
+      const filters=[
+        ['plan','推荐顺序'],
+        ['missing','仅未闪'],
+        ['wild','仅野外'],
+        ['all','全部图鉴']
+      ];
+      for(const [fk,fl] of filters){
+        const b=button(filterBar,fl,async()=>{savedDexFilter=fk;paintRegion()});
+        b.setAttribute('aria-pressed',String(savedDexFilter===fk));
+      }
+      const planCatchable=(d.plan||[]).filter(v=>v.way!=='evolve').map(v=>v.id);
+      if(planCatchable.length){
+        button(filterBar,`＋ 本区推荐顺序 (${planCatchable.length})`,async()=>{
+          const before=queueIds.length;
+          const merged=[...new Set([...queueIds,...planCatchable])].slice(0,100);
+          const added=merged.length-before;
+          if(!added){message(wrap,before>=100?'追踪队列已满 100 个目标，未能新增':'本区推荐目标已全部在队列中');return}
+          await api('config',{huntIds:merged});
+          queueIds=merged;
+          message(wrap,`已加入 ${added} 只本区目标`+(merged.length>=100?'（已达 100 上限）':''));
+          paintQueue();paintRegion();
+        },'fact');
+      }
+
+      // 精灵图片网格
+      gridWrap.replaceChildren();
+      let entries=[];
+      if(savedDexFilter==='plan'){
+        entries=(d.plan||[]).map(v=>({id:v.id,got:gotSet.has(v.id),plan:v}));
+      }else if(savedDexFilter==='wild'){
+        entries=(d.plan||[]).filter(v=>v.way==='wild').map(v=>({id:v.id,got:gotSet.has(v.id),plan:v}));
+      }else{
+        const allIds=Array.isArray(d.ids)&&d.ids.length?d.ids:(d.plan||[]).map(v=>v.id);
+        entries=allIds.map(id=>({id,got:gotSet.has(id),plan:planMap.get(id)||null}));
+        if(savedDexFilter==='missing')entries=entries.filter(x=>!x.got);
+      }
+
+      if(!entries.length){
+        row(gridWrap,savedDexFilter==='all'?'暂无图鉴数据':'当前筛选条件下没有缺失的异色精灵 🎉','fmuted');
+        return;
+      }
+
+      const grid=el(gridWrap,'div',null,'fdex-grid');
+      for(const entry of entries){
+        const rk=rankOf(entry.id);
+        const tile=document.createElement('button');
+        tile.type='button';
+        tile.className='fdex-tile'+(entry.got?' is-got':'')+(rk?' is-queued':'');
+        const fillsTip=entry.plan?.fills?.length?` · 可补齐 ${entry.plan.fills.map(name).join('、')}`:'';
+        tile.title=`#${entry.id} ${name(entry.id)}`+(entry.got?' · 已获得异色':' · 未获得')+(entry.plan?` · ${WAY_LABEL[entry.plan.way]||entry.plan.way} ＋${entry.plan.gain}`:'')+fillsTip+(rk?` · 追踪队列 #${rk}（点击移出）`:'（点击加入追踪队列）');
+        if(entry.plan){
+          el(tile,'span',(WAY_LABEL[entry.plan.way]||entry.plan.way)+(entry.plan.gain>1?'+'+entry.plan.gain:''),'fdex-way');
+        }
+        if(rk)el(tile,'span','#'+rk,'fdex-tag rank');
+        else if(entry.got)el(tile,'span','✦','fdex-tag star');
+        sprite(tile,entry.id,{shiny:true});
+        el(tile,'span',name(entry.id),'fdex-name');
+        el(tile,'span','#'+entry.id,'fdex-id');
+        tile.onclick=async()=>{
+          tile.disabled=true;
+          try{await toggleQueue(entry.id)}catch(e){message(wrap,e.message)}finally{tile.disabled=false}
+        };
+        grid.append(tile);
+      }
+    }
+
+    paintRegion();
+  }
+
+  async function road(p,refresh){
+    const [infoData,dexData]=await Promise.all([api('info'),api('dex').catch(()=>[])]);
+    const {prefs:q,ids,note,account,leader}=infoData;
+    const c=card(p,'P-1 领航 · '+(q.globalPause?'已暂停':leader?note:'等待主标签'));
+    const own=q.huntOwner===account,enabled=own&&q.shinyAuto;
+
+    // 快捷输入框
+    const addRow=el(c,'div',null,'fbar-actions');
+    const field=el(addRow,'input');field.placeholder='编号或完整名称';field.size=13;
+    button(addRow,'加入',async()=>{const v=field.value.trim();const id=+v||+Object.keys(names).find(i=>name(i)===v);if(!names[id])throw Error('请检查编号或名称');await api('add',{id});refresh()});
+    if(ids.length){
+      button(addRow,'清空队列',async()=>{await api('config',{huntIds:[],shinyAuto:false,huntMode:'pilot'});refresh()});
+    }
+
+    // 有序精灵追踪队列（带图片 + 置顶/上移/下移/移除）
+    if(!ids.length){
+      row(c,'追踪队列为空（可在下方用插件一键策略，或切到「异色图鉴」按地区点图选择）','fmuted');
+    }else{
+      const qList=el(c,'div',null,'fqueue-list');
+      const saveOrder=async next=>{
+        await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
+        refresh();
+      };
+      ids.forEach((id,idx)=>{
+        const itemEl=el(qList,'div',null,'fqueue-item');
+        el(itemEl,'span','#'+(idx+1),'fqueue-idx');
+        sprite(itemEl,id,{shiny:true,small:true});
+        el(itemEl,'span',name(id),'fqueue-name');
+        const ops=el(itemEl,'div',null,'fqueue-ops');
+        if(idx>0){
+          button(ops,'顶',()=>saveOrder([id,...ids.filter((_,k)=>k!==idx)]));
+          button(ops,'↑',()=>{const n=[...ids];[n[idx-1],n[idx]]=[n[idx],n[idx-1]];return saveOrder(n)});
+        }
+        if(idx<ids.length-1){
+          button(ops,'↓',()=>{const n=[...ids];[n[idx+1],n[idx]]=[n[idx],n[idx+1]];return saveOrder(n)});
+        }
+        button(ops,'×',()=>saveOrder(ids.filter((_,k)=>k!==idx)));
+      });
+    }
+
+    // 模式与开关
+    const ctrlRow=el(c,'div',null,'fbar-actions');
+    const mode=select(ctrlRow,[['pilot','原版 P0–P4'],['queue','追捕队列'],['elite','精英 ✦'],['chapter','重玩 · 目标'],['items','重玩 · 道具'],['steps','重玩 · 联盟步数']],own?q.huntMode:'pilot');
+    const steps=el(ctrlRow,'input');Object.assign(steps,{type:'number',min:1,max:99,value:q.replaySteps||7,title:'联盟步数'});steps.hidden=mode.value!=='steps';mode.onchange=()=>steps.hidden=mode.value!=='steps';
+    button(ctrlRow,'应用模式',async()=>{if(!ids.length&&['queue','elite','chapter'].includes(mode.value))throw Error('请先添加追捕目标');await api('config',{huntMode:mode.value,replaySteps:Math.max(1,Math.min(+steps.value,99))});refresh()});
+    button(ctrlRow,enabled?'关闭自动领航':'开启自动领航',async()=>{if(!enabled&&!ids.length)throw Error('请先添加目标');await api('config',{shinyAuto:!enabled});refresh()},'fact');
+    row(c,'队列从上到下即抓取追踪顺序。恢复原版请选 P0–P4 并关闭领航。','fmuted');
+
+    // 插件智能补齐策略卡（一键补齐所有异色）
+    if(dexData.length)renderStrategyCard(p,dexData,refresh);
+
+    // 下一闪预测 & 可遇物种（带精灵图）
+    const view=el(p,'div');
+    const idSet=new Set(ids);
+    async function draw(args){
+      const {f,n,options,later,plan}=await api('road',args);view.replaceChildren();
+      const rc=card(view,'下一闪 #'+(f.now??'—')+' · 当前 #'+f.w);
+      if(f.live){
+        monRow(rc,f.live.id,'当前活跃 ✦ 异色目标 · 基础 '+pc(f.base)+' ｜ '+(item(f.active)||'未用果'),{shiny:true,badge:'✦ 活跃',badgeCls:'gold',inQueue:idSet.has(f.live.id),onQueueChange:refresh});
+      }else{
+        row(rc,'基础 '+pc(f.base)+' ｜ '+(item(f.active)||'未用果')+' ｜ '+(plan.kind||'远期'));
+      }
+      for(const v of [...f.ahead,...f.away].sort((a,b)=>a.n-b.n).slice(0,24))button(rc,'#'+v.n+(v.plain?'':' 果')+(v.away?' '+v.away.map(region).join('/') :''),()=>draw({n:v.n,mult:v.plain?1:f.top?.[1]?.mult||1}),n===v.n?'fact':'');
+      const num=el(rc,'input');Object.assign(num,{type:'number',min:f.w,value:n??f.w});button(rc,'反查序号',()=>draw({n:Math.max(f.w,+num.value)}));
+
+      const opts=card(view,'#'+(n??'—')+' · 可遇物种');
+      if(!options.length)row(opts,'暂无可预测的地点');
+      for(const x of options){
+        monRow(opts,x.id,(chapter(x.ch)+(x.place?' / '+x.place:''))+' · '+pc(x.p)+(x.ok?'':x.berry?' · 需 '+item(x.berry):' · 暂不可达'),{
+          shiny:true,
+          badge:x.ok?'可达':x.berry?'需果':'不可达',
+          badgeCls:x.ok?'teal':'',
+          inQueue:idSet.has(x.id),
+          onQueueChange:refresh
+        });
+      }
+
+      const d=details(view,'未来 24 小时 · '+later.length+' 个窗口');
+      for(const x of later){
+        monRow(d,x.id,time(x.at)+' – '+time(x.until)+' · '+(x.keys||[]).join('/'),{shiny:true,inQueue:idSet.has(x.id),onQueueChange:refresh});
+      }
+    }
+    await draw({});
+  }
+
+  async function eggs(p){
+    const {egg,tower}=await api('eggs');
+    if(egg){
+      const c=card(p,'蛋闪 · 待入位赠蛋 '+egg.gifts);
+      if(egg.noParent)row(c,'尚未安排亲代');
+      row(c,'已孵 '+egg.hatched+' · 各档首枚 '+egg.tiers.map(x=>x??'—').join(' / '));
+      for(const x of [...egg.incubator,egg.nextEgg,...egg.later].filter(Boolean)){
+        const sid=x.species||x.id;
+        monRow(c,sid,'#'+(x.k??'赠')+(x.pct!=null?' · '+x.pct+'%':''),{
+          shiny:!!x.shiny,
+          badge:x.shiny==null?'未知':x.shiny?'✦ 异色':'普通',
+          badgeCls:x.shiny?'gold':'',
+          hideAdd:true
+        });
+      }
+    }
+    const c=card(p,'对战塔 · 含上周奖励');
+    if(!tower?.length)row(c,'暂无塔蛋记录');
+    for(const x of tower||[]){
+      monRow(c,x.id,'第 '+x.w+' 周 · '+x.f+'F'+(x.won?' · 已取得':''),{shiny:true,badge:x.won?'已取得':'塔蛋',badgeCls:x.won?'teal':'gold',hideAdd:true});
+    }
+  }
+
+  const raids=(p,r)=>{
+    const c=card(p,'每日团战 · '+r.bots+' 名助战');
+    row(c,'今日 '+(r.draw?.day||'未开放')+' ｜ 重抽 '+(region(r.reroll)||'暂无'));
+    for(const x of r.list.filter(x=>['raid','elite','mraid','mch','lz'].includes(x.kind))){
+      const kindLbl={raid:'团战',elite:'精英',mraid:'传说 Mega',mch:'章节 Mega',lz:'据点'}[x.kind]||x.kind;
+      const sid=Number.isFinite(Number(x.id))?Number(x.id):null;
+      if(sid){
+        monRow(c,sid,(x.label||'')+(x.reg?' · '+region(x.reg):''),{shiny:x.kind==='elite',badge:x.done?'已完成':kindLbl,badgeCls:x.done?'teal':x.kind==='elite'?'gold':'',hideAdd:true});
+      }else{
+        row(c,kindLbl+' · '+(x.label||name(x.key))+' '+(x.done?'已完成':x.reg||''));
+      }
+    }
+    return c;
+  };
+
+  mount('dex',['721 缺口行动','异色图鉴与一键补齐','全图鉴与形态'],[null,dex,async (p,refresh)=>{
+    const input=el(p,'input');input.placeholder='名称或编号';const list=el(p,'div');
+    const [data,infoData]=await Promise.all([
+      api('dexList').catch(()=>Object.entries(names).map(([i,v])=>[+i,v[0]])),
+      api('info').catch(()=>({ids:[]}))
+    ]);
+    const idSet=new Set(infoData?.ids||[]);
+    function paint(){
+      list.replaceChildren();const a=data.filter(x=>(x[0]+' '+x[1]).includes(input.value.trim()));let n=0;
+      function more(){
+        for(const [id,title,got,star] of a.slice(n,n+60)){
+          monRow(list,id,star?'已拥有异色':got?'已拥有普通':got===false?'图鉴缺口':'',{
+            shiny:!!star,
+            badge:star?'✦ 异色':got?'已有':got===false?'缺口':'',
+            badgeCls:star?'gold':got?'teal':'',
+            inQueue:idSet.has(id),
+            onQueueChange:refresh
+          });
+        }
+        n+=60;if(n<a.length)button(list,'显示更多',b=>{b.remove();more()});
+      }
+      row(list,a.length+' 项');more();
+    }input.oninput=paint;paint();
+  }]);
+  return {$,el,row,card,details,button,select,api,name,pc,time,mount,dex,raids,message,region,item,chapter,sprite};
+})();

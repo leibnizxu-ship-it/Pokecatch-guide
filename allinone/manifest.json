@@ -1,0 +1,186 @@
+{
+  "manifest_version": 3,
+  "name": "PokeCatch 全能助手 v2.2",
+  "short_name": "PokeCatch全能助手",
+  "version": "2.2.0",
+  "version_name": "2.2.0 · 内核 1.38.4.68",
+  "description": "PokeCatch 侧边栏与页内助手：优先排程、自动挂机、地下洞窟规划、自动配队、超级石预测、图鉴补齐与离线模拟刷种。",
+  "minimum_chrome_version": "114",
+  "icons": {
+    "16": "companion/icons/icon16.png",
+    "32": "companion/icons/icon32.png",
+    "48": "companion/icons/icon48.png",
+    "128": "companion/icons/icon128.png"
+  },
+  "action": {
+    "default_title": "打开 Poke'Catch 全能侧边栏",
+    "default_icon": {
+      "16": "companion/icons/icon16.png",
+      "32": "companion/icons/icon32.png",
+      "48": "companion/icons/icon48.png",
+      "128": "companion/icons/icon128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "companion/sidepanel.html"
+  },
+  "permissions": [
+    "storage",
+    "notifications",
+    "alarms",
+    "sidePanel",
+    "tabs",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://pokecatch-online.app/*",
+    "https://*.pokecatch-online.app/*",
+    "https://pokecatch-online.netlify.app/*",
+    "https://*.pokecatch-online.netlify.app/*",
+    "https://pokecatch-online.pages.dev/*",
+    "https://*.pokecatch-online.pages.dev/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://pokecatch-online.app/*",
+        "https://*.pokecatch-online.app/*",
+        "https://pokecatch-online.netlify.app/*",
+        "https://*.pokecatch-online.netlify.app/*",
+        "https://pokecatch-online.pages.dev/*",
+        "https://*.pokecatch-online.pages.dev/*"
+      ],
+      "js": [
+        "src/friends-bridge.js",
+        "src/exp-bridge.js",
+        "companion/qol/qol-pbf-main-bridge.js",
+        "src/ns-bridge.js",
+        "companion/qol/pusher-physics.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://pokecatch-online.app/*",
+        "https://*.pokecatch-online.app/*",
+        "https://pokecatch-online.netlify.app/*",
+        "https://*.pokecatch-online.netlify.app/*",
+        "https://pokecatch-online.pages.dev/*",
+        "https://*.pokecatch-online.pages.dev/*"
+      ],
+      "js": [
+        "companion/qol/qol-core.js",
+        "companion/engine/model-data.js",
+        "src/data.js",
+        "src/core.js",
+        "src/pokeblock.js",
+        "src/store.js",
+        "src/friends.js",
+        "src/record.js",
+        "src/underground.js",
+        "src/nursery.js",
+        "src/engine-client.js",
+        "src/ui-style.js",
+        "src/ui.js",
+        "src/views.js",
+        "src/page.js",
+        "src/world.js",
+        "src/pokeblock-view.js",
+        "sandbox/trip-time.js",
+        "src/floor-review.js",
+        "src/sim.js",
+        "src/under-plan.js",
+        "src/watchdog.js",
+        "src/field.js",
+        "src/split.js",
+        "src/rotation.js",
+        "src/snack.js",
+        "src/auto-up.js",
+        "src/mega.js",
+        "src/pilot-steps.js",
+        "src/return-screen.js",
+        "src/pilot.js",
+        "src/pilot-view.js",
+        "src/routine.js",
+        "src/queues.js",
+        "src/up-view.js",
+        "src/recovery.js",
+        "src/daily59.js",
+        "src/mega-dex-addon/overlay-v06292.js",
+        "src/mega-dex-addon/planner.js",
+        "src/mega-dex-addon/watcher.js",
+        "src/mega-dex-addon/addon-state.js",
+        "src/mega-dex-addon/addon-exec.js",
+        "src/mega-dex-addon/addon-view.js",
+        "companion/addon-bridge.js",
+        "src/main.js",
+        "companion/content-sync.js",
+        "companion/auto-lineup.js",
+        "companion/qol/qol-save-backup.js",
+        "companion/qol/qol-pokeblock-filter.js",
+        "companion/qol/qol-badge-polish.js",
+        "src/ns-client.js",
+        "companion/qol/qol-offline-reroll.js",
+        "companion/qol/qol-casino-auto.js",
+        "companion/qol/qol-overlays.js",
+        "companion/qol/qol-pace-panel.js",
+        "companion/qol/qol-experimental.js",
+        "companion/qol/qol-underground-dispatch.js",
+        "companion/qol/qol-embed-underground.js",
+        "companion/qol/qol-embed-nursery.js",
+        "companion/qol/qol-embed-adventure.js",
+        "companion/qol/qol-embed-trade.js",
+        "src/shiny-engine.js",
+        "src/shiny-steer.js",
+        "src/ug-ledger-odds.js",
+        "src/ug-geodes-ahead.js",
+        "companion/qol/qol-pusher-pachi.js",
+        "companion/qol/qol-dex-queue-btn.js",
+        "companion/qol/qol-candy-slider.js",
+        "companion/qol/qol-trade-preask.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "sandbox": {
+    "pages": [
+      "sandbox/engine-frame.html",
+      "companion/viewer/offline-sandbox.html"
+    ]
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';",
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval'; worker-src blob:"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/avatar.jpg",
+        "sandbox/engine.html",
+        "sandbox/engine-core.js",
+        "sandbox/engine-world.js",
+        "sandbox/engine-tasks.js",
+        "sandbox/engine.js",
+        "sandbox/trip-time.js",
+        "companion/icons/ug/*.png",
+        "sandbox/battle-port-adapter.js",
+        "sandbox/training-custom-sim.js"
+      ],
+      "matches": [
+        "https://pokecatch-online.app/*",
+        "https://*.pokecatch-online.app/*",
+        "https://pokecatch-online.netlify.app/*",
+        "https://*.pokecatch-online.netlify.app/*",
+        "https://pokecatch-online.pages.dev/*",
+        "https://*.pokecatch-online.pages.dev/*"
+      ]
+    }
+  ],
+  "author": "Chtholly & Unified · SeaL773 (MIT)"
+}

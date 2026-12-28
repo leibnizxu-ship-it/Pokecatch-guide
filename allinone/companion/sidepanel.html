@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Poke'Catch 全能伴侣</title>
+  <link rel="icon" href="icons/icon16.png">
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <div class="drawer app-shell" id="appShell" data-theme="jour" data-wall="uni" data-lcd>
+    <!-- Compact Sticky Header (Merged Brand + Sync Telemetry) -->
+    <header class="pd-top top-header pd-top-compact" id="cockpitTopBezel">
+      <div class="pd-left pd-left-sync">
+        <div class="sync-status" id="syncStatus">
+          <span class="status-dot dot-idle" id="syncDot"></span>
+          <span class="sync-text" id="syncText">未同步存档 · 可导入 JSON</span>
+        </div>
+        <span class="pd-ver-pill version-pill" id="coreVersionPill" title="Poke'Catch 全能伴侣">v--</span>
+      </div>
+
+      <span class="pd-visor" id="pdVisor" data-state="off" role="img" aria-label="伴侣状态指示" title="未同步存档">
+        <i></i><i></i>
+      </span>
+
+      <div class="pd-right">
+        <button
+          type="button"
+          class="addon-status-badge status-offline"
+          id="headerAddonBadge"
+          data-action="goto-autofarm"
+          title="查看置顶队列刷取状态与护栏"
+        >未检测到游戏页</button>
+
+        <button
+          type="button"
+          class="pd-hw guide-link-btn"
+          id="openGuideTabBtn"
+          data-action="open-guide-tab"
+          title="在浏览器标签页中打开在线攻略与预测站"
+          aria-label="打开在线攻略站"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+            <polyline points="15 3 21 3 21 9"/>
+            <line x1="10" y1="14" x2="21" y2="3"/>
+          </svg>
+        </button>
+
+        <!-- Compact Day / Night Theme Switch -->
+        <button
+          type="button"
+          class="pd-theme"
+          id="quickThemeBtn"
+          data-action="cycle-dex-theme"
+          role="switch"
+          aria-checked="false"
+          aria-label="切换日间 / 夜间模式"
+          title="切换日间 / 夜间模式"
+        >
+          <span class="pd-track">
+            <i class="star"></i><i class="star"></i>
+            <span class="pd-knob">
+              <span class="sun">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+                </svg>
+              </span>
+              <span class="moon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>
+                </svg>
+              </span>
+            </span>
+          </span>
+          <small class="d sr-only">日间</small>
+          <small class="n sr-only">夜间</small>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main App Container -->
+    <div class="pd-screen" id="pdScreen">
+      <!-- Single Compact Context & Clock Strip -->
+      <div class="pd-status-wrap cockpit-header-rows pd-status-compact" id="cockpitHeaderRows">
+        <div class="pd-substatus context-bar">
+          <div class="kpi-strip" id="headerKpis">
+            <span class="kpi-chip"><strong>Mega</strong> <span id="kpiMega" class="num">0/50</span></span>
+            <span class="kpi-chip"><strong>图鉴</strong> <span id="kpiDex" class="num">0/721</span></span>
+            <span class="kpi-chip kpi-alert" id="kpiPickupWrap" hidden><strong>待拾取</strong> <span id="kpiPickup" class="num">0</span></span>
+          </div>
+          <div class="pd-sub-right">
+            <div class="paris-clock" id="parisClock" title="巴黎服务器时间（实时同步）">
+              巴黎 --:--
+            </div>
+            <label class="weather-picker" title="默认按 v0.6.292 公式自动演算各章节天气；选择具体天气可临时全局模拟覆盖（仅作用于只读规划，不影响实机自动）">
+              <span class="sr-only">天气演算或手动模拟</span>
+              <select id="weatherSelect" class="reg" aria-label="天气演算或手动模拟">
+                <option value="">天气：自动演算</option>
+                <option value="sun">模拟：烈日 (sun)</option>
+                <option value="rain">模拟：雨天 (rain)</option>
+                <option value="storm">模拟：雷暴 (storm)</option>
+                <option value="gale">模拟：狂风 (gale)</option>
+                <option value="fog">模拟：浓雾 (fog)</option>
+                <option value="snow">模拟：降雪 (snow)</option>
+                <option value="blizzard">模拟：暴风雪 (blizzard)</option>
+                <option value="sand">模拟：沙暴 (sand)</option>
+                <option value="ash">模拟：火山灰 (ash)</option>
+                <option value="breeze">模拟：微风 (breeze)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Vertical Left Navigation Rail + Scrollable Workspace -->
+      <div class="pd-body">
+        <nav class="pd-rail tab-nav" id="cockpitRail" role="tablist" aria-orientation="vertical" aria-label="功能分区">
+          <button type="button" class="pd-rail-btn tab-btn active" role="tab" aria-selected="true" aria-current="page" data-tab="priority" id="tab-btn-priority" title="优先排程">
+            <span class="pd-pill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>
+              </svg>
+            </span>
+            <span class="pd-rlabel">优先</span>
+            <span class="tab-badge dot num" id="badgePriority" hidden>0</span>
+          </button>
+
+          <button type="button" class="pd-rail-btn tab-btn" role="tab" aria-selected="false" data-tab="autofarm" id="tab-btn-autofarm" title="自动挂机">
+            <span class="pd-pill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>
+              </svg>
+            </span>
+            <span class="pd-rlabel">挂机</span>
+            <span class="tab-badge tab-badge-gold dot num" id="badgeAutofarm" hidden>0</span>
+          </button>
+
+          <button type="button" class="pd-rail-btn tab-btn" role="tab" aria-selected="false" data-tab="underground" id="tab-btn-underground" title="地下洞窟规划">
+            <span class="pd-pill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14.5 3.5l6 6-2.5 2.5-6-6 2.5-2.5z"/>
+                <path d="M12 6l-8.5 8.5a2.12 2.12 0 1 0 3 3L15 9"/>
+                <path d="M14 20h7"/>
+              </svg>
+            </span>
+            <span class="pd-rlabel">洞窟</span>
+            <span class="tab-badge dot num" id="badgeUnderground" hidden>0</span>
+          </button>
+
+          <button type="button" class="pd-rail-btn tab-btn" role="tab" aria-selected="false" data-tab="autolineup" id="tab-btn-autolineup" title="自动配队">
+            <span class="pd-pill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2"/>
+              </svg>
+            </span>
+            <span class="pd-rlabel">配队</span>
+          </button>
+
+          <button type="button" class="pd-rail-btn tab-btn" role="tab" aria-selected="false" data-tab="megas" id="tab-btn-megas" title="50 超级石">
+            <span class="pd-pill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.7 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/>
+              </svg>
+            </span>
+            <span class="pd-rlabel">超级石</span>
+          </button>
+
+          <button type="button" class="pd-rail-btn tab-btn" role="tab" aria-selected="false" data-tab="predict" id="tab-btn-predict" title="内置预测与离线模拟">
+            <span class="pd-pill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+                <path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/>
+              </svg>
+            </span>
+            <span class="pd-rlabel">预测</span>
+          </button>
+
+          <button type="button" class="pd-rail-btn tab-btn" role="tab" aria-selected="false" data-tab="dex" id="tab-btn-dex" title="721 图鉴补齐">
+            <span class="pd-pill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/>
+              </svg>
+            </span>
+            <span class="pd-rlabel">图鉴</span>
+          </button>
+
+          <button type="button" class="pd-rail-btn tab-btn" role="tab" aria-selected="false" data-tab="tools" id="tab-btn-tools" title="工具与备份">
+            <span class="pd-pill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+              </svg>
+            </span>
+            <span class="pd-rlabel">工具</span>
+          </button>
+
+          <button type="button" class="pd-rail-btn tab-btn" role="tab" aria-selected="false" data-tab="settings" id="tab-btn-settings" title="设置">
+            <span class="pd-pill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+              </svg>
+            </span>
+            <span class="pd-rlabel">设置</span>
+          </button>
+        </nav>
+
+        <!-- Main App Viewport -->
+        <div class="pd-main">
+          <div class="pd-appbar" id="pdAppbar" data-fam="combat">
+            <span class="pd-tile" id="pdAppTile" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>
+              </svg>
+            </span>
+            <div class="pd-apptitle">
+              <h1 class="brand-name" id="topTabTitle">优先排程</h1>
+              <span id="topTabSub">置顶队列开刷 · 行动顺位 · 超级石池</span>
+            </div>
+            <button type="button" class="pd-iconbtn" data-action="open-guide-tab" title="打开在线攻略与预测站" aria-label="打开在线攻略站">↗</button>
+          </div>
+
+          <main class="panel-main scr" id="cockpitMain">
+            <!-- Tab 1: 优先行动 (P0-P4) -->
+            <section class="tab-panel active" id="panel-priority" role="tabpanel" aria-labelledby="tab-btn-priority">
+              <div id="priorityRoot"></div>
+            </section>
+
+            <!-- Tab 2: 自动挂机 -->
+            <section class="tab-panel" id="panel-autofarm" role="tabpanel" aria-labelledby="tab-btn-autofarm" hidden>
+              <div id="autofarmRoot"></div>
+            </section>
+
+            <!-- Tab 3: 地下洞窟每日规划 -->
+            <section class="tab-panel" id="panel-underground" role="tabpanel" aria-labelledby="tab-btn-underground" hidden>
+              <div id="undergroundRoot"></div>
+            </section>
+
+            <!-- Tab 3: 自动配队 -->
+            <section class="tab-panel" id="panel-autolineup" role="tabpanel" aria-labelledby="tab-btn-autolineup" hidden>
+              <div id="autolineupRoot"></div>
+            </section>
+
+            <!-- Tab 4: 50 Mega 石矩阵 -->
+            <section class="tab-panel" id="panel-megas" role="tabpanel" aria-labelledby="tab-btn-megas" hidden>
+              <div id="megasRoot"></div>
+            </section>
+
+            <!-- Tab 5: 内置预测 (路闪 / 蛋闪 / 老虎机 / 交易预测 / 口味王 / 8h 离线模拟) -->
+            <section id="panel-predict" class="tab-panel panel panel-predict" role="tabpanel" aria-labelledby="tab-btn-predict" hidden>
+              <div class="predict-subbar" role="tablist" aria-label="内置预测模块">
+                <div class="predict-subpills">
+                  <button type="button" class="predict-subpill active" role="tab" aria-selected="true" data-predict-view="wild">路闪</button>
+                  <button type="button" class="predict-subpill" role="tab" aria-selected="false" data-predict-view="eggs">蛋闪</button>
+                  <button type="button" class="predict-subpill" role="tab" aria-selected="false" data-predict-view="slots">老虎机</button>
+                  <button type="button" class="predict-subpill" role="tab" aria-selected="false" data-predict-view="trades">交易预测</button>
+                  <button type="button" class="predict-subpill" role="tab" aria-selected="false" data-predict-view="taste">口味王</button>
+                  <button type="button" class="predict-subpill" role="tab" aria-selected="false" data-predict-view="offline" title="8h 离线模拟与 500 轮自动刷种">离线模拟</button>
+                </div>
+                <button type="button" class="predict-sync-btn" data-action="predict-sync-save" title="从游戏标签页拉取最新存档并同步至预测面板">刷新存档</button>
+              </div>
+              <iframe id="predictViewerFrame" class="predict-viewer-frame" title="内置预测面板"></iframe>
+            </section>
+
+            <!-- Tab 5: 721 图鉴补齐 -->
+            <section class="tab-panel" id="panel-dex" role="tabpanel" aria-labelledby="tab-btn-dex" hidden>
+              <div id="dexRoot"></div>
+            </section>
+
+            <!-- Tab 6: 工具 (QoL & 防清档备份 & 在线攻略站) -->
+            <section class="tab-panel" id="panel-tools" role="tabpanel" aria-labelledby="tab-btn-tools" hidden>
+              <div id="toolsRoot"></div>
+            </section>
+
+            <!-- Tab 7: 设置 -->
+            <section class="tab-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-btn-settings" hidden>
+              <div id="settingsRoot"></div>
+            </section>
+          </main>
+        </div>
+      </div>
+
+      <!-- Bottom Device Home Bar (Click returns to Priority Home) -->
+      <button type="button" class="pd-homebar" id="pdHomeBar" data-action="goto-priority" aria-label="返回优先行动首页" title="返回优先行动首页">
+        <span></span>
+      </button>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <script src="../src/mega-dex-addon/overlay-v06292.js"></script>
+  <script src="../src/mega-dex-addon/planner.js"></script>
+  <script src="../src/mega-dex-addon/watcher.js"></script>
+  <script src="sidepanel.js"></script>
+  <script src="../src/data.js"></script>
+  <script src="views/view-shiny-center.js"></script>
+</body>
+</html>

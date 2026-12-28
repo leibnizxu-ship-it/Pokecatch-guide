@@ -1,0 +1,776 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const { webcrypto } = require('node:crypto');
+const read = file => fs.readFileSync(path.join(__dirname, '../allinone', file), 'utf8');
+const run = (w, file) => vm.runInContext(read(file), w, {filename:file});
+const plain = value => JSON.parse(JSON.stringify(value));
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const day = '2026-12-29';
+const now = Date.parse(day + 'T12:00:00Z');
+const noop = () => {};
+const loan = (u = 'x', id = 445, rank = 5) => ({u, id, rank, level:100, shiny:true, sb:18});
+const friend = (uid = 'a', lend = [loan()]) => ({uid, name:'Alice', status:'accepted', pts:80, lend});
+const save = (count = 3) => ({
+  trainer:{id:'trainer1', since:123, name:'Test'}, adv:{unlocked:105,
+    badges:['Maître','Maître Johto','Maître Hoenn','Maître Sinnoh','Maître Unys','Maître Kalos','Forêt']},
+  mons:[1,4,7,10,13,16,19,21,23,25,27,29,32,35,37].slice(0,count)
+    .map(id => ({uid:'m'+id, id, level:30, rank:1, reg:'kanto', where:'pc'})),
+  fl:{day, used:{}, fp:{}}, under:{day, used:{}, slots:[], n:12, extra:2, next:['lush','industrial','frozen']},
+  eventTeams:{}, dex:{}
+});
+const request = {mode:'underground', theme:'lush', bay:0, runs:6, now};
+const themes = [
+  ['flooded','淹水溶洞','🌊'], ['volcanic','火山溶洞','🌋'], ['crystal','水晶溶洞','💎'],
+  ['shadowy','幽暗溶洞','🌑'], ['ancient','远古遗迹','🏛️'], ['tunnels','幽邃矿道','⛏️'],
+  ['lush','繁茂溶洞','🌿'], ['industrial','工业溶洞','🏭'], ['frozen','冰封溶洞','❄️'],
+  ['ossuary','骸骨溶洞','🦴'], ['hideout','巢穴溶洞','🥷'], ['meteor','陨石溶洞','☄️']
+];
+
+function browser(s = save()) {
+  const events = {}, storage = new Map([['pokecatch-cloud-user','yes'], ['gachamon-save-v1', JSON.stringify(s)]]);
+  const localStorage = {getItem:k => storage.get(k) ?? null, setItem:(k,v) => storage.set(k,v), removeItem:k => storage.delete(k)};
+  const w = vm.createContext({
+    URL, URLSearchParams, location:new URL('https://pokecatch-online.app/play'), console, localStorage,
+    Event, CustomEvent, structuredClone, performance, crypto:webcrypto, TextEncoder, TextDecoder,
+    addEventListener(k, fn) { (events[k] ??= []).push(fn); }, removeEventListener:noop,
+    dispatchEvent(e) { for (const fn of events[e.type] || []) fn(e); },
+    setTimeout:(fn, delay) => { if (!delay) queueMicrotask(fn); }, clearTimeout:noop,
+    setInterval:noop, clearInterval:noop, requestAnimationFrame:noop, cancelAnimationFrame:noop,
+    fetch:async () => ({ok:true, clone:() => ({json:async () => w.response})})
+  });
+  vm.runInContext('window=self=top=parent=globalThis; postMessage=(data,origin)=>dispatchEvent({type:"message",source:window,origin,data:structuredClone(data)})', w);
+  w.sync = async response => {
+    w.response = response;
+    await w.fetch('/rest/v1/rpc/friends_list');
+    await tick();
+  };
+  return w;
+}
+
+function content(s) {
+  const w = browser(s);
+  for (const file of ['data','core','underground','friends-bridge','friends']) run(w, 'src/'+file+'.js');
+  w.PCC.now = () => now;
+  return w;
+}
+
+test('friend bridge handles unsynced, empty, accepted, account changes and logout without modifying saves', async () => {
+  const s = save(), w = content(s), f = w.PCC.friends;
+  assert.equal(f.loaded(s), false);
+  assert.equal(f.offers(s).length, 0);
+  await w.sync([]);
+  assert.equal(f.loaded(s), true);
+  assert.equal(f.list(s).length, 0);
+  await w.sync({friends:[null, {...friend('b'), status:'pending'}, friend('a',[loan(),loan('y',150),loan('z',99999)])]});
+  assert.equal(f.list(s).length, 1);
+  assert.deepEqual(plain(f.offers(s).map(m => [m.uid,m.sb])), [['f:a:x',18]]);
+  const raw = JSON.stringify(s);
+  assert.equal(JSON.parse(f.simulationSave(raw))._pccFriends[0].uid, 'a');
+  assert.equal(w.localStorage.getItem('gachamon-save-v1'), raw);
+  assert.equal(f.offers({...s, trainer:{id:'other'}}).length, 0);
+  const old = f.offers(s)[0];
+  await w.fetch('/auth/v1/logout');
+  assert.equal(f.loaded(s), false);
+  assert.match(f.reason(s,old), /撤下/);
+});
+
+test('malformed lend records cannot crash refresh, duplicate offers or displace valid entries', async () => {
+  const s = save(), w = content(s);
+  await w.sync([friend(''),friend('b',[null,loan(),loan()]),friend('c',{}),friend('d',[loan('',6)])]);
+  assert.deepEqual(plain(w.PCC.friends.offers(s).map(m => m.uid)), ['f:b:x']);
+  w.postMessage({channel:'pcc-friend-lend-v1',kind:'snapshot',snapshot:{raw:JSON.stringify(s), list:[null,{lend:1}]}},w.location.origin);
+  assert.equal(w.PCC.friends.offers(s).length, 0);
+});
+
+test('daily quota counts only three actual loans per lender, including rotated offers, and resets at Paris midnight', async () => {
+  const s = save(), w = content(s), P = w.PCC;
+  await w.sync([friend('a',[loan(),loan('y',6),loan('z',9)]),friend('ab')]);
+  const [x,y,z,other] = P.friends.offers(s);
+  s.fl.used['f:a:unused'] = false;
+  for (const m of [x,y,z]) {
+    assert.equal(P.friends.reason(s,m), '');
+    s.fl.used[m.uid] = 1;
+    assert.ok(P.friends.reason(s,m));
+  }
+  await w.sync([friend('a',[loan('new')]),friend('ab')]);
+  const rotated = P.friends.offers(s)[0];
+  assert.equal(P.friends.reason(s,other), '');
+  for (const [date, midnight] of [[day,'2026-12-29T23:00Z'],['2026-07-01','2026-07-01T22:00Z']]) {
+    s.fl.day = date;
+    P.now = () => Date.parse(midnight)-1;
+    assert.match(P.friends.reason(s,rotated), /借满/);
+    P.now = () => Date.parse(midnight);
+    assert.equal(P.friends.reason(s,rotated), '');
+  }
+});
+
+test('active slot team IDs and mon records block loans even after day rollover', async () => {
+  const s = save(), w = content(s);
+  await w.sync([friend()]);
+  const m = w.PCC.friends.offers(s)[0];
+  for (const busy of [{mons:[m]}, {team:[m.uid]}]) {
+    s.under.slots = [busy];
+    assert.ok(w.PCC.friends.reason(s,m));
+    assert.ok(w.PCC.underground.memberReason(s,m));
+  }
+});
+
+test('MAIN filter guards both native event callback shapes and PC shape when first mon is lent', () => {
+  const w = browser();
+  w.document = {getElementById:() => ({classList:{contains:() => true}}),querySelector:() => null};
+  run(w,'companion/qol/qol-pbf-main-bridge.js');
+  const sync = detail => w.dispatchEvent({type:'pcg-pbf-filter-sync', detail});
+  sync({evtActive:true,evtUids:['b'],pcExtActive:true,pcExtUids:['b']});
+  const filter = () => plain(vm.runInContext('filters()', w));
+  vm.runInContext([
+    'const used=[],can=()=>true,ok=()=>1,active=true,pc={famHit:can,tierOf:ok};',
+    'const a={uid:"a",id:1},b={uid:"b",id:4},x={uid:"f:a:x",id:6,lent:{from:"a"}};',
+    'const filters=()=>[[a,b],[x,b]].map(arr=>[',
+    'arr.filter(m=>!used.includes(m.uid)&&can(m)&&ok(m)),arr.filter(m=>can(m)&&(!active||ok(m)>0)),',
+    'arr.filter(m=>pc.famHit(m)&&pc.tierOf(m)),arr.filter(m=>can(m))].map(xs=>xs.map(m=>m.uid).join()))'
+  ].join('\n'),w);
+  assert.deepEqual(filter(), [['b','b','b','a,b'],Array(4).fill('f:a:x,b')]);
+  sync({});
+  assert.deepEqual(filter()[0], Array(4).fill('a,b'));
+});
+
+const engine = vm.createContext({});
+for (const file of ['engine/model-data','engine/sim-engine','engine/guide-models','engine/raid-model','bg-team-solver']) {
+  run(engine,'companion/'+file+'.js');
+}
+const {PcgTeamSolver:solver, POKECATCH_SIM_ENGINE:sim, POKECATCH_MODEL:model} = engine;
+function solve(s, opts = {}) {
+  const result = solver.solveBattleTeam(JSON.stringify(s), {...request,...opts});
+  assert.equal(result.ok,true,result.error);
+  return result;
+}
+const borrowed = result => result.slots.filter(x => x.isLent);
+
+test('UG solver actually uses a strong loan and recalibrates mean, P20 and expected shard value', () => {
+  solver.clearCache();
+  const s = save(), friends = [friend()];
+  const off = solve(s,{friends,considerFriends:false});
+  const on = solve(s,{friends,considerFriends:true});
+  assert.equal(borrowed(off).length,0);
+  assert.equal(borrowed(on)[0]?.uid,'f:a:x');
+  assert.equal(on.uids.length,3);
+  for (const k of ['avgFloor','p20Floor','shardEq']) assert.ok(on.meta[k] > off.meta[k],k);
+  for (const opts of [{includeFriends:false},{maxFriends:0},{friends:false},{friends:[]}]) {
+    assert.deepEqual(plain(solve(s,{friends,...opts}).uids),plain(off.uids));
+  }
+});
+
+test('UG simulator applies lender stats and ordinary loot exactly once, leaving geodes, plates and fossils unchanged', () => {
+  const play = extra => sim.simulateUndergroundSquad('lush',[{...loan(),uid:'f:a:x',isLent:true,...extra}],30,{seed:37,fromFloor:1});
+  const base = play({}), gifted = play({lootBonus:.15}), strong = play({statMult:1.15});
+  assert.ok(base.loot.directShards > 0 && base.loot.money > 0);
+  assert.ok(Math.abs(gifted.loot.money - base.loot.money*1.15) <= 1);
+  assert.ok(Math.abs(gifted.loot.directShards - base.loot.directShards*1.15) < .2);
+  assert.ok(gifted.shardEq > base.shardEq);
+  for (const key of ['geodes','plates','fossils','megaStoneChance']) assert.deepEqual(gifted.loot[key],base.loot[key]);
+  assert.ok(strong.avgFloor > base.avgFloor);
+});
+
+test('UG cache invalidates on taste, identity, bonus, quota, offer removal and board changes', () => {
+  solver.clearCache();
+  const s = save(), a = friend(), friends = [a], get = () => solve(s,{friends});
+  assert.equal(get().meta.cached,false);
+  assert.equal(get().meta.cached,true);
+  a.lend[0].taste = {atk:7};
+  assert.equal(get().meta.cached,false);
+  a.name = 'Changed';
+  assert.equal(borrowed(get())[0]?.lentName,'Changed');
+  a.pts = 1;
+  assert.equal(borrowed(get())[0]?.statMult,1.03);
+  s.fl.used = {'f:a:x':1};
+  assert.equal(borrowed(get()).length,0);
+  s.fl.used = {};
+  s.eventTeams['under:1'] = ['f:a:x'];
+  assert.equal(borrowed(get()).length,0);
+  assert.equal(borrowed(solve(s,{friends,ignoreEventTeams:true})).length,1);
+  delete s.eventTeams['under:1'];
+  a.lend = [];
+  assert.equal(borrowed(get()).length,0);
+});
+
+test('solver excludes locked, active, region-locked, already dispatched and exhausted loans', () => {
+  const friends = [friend()], id = 'f:a:x';
+  for (const makeBusy of [
+    s => { s.under.slots = [{bay:1,mons:[{uid:id}]}]; },
+    s => { s.under.slots = [{bay:1,team:[id]}]; },
+    s => { s.under.used[id]=1; },
+    s => { s.fl.used = {'f:a:1':1,'f:a:2':1,'f:a:3':1}; },
+    s => { s.adv = {unlocked:0,badges:[]}; },
+    s => { s.adv = {unlocked:0,badges:['Maître Sinnoh']}; }
+  ]) {
+    const s = save();
+    makeBusy(s);
+    assert.equal(borrowed(solve(s,{friends:[friend('a',[loan('x',6)])]})).length,0);
+  }
+  for (const opts of [{lockedUids:[id]},{excludeUids:[id]}]) assert.equal(borrowed(solve(save(),{friends,...opts})).length,0);
+  const s = save();
+  s.fl.used[id] = 1;
+  assert.equal(borrowed(solve(s,{friends,now:Date.parse(day+'T23:00Z')})).length,1);
+});
+
+test('three bays and later trips reserve unique UIDs and at most three per lender including earlier loans', () => {
+  const s = save(12);
+  s.fl.used = {'f:a:old':1,'f:a:older':1};
+  const friends = [friend('a',[loan(),loan('y',6),loan('z',376)]),friend('b',[loan(),loan('y',6),loan('z',376)])];
+  const bays = ['lush','industrial','frozen','meteor','lush'].map((theme,i) => ({bay:i%3,theme}));
+  const results = solver.solveUndergroundBays(s,{...request,friends,bays});
+  assert.equal(results.length,5);
+  const ids = results.flatMap(r => r.uids);
+  assert.equal(new Set(ids).size,15);
+  for (const r of results) assert.ok(r.ok && r.uids.length===3 && borrowed(r).length<=1);
+  const lenders = results.flatMap(borrowed).map(m => m.lentFrom);
+  assert.equal(lenders.filter(x => x==='a').length,1);
+  assert.equal(lenders.filter(x => x==='b').length,3);
+  assert.deepEqual(s.fl.used,{'f:a:old':1,'f:a:older':1});
+});
+
+test('solver refuses partial trios even with several strong friends', () => {
+  assert.equal(solver.solveBattleTeam(save(1),{...request,friends:[friend(),friend('b',[loan('y',6)])]}).ok,false);
+});
+
+test('max(top,best) unlocks starts and invalidates identical-box solver cache', () => {
+  const s = save(), U = content(s).PCC.underground;
+  for (const [top,best,from] of [[0,24,1],[25,0,25],[100,49,100],[100,150,150],[0,75,75]]) {
+    Object.assign(s.under,{top,best});
+    assert.equal(U.quota(s,now).starts.at(-1),from);
+    assert.equal(solve(s).meta.fromFloor,from);
+  }
+});
+
+test('minimum wall steps honor all overrides, default and deep change exactly at 250F', () => {
+  const U = content().PCC.underground;
+  for (const [from,min] of [[1,11],[25,10],[50,9],[75,8],[100,7],[150,4],[249,11],[250,2]]) {
+    const at = Array(from).fill(0), slot = {from,res:{at,floors:from}};
+    at[from-1] = min-1;
+    assert.equal(U.validFloors(slot),from-1);
+    at[from-1]++;
+    assert.equal(U.validFloors(slot),from);
+  }
+  const at = Array(149).fill(0);
+  for(let i=1;i<=100;i++) at.push(i*4);
+  at.push(402);
+  assert.equal(U.validFloors({from:150,res:{floors:250,at}}),250);
+  at[248]--;
+  assert.equal(U.validFloors({from:150,res:{floors:250,at}}),248);
+});
+
+function element() {
+  return {
+    dataset:{}, children:[], style:{setProperty:noop, removeProperty:noop},
+    classList:{toggle:noop, add:noop, remove:noop, contains:() => false},
+    getAttribute:() => null, hasAttribute:() => false, setAttribute:noop, removeAttribute:noop,
+    append(...args) { this.children.push(...args); }, replaceChildren(...args) { this.children = args; },
+    appendChild(node) { this.append(node); return node; },
+    attachShadow:() => ({...element(),querySelector:element}), remove:noop, addEventListener:noop, removeEventListener:noop,
+    querySelector:() => null, querySelectorAll:() => [], getElementById:() => null, dispatchEvent:noop,
+    matches:() => false, closest:() => null, contains:() => false
+  };
+}
+function picker(w, label, types = []) {
+  const head = element(), dialog = element(), dom = element(), members = [], lend = element(), cell = element();
+  dialog.classList.contains = k => k==='open';
+  head.querySelector = sel => sel==='.evt-leg.ug-leg' ? {textContent:label} : null;
+  head.querySelectorAll = () => types.map(type => ({dataset:{type}}));
+  const tab = {...element(),click() { tab.classList.contains = k => k==='on'; lend.hidden=false; }};
+  const nodes = {'#evt-pick':dialog,'#evt-pick-head':head,'#evt-lend':lend,'#evt-seg:not([hidden]) [data-tab="lend"]':tab};
+  lend.hidden = true;
+  const selector = '.pc-cell[data-uid="f\\:a\\:x"]';
+  lend.querySelector = sel => !lend.hidden && sel===selector ? cell : null;
+  cell.dispatchEvent = e => {
+    if (e.type !== 'pointerup') return;
+    const slot = {...element(),dataset:{uid:'f:a:x'},dispatchEvent(e) { if (e.type==='pointerup') members.pop(); }};
+    members.push(slot);
+    nodes['#evt-team .slot.filled[data-uid="f\\:a\\:x"]'] = slot;
+  };
+  dom.querySelector = sel => nodes[sel] || null;
+  dom.getElementById = id => nodes['#'+id] || null;
+  dom.querySelectorAll = sel => sel==='#evt-team .slot.filled[data-uid]' ? members : [];
+  w.requestAnimationFrame = fn => queueMicrotask(fn);
+  return {dom, members, cell, lend};
+}
+
+test('all twelve native themes resolve via type sets, emoji and save fallback, with calibrated localized solver results', () => {
+  const w = browser();
+  run(w,'companion/auto-lineup.js');
+  const auto = w.__PCG_AUTO_LINEUP__, s = save();
+  for (const [i,[key,name,emoji]] of themes.entries()) {
+    const raw = model.UNDERGROUND.THEMES[i];
+    s.under.next[0] = raw.key;
+    const res = solve(s,{theme:raw.key});
+    assert.equal(res.meta.theme,key);
+    assert.equal(res.meta.themeName,name);
+    assert.ok(res.meta.calibrated && Number.isFinite(res.meta.p20Floor));
+    for (const [label,types,next] of [['?',raw.types,'bogus'],[emoji,[],'bogus'],['',[],raw.key]]) {
+      const ctx = auto.identifyContext(picker(w,label,types).dom,{under:{next:[next]}});
+      assert.equal(ctx.theme,key,raw.key+' '+label);
+    }
+  }
+  assert.equal(solver.solveBattleTeam(s,{...request,theme:'bogus'}).ok,false);
+});
+
+test('single-tap selects lend tab and exact UID, toggles off, refuses locked cell', async () => {
+  const w = browser();
+  run(w,'companion/auto-lineup.js');
+  const {dom, members, cell, lend} = picker(w,'🌿');
+  const auto = w.__PCG_AUTO_LINEUP__, ctx = auto.identifyContext(dom,save());
+  const tap = () => auto.toggleOrAddSingleMon({uid:'f:a:x',id:445,isLent:true},ctx,dom);
+  const first = await tap();
+  assert.equal(first.action,'added',first.error);
+  assert.equal(lend.hidden,false);
+  assert.equal(members[0].dataset.uid,'f:a:x');
+  assert.equal((await tap()).action,'removed');
+  cell.classList.contains = k => k==='evt-lock';
+  assert.equal((await tap()).ok,false);
+  assert.equal(members.length,0);
+});
+
+test('dispatch revalidates actual loans, changed quota, withdrawn offer and active other bay before departure', async () => {
+  const s = save(), w = content(s);
+  await w.sync([friend(),friend('b',[loan('y',6)])]);
+  run(w,'companion/qol/qol-underground-dispatch.js');
+  const [a,b] = w.PCC.friends.offers(s);
+  const validate = (team = [...s.mons.slice(0,2),a]) => {
+    w.localStorage.setItem('gachamon-save-v1',JSON.stringify(s));
+    w.PCG_UG_DISPATCH.buildDepartValidator({bay:0,theme:'lush',from:1,runN:12,team})(false);
+  };
+  validate();
+  assert.throws(() => validate([s.mons[0],a,b]), /助战/);
+  assert.throws(() => validate([s.mons[0],{uid:a.uid,id:a.id},{uid:b.uid,id:b.id}]), /助战/);
+  s.under.slots = [{bay:2,team:[a.uid]}];
+  assert.throws(() => validate(),/探险/);
+  s.under.slots = [];
+  s.fl.used = {'f:a:1':1,'f:a:2':1,'f:a:3':1};
+  assert.throws(() => validate(),/借满/);
+  s.fl.used = {};
+  await w.sync([]);
+  assert.throws(() => validate(),/列表/);
+});
+
+test('ledger tracks borrowed party once, ignores partial records, respects completion boundary, account and 210-row limit', async () => {
+  const s = save(), w = content(s), db = {};
+  const slot = {id:'trip',bay:0,theme:'lush',from:1,start:now-60000,end:now,
+    mons:[...s.mons.slice(0,2),{uid:'f:a:x',id:445,lent:{from:'a'}}],
+    res:{at:[11],floors:1,loot:[[{k:'money',n:100}],[{k:'money',n:999}]]}};
+  s.under.slots = [slot,{bay:1}];
+  const F = w.PCC.fusion = {save:s,account:'one',leader:true,poll(fn){ this.update=fn; }};
+  w.chrome = {storage:{local:{get:async k=>({[k]:structuredClone(db[k])}),set:async v=>Object.assign(db,structuredClone(v))}}};
+  run(w,'src/ug-ledger-odds.js');
+  await F.update();
+  const book = db['pcc.ug21.one'];
+  assert.equal(book.pending.length,1);
+  assert.equal(book.pending[0].mons[2],w.PCC.dex.name(445));
+  assert.equal(book.pending[0].sum.money,100);
+  book.runs = Array.from({length:210},(_,id)=>({id:'old'+id}));
+  s.under.slots = [];
+  await F.update();
+  await F.update();
+  const done = await F.ledger();
+  assert.equal(done.runs.length,210);
+  assert.equal(done.runs[0].id,'trip');
+  assert.equal(done.runs[1].id,'old0');
+  F.account='two';
+  assert.equal((await F.ledger()).runs.length,0);
+});
+
+function userscript(s) {
+  const w = browser(s), store = new Map(), errors = [];
+  Object.assign(w, {
+    document:{...element(),readyState:'complete',head:element(),body:element(),documentElement:element(),
+      createElement:element,createElementNS:element,createTextNode:element,scripts:[]},
+    sessionStorage:{getItem:()=>null,setItem:noop,removeItem:noop},navigator:{language:'zh-CN'},
+    matchMedia:() => ({matches:false,addEventListener:noop}),MutationObserver:class {observe(){} disconnect(){}},
+    getComputedStyle:() => ({}),console:{...console,error:(...args)=>errors.push(args.join(' '))},
+    GM_listValues:()=>[...store.keys()],GM_getValue:k=>structuredClone(store.get(k)),
+    GM_setValue:(k,v)=>store.set(k,structuredClone(v)),GM_deleteValue:k=>store.delete(k)
+  });
+  const manifest = JSON.parse(read('manifest.json'));
+  for (const file of manifest.content_scripts[0].js) run(w,file);
+  run(w,'gm-chrome-shim.js');
+  const channelToken = 'ab'.repeat(16), panel = browser();
+  panel.location = new URL('https://leibnizxu-ship-it.github.io/Pokecatch-guide/allinone/companion/sidepanel-us.html#token='+channelToken);
+  panel.document = {referrer:w.location.href,currentScript:{dataset:{manifest:encodeURIComponent(JSON.stringify(manifest))}}};
+  // Separate peers keep MAIN same-window messages independent of the cross-origin panel.
+  const peer = (target,source) => ({postMessage(data,origin) {
+    assert.equal(origin,target.location.origin);
+    const message = {type:'message',data:structuredClone(data),origin:source.location.origin,
+      source:target===w ? frame : panel.parent};
+    queueMicrotask(()=>target.dispatchEvent(message));
+  }});
+  const frame = peer(panel,w);
+  panel.parent = peer(w,panel);
+  const bridge = w.createPccChrome({manifest,channelToken,page:w.window,frame:()=>frame});
+  const modules = run(w,'runtime-us.js');
+  // Observe the private scope at module entry without exporting it on the game window.
+  let isolated;
+  const core = modules['src/core.js'];
+  modules['src/core.js'] = function(...args) { isolated=this; return core.apply(this,args); };
+  bridge.startBackground(modules);
+  bridge.startContent(modules);
+  assert.deepEqual(errors,[]);
+  run(panel,'gm-chrome-shim.js');
+  const send = (type, payload={}) => panel.chrome.runtime.sendMessage({type,...payload});
+  return {w,store,send,isolated,errors};
+}
+
+test('GM shim + release runtime: fetch → isolated snapshot → worker → plan config and actual team RPC → withdrawal', {timeout:15000},async () => {
+  const s = save(), {w,store,send,isolated,errors} = userscript(s);
+  await tick();
+  const P = isolated.PCC;
+  P.now = () => now;
+  const get = () => send('PCG_UG_PLAN_GET');
+  const configure = patch => send('PCG_UG_PLAN_CONFIG',{patch});
+  const recommend = opts => send('PCG_SOLVE_BATTLE_TEAM',{saveRaw:JSON.stringify(s),req:{...request,...opts}});
+  assert.equal((await send('PCG_GET_STATE')).friendsSummary.available,false);
+  const before = P.planner.boardKey(s);
+  await w.sync([friend()]);
+  assert.equal(P.friends.loaded(s),true);
+  assert.equal(P.planner.boardKey(s),before);
+  const status = (await send('PCG_GET_STATE')).friendsSummary;
+  assert.equal(status.lendMonCount,1);
+  const on = await configure({considerFriends:true,runs:3});
+  assert.equal(on.ok,true,on.error);
+  assert.equal(on.plan.useFriends,true);
+  assert.equal((await get()).plan.friends.availableV,1);
+  await tick();
+  assert.ok([...store].some(([k,v])=>k.startsWith('pcc_us_:') && JSON.stringify(v).includes('"considerFriends":true')));
+  const stamp = P.planner.boardKey(s);
+  const first = await recommend({considerFriends:true});
+  assert.equal(first.ok,true,first.error);
+  assert.equal(borrowed(first)[0]?.uid,'f:a:x');
+  assert.equal((await recommend({considerFriends:true})).meta.cached,true);
+  await w.sync([friend('a',[{...loan(),sb:0}])]);
+  const changedBonus = await recommend({considerFriends:true});
+  assert.equal(changedBonus.meta.cached,false);
+  assert.ok(changedBonus.meta.avgFloor < first.meta.avgFloor);
+  assert.equal((await configure({useFriends:false})).plan.useFriends,false);
+  assert.equal(borrowed(await recommend({considerFriends:false})).length,0);
+  await configure({useFriends:true});
+  await w.sync([friend('a',[loan('y',6)])]);
+  assert.notEqual(P.planner.boardKey(s),stamp);
+  assert.equal(borrowed(await recommend({considerFriends:true}))[0]?.uid,'f:a:y');
+  await w.sync([]);
+  assert.equal((await send('PCG_GET_STATE')).friendsSummary.available,false);
+  assert.equal(borrowed(await recommend({considerFriends:true})).length,0);
+  assert.deepEqual(errors,[]);
+});
+
+// The live game's downloaded battle implementation is external. Supply fixed fight outcomes
+// at the port's engine factory, leaving ugPlay, scoring, search, swapping and reserves intact.
+function sandbox(s, offers = []) {
+  const w = browser(s), history = [], pools = [];
+  w.scheduler = {postTask:async fn => fn()};
+  const C = model.UNDERGROUND;
+  const G = {
+    S:s, DEX:{}, time:()=>now, now:()=>now, rankOf:m=>m.rank, can:()=>false,
+    beingOf:m=>m.id, holdsOne:()=>false, regionDone:()=>true, statsOf:m=>({hp:m.level}),
+    getMon:uid=>[...s.mons,...offers].find(m=>m.uid===uid),
+    fixedRoll:(_key,_index,sub)=>sub===20 ? .11 : .5,
+    sandbox(copy,fn) { const original=this.S; this.S=copy; try{return fn();}finally{this.S=original;} }
+  };
+  function play(team,theme,from,n) {
+    history.push({team,theme:theme.key,from,n});
+    const loot = [{k:'money',n:100},{k:'shards',n:20},{k:'geode',t:team.some(m=>m.lent)?3:0},
+      {k:'fossil',id:138},{k:'plate',t:2},...Array(10).fill({k:'item',id:'berry'})];
+    return {floors:from,loot:[...Array(from-1).fill([]),loot,[{k:'money',n:999}]]};
+  }
+  const ns = {
+    Game:G, CONFIG:{UNDERGROUND:C},
+    Underground:{dayKey:()=>day,themeOf:key=>C.THEMES.find(x=>x.key===key),simulate:play,
+      gemKinds:()=>[['a'],['b'],['c'],['d'],['e']]},
+    Mega:{open:()=>true,byKey:Object.fromEntries(C.MEGA_STONES.KEYS.map(k=>[k,{}])),found:()=>false,SHINY_FIRST:.1},
+    FriendLend:{offers:()=>offers,hereLock:()=>false,lootBonus:m=>m.lent?.from==='a'?.15:0,
+      lock:m=>m.locked || !!G.S.fl.used[m.uid]}
+  };
+  w.PCCEngine = {boot:()=>({ns,env:{g:{}}}),createEngine:()=>({loadSave:noop})};
+  w.fights = {ugSim:play,ugLoot:()=>[[{k:'geode',t:4}]]};
+  vm.runInContext(read('sandbox/battle-port-adapter.js').replace('btEng = btMakeEngine()', 'btEng = self.fights'), w);
+  const port = w.PCCPort;
+  w.PCCPort = (...args) => {
+    const t = port(...args);
+    const pool = t.ugPool;
+    t.ugPool = (...args) => {
+      const result = pool(...args);
+      pools.push(Array.from(result,p=>p.mon.uid));
+      return result;
+    };
+    return t;
+  };
+  run(w,'sandbox/training-custom-sim.js');
+  const source = {src:'fixture'};
+  return {history,pools,ns,runOp:args=>w.PCCFusionSandbox.run(args,{},source,JSON.stringify(s))};
+}
+const copy = (from,u,id,rank=5) => ({...loan(u,id,rank),uid:'f:'+from+':'+u,lent:{from,u}});
+for (const [friends,allRanks,expected] of [
+  [false,false,[]],[false,true,[]],[true,false,['f:a:x']],[true,true,['f:a:x','f:b:y']]
+]) {
+  test('sandbox dayPlan ugPool friends='+friends+' allRanks='+allRanks+' filters lock, used and in-flight', async () => {
+    const s = save();
+    s.under.sent = 9;
+    s.under.used['f:c:z'] = 1;
+    s.under.slots = [{bay:2,team:['f:e:out'],mons:[{uid:'f:e:other'}]}];
+    const offers = [copy('a','x',445),copy('b','y',6,4),copy('c','z',376),
+      {...copy('d','lock',149),locked:true},copy('e','out',248),copy('e','other',9)];
+    const {pools,runOp} = sandbox(s,offers);
+    const result = await runOp({op:'dayPlan',friends,allRanks});
+    assert.deepEqual(pools[0],['m1','m4','m7',...expected]);
+    assert.equal(result.steps.length,1);
+    assert.equal(result.steps[0].mons.filter(m=>m.lent).length,Number(friends));
+  });
+}
+
+test('sandbox dayPlan handles rotated lists across three bays and a later round even if lock only checks individual UIDs', async () => {
+  const s = save(11);
+  s.under.sent = 6;
+  s.fl.used = {'f:a:old':1,'f:a:older':1};
+  const offers = [copy('a','x',445),copy('a','y',6),copy('a','z',376),copy('b','w',149)];
+  const {runOp} = sandbox(s,offers);
+  const {steps,later} = await runOp({op:'dayPlan',friends:true});
+  assert.equal(steps.length,3);
+  assert.equal(later.length,1);
+  const mons = [...steps,...later].flatMap(step=>step.mons);
+  assert.equal(new Set(mons.map(m=>m.uid)).size,12);
+  assert.equal(mons.filter(m=>m.lent?.from==='a').length,1);
+  assert.equal(mons.filter(m=>m.lent?.from==='b').length,1);
+  assert.deepEqual(s.fl.used,{'f:a:old':1,'f:a:older':1});
+});
+
+test('sandbox ug preview resolves selected loan and applies rounded loot to ordinary rewards only', async () => {
+  const s = save(), a = copy('a','x',445);
+  s.under.top = 100;
+  s.under.best = 25;
+  s.under.sent = 8;
+  s.eventTeams = {'under:0':['m1','m4',a.uid], 'under:1':['m1','m4','m7']};
+  const {history,runOp} = sandbox(s,[a]);
+  const result = await runOp({op:'ug',from:100});
+  assert.equal(result.best,100);
+  assert.equal(result.next.length,2);
+  assert.equal(history[0].team[2].lent.from,'a');
+  assert.deepEqual([history[0].theme,history[0].from,history[0].n],['lush',100,12]);
+  const [lent,own] = result.next;
+  assert.deepEqual([lent.sum.money,lent.sum.shards,lent.sum.items.berry],[115,23,12]);
+  assert.deepEqual([own.sum.money,own.sum.shards,own.sum.items.berry],[100,20,10]);
+  assert.deepEqual(plain(lent.sum.geodes),[0,0,0,1,0]);
+  assert.deepEqual(plain(lent.sum.fossils),[138]);
+  assert.equal(lent.sum.plates.length,1);
+  assert.equal((await runOp({op:'ug',server:true})).next.length,0);
+});
+
+test('geodes predicts stoneDry pity threshold, reset, legacy opened fallback and Kalos gate without mutating save', async () => {
+  const s = save(), {runOp,ns} = sandbox(s);
+  s.under.sent = 9;
+  const open = () => runOp({op:'geodes',count:8});
+  s.under.stoneDry = 8;
+  const result = await open();
+  assert.equal(result.tiers.length,5);
+  assert.equal(result.tiers[4][0].stone,null);
+  assert.ok(result.tiers[4][1].stone);
+  assert.equal(result.tiers[4][2].stone,null);
+  assert.equal(result.ahead[0].n,12);
+  assert.equal(result.ahead[0].g[4],1);
+  assert.equal(s.under.stoneDry,8);
+  s.under.stoneDry = 9;
+  assert.ok((await open()).tiers[4][0].stone);
+  delete s.under.stoneDry;
+  s.under.opened = [0,0,0,0,10];
+  assert.ok((await open()).tiers[4][0].stone);
+  ns.Game.regionDone = () => false;
+  assert.ok((await open()).tiers[4].every(x=>!x.stone));
+  await assert.rejects(runOp({op:'geodes',server:true}),/服务器/);
+  await assert.rejects(runOp({op:'dayPlan',server:true}),/服务器/);
+});
+
+test('planner rejects duplicate and over-budget forecast loans even when individual offers are still valid', async () => {
+  const s = save(6), {w,isolated} = userscript(s);
+  await w.sync([friend('a',[loan(),loan('y',6)]),friend('b')]);
+  const P = isolated.PCC;
+  P.now = () => now;
+  const [a,b,c] = P.friends.offers(s);
+  const issue = second => P.planner.planIssue({ok:true,slots:[{team:[s.mons[0],s.mons[1],a]}],
+    forecast:[{team:[s.mons[2],s.mons[3],second]}]},s);
+  assert.equal(issue(b),'');
+  assert.ok(issue(a));
+  s.fl.used = {'f:a:old':1,'f:a:old2':1};
+  assert.ok(issue(b));
+  assert.equal(issue(c),'');
+});
+
+test('live team evaluation reproduces recommendation for newly selected loan before fl.copies exists', () => {
+  const s = save(), friends = [friend()];
+  const r = solve(s,{friends});
+  const ev = solver.evaluateBattleTeam(s,{...request,friends,teamUids:r.uids});
+  assert.equal(ev.teamCount,3);
+  assert.equal(ev.borrowedCount,1);
+  for (const key of ['avgFloor','p20Floor','shardEq']) assert.equal(ev.meta[key],r.meta[key],key);
+});
+
+test('only enabling friends reads simulation sidecar, and stored offers invalidate on replacement', () => {
+  const s = save();
+  s._pccFriends = [friend()];
+  assert.equal(borrowed(solve(s,{considerFriends:false})).length,0);
+  assert.equal(borrowed(solve(s,{considerFriends:true}))[0].uid,'f:a:x');
+  s._pccFriends = [friend('b')];
+  assert.equal(borrowed(solve(s,{friends:true}))[0].uid,'f:b:x');
+});
+
+test('many simultaneous offers cannot crowd the two required owners out of the candidate pool', () => {
+  const friends = Array.from({length:95},(_,i)=>friend('a'+i));
+  const r = solve(save(2),{friends});
+  assert.equal(borrowed(r).length,1);
+  assert.equal(r.uids.length,3);
+});
+
+test('auto-lineup fallback respects planner switch, reuses an eligible Lite loan and worker evaluates unsaved selection', async () => {
+  const s = save(), {w,isolated,send} = userscript(s);
+  await w.sync([friend()]);
+  const auto = isolated.__PCG_AUTO_LINEUP__, P = isolated.PCC;
+  const {dom} = picker(w,'🌿');
+  const ctx = auto.identifyContext(dom,s);
+  const preview = () => auto.solveForSession(ctx,{doc:dom});
+  P.planner.setConfig({considerFriends:false});
+  const off = await preview();
+  assert.equal(off.ok,true,off.error);
+  assert.equal(borrowed(off.solved).length,0);
+  P.planner.setConfig({considerFriends:true});
+  const on = await preview();
+  assert.equal(borrowed(on.solved)[0]?.uid,'f:a:x');
+  const ev = await send('PCG_EVALUATE_BATTLE_TEAM',{saveRaw:JSON.stringify(s),req:{...ctx,teamUids:on.uids}});
+  assert.equal(ev.borrowedCount,1);
+  const team = [...s.mons.slice(0,2),P.friends.offers(s)[0]];
+  P.planner.current = () => ({ok:true,slots:[{bay:0,theme:'lush',team,from:1}]});
+  const reused = await preview();
+  assert.equal(reused.solved.source,'lite-planner');
+  assert.equal(borrowed(reused.solved)[0]?.uid,'f:a:x');
+});
+
+test('batch simulation assigns three complete trios, no duplicate loan or double-loan team', () => {
+  const offers = [copy('a','x',445),copy('a','y',6),copy('a','z',376)];
+  const pool = [...save(6).mons,...offers,offers[0]];
+  const result = sim.optimizeUndergroundBatch(pool,{assignedThemes:['lush','industrial','frozen'],fromFloor:100,runs:4});
+  assert.equal(result.squads.length,3);
+  assert.equal(new Set(result.squads.flatMap(r=>r.squad.map(m=>m.uid))).size,9);
+  for(const r of result.squads) {
+    assert.equal(r.squad.filter(m=>m.lent).length,1);
+    assert.ok(r.sim.valid);
+  }
+});
+
+test('Lite exactPlan enforces remaining lender budget inside search, including forecast teams', async () => {
+  const s = save(9), w = browser(s);
+  s.fl.used = {'f:a:old':1,'f:a:older':1};
+  const offers = [copy('a','x',445),copy('a','y',6),copy('a','z',376)];
+  const {ns} = sandbox(s,offers);
+  Object.assign(ns,{STORY:{REGIONS:[],regionUnlocked:()=>true},DAYTIME:{indexAt:()=>0},
+    FORMS:{baseOf:id=>id},Adventure:{counterParts:m=>({value:m.level})}});
+  Object.assign(ns.Game,{allMons:()=>s.mons,load:noop,teamApart:()=>false,owns:()=>false,
+    DEX:Object.fromEntries([...s.mons,...offers].map(m=>[m.id,{id:m.id}]))});
+  Object.assign(ns.Underground,{left:()=>3,perDay:()=>8,slotsMax:()=>3,unlocked:()=>true,starts:()=>[1],
+    today:()=>s.under,best:()=>0,why:()=>false,guardsOf:()=>[1],dayEnds:()=>now+3600000,
+    simulate:team=>({floors:1,at:[12],loot:[[{k:'geode',t:team.some(m=>m.lent)?3:0}]]}),
+    lootSum:({res})=>({money:0,shards:0,items:{},geodes:res.loot[0][0].t===3?[0,0,0,1,0]:[1,0,0,0,0]})});
+  run(w,'sandbox/trip-time.js');
+  run(w,'sandbox/engine-core.js');
+  const lite = w.PCCEngine.createEngine({ns,env:{store:new Map(),state:{}}});
+  lite.loadSave(JSON.stringify(s));
+  const args = {bays:s.under.next.map((theme,bay)=>({theme,bay})),runs:2,budget:120,stableDay:false};
+  const result = await lite.exactPlan({...args,considerFriends:true});
+  assert.ok(result.ok,result.why);
+  const rows = [...result.slots,...result.forecast];
+  assert.equal(rows.length,3);
+  assert.equal(rows.flatMap(row=>row.team).filter(m=>m.lent).length,1);
+  const own = await lite.exactPlan({...args,considerFriends:false});
+  assert.equal(own.friendCandidates,0);
+});
+
+test('GM worker rejects a cached friend snapshot belonging to another trainer', async () => {
+  const s = save(), {w,send} = userscript(s);
+  await w.sync([friend()]);
+  s.trainer.id = 'other';
+  const r = await send('PCG_SOLVE_BATTLE_TEAM',{saveRaw:JSON.stringify(s),req:{...request,friends:true}});
+  assert.ok(r.ok,r.error);
+  assert.equal(borrowed(r).length,0);
+});
+
+test('sandbox dayPlan handles malformed or missing offers and a regional lock', async () => {
+  const s = save();
+  s.under.sent=9;
+  const {ns,runOp,pools} = sandbox(s,[copy('a','x',445)]);
+  ns.FriendLend.hereLock = () => true;
+  const plan = () => runOp({op:'dayPlan',friends:true});
+  await plan();
+  assert.equal(pools.at(-1).length,3);
+  ns.FriendLend.hereLock = () => false;
+  for (const result of [null,{},[null,{},copy('a','x',445)]]) {
+    ns.FriendLend.offers = () => result;
+    await plan();
+    assert.equal(pools.at(-1).length,Array.isArray(result)?4:3);
+  }
+});
+
+test('batch preview carries the three-loan limit over to the fourth run after offers rotate', () => {
+  const pool = [...save(10).mons,...[445,6,376,149].map((id,i)=>copy('a',String(i),id))];
+  const result = sim.optimizeUndergroundBatch(pool,{assignedThemes:['lush','industrial','frozen'],
+    previewNextBays:[{bay:0,theme:'meteor'}],fromFloor:100,runs:4});
+  const rows = [...result.squads,...result.nextWavePreview.squads];
+  assert.equal(rows.length,4);
+  const mons = rows.flatMap(r=>r.squad);
+  assert.equal(new Set(mons.map(m=>m.uid)).size,12);
+  assert.equal(mons.filter(m=>m.lent).length,3);
+});
+
+test('custom and active-slot forecasts retain friendship stats and rewards at the same seed', () => {
+  const team = [...save(2).mons,{...copy('a','x',445),statMult:1.15,lootBonus:.15}];
+  const opts = {fromFloor:1,runs:12,seed:77};
+  const ref = sim.simulateUndergroundSquad('lush',team,12,opts);
+  const custom = sim.predictUndergroundCustomSquad('lush',team,opts);
+  const active = sim.evaluateActiveUndergroundSlot({bay:0,theme:'lush',from:1,start:now,end:now+60000,mons:team},opts);
+  for (const result of [custom,active]) {
+    assert.equal(result.avgFloor,ref.avgFloor);
+    assert.equal(result.shardEq,ref.shardEq);
+    assert.equal(result.loot.money,ref.loot.money);
+  }
+});
+
+test('custom prediction refuses two loans gracefully and never publishes an illegal forecast', () => {
+  const team = [save().mons[0],copy('a','x',445),copy('b','y',6)];
+  const r = sim.predictUndergroundCustomSquad('lush',team,{runs:4});
+  assert.equal(r.valid,false);
+  assert.equal(r.legality.valid,false);
+  assert.ok(r.legality.warnings.length);
+});
+
+test('engine-client reloads sidecar on changed, but not identical, offers without a save write', async () => {
+  const s = save(), {w,isolated} = userscript(s);
+  const loads = [], client = isolated.PCC.engine;
+  client.ensure = async () => {};
+  client.info = {};
+  client.call = async (cmd,args) => { if (cmd==='load') loads.push(JSON.parse(args.save)._pccFriends); };
+  await client.sync();
+  await w.sync([friend()]);
+  await Promise.all([client.sync(),client.sync()]);
+  await w.sync([friend()]);
+  await client.sync();
+  await w.sync([friend('a',[loan('new')])]);
+  await client.sync();
+  await w.sync([]);
+  await client.sync();
+  assert.deepEqual(loads.map(rows=>rows[0]?.lend[0].u), [undefined,'x','new',undefined]);
+});
+
+test('GM worker uses stored UG switch for a preview request with no explicit friend option', async () => {
+  const s = save(), {w,send} = userscript(s);
+  await w.sync([friend()]);
+  for (const useFriends of [false,true,false]) {
+    const res = await send('PCG_UG_PLAN_CONFIG',{patch:{useFriends}});
+    assert.equal(res.plan.useFriends,useFriends);
+    const r = await send('PCG_SOLVE_BATTLE_TEAM',{saveRaw:JSON.stringify(s),req:request});
+    assert.equal(borrowed(r).length,Number(useFriends));
+  }
+});

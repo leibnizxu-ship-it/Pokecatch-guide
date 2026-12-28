@@ -1,0 +1,463 @@
+/* PokeCatch小助手 —— 实战引擎的页面一侧：把游戏 bundle 交给隔离引擎，再向它提问。
+ * bundle 取的是页面正在运行的那一份（浏览器缓存里就有），语言包固定用简体中文。
+ */
+(function (root) {
+  'use strict';
+  const PCC = root.PCC = root.PCC || {};
+  const doc = root.document;
+  // Capture before the first async download. The userscript's root can proxy page globals.
+  const {MessageChannel:Channel, URL, Blob, Worker, Function:Compile} = root;
+  const makeURL = URL?.createObjectURL?.bind(URL), revokeURL = URL?.revokeObjectURL?.bind(URL);
+  const builtins = Object.create(null);
+  for (const name of [
+    'Object','Array','Number','Boolean','String','Symbol','Date','Promise','RegExp','Error',
+    'TypeError','RangeError','SyntaxError','EvalError','ReferenceError','URIError','JSON','Math','Intl',
+    'ArrayBuffer','Uint8Array','Uint8ClampedArray','Int8Array','Uint16Array','Int16Array','Uint32Array',
+    'Int32Array','Float32Array','Float64Array','BigInt','DataView','Map','Set','WeakMap','WeakSet',
+    'WeakRef','Proxy','Reflect','parseInt','parseFloat','isNaN','isFinite','encodeURIComponent',
+    'decodeURIComponent','encodeURI','decodeURI','escape','unescape','URL','URLSearchParams',
+    'TextEncoder','TextDecoder','AbortController','AbortSignal','Blob','MessageChannel','EventTarget',
+    'crypto','Infinity','NaN','console'
+  ]) builtins[name] = root[name];
+  for (const name of ['setTimeout','clearTimeout','setInterval','clearInterval','queueMicrotask','structuredClone','atob','btoa']) {
+    builtins[name] = root[name]?.bind(root);
+  }
+  // Do not hand out live Location, Navigator or Screen objects.
+  function snapshot(obj, keys) {
+    const copy = Object.create(null);
+    for (const key of keys) copy[key] = obj?.[key];
+    return Object.freeze(copy);
+  }
+  builtins.navigator = snapshot(root.navigator, ['userAgent','language','maxTouchPoints','hardwareConcurrency','deviceMemory']);
+  builtins.location = snapshot(root.location, ['origin','protocol','hostname','pathname']);
+  builtins.screen = snapshot(root.screen, ['width','height']);
+  builtins.performance = {now:root.performance?.now?.bind(root.performance) || Date.now};
+
+  // Resolve even unqualified names against the allowlist. This limits accidental
+  // access in the shared realm, it does not turn Function into a security boundary.
+  function compileInline(scope, params, source) {
+    const bindings = new Proxy(scope, {has:() => true});
+    try {
+      return Compile('scope', 'with(scope){return function(' + params.join(',') + '){\n' + source + '\n}}')(bindings);
+    } catch (e) {
+      if (e.name === 'EvalError' || /unsafe-eval|CSP|content security policy/i.test(e.message))
+        throw new Error('页面 CSP 禁止 eval，无法编译 inline 引擎', {cause:e});
+      throw e;
+    }
+  }
+  const BUNDLE_RE = /\/bundle\/(app\.[0-9a-f]+\.js)(?:[?#]|$)/;
+  const LANG_RE = /\/bundle\/(lang-zh-Hans\.[0-9a-f]+\.js)(?:[?#]|$)/;
+
+  const runtime = (() => { try { return root.chrome && root.chrome.runtime && root.chrome.runtime.getURL ? root.chrome.runtime : null; } catch (e) { return null; } })();
+  // 兼容旧工具箱内嵌的引擎源码。
+  const embed = (() => { try { return root.PCC_EMBED && Array.isArray(root.PCC_EMBED.engine) ? root.PCC_EMBED : null; } catch (e) { return null; } })();
+  const loader = root.__PCC_US_ENGINE_LOADER__;
+  let interacted = !loader;
+  const activate = () => { interacted = true; };
+  if (loader) {
+    doc?.addEventListener?.('pointerdown', activate, {once:true, capture:true});
+    doc?.addEventListener?.('keydown', activate, {once:true, capture:true});
+  }
+  const nav = root.navigator || {};
+  const mobile = !!(root.__PCC_PERF__?.isMobile || nav.maxTouchPoints > 0 || /Android|Mobile|iPhone|iPad|iPod/i.test(nav.userAgent) || root.innerWidth <= 820);
+  let port = null, seq = 0, booting = null, bootSeq = 0, idleTimer = null, disconnect = null;
+  const pending = new Map();
+  const BOOT_TIMEOUT = 45000;
+  function randToken() {
+    try {
+      const a = new Uint32Array(4);
+      root.crypto.getRandomValues(a);
+      return Array.from(a, (x) => x.toString(16).padStart(8, '0')).join('');
+    } catch (e) { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
+  }
+
+  function scriptUrl(re) {
+    // 取最后一个匹配：游戏脚本第一次加载失败（CDN 返回了网页）时会带 ?r=… 再插一个，后面那个才是真正跑起来的
+    let last = '';
+    for (const s of Array.from(doc.scripts || [])) if (re.test(s.src || '')) last = s.src;
+    if (last) return last;
+    try {
+      const entries = root.performance.getEntriesByType('resource');
+      for (let i = entries.length - 1; i >= 0; i--) if (re.test(entries[i].name)) return entries[i].name;
+    } catch (e) { /* ignore */ }
+    return '';
+  }
+  const MIRRORS = ['https://pokecatch-online.app', 'https://pokecatch-online.pages.dev', 'https://pokecatch-online.netlify.app'];
+  function sameOrigin(url) {
+    try { return !!(root.location && new URL(url, root.location.href).origin === root.location.origin); } catch (e) { return false; }
+  }
+  /* 有的 CDN 边缘会把游戏包的地址缓存成首页网页，或 credentials: 'omit' 丢掉 Cookie 被过盾拦成网页：
+   * 同源请求保留 Cookie，失败时用动态时间戳 + no-store 绕过缓存，仍不行则回退到另外两个官方镜像域名。 */
+  function bustUrl(url) {
+    try { const u = new URL(url, root.location && root.location.href); u.searchParams.set('pcc', String(Date.now())); return u.href; }
+    catch (e) { return url + (url.indexOf('?') < 0 ? '?' : '&') + 'pcc=' + Date.now(); }
+  }
+  function candidates(url) {
+    const list = [{ url, noStore: false }, { url: bustUrl(url), noStore: true }];
+    try {
+      const u = new URL(url, root.location && root.location.href);
+      const curOrigin = root.location && root.location.origin;
+      const others = MIRRORS.filter((o) => o !== u.origin);
+      if (curOrigin && others.includes(curOrigin)) others.sort((a, b) => (a === curOrigin ? -1 : b === curOrigin ? 1 : 0));
+      for (const origin of others) list.push({ url: origin + u.pathname, noStore: true });
+    } catch (e) { /* ignore */ }
+    return list;
+  }
+  const looksHtml = (res, body) => /text\/html/i.test((res.headers && res.headers.get('content-type')) || '') || /^\s*<(!doctype|html)/i.test(body);
+  const FETCH_TIMEOUT = mobile ? 25000 : 15000;
+  function trustedGameUrl(url) {
+    try {
+      const u = new URL(url);
+      return (sameOrigin(u.href) || MIRRORS.includes(u.origin)) &&
+        /^\/(?:boot|bundle\/(?:app|lang-zh-Hans)\.[0-9a-f]+)\.js$/.test(u.pathname);
+    } catch (_) { return false; }
+  }
+  async function fetchOne(url, noStore) {
+    // A script tag or a resource timing entry can be inserted by unrelated page scripts.
+    if (loader && !trustedGameUrl(url)) throw new Error('游戏脚本地址无效');
+    const opts = { credentials: sameOrigin(url) ? 'same-origin' : 'omit' };
+    if (noStore) opts.cache = 'no-store';
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    if (ctrl) opts.signal = ctrl.signal;
+    const timer = ctrl ? root.setTimeout(() => ctrl.abort(), FETCH_TIMEOUT) : 0;
+    try {
+      const res = await root.fetch(url, opts);
+      if (loader && res.url && !trustedGameUrl(res.url)) throw new Error('游戏脚本重定向无效');
+      if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
+      const body = await res.text();
+      if (looksHtml(res, body)) throw new Error('下载到的不是游戏脚本（CDN 返回了网页）');
+      return body;
+    } catch (e) {
+      if (root.__PCC_GM_FETCH__) {
+        root.clearTimeout(timer);
+        const body = await root.__PCC_GM_FETCH__(url, FETCH_TIMEOUT);
+        if (!body || looksHtml({}, body)) throw new Error('下载到的不是游戏脚本');
+        return body;
+      }
+      if (e && e.name === 'AbortError') throw new Error('下载超时（' + url + '）');
+      throw e;
+    } finally {
+      if (timer) root.clearTimeout(timer);
+    }
+  }
+  async function fetchWithFallback(url, validate) {
+    let lastErr = null;
+    for (const c of candidates(url)) {
+      try {
+        const body = await fetchOne(c.url, c.noStore);
+        if (validate && !validate(body)) throw new Error('下载到的不是游戏脚本（' + body.length + ' 字符，' + c.url + '）');
+        return body;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('下载失败（' + url + '）');
+  }
+  const text = (url) => fetchWithFallback(url);
+  /* 游戏脚本里的固定标记（模块表里的核心 getter，不依赖排在第一位的模块名）。 */
+  const BUNDLE_MARK = /\bget Adventure\(\)\{/;
+  const BUNDLE_MARK2 = /\bget Game\(\)\{/;
+  const bundleText = (url) => fetchWithFallback(url, (body) => (BUNDLE_MARK.test(body) && BUNDLE_MARK2.test(body)) ||
+    (/new Proxy\(Object\.create\(null\)/.test(body) && /if\([\w$]+===["']__seal["']\)return [\w$]+;/.test(body) && body.includes('.Underground=')));
+
+  const engine = PCC.engine = {
+    supported: !!loader || !!runtime || !!embed,
+    transport: '',
+    get canPreview() { return interacted || !!root.__PCC_PERF__?.isPanelVisible() || engine.status === 'ready'; },
+    status: 'idle',          // idle | loading | ready | failed
+    error: '',
+    info: null,
+    /* 页面正在运行的游戏版本文件名，例如 app.bda39e5105.js；游戏脚本还没插入时返回空串 */
+    bundleName() { const m = BUNDLE_RE.exec(scriptUrl(BUNDLE_RE)); return m ? m[1] : ''; },
+
+    /* 启动失败后的有限自动重试：隔 15 秒、1 分钟、3 分钟、10 分钟各再试一次，之后等玩家点「重试引擎」。
+     * 冷却期间调用会马上失败（说明几秒后再试），不会一次次地重新下载游戏脚本。 */
+    tries: 0, maxTries: 4, retryAt: 0,
+    /* 玩家手动点「重新同步」「重试引擎」时清掉失败状态和自动重试的计数 */
+    reset() { engine.tries = 0; engine.retryAt = 0; if (engine.status === 'failed') engine.status = 'idle'; },
+    retry() { if (engine.status === 'loading') engine.dispose(); engine.reset(); return engine.ensure().catch(() => null); },
+    ensure() {
+      if (!engine.supported) return Promise.reject(new Error('当前环境没有实战引擎'));
+      if (engine.status === 'ready') { touch(); return Promise.resolve(engine.info); }
+      if (booting) return booting;
+      if (engine.status === 'failed' && (Date.now() < engine.retryAt || engine.tries >= engine.maxTries)) {
+        return Promise.reject(new Error('实战引擎没有起来（' + engine.error + '）' + (engine.tries >= engine.maxTries ? '，自动重试用完了，在面板顶上点「重试引擎」' : '，' + Math.ceil((engine.retryAt - Date.now()) / 1000) + ' 秒后自动再试')));
+      }
+      engine.status = 'loading';
+      engine.error = '';
+      const myBoot = ++bootSeq;
+      const run = (async () => {
+        const appUrl = scriptUrl(BUNDLE_RE);
+        if (!appUrl) throw new Error('还没找到游戏脚本，等游戏加载完再试');
+        let langUrl = scriptUrl(LANG_RE);
+        if (!langUrl) {
+          // 游戏当前不是简体中文界面：从启动脚本里查语言包地址
+          try { const boot = await text(new URL('../boot.js', appUrl).href); const m = /"zh-Hans":\["(https:\/\/[^"]+)"\]/.exec(boot); if (m) langUrl = m[1]; } catch (e) { langUrl = ''; }
+        }
+        const [src, lang, sources] = await Promise.all([
+          bundleText(appUrl), langUrl ? text(langUrl).catch(() => '') : '', loader ? loader() : embed?.engine
+        ]);
+        if (myBoot !== bootSeq) throw new Error('引擎已关闭');
+        const info = await startEngine(myBoot, sources, { src, lang, mobile, bundle: BUNDLE_RE.exec(appUrl)[1] });
+        if (myBoot !== bootSeq) throw new Error('引擎已关闭');
+        onVisibility();
+        engine.info = info;
+        engine.status = 'ready';
+        engine.tries = 0;
+        engine.retryAt = 0;
+        touch();
+        return info;
+      })().catch((e) => {
+        if (myBoot !== bootSeq) throw e;
+        engine.status = 'failed';
+        engine.error = String((e && e.message) || e);
+        // 游戏脚本还没插进页面不算一次失败（页面还在加载），隔 5 秒再看
+        const notYet = /还没找到游戏脚本/.test(engine.error);
+        if (!notYet) engine.tries++;
+        engine.retryAt = Date.now() + (notYet ? 5000 : [15000, 60000, 180000, 600000][Math.min(engine.tries - 1, 3)]);
+        if (PCC.rec && !notYet) PCC.rec.log('sys', '实战引擎没有起来（第 ' + engine.tries + ' 次）：' + engine.error, false);
+        closeFrame();
+        throw e;
+      }).finally(() => { if (booting === run) booting = null; });
+      booting = run;
+      return run;
+    },
+    async call(cmd, args, onProgress) {
+      await engine.ensure();
+      touch();
+      // 载入存档时顺带把校准好的游戏时钟偏移交给副本
+      if (cmd === 'load' && PCC.clockOffset) { args = Object.assign({}, args, { clock: PCC.clockOffset() }); engine.clockSent = args.clock; }
+      return call(cmd, args, onProgress);
+    },
+    /* 把当前存档同步给沙盒；存档没变、引擎也没重启过就跳过，并发调用共享同一次 in-flight load */
+    async sync() {
+      await engine.ensure();
+      PCC.save?.read();
+      if (!PCC.save || !PCC.save.raw) return;
+      const saveSerial=PCC.save.serial,serial = saveSerial+':'+(PCC.friends?.revision||0);
+      if (loadedFor === engine.info && loadedSerial === serial) {
+        if (PCC.clockOffset && engine.clockSent !== PCC.clockOffset()) {
+          engine.clockSent = PCC.clockOffset();
+          await engine.call('clock', { offset: engine.clockSent });
+        }
+        return;
+      }
+      if (syncing && syncing.serial === serial && syncing.info === engine.info) return syncing.p;
+      const info = engine.info;
+      const p = engine.call('load', { save: PCC.friends?.simulationSave(PCC.save.raw)||PCC.save.raw }).then(() => {
+        loadedFor = info;
+        loadedSerial = serial;
+        // 拉取游戏真实宝石池，让地下预测与当前版本完全一致（失败则静默回退静态规则）
+        engine.call('gemPools').then((pools) => {
+          if (PCC.underground && PCC.underground.setLivePools) PCC.underground.setLivePools(pools, saveSerial);
+        }).catch(() => {});
+      }).finally(() => { if (syncing && syncing.p === p) syncing = null; });
+      syncing = { serial, info, p };
+      return p;
+    },
+    cancelAll() { if (port) { try { port.postMessage({ id: ++seq, cmd: 'cancel', args: { all: true } }); } catch (e) { /* ignore */ } } },
+    dispose() { bootSeq++; booting = null; loadedFor = null; loadedSerial = -1; syncing = null; closeFrame(); if (engine.status !== 'failed') engine.status = 'idle'; engine.info = null; },
+  };
+  let loadedFor = null, loadedSerial = -1, syncing = null;
+
+  const CALL_IDLE_MS = 180000;
+  function call(cmd, args, onProgress) {
+    return new Promise((resolve, reject) => {
+      if (!port) { reject(new Error('引擎已关闭')); return; }
+      const id = ++seq;
+      const entry = { resolve, reject, onProgress, timer: null };
+      const arm = () => {
+        if (entry.timer) root.clearTimeout(entry.timer);
+        if (cmd === 'boot' || cmd === 'cancel') return;
+        entry.timer = root.setTimeout(() => {
+          if (!pending.delete(id)) return;
+          if (port) { try { port.postMessage({ id: ++seq, cmd: 'cancel', args: { job: id } }); } catch (e) { /* ignore */ } }
+          releaseIfIdle();
+          reject(new Error('引擎指令超时：' + cmd));
+        }, CALL_IDLE_MS);
+      };
+      entry.arm = arm;
+      arm();
+      pending.set(id, entry);
+      try {
+        port.postMessage({ id, cmd, args });
+      } catch (e) {
+        if (entry.timer) root.clearTimeout(entry.timer);
+        pending.delete(id);
+        reject(e);
+      }
+    });
+  }
+  const OFFSCREEN = 'position:fixed!important;left:-9999px!important;top:-9999px!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;border:0!important;';
+  function receive(msg) {
+    if (Array.isArray(msg.queuePulse)) {
+      for (const id of msg.queuePulse) pending.get(id)?.arm();
+      return;
+    }
+    const p = pending.get(msg.id);
+    if (!p) return;
+    if ('progress' in msg) {
+      p.arm();
+      try { p.onProgress?.(msg.progress); } catch (_) {}
+      return;
+    }
+    root.clearTimeout(p.timer);
+    pending.delete(msg.id);
+    releaseIfIdle();
+    if (msg.ok) p.resolve(msg.result);
+    else p.reject(new Error(msg.error || '引擎出错'));
+  }
+
+  function connect(kind, sources) {
+    const token = randToken();
+    const channel = new Channel();
+    let worker, host, url, inline, timer, settled = false;
+    function revoke() {
+      if (url) { revokeURL(url); url = ''; }
+    }
+    return new Promise((resolve, reject) => {
+      const fail = error => {
+        if (settled) return;
+        settled = true;
+        reject(error);
+      };
+      const stop = disconnect = () => {
+        fail(new Error('引擎已关闭'));
+        root.clearTimeout(timer);
+        channel.port1.onmessage = null;
+        channel.port1.close();
+        channel.port2.close();
+        if (worker) { worker.onerror = null; worker.terminate(); }
+        inline?.__PCC_DISPOSE__?.();
+        host?.remove();
+        revoke();
+      };
+      channel.port1.onmessage = event => {
+        if (disconnect !== stop) return;
+        const msg = event.data || {};
+        if (settled) { if (port === channel.port1) receive(msg); return; }
+        if (!msg.hello) return;
+        settled = true;
+        root.clearTimeout(timer);
+        revoke();
+        port = channel.port1;
+        engine.transport = kind;
+        resolve();
+      };
+      const hello = {type:'pcc-port', token};
+      timer = root.setTimeout(() => fail(new Error(kind + ' 握手超时')), loader ? 12000 : 15000);
+      if (kind === 'inline') {
+        // Only verified engine sources enter this private namespace. No page script injection.
+        inline = Object.assign(Object.create(null), builtins, {
+          __PCC_COMPILE__:compileInline,
+          __PCC_INLINE_PORT__:channel.port2, __PCC_MOBILE__:mobile, PCCChallenges:null, PCCBattle:null
+        });
+        inline.self = inline.globalThis = inline.window = inline;
+        for (const source of sources) {
+          compileInline(inline, [], source).call(inline);
+        }
+        return;
+      }
+      if (kind === 'worker') {
+        const prelude = 'self.__PCC_TOKEN=' + JSON.stringify(token) + ';self.__PCC_MOBILE__=' + mobile + ';';
+        url = makeURL(new Blob([prelude, sources.join('\n;\n')], {type:'text/javascript'}));
+        worker = new Worker(url);
+        worker.onerror = event => {
+          event.preventDefault?.();
+          if (disconnect !== stop) return;
+          if (!settled) fail(new Error('Worker 启动失败'));
+          else if (engine.status === 'loading') closeFrame();
+          else engine.dispose();
+        };
+        worker.postMessage(hello, [channel.port2]);
+        return;
+      }
+      host = doc.createElement('div');
+      host.id = 'pcc-engine';
+      const shadow = host.attachShadow({mode:'closed'});
+      const iframe = doc.createElement('iframe');
+      host.style.cssText = iframe.style.cssText = OFFSCREEN;
+      iframe.setAttribute('aria-hidden', 'true');
+      iframe.tabIndex = -1;
+      const frameURL = kind === 'iframe' ? new URL(runtime.getURL('sandbox/engine.html')) : null;
+      const targetOrigin = frameURL ? frameURL.origin : '*';
+      if (!frameURL) iframe.setAttribute('sandbox', 'allow-scripts');
+      else if (loader) {
+        if (targetOrigin === root.location.origin) throw new Error('引擎中转页必须跨源');
+        iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+      }
+      if (frameURL) iframe.src = frameURL.href + '#' + token;
+      else {
+        iframe.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\'; worker-src blob:"><script>self.__PCC_TOKEN=' + JSON.stringify(token) + ';</script>' +
+          sources.map(src => '<script>' + src.replace(/<\/script/gi, '<\\/script') + '</script>').join('');
+      }
+      iframe.addEventListener('load', () => {
+        if (disconnect !== stop || settled) return;
+        try { iframe.contentWindow.postMessage(hello, targetOrigin, [channel.port2]); } catch (e) { fail(e); }
+      }, {once:true});
+      iframe.addEventListener('error', () => fail(new Error('引擎沙盒加载失败')), {once:true});
+      shadow.appendChild(iframe);
+      doc.documentElement.appendChild(host);
+    });
+  }
+
+  async function startEngine(myBoot, sources, args) {
+    const kinds = loader ? ['worker','srcdoc', ...(runtime ? ['iframe'] : []),'inline']
+      : [runtime ? 'iframe' : 'srcdoc'];
+    for (const kind of kinds) {
+      let timer;
+      try {
+        await connect(kind, sources);
+        if (myBoot !== bootSeq) throw new Error('引擎已关闭');
+        return await Promise.race([
+          call('boot', args),
+          new Promise((_, reject) => {
+            timer = root.setTimeout(() => reject(new Error('引擎启动超时')), BOOT_TIMEOUT);
+          }),
+        ]);
+      } catch (error) {
+        if (myBoot !== bootSeq) throw error;
+        // A valid game error is independent of the transport. Avoid parsing a broken bundle four times.
+        const gameError = port && /^这个版本的游戏结构变了：找不到模块表入口/.test(error.message);
+        closeFrame();
+        if (gameError || kind === kinds.at(-1)) throw error;
+      } finally { root.clearTimeout(timer); }
+    }
+  }
+
+  function closeFrame() {
+    releaseDue = false;
+    root.clearTimeout(idleTimer);
+    root.clearTimeout(hiddenTimer);
+    const stop = disconnect;
+    disconnect = port = null;
+    engine.transport = '';
+    stop?.();
+    for (const p of pending.values()) {
+      root.clearTimeout(p.timer);
+      p.reject(new Error('引擎已关闭'));
+    }
+    pending.clear();
+  }
+  let hiddenTimer, releaseDue = false;
+  function releaseIfIdle() {
+    if (releaseDue && doc.hidden && port && !pending.size) {
+      releaseDue = false;
+      port.postMessage({id:++seq, cmd:'cancel', args:{idle:true}});
+    }
+  }
+  function onVisibility() {
+    root.clearTimeout(hiddenTimer);
+    releaseDue = false;
+    if (doc.hidden && port) hiddenTimer = root.setTimeout(() => {
+      releaseDue = true;
+      releaseIfIdle();
+    }, 90000);
+  }
+  doc?.addEventListener?.('visibilitychange', onVisibility);
+  /* 闲置 8 分钟后释放（那份游戏副本要占几十 MB 内存） */
+  function touch() {
+    root.clearTimeout(idleTimer);
+    idleTimer = root.setTimeout(() => { if (!pending.size) engine.dispose(); else touch(); }, 8 * 60000);
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
