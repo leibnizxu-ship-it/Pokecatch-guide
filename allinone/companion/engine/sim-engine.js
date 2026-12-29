@@ -120,11 +120,9 @@
     return false;
   }
 
-  function teamSlotKey(mon, opts) {
+  function teamSlotKeyFast(mon, elite, allowMultiMega) {
     if (!mon || mon.id == null) return null;
     const id = Number(mon.id);
-    const elite = Boolean(opts && opts.elite);
-    const allowMultiMega = Boolean(opts && opts.allowMultiMega);
     if (isMegaId(id)) {
       if (!allowMultiMega) return "mega";
       return elite ? `sp:${id}` : `${mon.shiny ? "s:" : "n:"}${id}`;
@@ -132,6 +130,10 @@
     const sf = singleFormOf(id);
     if (sf !== null) return `sf:${sf}`;
     return elite ? `sp:${id}` : `${mon.shiny ? "s:" : "n:"}${id}`;
+  }
+
+  function teamSlotKey(mon, opts) {
+    return teamSlotKeyFast(mon, Boolean(opts && opts.elite), Boolean(opts && opts.allowMultiMega));
   }
 
   function isLegalAddition(team, cand, opts) {
@@ -156,7 +158,7 @@
 
     const candKey = allowDupSpecies
       ? (!allowMultiMega && isMegaId(cand.id) ? "mega" : null)
-      : teamSlotKey(cand, { elite, allowMultiMega });
+      : teamSlotKeyFast(cand, elite, allowMultiMega);
     const candPhysUid = cand.sourceUid != null
       ? String(cand.sourceUid)
       : (cand.uid != null ? String(cand.uid).replace(/:unequip$/, "") : null);
@@ -175,7 +177,7 @@
       if (candKey !== null) {
         const mKey = allowDupSpecies
           ? (!allowMultiMega && isMegaId(m.id) ? "mega" : null)
-          : teamSlotKey(m, { elite, allowMultiMega });
+          : teamSlotKeyFast(m, elite, allowMultiMega);
         if (mKey === candKey) return false;
       }
     }
@@ -223,7 +225,6 @@
   const ELITE_CHROMA = {"144":[0.83,1],"145":[0.9,1.05],"146":[0.8,1],"150":[0.85,1],"151":[0.85,1],"243":[0.85,1],"244":[0.8,1],"245":[0.85,1],"249":[0.8,1],"250":[0.8,1],"251":[0.8,1],"377":[1,0.82],"378":[1,0.82],"379":[0.89,0.89],"380":[0.8,1],"381":[0.82,1],"382":[0.8,1],"383":[1,0.93],"384":[0.83,1],"385":[0.8,0.97],"386":[0.97,0.85],"480":[0.6,1.3],"481":[0.85,1],"482":[0.83,1],"483":[0.78,1],"484":[0.65,1.2],"485":[0.96,0.8],"486":[0.89,0.89],"487":[0.92,0.9],"488":[0.8,0.99],"491":[0.83,1],"492":[0.85,1],"494":[0.8,1],"638":[0.72,1.1],"639":[1.15,0.7],"640":[0.89,0.89],"641":[0.93,0.93],"642":[0.85,0.95],"643":[0.9,0.95],"644":[0.88,0.9],"645":[0.76,1.05],"646":[0.88,0.88],"647":[0.7,1.1],"648":[0.85,1],"649":[0.8,1],"38601":[0.8,1.04],"38602":[1,0.85],"38603":[0.9,1],"48701":[0.8,1.05],"49201":[0.8,1.05],"64101":[0.88,0.89],"64201":[0.8,1],"64501":[1.12,0.72],"64601":[0.89,0.89],"64602":[0.9,0.9],"64801":[0.82,1],"71501":[0.8,0.965],"71502":[0.8,0.97],"73801":[0.8,0.97],"73811":[0.8,0.98],"73821":[0.8,0.96],"73831":[0.8,0.96],"73841":[0.8,0.96],"77191":[0.8,0.96]};
   const FADE = { sleep: [2, 1], freeze: [2, 1], paralysis: [3, 2, 1] };
   const RESIST_ON = { sleep: 1, freeze: 1, paralysis: 1 };
-  const STRUGGLE = { key: "struggle", t: "normal", c: "p", p: 50, a: 98.18, typeless: true };
 
   const TYPE_NAMES = Object.keys(TYPE_CHART);
   const TYPE_ID = Object.create(null);
@@ -239,6 +240,49 @@
     }
   }
   const TYPE_COUNT = TYPE_NAMES.length;
+  const TYPE_ID_FIRE = TYPE_ID.fire;
+  const TYPE_ID_POISON = TYPE_ID.poison;
+  const TYPE_ID_STEEL = TYPE_ID.steel;
+  const TYPE_ID_ICE = TYPE_ID.ice;
+  const TYPE_ID_ELECTRIC = TYPE_ID.electric;
+  const TBIT_FIRE = 1 << TYPE_ID_FIRE;
+  const TBIT_POISON_STEEL = (1 << TYPE_ID_POISON) | (1 << TYPE_ID_STEEL);
+  const TBIT_ICE = 1 << TYPE_ID_ICE;
+  const TBIT_ELECTRIC = 1 << TYPE_ID_ELECTRIC;
+  const STATUS_CODE_MAP = { burn: 1, poison: 2, freeze: 3, sleep: 4, paralysis: 5, confusion: 6, tri: 7 };
+  const TRI_STATUSES = ["burn", "paralysis", "freeze"];
+  const LV_GAP_LUT = new Float64Array(201);
+  for (let d = -100; d <= 100; d++) LV_GAP_LUT[d + 100] = d === 0 ? 1 : Math.pow(1.06, d);
+  function lvGapFast(aLv, dLv) {
+    const diff = aLv - dLv;
+    if (diff === 0) return 1;
+    if (diff >= -100 && diff <= 100) return LV_GAP_LUT[diff + 100];
+    return Math.pow(1.06, diff);
+  }
+  const DEX_TYPE_META = new Map();
+  function getDexTypeMeta(id, typesFallback) {
+    let m = DEX_TYPE_META.get(id);
+    if (m) return m;
+    const ts = TABLES.dex[id]?.t || typesFallback;
+    const len = ts ? ts.length : 0;
+    const t0 = len > 0 && TYPE_ID[ts[0]] !== undefined ? TYPE_ID[ts[0]] : -1;
+    const t1 = len === 2 && TYPE_ID[ts[1]] !== undefined ? TYPE_ID[ts[1]] : -1;
+    const fast = len > 0 && len <= 2 && t0 >= 0 && (len === 1 || t1 >= 0);
+    let mask = 0;
+    for (let i = 0; i < len; i++) {
+      const ti = TYPE_ID[ts[i]];
+      if (ti !== undefined) mask |= (1 << ti);
+    }
+    m = { t0: fast ? t0 : -1, t1: fast ? t1 : -1, typeMask: mask };
+    if (TABLES.dex[id]) DEX_TYPE_META.set(id, m);
+    return m;
+  }
+
+  const STRUGGLE = {
+    key: "struggle", t: "normal", ti: TYPE_ID.normal, c: "p", isPhys: true,
+    p: 50, a: 98.18, mp: 50, mh: null, bp: 50, st: null, stCode: 0, stChance: 0,
+    dr: 0, stabEnv: 1, isStab: false, typeless: true
+  };
 
   function typeEff(atkType, defTypes) {
     let m = 1;
@@ -335,18 +379,37 @@
     // SPECIALS.noShiny (90125, 90225) can never receive shiny bonuses.
     const bonus = resolveShinyBonus(mon);
     const ia = (1 + bonus) * (mon.statMult || 1) * Math.pow(settings.UNDERGROUND?.RANK_STAT ?? 1.15, effRank);
-    const hpBase = Math.floor((Math.floor(2 * d.b[0] * lv / 100) + lv + 10) * ia);
+    const b = d.b;
+    const hpBase = Math.floor((Math.floor(2 * b[0] * lv / 100) + lv + 10) * ia);
     const hpScale = Math.min(2.5, 1 + 1.5 * lv / 100);
     // Mode-specific callers supply the full HP multiplier (ordinary zones use 1).
     const maxHp = Math.floor(hpBase * hpScale * (mon.hpMult ?? settings.combat?.HP_BOOST ?? 1.1));
-    const keys = ["hp", "atk", "def", "spa", "spd", "spe"];
-    const s = { hp: maxHp };
-    for (let i = 1; i <= 5; i++) {
-      const k = keys[i];
-      const tm = mon.taste ? tasteMult(mon.taste, k) : (mon.tastePct && k === mon.tasteStat ? 1 + mon.tastePct : 1);
-      s[k] = Math.floor((Math.floor(2 * d.b[i] * lv / 100) + 5) * ia * tm);
+    const taste = mon.taste;
+    if (!taste && !mon.tastePct) {
+      return {
+        hp: maxHp,
+        atk: Math.floor((Math.floor(2 * b[1] * lv / 100) + 5) * ia),
+        def: Math.floor((Math.floor(2 * b[2] * lv / 100) + 5) * ia),
+        spa: Math.floor((Math.floor(2 * b[3] * lv / 100) + 5) * ia),
+        spd: Math.floor((Math.floor(2 * b[4] * lv / 100) + 5) * ia),
+        spe: Math.floor((Math.floor(2 * b[5] * lv / 100) + 5) * ia)
+      };
     }
-    return s;
+    const tp = mon.tastePct;
+    const ts = mon.tasteStat;
+    const tAtk = taste ? tasteMult(taste, "atk") : (tp && ts === "atk" ? 1 + tp : 1);
+    const tDef = taste ? tasteMult(taste, "def") : (tp && ts === "def" ? 1 + tp : 1);
+    const tSpa = taste ? tasteMult(taste, "spa") : (tp && ts === "spa" ? 1 + tp : 1);
+    const tSpd = taste ? tasteMult(taste, "spd") : (tp && ts === "spd" ? 1 + tp : 1);
+    const tSpe = taste ? tasteMult(taste, "spe") : (tp && ts === "spe" ? 1 + tp : 1);
+    return {
+      hp: maxHp,
+      atk: Math.floor((Math.floor(2 * b[1] * lv / 100) + 5) * ia * tAtk),
+      def: Math.floor((Math.floor(2 * b[2] * lv / 100) + 5) * ia * tDef),
+      spa: Math.floor((Math.floor(2 * b[3] * lv / 100) + 5) * ia * tSpa),
+      spd: Math.floor((Math.floor(2 * b[4] * lv / 100) + 5) * ia * tSpd),
+      spe: Math.floor((Math.floor(2 * b[5] * lv / 100) + 5) * ia * tSpe)
+    };
   }
 
   function statDebuff(mon, stat) {
@@ -357,11 +420,19 @@
   function canGetStatus(target, status) {
     if (status === "confusion") return !target.confused;
     if (target.status) return false;
-    const ts = target.types;
-    if (status === "burn" && ts.indexOf("fire") >= 0) return false;
-    if (status === "poison" && (ts.indexOf("poison") >= 0 || ts.indexOf("steel") >= 0)) return false;
-    if (status === "freeze" && ts.indexOf("ice") >= 0) return false;
-    if (status === "paralysis" && ts.indexOf("electric") >= 0) return false;
+    const mask = target.typeMask;
+    if (mask !== undefined) {
+      if (status === "burn" && (mask & TBIT_FIRE)) return false;
+      if (status === "poison" && (mask & TBIT_POISON_STEEL)) return false;
+      if (status === "freeze" && (mask & TBIT_ICE)) return false;
+      if (status === "paralysis" && (mask & TBIT_ELECTRIC)) return false;
+    } else {
+      const ts = target.types;
+      if (status === "burn" && ts.indexOf("fire") >= 0) return false;
+      if (status === "poison" && (ts.indexOf("poison") >= 0 || ts.indexOf("steel") >= 0)) return false;
+      if (status === "freeze" && ts.indexOf("ice") >= 0) return false;
+      if (status === "paralysis" && ts.indexOf("electric") >= 0) return false;
+    }
     if ((status === "sleep" || status === "freeze") && target.lockCd > 0) return false;
     return true;
   }
@@ -411,18 +482,27 @@
       if (!mv) continue;
       if (mv.p > 0) {
         if (mv.bl) continue;
+        const isStab = ts.indexOf(mv.t) >= 0;
+        const stArr = mv.st || null;
         dmg.push({
-          key: mk, t: mv.t, ti: TYPE_ID[mv.t] !== undefined ? TYPE_ID[mv.t] : -1, c: mv.c, p: mv.p, a: mv.a,
+          key: mk, t: mv.t, ti: TYPE_ID[mv.t] !== undefined ? TYPE_ID[mv.t] : -1, c: mv.c, isPhys: mv.c === "p",
+          p: mv.p, a: mv.a,
           mp: mv.mp !== undefined ? mv.mp : mv.p,
           mh: mv.mh !== undefined ? mv.mh : null,
           bp: mv.bp || mv.p,
-          st: mv.st || null,
+          st: stArr,
+          stCode: stArr ? (STATUS_CODE_MAP[stArr[0]] || 0) : 0,
+          stChance: stArr ? stArr[1] : 0,
           dr: mv.dr || 0,
-          stabEnv: (ts.indexOf(mv.t) >= 0 ? 1.5 : 1) * envMult(weather, isNight, mv.t, effWd),
-          isStab: ts.indexOf(mv.t) >= 0
+          stabEnv: (isStab ? 1.5 : 1) * envMult(weather, isNight, mv.t, effWd),
+          isStab,
+          typeless: false
         });
       } else if (mv.st) {
-        sts.push({ key: mk, t: mv.t, status: mv.st[0], chance: mv.st[1] });
+        sts.push({
+          key: mk, t: mv.t, ti: TYPE_ID[mv.t] !== undefined ? TYPE_ID[mv.t] : -1,
+          status: mv.st[0], stCode: STATUS_CODE_MAP[mv.st[0]] || 0, chance: mv.st[1]
+        });
       }
     }
     const out = { dmg, sts };
@@ -498,12 +578,12 @@
       : tgt.st.spd * (tgt.status === "freeze" ? 0.75 : 1));
     const stab = mv.typeless ? 1 : mv.stabEnv;
     const base = (2 * effAtt.level / 5 + 2) * power * atk / def / 50 + 2;
-    const lvGap = effAtt.level === tgt.level ? 1 : Math.pow(1.06, effAtt.level - tgt.level);
+    const lvGap = lvGapFast(effAtt.level, tgt.level);
     return Math.max(1, Math.floor(base * stab * eff * lvGap * (crit ? 1.5 : 1) * roll));
   }
 
   function bestMoveSingle(att, tgt) {
-    const effAtt = resolveAttacker(att, tgt);
+    const effAtt = att.id === 132 ? resolveAttacker(att, tgt) : att;
     const dmg = effAtt.pool.dmg;
     const defTypes = tgt.types;
     const aAtk = effAtt.st.atk * (effAtt.status === "burn" ? 0.75 : 1);
@@ -513,10 +593,17 @@
     const pRatio = aAtk / tDef;
     const sRatio = aSpa / tSpd;
     const lvTerm = 2 * effAtt.level / 5 + 2;
-    const dLen = defTypes.length;
-    const t0 = dLen > 0 ? TYPE_ID[defTypes[0]] : -1;
-    const t1 = dLen === 2 ? TYPE_ID[defTypes[1]] : -1;
-    const useFast = dLen > 0 && dLen <= 2 && t0 !== undefined && (dLen === 1 || t1 !== undefined);
+    let t0, t1, useFast;
+    if (tgt.t0 !== undefined) {
+      t0 = tgt.t0;
+      t1 = tgt.t1;
+      useFast = t0 >= 0;
+    } else {
+      const dLen = defTypes.length;
+      t0 = dLen > 0 ? TYPE_ID[defTypes[0]] : -1;
+      t1 = dLen === 2 ? TYPE_ID[defTypes[1]] : -1;
+      useFast = dLen > 0 && dLen <= 2 && t0 !== undefined && (dLen === 1 || t1 !== undefined);
+    }
     let best = null, bestScore = 0;
     for (let i = 0; i < dmg.length; i++) {
       const mv = dmg[i];
@@ -555,7 +642,7 @@
   }
 
   function lethalMove(att, tgt, dmgScale) {
-    const effAtt = resolveAttacker(att, tgt);
+    const effAtt = att.id === 132 ? resolveAttacker(att, tgt) : att;
     const dmg = effAtt.pool.dmg;
     const defTypes = tgt.types;
     const aAtk = effAtt.st.atk * (effAtt.status === "burn" ? 0.75 : 1);
@@ -563,12 +650,19 @@
     const tDef = Math.max(1, tgt.st.def * (tgt.status === "sleep" ? 0.75 : 1));
     const tSpd = Math.max(1, tgt.st.spd * (tgt.status === "freeze" ? 0.75 : 1));
     const lvTerm = 2 * effAtt.level / 5 + 2;
-    const lvGap = effAtt.level === tgt.level ? 1 : Math.pow(1.06, effAtt.level - tgt.level);
+    const lvGap = lvGapFast(effAtt.level, tgt.level);
     const tgtHp = tgt.hp;
-    const dLen = defTypes.length;
-    const t0 = dLen > 0 ? TYPE_ID[defTypes[0]] : -1;
-    const t1 = dLen === 2 ? TYPE_ID[defTypes[1]] : -1;
-    const useFast = dLen > 0 && dLen <= 2 && t0 !== undefined && (dLen === 1 || t1 !== undefined);
+    let t0, t1, useFast;
+    if (tgt.t0 !== undefined) {
+      t0 = tgt.t0;
+      t1 = tgt.t1;
+      useFast = t0 >= 0;
+    } else {
+      const dLen = defTypes.length;
+      t0 = dLen > 0 ? TYPE_ID[defTypes[0]] : -1;
+      t1 = dLen === 2 ? TYPE_ID[defTypes[1]] : -1;
+      useFast = dLen > 0 && dLen <= 2 && t0 !== undefined && (dLen === 1 || t1 !== undefined);
+    }
     let picked = null;
     for (let i = 0; i < dmg.length; i++) {
       const mv = dmg[i];
@@ -2516,6 +2610,110 @@
     return Math.max(0, Math.min(cap, cap - shortfall));
   }
 
+  const UG_LOOT_ITEM_KEYS = [
+    "rareCandy", "expCandyS", "expCandyM", "expCandyXL", "expCandyBig",
+    "stone", "stone2", "evoItem", "evoItemSinnoh", "berry", "berry2", "starfBerry"
+  ];
+  const UG_LOOT_ITEM_ID_TO_SLOT = {
+    "rare-candy": 12,
+    "exp-candy-s": 13,
+    "exp-candy-m": 14,
+    "exp-candy-xl": 15,
+    "exp-candy-big": 16,
+    "stone": 17,
+    "stone2": 18,
+    "evo-item": 19,
+    "evo-item-sinnoh": 20,
+    "berry": 21,
+    "berry2": 22,
+    "starf-berry": 23
+  };
+  const UG_LOOT_STRIDE = 24;
+  const UG_LOOT_PREFIX_CACHE = new Map();
+
+  function getUgLootPrefix(megaUnlocked, arceusUnlocked, guardEvery) {
+    const key = ((megaUnlocked ? 1 : 0) | (arceusUnlocked ? 2 : 0)) + (guardEvery << 2);
+    let table = UG_LOOT_PREFIX_CACHE.get(key);
+    if (table) return table;
+    const activeItems = [];
+    for (let i = 0; i < UG_LOOT.ITEMS.length; i++) {
+      const it = UG_LOOT.ITEMS[i];
+      if (it.kind === "geode" && it.tier === 4 && !megaUnlocked) continue;
+      if (it.kind === "plate" && !arceusUnlocked) continue;
+      activeItems.push(it);
+    }
+    const wallDenom = new Float64Array(7);
+    const guardDenom = new Float64Array(7);
+    for (let b = 0; b < 7; b++) {
+      for (let i = 0; i < activeItems.length; i++) {
+        const it = activeItems[i];
+        const w = it.w[b] || 0;
+        if (w <= 0) continue;
+        wallDenom[b] += w;
+        if (it.guard) guardDenom[b] += w;
+      }
+    }
+    // Precompute per-band wall & guard unit vectors (before mult / rollMult scaling)
+    const wallBand = new Float64Array(7 * UG_LOOT_STRIDE);
+    const guardBand = new Float64Array(7 * UG_LOOT_STRIDE);
+    const fillBand = (dst, b, isGuard, expectedDraws) => {
+      const denom = isGuard ? guardDenom[b] : wallDenom[b];
+      if (!denom || !expectedDraws) return;
+      const gMult = isGuard ? UG_LOOT.GUARD_MULT : 1;
+      const off = b * UG_LOOT_STRIDE;
+      for (let i = 0; i < activeItems.length; i++) {
+        const it = activeItems[i];
+        if (isGuard && !it.guard) continue;
+        const w = it.w[b] || 0;
+        if (w <= 0) continue;
+        const expCount = expectedDraws * (w / denom);
+        if (it.kind === "money") {
+          dst[off + 1] += expCount * UG_LOOT.MONEY[b] * gMult;
+        } else if (it.kind === "shards") {
+          dst[off + 3] += expCount * UG_LOOT.SHARDS[b] * gMult;
+        } else if (it.kind === "geode") {
+          dst[off + 5 + it.tier] += expCount;
+        } else if (it.kind === "fossil") {
+          dst[off + 10] += expCount;
+        } else if (it.kind === "plate") {
+          dst[off + 11] += expCount;
+        } else if (it.kind === "item") {
+          const slot = UG_LOOT_ITEM_ID_TO_SLOT[it.id];
+          if (slot !== undefined) dst[off + slot] += expCount;
+        }
+      }
+    };
+    for (let b = 0; b < 7; b++) {
+      const off = b * UG_LOOT_STRIDE;
+      wallBand[off + 0] = UG_LOOT.FIGHT[b];
+      fillBand(wallBand, b, false, UG_LOOT.WALL_ROLLS);
+      guardBand[off + 2] = UG_LOOT.GUARD_SHARDS[b];
+      guardBand[off + 4] = 1;
+      fillBand(guardBand, b, true, UG_LOOT.GUARD_ROLLS);
+    }
+
+    const maxFloors = UG.FLOORS || 1000;
+    table = new Float64Array((maxFloors + 1) * UG_LOOT_STRIDE);
+    for (let f = 1; f <= maxFloors; f++) {
+      const b = ugBand(f);
+      const isG = guardEvery && f % guardEvery === 0;
+      const prevOff = (f - 1) * UG_LOOT_STRIDE;
+      const curOff = f * UG_LOOT_STRIDE;
+      const wbOff = b * UG_LOOT_STRIDE;
+      if (isG) {
+        for (let s = 0; s < UG_LOOT_STRIDE; s++) {
+          table[curOff + s] = table[prevOff + s] + wallBand[wbOff + s] + guardBand[wbOff + s];
+        }
+      } else {
+        for (let s = 0; s < UG_LOOT_STRIDE; s++) {
+          table[curOff + s] = table[prevOff + s] + wallBand[wbOff + s];
+        }
+      }
+    }
+    UG_LOOT_PREFIX_CACHE.set(key, table);
+    return table;
+  }
+
   function ugExpectedLoot(floors, fromFloor, opts) {
     const startF = Math.max(1, Math.floor(Number(fromFloor) || 1));
     const maxF = Math.min(UG.FLOORS, Math.floor(Number(floors) || 0));
@@ -2536,20 +2734,6 @@
     const rollMult = Math.min(2, Math.max(1, mult));
     const geodeVal = ugGeodeShardValues();
 
-    const emptyItems = {
-      rareCandy: 0,
-      expCandyS: 0,
-      expCandyM: 0,
-      expCandyXL: 0,
-      expCandyBig: 0,
-      stone: 0,
-      stone2: 0,
-      evoItem: 0,
-      evoItemSinnoh: 0,
-      berry: 0,
-      berry2: 0,
-      starfBerry: 0
-    };
     if (maxF < startF) {
       return {
         fromFloor: startF,
@@ -2569,90 +2753,34 @@
         fossils: 0,
         plates: 0,
         megaStoneChance: 0,
-        items: emptyItems
+        items: {
+          rareCandy: 0, expCandyS: 0, expCandyM: 0, expCandyXL: 0, expCandyBig: 0,
+          stone: 0, stone2: 0, evoItem: 0, evoItemSinnoh: 0, berry: 0, berry2: 0, starfBerry: 0
+        }
       };
     }
 
-    const activeItems = UG_LOOT.ITEMS.filter((it) => {
-      if (it.kind === "geode" && it.tier === 4 && !megaUnlocked) return false;
-      if (it.kind === "plate" && !arceusUnlocked) return false;
-      return true;
-    });
-
-    // Precompute per-band total weights for wall and guard pools
-    const wallDenom = new Array(7).fill(0);
-    const guardDenom = new Array(7).fill(0);
-    for (let b = 0; b < 7; b++) {
-      for (const it of activeItems) {
-        const w = it.w[b] || 0;
-        if (w <= 0) continue;
-        wallDenom[b] += w;
-        if (it.guard) guardDenom[b] += w;
-      }
-    }
-
-    let fightMoney = 0;
-    let wallMoney = 0;
-    let directShards = 0;
-    let guards = 0;
-    const geodes = [0, 0, 0, 0, 0];
-    let fossils = 0;
-    let plates = 0;
-    const items = { ...emptyItems };
-
-    const addDraws = (b, isGuard, expectedDraws) => {
-      const denom = isGuard ? guardDenom[b] : wallDenom[b];
-      if (!denom || !expectedDraws) return;
-      const gMult = isGuard ? UG_LOOT.GUARD_MULT : 1;
-      for (const it of activeItems) {
-        if (isGuard && !it.guard) continue;
-        const w = it.w[b] || 0;
-        if (w <= 0) continue;
-        const expCount = expectedDraws * (w / denom);
-        if (it.kind === "money") {
-          wallMoney += expCount * UG_LOOT.MONEY[b] * gMult;
-        } else if (it.kind === "shards") {
-          directShards += expCount * UG_LOOT.SHARDS[b] * gMult;
-        } else if (it.kind === "geode") {
-          geodes[it.tier] += expCount;
-        } else if (it.kind === "fossil") {
-          fossils += expCount;
-        } else if (it.kind === "plate") {
-          plates += expCount;
-        } else if (it.kind === "item") {
-          if (it.id === "rare-candy") items.rareCandy += expCount;
-          else if (it.id === "exp-candy-s") items.expCandyS += expCount;
-          else if (it.id === "exp-candy-m") items.expCandyM += expCount;
-          else if (it.id === "exp-candy-xl") items.expCandyXL += expCount;
-          else if (it.id === "exp-candy-big") items.expCandyBig += expCount;
-          else if (it.id === "stone") items.stone += expCount;
-          else if (it.id === "stone2") items.stone2 += expCount;
-          else if (it.id === "evo-item") items.evoItem += expCount;
-          else if (it.id === "evo-item-sinnoh") items.evoItemSinnoh += expCount;
-          else if (it.id === "berry") items.berry += expCount;
-          else if (it.id === "berry2") items.berry2 += expCount;
-          else if (it.id === "starf-berry") items.starfBerry += expCount;
-        }
-      }
-    };
-
     const guardEvery = settings.UNDERGROUND?.GUARD_EVERY ?? 10;
-    for (let f = startF; f <= maxF; f++) {
-      const b = ugBand(f);
-      fightMoney += UG_LOOT.FIGHT[b] * mult;
-      addDraws(b, false, UG_LOOT.WALL_ROLLS * rollMult);
-      if (guardEvery && f % guardEvery === 0) {
-        guards++;
-        directShards += UG_LOOT.GUARD_SHARDS[b] * mult;
-        addDraws(b, true, UG_LOOT.GUARD_ROLLS * rollMult);
-      }
-    }
+    const prefix = getUgLootPrefix(megaUnlocked, arceusUnlocked, guardEvery);
+    const o1 = maxF * UG_LOOT_STRIDE;
+    const o0 = (startF - 1) * UG_LOOT_STRIDE;
 
-    let geodeShardEq = 0;
-    for (let t = 0; t < 4; t++) geodeShardEq += geodes[t] * geodeVal[t];
+    const fightMoney = (prefix[o1] - prefix[o0]) * mult;
+    const wallMoney = (prefix[o1 + 1] - prefix[o0 + 1]) * rollMult;
+    const directShards = (prefix[o1 + 2] - prefix[o0 + 2]) * mult + (prefix[o1 + 3] - prefix[o0 + 3]) * rollMult;
+    const guards = Math.round(prefix[o1 + 4] - prefix[o0 + 4]);
+    const g0 = (prefix[o1 + 5] - prefix[o0 + 5]) * rollMult;
+    const g1 = (prefix[o1 + 6] - prefix[o0 + 6]) * rollMult;
+    const g2 = (prefix[o1 + 7] - prefix[o0 + 7]) * rollMult;
+    const g3 = (prefix[o1 + 8] - prefix[o0 + 8]) * rollMult;
+    const g4 = (prefix[o1 + 9] - prefix[o0 + 9]) * rollMult;
+    const fossils = (prefix[o1 + 10] - prefix[o0 + 10]) * rollMult;
+    const plates = (prefix[o1 + 11] - prefix[o0 + 11]) * rollMult;
+
+    const geodeShardEq = g0 * geodeVal[0] + g1 * geodeVal[1] + g2 * geodeVal[2] + g3 * geodeVal[3];
     const effectivePlates = expectedDepletedPlates(plates, remainingPlates);
-    const megaStoneChance = (megaUnlocked && kalosDone && remainingMegaStones > 0 && geodes[4] > 0)
-      ? expectedMegaStoneChance(geodes[4], stoneDry)
+    const megaStoneChance = (megaUnlocked && kalosDone && remainingMegaStones > 0 && g4 > 0)
+      ? expectedMegaStoneChance(g4, stoneDry)
       : 0;
 
     return {
@@ -2669,11 +2797,30 @@
       directShards: Math.round(directShards * 10) / 10,
       geodeShardEq: Math.round(geodeShardEq),
       shardEq: Math.round(directShards + geodeShardEq),
-      geodes: geodes.map((v) => Math.round(v * 100) / 100),
+      geodes: [
+        Math.round(g0 * 100) / 100,
+        Math.round(g1 * 100) / 100,
+        Math.round(g2 * 100) / 100,
+        Math.round(g3 * 100) / 100,
+        Math.round(g4 * 100) / 100
+      ],
       fossils: Math.round(fossils * 100) / 100,
       plates: Math.round(effectivePlates * 100) / 100,
       megaStoneChance: Math.round(megaStoneChance * 1000) / 1000,
-      items: Object.fromEntries(Object.entries(items).map(([k, v]) => [k, Math.round(v * 100) / 100]))
+      items: {
+        rareCandy: Math.round((prefix[o1 + 12] - prefix[o0 + 12]) * rollMult * 100) / 100,
+        expCandyS: Math.round((prefix[o1 + 13] - prefix[o0 + 13]) * rollMult * 100) / 100,
+        expCandyM: Math.round((prefix[o1 + 14] - prefix[o0 + 14]) * rollMult * 100) / 100,
+        expCandyXL: Math.round((prefix[o1 + 15] - prefix[o0 + 15]) * rollMult * 100) / 100,
+        expCandyBig: Math.round((prefix[o1 + 16] - prefix[o0 + 16]) * rollMult * 100) / 100,
+        stone: Math.round((prefix[o1 + 17] - prefix[o0 + 17]) * rollMult * 100) / 100,
+        stone2: Math.round((prefix[o1 + 18] - prefix[o0 + 18]) * rollMult * 100) / 100,
+        evoItem: Math.round((prefix[o1 + 19] - prefix[o0 + 19]) * rollMult * 100) / 100,
+        evoItemSinnoh: Math.round((prefix[o1 + 20] - prefix[o0 + 20]) * rollMult * 100) / 100,
+        berry: Math.round((prefix[o1 + 21] - prefix[o0 + 21]) * rollMult * 100) / 100,
+        berry2: Math.round((prefix[o1 + 22] - prefix[o0 + 22]) * rollMult * 100) / 100,
+        starfBerry: Math.round((prefix[o1 + 23] - prefix[o0 + 23]) * rollMult * 100) / 100
+      }
     };
   }
 
@@ -2681,8 +2828,15 @@
     return ugExpectedLoot(floors, fromFloor, { ...(opts || {}), megaUnlocked }).shardEq;
   }
 
+  const UG_FLOOR_LV = new Uint8Array((UG.FLOORS || 1000) + 1);
+  for (let f = 1; f < UG_FLOOR_LV.length; f++) {
+    UG_FLOOR_LV[f] = Math.min(100, Math.round(UG.LV0 + (f - 1) * UG.STEP));
+  }
+
   function ugFoeLevel(floor) {
-    return Math.min(100, Math.round(UG.LV0 + (floor - 1) * UG.STEP));
+    return (floor >= 1 && floor < UG_FLOOR_LV.length && (floor | 0) === floor)
+      ? UG_FLOOR_LV[floor]
+      : Math.min(100, Math.round(UG.LV0 + (floor - 1) * UG.STEP));
   }
 
   function ugStatMult(floor) {
@@ -2706,16 +2860,17 @@
   }
 
   const UG_STATUS_RESIST_ON = { sleep: true, freeze: true, paralysis: true };
+  const UG_SR_POW = [1, 0.6, 0.36, 0.25];
   const UG_FOE_DMG_SCALE = settings.combat?.ENEMY_DAMAGE?.trainer ?? 0.9;
 
   // Live Adventure tt(): (c.sr ||= {})[w.uid] is a single counter shared across sleep/freeze/paralysis per battle node
   function ugStatusResist(target, status) {
     if (!UG_STATUS_RESIST_ON[status]) return 1;
     const n = target.battleSr || 0;
-    return Math.max(0.25, Math.pow(0.6, n));
+    return n < 3 ? UG_SR_POW[n] : 0.25;
   }
   function ugInflictStatus(target, rawStatus, rand, srcAllyIdx = -1) {
-    const status = rawStatus === "tri" ? ["burn", "paralysis", "freeze"][Math.floor(rand() * 3)] : rawStatus;
+    const status = rawStatus === "tri" ? TRI_STATUSES[Math.floor(rand() * 3)] : rawStatus;
     if (!canGetStatus(target, status)) return false;
     if (status === "confusion") {
       target.confused = 2 + Math.floor(rand() * 4);
@@ -2735,18 +2890,23 @@
   function ugPickStatusMove(att, def) {
     const sts = att.pool.sts;
     if (!sts || !sts.length) return null;
-    let picked = null;
-    for (let i = 0; i < sts.length; i++) {
+    if (def.status && def.confused) return null;
+    const dt0 = def.t0 !== undefined ? def.t0 : -2;
+    const dt1 = def.t1;
+    for (let i = sts.length - 1; i >= 0; i--) {
       const sm = sts[i];
       if (!canGetStatus(def, sm.status)) continue;
-      if (typeEff(sm.t, def.types) === 0) continue;
-      picked = sm;
+      const eff = (dt0 >= 0 && sm.ti >= 0)
+        ? (dt1 >= 0 ? TYPE_MAT[sm.ti * TYPE_COUNT + dt0] * TYPE_MAT[sm.ti * TYPE_COUNT + dt1] : TYPE_MAT[sm.ti * TYPE_COUNT + dt0])
+        : typeEff(sm.t, def.types);
+      if (eff === 0) continue;
+      return sm;
     }
-    return picked;
+    return null;
   }
 
   function ugScanMoves(att, def, dmgScale, cache) {
-    const effAtt = resolveAttacker(att, def);
+    const effAtt = att.id === 132 ? resolveAttacker(att, def) : att;
     const dmg = effAtt.pool.dmg;
     const defTypes = def.types;
     const aAtk = effAtt.st.atk * (effAtt.status === "burn" ? 0.75 : 1);
@@ -2756,12 +2916,19 @@
     const pRatio = aAtk / tDef;
     const sRatio = aSpa / tSpd;
     const lvTerm = 2 * effAtt.level / 5 + 2;
-    const lvGap = effAtt.level === def.level ? 1 : Math.pow(1.06, effAtt.level - def.level);
+    const lvGap = lvGapFast(effAtt.level, def.level);
     const tgtHp = def.hp;
-    const dLen = defTypes.length;
-    const t0 = dLen > 0 ? TYPE_ID[defTypes[0]] : -1;
-    const t1 = dLen === 2 ? TYPE_ID[defTypes[1]] : -1;
-    const useFast = dLen > 0 && dLen <= 2 && t0 !== undefined && (dLen === 1 || t1 !== undefined);
+    let t0, t1, useFast;
+    if (def.t0 !== undefined) {
+      t0 = def.t0;
+      t1 = def.t1;
+      useFast = t0 >= 0;
+    } else {
+      const dLen = defTypes.length;
+      t0 = dLen > 0 ? TYPE_ID[defTypes[0]] : -1;
+      t1 = dLen === 2 ? TYPE_ID[defTypes[1]] : -1;
+      useFast = dLen > 0 && dLen <= 2 && t0 !== undefined && (dLen === 1 || t1 !== undefined);
+    }
     let best = null, bestScore = 0;
     let lethal = null, maxLethal = 0;
     for (let i = 0; i < dmg.length; i++) {
@@ -2787,23 +2954,330 @@
     return lethal;
   }
 
-  function ugRunTurn(att, def, dmgScale, rand, critChance, cache, state, allyDmg, defTeam) {
+  // Reusable scratch buffers for lazy Pareto lethal construction (zero GC allocation per pair)
+  const _ugParIdx = new Int32Array(64);
+  const _ugParMin = new Int32Array(64);
+  const _ugParEff = new Float64Array(64);
+
+  function ugBuildPareto(dir, att, def, dmgScale) {
+    const dmg = att.pool.dmg;
+    const aAtk = att.st.atk;
+    const aSpa = att.st.spa;
+    const tDef = def.st.def > 1 ? def.st.def : 1;
+    const tSpd = def.st.spd > 1 ? def.st.spd : 1;
+    const lvTerm = 2 * att.level / 5 + 2;
+    const lvGap = lvGapFast(att.level, def.level);
+    const dt0 = def.t0;
+    const dt1 = def.t1;
+    const useFast = dt0 >= 0;
+    let cnt = 0;
+    for (let i = 0; i < dmg.length; i++) {
+      const mv = dmg[i];
+      const eff = (useFast && mv.ti >= 0)
+        ? (dt1 >= 0 ? TYPE_MAT[mv.ti * TYPE_COUNT + dt0] * TYPE_MAT[mv.ti * TYPE_COUNT + dt1] : TYPE_MAT[mv.ti * TYPE_COUNT + dt0])
+        : typeEff(mv.t, def.types);
+      if (eff === 0) continue;
+      const isP = mv.isPhys;
+      const stab = mv.typeless ? 1 : mv.stabEnv;
+      const baseMin = lvTerm * mv.mp * (isP ? aAtk : aSpa) / (isP ? tDef : tSpd) / 50 + 2;
+      const minDmg = Math.max(1, Math.floor(baseMin * stab * eff * lvGap * 0.85));
+      const scaled = dmgScale === 1 ? minDmg : Math.max(1, Math.round(minDmg * dmgScale));
+      // Insertion sort descending by (a, p, -idx) directly into flat scratch arrays (n <= 25)
+      let pos = cnt;
+      while (pos > 0) {
+        const prevIdx = _ugParIdx[pos - 1];
+        const pmv = dmg[prevIdx];
+        if (mv.a > pmv.a || (mv.a === pmv.a && mv.p > pmv.p)) {
+          _ugParIdx[pos] = prevIdx;
+          _ugParMin[pos] = _ugParMin[pos - 1];
+          _ugParEff[pos] = _ugParEff[pos - 1];
+          pos--;
+        } else {
+          break;
+        }
+      }
+      _ugParIdx[pos] = i;
+      _ugParMin[pos] = scaled;
+      _ugParEff[pos] = eff;
+      cnt++;
+    }
+    if (cnt === 0) {
+      dir.pareto = null;
+      return null;
+    }
+    let seenMax = 0;
+    const pareto = [];
+    for (let k = 0; k < cnt; k++) {
+      const sc = _ugParMin[k];
+      if (sc > seenMax) {
+        seenMax = sc;
+        const mv = dmg[_ugParIdx[k]];
+        const eff = _ugParEff[k];
+        const isP = mv.isPhys;
+        const stab = mv.typeless ? 1 : mv.stabEnv;
+        const baseP = lvTerm * mv.p * (isP ? aAtk : aSpa) / (isP ? tDef : tSpd) / 50 + 2;
+        pareto.push({ mv, minDmg: sc, eff, prefix: baseP * stab * eff * lvGap });
+      }
+    }
+    dir.pareto = pareto;
+    return pareto;
+  }
+
+  function ugBuildStsList(dir, att, def) {
+    const sts = att.pool.sts;
+    let stsList = null;
+    if (sts && sts.length > 0) {
+      const dt0 = def.t0;
+      const dt1 = def.t1;
+      const useFast = dt0 >= 0;
+      const dMask = def.typeMask;
+      for (let i = sts.length - 1; i >= 0; i--) {
+        const sm = sts[i];
+        const scode = sm.stCode;
+        if (scode === 1 && (dMask & TBIT_FIRE)) continue;
+        if (scode === 2 && (dMask & TBIT_POISON_STEEL)) continue;
+        if (scode === 3 && (dMask & TBIT_ICE)) continue;
+        if (scode === 5 && (dMask & TBIT_ELECTRIC)) continue;
+        const seff = (useFast && sm.ti >= 0)
+          ? (dt1 >= 0 ? TYPE_MAT[sm.ti * TYPE_COUNT + dt0] * TYPE_MAT[sm.ti * TYPE_COUNT + dt1] : TYPE_MAT[sm.ti * TYPE_COUNT + dt0])
+          : typeEff(sm.t, def.types);
+        if (seff === 0) continue;
+        if (!stsList) stsList = [];
+        stsList.push(sm);
+      }
+    }
+    dir.stsList = stsList;
+    return stsList;
+  }
+
+  // Zero-allocation clean-state (stMask===0) directional scan for non-Ditto (attTpl, defTpl) pairs:
+  // computes best move, exact calcHit prefix, maxLethal, and single-lethal fast flag; Pareto & stsList materialize lazily.
+  function ugBuildDirScan(att, def, dmgScale) {
+    const dmg = att.pool.dmg;
+    const aAtk = att.st.atk;
+    const aSpa = att.st.spa;
+    const tDef = def.st.def > 1 ? def.st.def : 1;
+    const tSpd = def.st.spd > 1 ? def.st.spd : 1;
+    const pRatio = aAtk / tDef;
+    const sRatio = aSpa / tSpd;
+    const lvTerm = 2 * att.level / 5 + 2;
+    const lvGap = lvGapFast(att.level, def.level);
+    const dt0 = def.t0;
+    const dt1 = def.t1;
+    const useFast = dt0 >= 0;
+    let best = null, bestIdx = -1, bestScore = 0, bestEff = 1, bestPrefix = 0, bestMinDmg = 0;
+    let maxLethal = 0;
+    let maxPriA = -1, maxPriP = -1, maxPriIdx = -1;
+    for (let i = 0; i < dmg.length; i++) {
+      const mv = dmg[i];
+      const eff = (useFast && mv.ti >= 0)
+        ? (dt1 >= 0 ? TYPE_MAT[mv.ti * TYPE_COUNT + dt0] * TYPE_MAT[mv.ti * TYPE_COUNT + dt1] : TYPE_MAT[mv.ti * TYPE_COUNT + dt0])
+        : typeEff(mv.t, def.types);
+      if (eff === 0) continue;
+      const isP = mv.isPhys;
+      const sc = (lvTerm * mv.p * (isP ? pRatio : sRatio) / 50 + 2) * (mv.a / 100) * mv.stabEnv * eff;
+      const stab = mv.typeless ? 1 : mv.stabEnv;
+      const baseMin = lvTerm * mv.mp * (isP ? aAtk : aSpa) / (isP ? tDef : tSpd) / 50 + 2;
+      const minDmg = Math.max(1, Math.floor(baseMin * stab * eff * lvGap * 0.85));
+      const scaled = dmgScale === 1 ? minDmg : Math.max(1, Math.round(minDmg * dmgScale));
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = mv;
+        bestIdx = i;
+        bestEff = eff;
+        bestMinDmg = scaled;
+        const baseP = lvTerm * mv.p * (isP ? aAtk : aSpa) / (isP ? tDef : tSpd) / 50 + 2;
+        bestPrefix = baseP * stab * eff * lvGap;
+      }
+      if (scaled > maxLethal) maxLethal = scaled;
+      if (mv.a > maxPriA || (mv.a === maxPriA && mv.p > maxPriP)) {
+        maxPriA = mv.a;
+        maxPriP = mv.p;
+        maxPriIdx = i;
+      }
+    }
+    if (!best) {
+      best = STRUGGLE;
+      bestEff = 1;
+      const baseP = lvTerm * 50 * aAtk / tDef / 50 + 2;
+      bestPrefix = baseP * 1 * 1 * lvGap;
+    }
+    const singleLethal = bestIdx >= 0 && bestIdx === maxPriIdx && bestMinDmg === maxLethal;
+    const hasSts = att.pool.sts && att.pool.sts.length > 0;
+    return {
+      best,
+      bestEff,
+      bestPrefix,
+      maxLethal,
+      singleLethal,
+      pareto: singleLethal || maxLethal === 0 ? null : undefined,
+      stsList: hasSts ? undefined : null
+    };
+  }
+
+  function ugGetPairEntry(ally, foe) {
+    let pCache = ally._pairCache;
+    const fid = foe._fid;
+    if (!pCache || !fid || ally.id === 132 || foe.id === 132) return null;
+    let entry = pCache.get(fid);
+    if (entry === undefined) {
+      const aDir = ugBuildDirScan(ally, foe, 1);
+      const fDir = ugBuildDirScan(foe, ally, UG_FOE_DMG_SCALE);
+      const dA = aDir.bestEff > 0 ? Math.max(1, Math.floor(aDir.bestPrefix * 0.925)) * (aDir.best.a / 100) : 0;
+      const tKill = dA > 0 ? Math.max(1, foe.st.hp / dA) : 1000;
+      const dB = fDir.bestEff > 0 ? Math.max(1, Math.floor(fDir.bestPrefix * 0.925)) * (fDir.best.a / 100) : 0;
+      const tDie = dB > 0 ? Math.max(1, ally.st.hp / dB) : 1000;
+      entry = { aDir, fDir, oaScore: Math.log2(tDie / tKill) };
+      if (pCache.size > 2500) pCache.clear();
+      pCache.set(fid, entry);
+    }
+    return entry;
+  }
+
+  function ugDealMultiHit(att, def, mv, eff, dmgScale, rand, critChance) {
+    let dealt = 0;
+    const mh = mv.mh;
+    if (Array.isArray(mh)) {
+      for (let hi = 0; hi < mh.length; hi++) {
+        let dmg = calcHit(att, def, mv, mh[hi], eff, rand() < critChance, 0.85 + rand() * 0.15);
+        if (dmgScale !== 1) dmg = Math.max(1, Math.round(dmg * dmgScale));
+        const actual = def.hp < dmg ? def.hp : dmg;
+        def.hp -= actual;
+        dealt += actual;
+        if (!def.hp) break;
+      }
+    } else {
+      let hits = mh;
+      if (mh === "2-5") {
+        hits = 2;
+        let r = rand();
+        for (let i = 0; i < MULTI_HIT_ODDS.length && (r -= MULTI_HIT_ODDS[i]) > 0; i++) hits = i + 3;
+      }
+      const bp = mv.bp;
+      for (let hi = 0; hi < hits; hi++) {
+        let dmg = calcHit(att, def, mv, bp, eff, rand() < critChance, 0.85 + rand() * 0.15);
+        if (dmgScale !== 1) dmg = Math.max(1, Math.round(dmg * dmgScale));
+        const actual = def.hp < dmg ? def.hp : dmg;
+        def.hp -= actual;
+        dealt += actual;
+        if (!def.hp) break;
+      }
+    }
+    return dealt;
+  }
+
+  function ugPickParetoEntry(dirScan, att, def, dmgScale, dh) {
+    let par = dirScan.pareto;
+    if (par === undefined) par = ugBuildPareto(dirScan, att, def, dmgScale);
+    if (par !== null) {
+      for (let pi = 0; pi < par.length; pi++) {
+        const pe = par[pi];
+        if (pe.minDmg >= dh) return pe;
+      }
+    }
+    return null;
+  }
+
+  function ugPickStatusFromList(dirScan, att, def) {
+    let stsList = dirScan.stsList;
+    if (stsList === undefined) stsList = ugBuildStsList(dirScan, att, def);
+    if (stsList === null) return null;
+    const dSt = def.status;
+    const dConf = def.confused;
+    if (dSt && dConf) return null;
+    for (let si = 0; si < stsList.length; si++) {
+      const cand = stsList[si];
+      const sc = cand.stCode;
+      if (sc === 6) {
+        if (!dConf) return cand;
+      } else if (!dSt) {
+        if ((sc === 3 || sc === 4) && def.lockCd > 0) continue;
+        return cand;
+      }
+    }
+    return null;
+  }
+
+  // Compact (~40 lines) clean-state turn runner designed for V8 TurboFan inlining into ugFight1v1InPlace (zero allyDmg overhead)
+  function ugRunTurnClean(att, def, dmgScale, rand, critChance, state, dirScan) {
+    state.steps++;
+    let mv = dirScan.best;
+    let eff = dirScan.bestEff;
+    let prefix = dirScan.bestPrefix;
+    let isLethal = false;
+    const dh = def.hp;
+    if (dh <= dirScan.maxLethal) {
+      if (dirScan.singleLethal) {
+        isLethal = true;
+      } else {
+        const pe = ugPickParetoEntry(dirScan, att, def, dmgScale, dh);
+        if (pe !== null) {
+          mv = pe.mv;
+          eff = pe.eff;
+          prefix = pe.prefix;
+          isLethal = true;
+        }
+      }
+    }
+    if (!isLethal && dirScan.stsList !== null) {
+      const sm = ugPickStatusFromList(dirScan, att, def);
+      if (sm !== null && (rand() < 0.3 || mv.typeless)) {
+        if (rand() * 100 < sm.chance * ugStatusResist(def, sm.status)) {
+          if (ugInflictStatus(def, sm.status, rand)) state.calm = 0;
+        }
+        return;
+      }
+    }
+    const hitOk = att.missedPrev || rand() * 100 < mv.a;
+    att.missedPrev = !hitOk;
+    if (!hitOk || eff <= 0) return;
+
+    let dealt;
+    if (mv.mh !== null) {
+      dealt = ugDealMultiHit(att, def, mv, eff, dmgScale, rand, critChance);
+    } else {
+      const crit = rand() < critChance;
+      const roll = 0.85 + rand() * 0.15;
+      let dmg = Math.floor(prefix * (crit ? 1.5 : 1) * roll);
+      if (dmg < 1) dmg = 1;
+      if (dmgScale !== 1) dmg = Math.max(1, Math.round(dmg * dmgScale));
+      dealt = def.hp < dmg ? def.hp : dmg;
+      def.hp -= dealt;
+    }
+    if (dealt > 0) {
+      state.calm = 0;
+      if (mv.dr && att.hp > 0) {
+        att.hp = Math.min(att.st.hp, att.hp + Math.max(1, Math.ceil(att.st.hp * mv.dr)));
+      }
+      if (def.hp > 0 && mv.st !== null) {
+        const stType = mv.stCode === 7 ? TRI_STATUSES[Math.floor(rand() * 3)] : mv.st[0];
+        if (rand() * 100 < mv.stChance * ugStatusResist(def, stType)) {
+          ugInflictStatus(def, stType, rand);
+        }
+      }
+    }
+  }
+
+  function ugRunTurnSlow(att, def, dmgScale, rand, critChance, cache, state, dirScan, allyDmg, defTeam) {
     if (att.hp <= 0 || def.hp <= 0) return;
     state.steps++;
     let skip = false;
-    if (att.status === "sleep") {
-      if (att.sleep > 0) {
-        att.sleep--;
-        skip = true;
-      } else {
-        att.status = null;
+    const aSt = att.status;
+    if (aSt !== null) {
+      if (aSt === "sleep") {
+        if (att.sleep > 0) {
+          att.sleep--;
+          skip = true;
+        } else {
+          att.status = null;
+        }
+      } else if (aSt === "freeze") {
+        if (rand() < 0.2) att.status = null;
+        else skip = true;
+      } else if (aSt === "paralysis") {
+        att.bit = (att.bit || 0) + 1;
+        if (rand() < 0.25) skip = true;
       }
-    } else if (att.status === "freeze") {
-      if (rand() < 0.2) att.status = null;
-      else skip = true;
-    } else if (att.status === "paralysis") {
-      att.bit = (att.bit || 0) + 1;
-      if (rand() < 0.25) skip = true;
     }
     if (!skip && att.confused > 0) {
       att.confused--;
@@ -2816,62 +3290,90 @@
     }
 
     if (!skip && att.hp > 0 && def.hp > 0) {
-      const stMask = (att.status === "burn" ? 1 : (att.status === "poison" ? 2 : 0))
-        | (def.status === "sleep" ? 4 : (def.status === "freeze" ? 8 : 0));
-      let lethal;
-      if (cache.mask !== stMask) {
-        cache.mask = stMask;
-        lethal = ugScanMoves(att, def, dmgScale, cache);
-      } else if (def.hp <= cache.maxLethal) {
-        lethal = lethalMove(att, def, dmgScale);
+      const aStNow = att.status;
+      const dStNow = def.status;
+      const stMask = (aStNow === "burn" ? 1 : (aStNow === "poison" ? 2 : 0))
+        | (dStNow === "sleep" ? 4 : (dStNow === "freeze" ? 8 : 0));
+
+      let mv, eff, prefix = 0, usePrefix = false, sm = null;
+      if (stMask === 0 && dirScan !== null) {
+        let isLethal = false;
+        mv = dirScan.best;
+        eff = dirScan.bestEff;
+        prefix = dirScan.bestPrefix;
+        usePrefix = true;
+        const dh = def.hp;
+        if (dh <= dirScan.maxLethal) {
+          if (dirScan.singleLethal) {
+            isLethal = true;
+          } else {
+            const pe = ugPickParetoEntry(dirScan, att, def, dmgScale, dh);
+            if (pe !== null) {
+              mv = pe.mv;
+              eff = pe.eff;
+              prefix = pe.prefix;
+              isLethal = true;
+            }
+          }
+        }
+        if (!isLethal && dirScan.stsList !== null) sm = ugPickStatusFromList(dirScan, att, def);
       } else {
-        lethal = null;
+        let lethal;
+        if (cache.mask !== stMask) {
+          cache.mask = stMask;
+          lethal = ugScanMoves(att, def, dmgScale, cache);
+        } else if (def.hp <= cache.maxLethal) {
+          lethal = lethalMove(att, def, dmgScale);
+        } else {
+          lethal = null;
+        }
+        if (!lethal && att.pool.sts && att.pool.sts.length) sm = ugPickStatusMove(att, def);
+        mv = lethal || cache.best;
+        eff = mv.typeless
+          ? 1
+          : ((def.t0 !== undefined && def.t0 >= 0 && mv.ti >= 0)
+            ? (def.t1 >= 0 ? TYPE_MAT[mv.ti * TYPE_COUNT + def.t0] * TYPE_MAT[mv.ti * TYPE_COUNT + def.t1] : TYPE_MAT[mv.ti * TYPE_COUNT + def.t0])
+            : typeEff(mv.t, def.types));
       }
-      const sm = !lethal ? ugPickStatusMove(att, def) : null;
-      const bestMv = lethal || cache.best;
-      if (sm && (rand() < 0.3 || bestMv.typeless)) {
+
+      if (sm && (rand() < 0.3 || mv.typeless)) {
         if (rand() * 100 < sm.chance * ugStatusResist(def, sm.status)) {
-          if (ugInflictStatus(def, sm.status, rand, allyDmg && !att.isFoe ? att.uid : -1)) state.calm = 0;
+          if (ugInflictStatus(def, sm.status, rand, allyDmg !== null && !att.isFoe ? att.uid : -1)) state.calm = 0;
         }
       } else {
-        const mv = bestMv;
-        const eff = mv.typeless ? 1 : typeEff(mv.t, def.types);
         const hitOk = att.missedPrev || rand() * 100 < mv.a;
         att.missedPrev = !hitOk;
         if (hitOk && eff > 0) {
-          let dealt = 0;
-          const hpArr = mv.mh != null ? moveHitPowers(mv, rand) : null;
-          if (hpArr) {
-            for (let hi = 0; hi < hpArr.length; hi++) {
-              let dmg = calcHit(att, def, mv, hpArr[hi], eff, rand() < critChance, 0.85 + rand() * 0.15);
-              if (dmgScale !== 1) dmg = Math.max(1, Math.round(dmg * dmgScale));
-              const actual = Math.min(def.hp, dmg);
-              def.hp -= actual;
-              dealt += actual;
-              if (!def.hp) break;
-            }
+          let dealt;
+          if (mv.mh != null) {
+            dealt = ugDealMultiHit(att, def, mv, eff, dmgScale, rand, critChance);
+          } else if (usePrefix) {
+            let dmg = Math.floor(prefix * (rand() < critChance ? 1.5 : 1) * (0.85 + rand() * 0.15));
+            if (dmg < 1) dmg = 1;
+            if (dmgScale !== 1) dmg = Math.max(1, Math.round(dmg * dmgScale));
+            dealt = def.hp < dmg ? def.hp : dmg;
+            def.hp -= dealt;
           } else {
             let dmg = calcHit(att, def, mv, mv.p, eff, rand() < critChance, 0.85 + rand() * 0.15);
             if (dmgScale !== 1) dmg = Math.max(1, Math.round(dmg * dmgScale));
-            const actual = Math.min(def.hp, dmg);
-            def.hp -= actual;
-            dealt = actual;
+            dealt = Math.min(def.hp, dmg);
+            def.hp -= dealt;
           }
           if (dealt > 0) {
-            if (allyDmg && !att.isFoe && att.uid >= 0 && att.uid < allyDmg.length) {
+            if (allyDmg !== null && !att.isFoe && att.uid >= 0 && att.uid < allyDmg.length) {
               allyDmg[att.uid] += dealt;
             }
             state.calm = 0;
             if (mv.dr && att.hp > 0) {
               att.hp = Math.min(att.st.hp, att.hp + Math.max(1, Math.ceil(att.st.hp * mv.dr)));
             }
-          }
-          if (dealt > 0 && def.hp > 0) {
-            if (def.status === "freeze" && mv.t === "fire") def.status = null;
-            if (mv.st) {
-              const stType = mv.st[0] === "tri" ? ["burn", "paralysis", "freeze"][Math.floor(rand() * 3)] : mv.st[0];
-              if (rand() * 100 < mv.st[1] * ugStatusResist(def, stType)) {
-                ugInflictStatus(def, stType, rand, allyDmg && !att.isFoe ? att.uid : -1);
+            if (def.hp > 0) {
+              if (def.status === "freeze" && mv.t === "fire") def.status = null;
+              if (mv.st) {
+                const stType = mv.st[0] === "tri" ? TRI_STATUSES[Math.floor(rand() * 3)] : mv.st[0];
+                if (rand() * 100 < mv.st[1] * ugStatusResist(def, stType)) {
+                  ugInflictStatus(def, stType, rand, allyDmg !== null && !att.isFoe ? att.uid : -1);
+                }
               }
             }
           }
@@ -2881,43 +3383,51 @@
 
     // End-of-turn Lo(): paralysis duration (3 turns) & burn/poison DOT (5 turns)
     // Live Adventure.step() checks G().battle === b, skipping post-turn status when the killing blow ended the battle.
-    let battleStillActive = def.hp > 0;
-    if (!battleStillActive && Array.isArray(defTeam)) {
-      for (let i = 0; i < defTeam.length; i++) {
-        if (defTeam[i].hp > 0) { battleStillActive = true; break; }
-      }
-    }
-    if (att.hp > 0 && battleStillActive) {
-      if (att.status === "paralysis") {
-        if ((att.bit || 0) >= 3) {
-          att.status = null;
-          att.bit = 0;
+    if (att.hp > 0) {
+      const eSt = att.status;
+      if (eSt !== null) {
+        let battleStillActive = def.hp > 0;
+        if (!battleStillActive && defTeam !== null) {
+          for (let i = 0; i < defTeam.length; i++) {
+            if (defTeam[i].hp > 0) { battleStillActive = true; break; }
+          }
         }
-      } else if (att.status === "burn" || att.status === "poison") {
-        const dotDmg = Math.max(1, Math.floor(att.st.hp / 8));
-        const dotDealt = Math.min(att.hp, dotDmg);
-        att.hp = Math.max(0, att.hp - dotDmg);
-        if (allyDmg && att.isFoe && att.dotByAlly >= 0 && att.dotByAlly < allyDmg.length) {
-          allyDmg[att.dotByAlly] += dotDealt;
-        }
-        state.calm = 0;
-        att.bit = (att.bit || 0) + 1;
-        if (att.bit >= 5 && att.hp > 0) {
-          att.status = null;
-          att.bit = 0;
-          if (att.isFoe) att.dotByAlly = -1;
+        if (battleStillActive) {
+          if (eSt === "paralysis") {
+            if ((att.bit || 0) >= 3) {
+              att.status = null;
+              att.bit = 0;
+            }
+          } else if (eSt === "burn" || eSt === "poison") {
+            const dotDmg = Math.max(1, Math.floor(att.st.hp / 8));
+            const dotDealt = att.hp < dotDmg ? att.hp : dotDmg;
+            att.hp -= dotDealt;
+            if (allyDmg !== null && att.isFoe && att.dotByAlly >= 0 && att.dotByAlly < allyDmg.length) {
+              allyDmg[att.dotByAlly] += dotDealt;
+            }
+            state.calm = 0;
+            att.bit = (att.bit || 0) + 1;
+            if (att.bit >= 5 && att.hp > 0) {
+              att.status = null;
+              att.bit = 0;
+              if (att.isFoe) att.dotByAlly = -1;
+            }
+          }
         }
       }
     }
   }
 
-  function ugFight1v1(ally, foe, rand, squadAllies, allyDmg) {
-    const state = { steps: 0, calm: 0 };
-    const allyCache = { mask: -1, best: null, maxLethal: 0 };
-    const foeCache = { mask: -1, best: null, maxLethal: 0 };
+  // Zero-allocation internal 1v1 runner (writes steps & fled onto reusable fightState; allyDmg=null keeps hot path zero-overhead)
+  function ugFight1v1InPlace(ally, foe, rand, teamRef, critChance, state, allyCache, foeCache, pairEntry, allyDmg) {
+    state.steps = 0;
+    state.calm = 0;
+    state.fled = false;
+    allyCache.mask = -1;
+    foeCache.mask = -1;
+    const aDir = pairEntry !== null ? pairEntry.aDir : null;
+    const fDir = pairEntry !== null ? pairEntry.fDir : null;
     let turn = 0;
-    const teamRef = squadAllies && squadAllies.length ? squadAllies : [ally];
-    const critChance = settings.combat?.CRIT_CHANCE ?? (1 / 24);
 
     while (ally.hp > 0 && foe.hp > 0) {
       if (turn > 0) {
@@ -2928,29 +3438,61 @@
           let curSum = 0;
           let maxSum = 0;
           for (let i = 0; i < teamRef.length; i++) {
-            curSum += Math.max(0, teamRef[i].hp);
-            maxSum += Math.max(1, teamRef[i].st.hp);
+            const tm = teamRef[i];
+            if (tm.hp > 0) curSum += tm.hp;
+            maxSum += tm.st.hp > 1 ? tm.st.hp : 1;
           }
-          if (curSum / maxSum > foe.hp / Math.max(1, foe.st.hp)) {
+          if (curSum / maxSum > foe.hp / (foe.st.hp > 1 ? foe.st.hp : 1)) {
             foe.hp = 0;
-            return { steps: state.steps, fled: false };
+            return;
           }
-          return { steps: state.steps, fled: true };
+          state.fled = true;
+          return;
         }
       }
       turn++;
-      const aSpe = ally.st.spe * (ally.status === "paralysis" ? 0.25 : 1);
-      const fSpe = foe.st.spe * (foe.status === "paralysis" ? 0.25 : 1);
+      const aSpe = ally.status === "paralysis" ? ally.st.spe * 0.25 : ally.st.spe;
+      const fSpe = foe.status === "paralysis" ? foe.st.spe * 0.25 : foe.st.spe;
       const allyFirst = aSpe > fSpe || (aSpe === fSpe && rand() < 0.5);
       if (allyFirst) {
-        ugRunTurn(ally, foe, 1, rand, critChance, allyCache, state, allyDmg, null);
-        if (foe.hp > 0 && ally.hp > 0) ugRunTurn(foe, ally, UG_FOE_DMG_SCALE, rand, critChance, foeCache, state, allyDmg, teamRef);
+        if (allyDmg === null && ally.status === null && ally.confused === 0 && foe.status === null && aDir !== null) {
+          ugRunTurnClean(ally, foe, 1, rand, critChance, state, aDir);
+        } else {
+          ugRunTurnSlow(ally, foe, 1, rand, critChance, allyCache, state, aDir, allyDmg, null);
+        }
+        if (foe.hp > 0 && ally.hp > 0) {
+          if (foe.status === null && foe.confused === 0 && ally.status === null && fDir !== null) {
+            ugRunTurnClean(foe, ally, UG_FOE_DMG_SCALE, rand, critChance, state, fDir);
+          } else {
+            ugRunTurnSlow(foe, ally, UG_FOE_DMG_SCALE, rand, critChance, foeCache, state, fDir, allyDmg, teamRef);
+          }
+        }
       } else {
-        ugRunTurn(foe, ally, UG_FOE_DMG_SCALE, rand, critChance, foeCache, state, allyDmg, teamRef);
-        if (ally.hp > 0 && foe.hp > 0) ugRunTurn(ally, foe, 1, rand, critChance, allyCache, state, allyDmg, null);
+        if (foe.status === null && foe.confused === 0 && ally.status === null && fDir !== null) {
+          ugRunTurnClean(foe, ally, UG_FOE_DMG_SCALE, rand, critChance, state, fDir);
+        } else {
+          ugRunTurnSlow(foe, ally, UG_FOE_DMG_SCALE, rand, critChance, foeCache, state, fDir, allyDmg, teamRef);
+        }
+        if (ally.hp > 0 && foe.hp > 0) {
+          if (allyDmg === null && ally.status === null && ally.confused === 0 && foe.status === null && aDir !== null) {
+            ugRunTurnClean(ally, foe, 1, rand, critChance, state, aDir);
+          } else {
+            ugRunTurnSlow(ally, foe, 1, rand, critChance, allyCache, state, aDir, allyDmg, null);
+          }
+        }
       }
     }
-    return { steps: state.steps, fled: false };
+  }
+
+  function ugFight1v1(ally, foe, rand, squadAllies, allyDmg) {
+    const state = { steps: 0, calm: 0, fled: false };
+    const allyCache = { mask: -1, best: null, maxLethal: 0 };
+    const foeCache = { mask: -1, best: null, maxLethal: 0 };
+    const teamRef = squadAllies && squadAllies.length ? squadAllies : [ally];
+    const critChance = settings.combat?.CRIT_CHANCE ?? (1 / 24);
+    const pairEntry = ugGetPairEntry(ally, foe);
+    ugFight1v1InPlace(ally, foe, rand, teamRef, critChance, state, allyCache, foeCache, pairEntry, allyDmg || null);
+    return { steps: state.steps, fled: state.fled };
   }
 
   function mulberry32(a) {
@@ -2971,6 +3513,110 @@
       arr[j] = tmp;
     }
     return arr;
+  }
+
+  // Persistent integer-keyed Underground foe & ally template caches (flushed if combat config changes)
+  let _ugCacheCfgSig = "";
+  let _ugFoeSeq = 0;
+  const UG_FOE_TPL_CACHE = new Map();
+  const UG_ALLY_TPL_CACHE = new Map();
+
+  function ugEnsureCacheConfig(hpBoost, rankStat, guardMult, overStart, after) {
+    const sig = `${hpBoost}|${rankStat}|${guardMult}|${overStart}|${after}`;
+    if (sig !== _ugCacheCfgSig) {
+      _ugCacheCfgSig = sig;
+      _ugFoeSeq = 0;
+      UG_FOE_TPL_CACHE.clear();
+      UG_ALLY_TPL_CACHE.clear();
+    }
+  }
+
+  function ugTasteKey(taste) {
+    if (!taste || typeof taste !== "object") return "";
+    const u = taste.up || taste;
+    return `${taste.h || ""}:${u.atk || 0},${u.def || 0},${u.spa || 0},${u.spd || 0},${u.spe || 0}`;
+  }
+
+  function ugGetOrBuildAllyTpl(sp, hpBoost, defaultShinyBonus) {
+    const lv = Math.min(100, Math.max(1, sp.level || 100));
+    const rank = sp.rank || 0;
+    const shiny = Boolean(sp.shiny);
+    const effShinyBonus = resolveShinyBonus(sp, defaultShinyBonus);
+    const statMult = sp.statMult || 1;
+    const taste = sp.taste || null;
+    const tastePct = sp.tastePct || 0;
+    const tasteStat = sp.tasteStat || null;
+    const ban = Array.isArray(sp.ban) && sp.ban.length ? sp.ban : null;
+    const sig = `${sp.id}|${lv}|${rank}|${shiny ? 1 : 0}|${effShinyBonus}|${statMult}|${taste ? ugTasteKey(taste) : ""}|${tastePct}|${tasteStat || ""}|${ban ? ban.join(",") : ""}`;
+    let tpl = UG_ALLY_TPL_CACHE.get(sig);
+    if (!tpl) {
+      const meta = getDexTypeMeta(sp.id, TABLES.dex[sp.id].t);
+      tpl = {
+        uid: 0,
+        _oaKey: sig,
+        _sig: sig,
+        id: sp.id,
+        level: lv,
+        rank,
+        shiny,
+        shinyBonus: effShinyBonus,
+        hpMult: hpBoost,
+        statMult,
+        taste,
+        tastePct,
+        tasteStat,
+        isNight: false,
+        ban,
+        types: TABLES.dex[sp.id].t,
+        t0: meta.t0,
+        t1: meta.t1,
+        typeMask: meta.typeMask,
+        st: computeStats({ id: sp.id, level: lv, rank, shiny, shinyBonus: effShinyBonus, hpMult: hpBoost, statMult: sp.statMult, taste, tastePct, tasteStat }),
+        pool: buildMovePool(sp.id, lv, null, false, ban),
+        status: null,
+        _pairCache: null,
+        _evalCache: new Map()
+      };
+      if (UG_ALLY_TPL_CACHE.size >= 1024) {
+        const oldestKey = UG_ALLY_TPL_CACHE.keys().next().value;
+        if (oldestKey !== undefined) UG_ALLY_TPL_CACHE.delete(oldestKey);
+      }
+      UG_ALLY_TPL_CACHE.set(sig, tpl);
+    }
+    return tpl;
+  }
+
+  function ugGetOrBuildFoeTpl(foeId, lv, fRank, overIdx, sMult, hpBoost) {
+    // 38-bit safe integer key: zero string allocation!
+    const key = (((overIdx * 6 + fRank) * 101 + lv) * 131072) + foeId;
+    let tpl = UG_FOE_TPL_CACHE.get(key);
+    if (!tpl) {
+      const types = TABLES.dex[foeId].t;
+      const meta = getDexTypeMeta(foeId, types);
+      if (UG_FOE_TPL_CACHE.size > 12000) {
+        UG_FOE_TPL_CACHE.clear();
+        _ugFoeSeq = 0;
+        for (const at of UG_ALLY_TPL_CACHE.values()) {
+          if (at._pairCache) at._pairCache.clear();
+        }
+      }
+      tpl = {
+        _fid: ++_ugFoeSeq,
+        id: foeId,
+        level: lv,
+        rank: fRank,
+        hpMult: hpBoost,
+        statMult: sMult,
+        types,
+        t0: meta.t0,
+        t1: meta.t1,
+        typeMask: meta.typeMask,
+        st: computeStats({ id: foeId, level: lv, rank: fRank, shiny: false, hpMult: hpBoost, statMult: sMult }),
+        pool: buildMovePool(foeId, lv, null, false)
+      };
+      UG_FOE_TPL_CACHE.set(key, tpl);
+    }
+    return tpl;
   }
 
   const ugLoan = sp => Boolean(sp?.lent || sp?.isLent || sp?.is_lent || sp?.borrowed || String(sp?.uid).startsWith("f:"));
@@ -3004,37 +3650,30 @@
     const wallBase = UG_WALL_FROM[fromFloor] ?? UG.WALL_MS;
     const { WALL_DEEP, WALL_SLOW, STEP_MS, FLOOR_EXTRA, EXTRA_FIGHTS } = UG;
     const hpBoost = settings.combat?.HP_BOOST ?? 1.1;
-    const allyTplCache = opts?._allyTplCache || null;
+    const ugCfg = settings.UNDERGROUND || UG || {};
+    const rankStat = ugCfg.RANK_STAT ?? 1.15;
+    const guardMult = ugCfg.GUARD_MULT ?? 2;
+    const frCfg = ugCfg.FOE_RANKS || { FROM: 100, EVERY: 50, AFTER: 0.01 };
+    const rankMax = ugCfg.RANK_MAX ?? 5;
+    const overStart = frCfg.FROM + rankMax * frCfg.EVERY;
+    const overAfter = frCfg.AFTER ?? 0.01;
+    const critChance = settings.combat?.CRIT_CHANCE ?? (1 / 24);
+    ugEnsureCacheConfig(hpBoost, rankStat, guardMult, overStart, overAfter);
 
-    const allyTemplates = validSquad.map((sp, i) => {
+    const allyTplCache = opts?._allyTplCache || null;
+    const nAllies = validSquad.length;
+    const allyTemplates = new Array(nAllies);
+    for (let i = 0; i < nAllies; i++) {
+      const sp = validSquad[i];
       const cacheKey = allyTplCache && sp._batchCacheKey !== undefined ? sp._batchCacheKey : null;
-      if (cacheKey !== null && allyTplCache.has(cacheKey)) {
-        const cached = allyTplCache.get(cacheKey);
-        return { ...cached, uid: i, _oaKey: cacheKey };
+      let tpl = cacheKey !== null ? allyTplCache.get(cacheKey) : null;
+      if (!tpl || tpl._sig === undefined) {
+        tpl = ugGetOrBuildAllyTpl(sp, hpBoost, defaultShinyBonus);
+        if (cacheKey !== null) allyTplCache.set(cacheKey, tpl);
       }
-      const lv = Math.min(100, Math.max(1, sp.level || 100));
-      const effShinyBonus = resolveShinyBonus(sp, defaultShinyBonus);
-      const tpl = {
-        uid: i,
-        _oaKey: cacheKey !== null ? cacheKey : i,
-        id: sp.id,
-        level: lv,
-        rank: sp.rank || 0,
-        shiny: Boolean(sp.shiny),
-        shinyBonus: effShinyBonus,
-        hpMult: hpBoost,
-        taste: sp.taste || null,
-        tastePct: sp.tastePct || 0,
-        tasteStat: sp.tasteStat || null,
-        isNight,
-        ban: sp.ban || null,
-        types: TABLES.dex[sp.id].t,
-        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, shiny: Boolean(sp.shiny), shinyBonus: effShinyBonus, hpMult: hpBoost, statMult: sp.statMult, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
-        pool: buildMovePool(sp.id, lv, null, isNight, sp.ban)
-      };
-      if (cacheKey !== null) allyTplCache.set(cacheKey, tpl);
-      return tpl;
-    });
+      if (!tpl._pairCache) tpl._pairCache = new Map();
+      allyTemplates[i] = tpl;
+    }
 
     const usePaired = opts?.paired !== false;
     const baseSeed = (opts?.seed !== undefined && opts?.seed !== null)
@@ -3045,126 +3684,167 @@
     const rand = mulberry32(baseSeed);
 
     const collectDetails = Boolean(opts?._collectDetails);
-    const allyDmg = trackStats ? new Float64Array(allyTemplates.length) : null;
+    const allyDmg = trackStats ? new Float64Array(nAllies) : null;
     let sumFloor = 0, maxFloor = 0, minFloor = UG.FLOORS, sumSteps = 0, passFirstCount = 0;
     const clearedList = new Array(nRuns);
     const wipesList = collectDetails ? new Array(nRuns) : null;
-    const foeTplCache = opts?._foeTplCache || new Map();
-    const getFoeTemplate = (foeId, lv, fRank, sMult) => {
-      const fk = `${foeId}|${lv}|${fRank}|${sMult}|${isNight ? 1 : 0}`;
-      let tpl = foeTplCache.get(fk);
-      if (!tpl) {
-        tpl = {
-          fk,
-          types: TABLES.dex[foeId].t,
-          st: computeStats({ id: foeId, level: lv, rank: fRank, shiny: false, hpMult: hpBoost, statMult: sMult }),
-          pool: buildMovePool(foeId, lv, null, isNight)
-        };
-        foeTplCache.set(fk, tpl);
-      }
-      return tpl;
+
+    // Pre-allocate reusable mutable combat structs (zero per-run / per-fight allocations)
+    const allies = new Array(nAllies);
+    for (let i = 0; i < nAllies; i++) {
+      const t = allyTemplates[i];
+      allies[i] = {
+        uid: i, _pairCache: t._pairCache, id: t.id, level: t.level, rank: t.rank, shiny: t.shiny, shinyBonus: t.shinyBonus,
+        hpMult: t.hpMult, statMult: t.statMult, taste: t.taste, tastePct: t.tastePct, tasteStat: t.tasteStat, isNight: t.isNight, ban: t.ban,
+        types: t.types, t0: t.t0, t1: t.t1, typeMask: t.typeMask, st: t.st, pool: t.pool,
+        isFoe: false, hp: t.st.hp, status: null, bit: 0, confused: 0, sleep: 0, missedPrev: false, battleSr: 0
+      };
+    }
+    const foe = {
+      _fid: 0, id: 0, level: 1, rank: 0, hpMult: hpBoost, statMult: 1, isNight,
+      types: null, t0: -1, t1: -1, typeMask: 0, st: null, pool: null,
+      isFoe: true, dotByAlly: -1, hp: 0, status: null, bit: 0, confused: 0, sleep: 0, missedPrev: false, battleSr: 0,
+      _dittoCache: null
     };
-    const oaCache = opts?._oaCache || new Map();
-    const cachedMatchup = (ally, foe) => {
-      let byFoe = oaCache.get(ally._oaKey);
-      if (!byFoe) {
-        byFoe = new Map();
-        oaCache.set(ally._oaKey, byFoe);
-      }
-      let sc = byFoe.get(foe._fk);
-      if (sc === undefined) {
-        sc = matchupScore2v2(ally, foe);
-        byFoe.set(foe._fk, sc);
-      }
-      return sc;
-    };
+    const fightState = { steps: 0, calm: 0, fled: false };
+    const allyStCache = { mask: -1, best: null, maxLethal: 0 };
+    const foeStCache = { mask: -1, best: null, maxLethal: 0 };
     const aliveBuf = [];
+    const wildPool = th.wild;
+    const wildLen = wildPool.length;
+    const guardPool = th.guard;
+    const guardLen = guardPool.length;
+    const maxUgFloors = UG.FLOORS || 1000;
+    const campChance = UG.CAMP;
+    const guardEveryFloor = UG.GUARD_EVERY;
+    const teamMax = UG.TEAM;
+    const extraFrom = EXTRA_FIGHTS.FROM;
+    const extraMax = EXTRA_FIGHTS.MAX;
+    const extraSpan = EXTRA_FIGHTS.TO - EXTRA_FIGHTS.FROM;
+    const wallDeepFrom = WALL_DEEP.FROM;
+    const wallDeepMs = WALL_DEEP.MS;
+
+    const loadFoe = (tpl) => {
+      foe._fid = tpl._fid;
+      foe.id = tpl.id;
+      foe.level = tpl.level;
+      foe.rank = tpl.rank;
+      foe.statMult = tpl.statMult;
+      foe.types = tpl.types;
+      foe.t0 = tpl.t0;
+      foe.t1 = tpl.t1;
+      foe.typeMask = tpl.typeMask;
+      foe.st = tpl.st;
+      foe.pool = tpl.pool;
+      foe.dotByAlly = -1;
+      foe.hp = tpl.st.hp;
+      foe.status = null;
+      foe.bit = 0;
+      foe.confused = 0;
+      foe.sleep = 0;
+      foe.missedPrev = false;
+      foe.battleSr = 0;
+      if (foe._dittoCache !== null) foe._dittoCache = null;
+    };
+
+    const healAll = () => {
+      for (let i = 0; i < nAllies; i++) {
+        const a = allies[i];
+        a.hp = a.st.hp;
+        a.status = null;
+        a.bit = 0;
+        a.confused = 0;
+        a.sleep = 0;
+        a.missedPrev = false;
+        a.battleSr = 0;
+      }
+    };
+
+    let battleSteps = 0;
+    const fightCurrentFoe = () => {
+      // Live xa(): clears confusion, missedPrev, and per-battle status resistance c.sr; battleStart spends 1 Adventure.step() tick
+      for (let i = 0; i < nAllies; i++) {
+        const a = allies[i];
+        a.confused = 0;
+        a.missedPrev = false;
+        a.battleSr = 0;
+      }
+      foe.battleSr = 0;
+      battleSteps += 1;
+
+      if (randomOrder) {
+        aliveBuf.length = 0;
+        for (let i = 0; i < nAllies; i++) if (allies[i].hp > 0) aliveBuf.push(allies[i]);
+        shuffleInPlace(aliveBuf, rand);
+        let oi = 0;
+        let sentInitial = false;
+        while (foe.hp > 0) {
+          while (oi < aliveBuf.length && aliveBuf[oi].hp <= 0) oi++;
+          if (oi >= aliveBuf.length) return false;
+          if (sentInitial) battleSteps += 1; // Live zn(w): ally KO replacement spends 1 send:ally tick
+          sentInitial = true;
+          const fighter = aliveBuf[oi];
+          const pairEntry = ugGetPairEntry(fighter, foe);
+          ugFight1v1InPlace(fighter, foe, rand, allies, critChance, fightState, allyStCache, foeStCache, pairEntry, allyDmg);
+          battleSteps += fightState.steps;
+          if (fightState.fled) return true; // Live v0.6.292 trainer stall flee advances node without KO
+        }
+        return true;
+      }
+      // Default live U() + zn(): shuffle alive order for exact Oa tie-breaking, then pick highest matchupScore2v2 (live qa())
+      let sentInitial = false;
+      while (foe.hp > 0) {
+        aliveBuf.length = 0;
+        for (let i = 0; i < nAllies; i++) if (allies[i].hp > 0) aliveBuf.push(allies[i]);
+        const aliveLen = aliveBuf.length;
+        if (aliveLen === 0) return false;
+        if (aliveLen > 1) shuffleInPlace(aliveBuf, rand);
+        if (sentInitial) battleSteps += 1;
+        sentInitial = true;
+        let fighter = aliveBuf[0];
+        let bestPair = ugGetPairEntry(fighter, foe);
+        if (aliveLen > 1) {
+          let bestSc = bestPair !== null ? bestPair.oaScore : matchupScore2v2(fighter, foe);
+          for (let i = 1; i < aliveLen; i++) {
+            const cand = aliveBuf[i];
+            const cPair = ugGetPairEntry(cand, foe);
+            const sc = cPair !== null ? cPair.oaScore : matchupScore2v2(cand, foe);
+            if (sc > bestSc) {
+              bestSc = sc;
+              fighter = cand;
+              bestPair = cPair;
+            }
+          }
+        }
+        ugFight1v1InPlace(fighter, foe, rand, allies, critChance, fightState, allyStCache, foeStCache, bestPair, allyDmg);
+        battleSteps += fightState.steps;
+        if (fightState.fled) return true;
+      }
+      return true;
+    };
 
     for (let r = 0; r < nRuns; r++) {
-      const allies = allyTemplates.map(t => ({
-        uid: t.uid, _oaKey: t._oaKey, id: t.id, level: t.level, rank: t.rank, shiny: t.shiny, shinyBonus: t.shinyBonus,
-        hpMult: t.hpMult, taste: t.taste, tastePct: t.tastePct, tasteStat: t.tasteStat, isNight: t.isNight, ban: t.ban,
-        types: t.types, st: t.st, pool: t.pool,
-        isFoe: false, hp: t.st.hp, status: null, bit: 0, confused: 0, sleep: 0, missedPrev: false, battleSr: 0
-      }));
-      const healAll = () => {
-        for (let i = 0; i < allies.length; i++) {
-          const a = allies[i];
-          a.hp = a.st.hp; a.status = null; a.bit = 0; a.confused = 0; a.sleep = 0; a.missedPrev = false; a.battleSr = 0;
-        }
-      };
-
+      healAll();
       let cleared = fromFloor - 1;
-      let battleSteps = 0;
+      battleSteps = 0;
       let wallExtraSteps = 0;
       let wipeInfo = null;
 
-      const fightWith = (foe) => {
-        // Live xa(): clears confusion, missedPrev, and per-battle status resistance c.sr; battleStart spends 1 Adventure.step() tick
-        for (let i = 0; i < allies.length; i++) {
-          allies[i].confused = 0;
-          allies[i].missedPrev = false;
-          allies[i].battleSr = 0;
-        }
-        foe.battleSr = 0;
-        battleSteps += 1;
-
-        if (randomOrder) {
-          aliveBuf.length = 0;
-          for (let i = 0; i < allies.length; i++) if (allies[i].hp > 0) aliveBuf.push(allies[i]);
-          const order = shuffleInPlace(aliveBuf, rand);
-          let oi = 0;
-          let sentInitial = false;
-          while (foe.hp > 0) {
-            while (oi < order.length && order[oi].hp <= 0) oi++;
-            if (oi >= order.length) return false;
-            if (sentInitial) battleSteps += 1; // Live zn(w): ally KO replacement spends 1 send:ally tick
-            sentInitial = true;
-            const res = ugFight1v1(order[oi], foe, rand, allies, allyDmg);
-            battleSteps += res.steps;
-            if (res.fled) return true; // Live v0.6.292 trainer stall flee advances node without KO
-          }
-          return true;
-        }
-        // Default live U() + zn(): shuffle alive order for exact Oa tie-breaking, then pick highest matchupScore2v2 (live qa())
-        let sentInitial = false;
-        while (foe.hp > 0) {
-          aliveBuf.length = 0;
-          for (let i = 0; i < allies.length; i++) if (allies[i].hp > 0) aliveBuf.push(allies[i]);
-          if (!aliveBuf.length) return false;
-          shuffleInPlace(aliveBuf, rand);
-          if (sentInitial) battleSteps += 1;
-          sentInitial = true;
-          let fighter = aliveBuf[0];
-          let bestSc = cachedMatchup(fighter, foe);
-          for (let i = 1; i < aliveBuf.length; i++) {
-            const sc = cachedMatchup(aliveBuf[i], foe);
-            if (sc > bestSc) {
-              bestSc = sc;
-              fighter = aliveBuf[i];
-            }
-          }
-          const res = ugFight1v1(fighter, foe, rand, allies, allyDmg);
-          battleSteps += res.steps;
-          if (res.fled) return true;
-        }
-        return true;
-      };
-
-      for (let f = fromFloor; f <= UG.FLOORS; f++) {
-        const lv = ugFoeLevel(f);
-        const sMult = ugStatMult(f);
-        const extra = f > EXTRA_FIGHTS.FROM
-          ? EXTRA_FIGHTS.MAX * Math.min(1, (f - EXTRA_FIGHTS.FROM) / (EXTRA_FIGHTS.TO - EXTRA_FIGHTS.FROM)) : 0;
+      for (let f = fromFloor; f <= maxUgFloors; f++) {
+        const lv = UG_FLOOR_LV[f];
+        const overF = f > overStart ? f - overStart : 0;
+        const sMult = overF > 0 ? 1 + overF * overAfter : 1;
+        const wildOverIdx = overF > 0 ? (2 + overF * 2) : 0;
+        const extra = f > extraFrom ? extraMax * Math.min(1, (f - extraFrom) / extraSpan) : 0;
         const nWilds = 1 + Math.floor(extra) + (extra % 1 && rand() < extra % 1 ? 1 : 0);
 
         let wiped = false;
         for (let w = 0; w < nWilds; w++) {
-          const foeId = th.wild[Math.floor(rand() * th.wild.length)];
+          const foeId = wildPool[Math.floor(rand() * wildLen)];
           const fRank = ugFoeRank(f, false, rand);
-          const fTpl = getFoeTemplate(foeId, lv, fRank, sMult);
-          const foe = { _fk: fTpl.fk, id: foeId, level: lv, rank: fRank, hpMult: hpBoost, statMult: sMult, types: fTpl.types, st: fTpl.st, pool: fTpl.pool, isFoe: true, dotByAlly: -1, hp: fTpl.st.hp, status: null, bit: 0, confused: 0, sleep: 0, missedPrev: false, battleSr: 0 };
-          if (!fightWith(foe)) {
+          const fTpl = ugGetOrBuildFoeTpl(foeId, lv, fRank, wildOverIdx, sMult, hpBoost);
+          loadFoe(fTpl);
+          if (!fightCurrentFoe()) {
             wiped = true;
             if (collectDetails) wipeInfo = { isGuard: false, foeId, floor: f };
             break;
@@ -3172,20 +3852,21 @@
         }
         if (wiped) break;
 
-        if (rand() < UG.CAMP) {
+        if (rand() < campChance) {
           healAll();
           battleSteps += 1; // Camp heal node spends 1 Adventure.step() tick
         }
 
-        if (f % UG.GUARD_EVERY === 0) {
+        if (f % guardEveryFloor === 0) {
           healAll();
           battleSteps += 1; // Pre-guard camp heal node spends 1 Adventure.step() tick
-          const gId = th.guard[Math.floor(rand() * th.guard.length)];
+          const gId = guardPool[Math.floor(rand() * guardLen)];
           const gRank = ugFoeRank(f, true, rand);
-          const gStMult = sMult * settings.UNDERGROUND.GUARD_MULT;
-          const gTpl = getFoeTemplate(gId, lv, gRank, gStMult);
-          const guard = { _fk: gTpl.fk, id: gId, level: lv, rank: gRank, hpMult: hpBoost, statMult: gStMult, types: gTpl.types, st: gTpl.st, pool: gTpl.pool, isFoe: true, dotByAlly: -1, hp: gTpl.st.hp, status: null, bit: 0, confused: 0, sleep: 0, missedPrev: false, battleSr: 0 };
-          if (!fightWith(guard)) {
+          const gStMult = sMult * guardMult;
+          const guardOverIdx = overF > 0 ? (3 + overF * 2) : 1;
+          const gTpl = ugGetOrBuildFoeTpl(gId, lv, gRank, guardOverIdx, gStMult, hpBoost);
+          loadFoe(gTpl);
+          if (!fightCurrentFoe()) {
             wiped = true;
             if (collectDetails) wipeInfo = { isGuard: true, foeId: gId, floor: f };
             break;
@@ -3194,9 +3875,9 @@
 
         cleared = f;
         let aliveCnt = 0;
-        for (let i = 0; i < allies.length; i++) if (allies[i].hp > 0) aliveCnt++;
-        const wallMs = f >= WALL_DEEP.FROM ? WALL_DEEP.MS : wallBase;
-        wallExtraSteps += FLOOR_EXTRA + wallMs * WALL_SLOW[Math.min(UG.TEAM, aliveCnt)] / STEP_MS;
+        for (let i = 0; i < nAllies; i++) if (allies[i].hp > 0) aliveCnt++;
+        const wallMs = f >= wallDeepFrom ? wallDeepMs : wallBase;
+        wallExtraSteps += FLOOR_EXTRA + wallMs * WALL_SLOW[aliveCnt > teamMax ? teamMax : aliveCnt] / STEP_MS;
       }
 
       clearedList[r] = cleared;
@@ -3213,67 +3894,143 @@
     const p20 = sortedCleared[Math.floor((nRuns - 1) * 0.2)] ?? 0;
     const riskScore = Math.round((0.9 * avgFloor + 0.1 * p20) * 10) / 10;
     const passFirstRate = Math.round((passFirstCount / nRuns) * 1000) / 1000;
-    // Exact Monte Carlo mean E[loot(cleared_r)] across runs (avoids Jensen bias at guard/band boundaries)
-    const lootOpts = { megaUnlocked, kalosDone, remainingMegaStones, stoneDry, arceusUnlocked, remainingPlates };
-    const lootCache = new Map();
-    const getRunLoot = (fl) => {
-      let v = lootCache.get(fl);
-      if (!v) {
-        v = ugExpectedLoot(fl, fromFloor, lootOpts);
-        lootCache.set(fl, v);
-      }
-      return v;
-    };
-    const baseLoot = getRunLoot(avgFloor);
+
+    // Exact Monte Carlo mean E[loot(cleared_r)] directly from O(1) prefix table (zero per-floor object allocation!)
+    const startF = Math.max(1, Math.floor(fromFloor));
+    const lootMultCfg = ugCfg.LOOT_MULT ?? 1.2;
+    const startBonus = UG_START_BONUS[startF] || 1;
+    const mult = startBonus * lootMultCfg;
+    const rollMult = Math.min(2, Math.max(1, mult));
+    const geodeVal = ugGeodeShardValues();
+    const gv0 = geodeVal[0], gv1 = geodeVal[1], gv2 = geodeVal[2], gv3 = geodeVal[3];
+    const guardEvery = ugCfg.GUARD_EVERY ?? 10;
+    const prefix = getUgLootPrefix(megaUnlocked, arceusUnlocked, guardEvery);
+    const o0 = (startF - 1) * UG_LOOT_STRIDE;
+    const p0_0 = prefix[o0], p0_1 = prefix[o0 + 1], p0_2 = prefix[o0 + 2], p0_3 = prefix[o0 + 3], p0_4 = prefix[o0 + 4];
+    const p0_5 = prefix[o0 + 5], p0_6 = prefix[o0 + 6], p0_7 = prefix[o0 + 7], p0_8 = prefix[o0 + 8], p0_9 = prefix[o0 + 9];
+    const p0_10 = prefix[o0 + 10], p0_11 = prefix[o0 + 11];
+    const remStones = (remainingMegaStones !== undefined && remainingMegaStones !== null)
+      ? Math.max(0, Math.floor(Number(remainingMegaStones) || 0))
+      : 6;
+    const dryNum = Math.max(0, Math.floor(Number(stoneDry) || 0));
+    const remPlatesNum = (remainingPlates !== undefined && remainingPlates !== null)
+      ? Math.max(0, Math.min(17, Math.floor(Number(remainingPlates) || 0)))
+      : 17;
+    const canMegaStone = megaUnlocked && kalosDone && remStones > 0;
+
     let accMoney = 0, accFight = 0, accWall = 0, accDirect = 0, accGeodeEq = 0, accShardEq = 0;
     let accGuards = 0, accCleared = 0, accFossils = 0, accPlates = 0, accMegaChance = 0;
-    const accGeodes = [0, 0, 0, 0, 0];
-    const accItems = {};
-    for (const k of Object.keys(baseLoot.items)) accItems[k] = 0;
+    let accG0 = 0, accG1 = 0, accG2 = 0, accG3 = 0, accG4 = 0;
+    let i0 = 0, i1 = 0, i2 = 0, i3 = 0, i4 = 0, i5 = 0, i6 = 0, i7 = 0, i8 = 0, i9 = 0, i10 = 0, i11 = 0;
     for (let r = 0; r < nRuns; r++) {
-      const rl = getRunLoot(clearedList[r]);
-      accMoney += rl.money;
-      accFight += rl.fightMoney;
-      accWall += rl.wallMoney;
-      accDirect += rl.directShards;
-      accGeodeEq += rl.geodeShardEq;
-      accShardEq += rl.shardEq;
-      accGuards += rl.guards;
-      accCleared += rl.floorsCleared;
-      accFossils += rl.fossils;
-      accPlates += rl.plates;
-      accMegaChance += rl.megaStoneChance;
-      for (let t = 0; t < 5; t++) accGeodes[t] += rl.geodes[t];
-      for (const k of Object.keys(accItems)) accItems[k] += rl.items[k] || 0;
+      const fl = clearedList[r];
+      if (fl < startF) continue;
+      const maxF = fl > maxUgFloors ? maxUgFloors : fl;
+      const o1 = maxF * UG_LOOT_STRIDE;
+      const fm = (prefix[o1] - p0_0) * mult;
+      const wm = (prefix[o1 + 1] - p0_1) * rollMult;
+      const ds = (prefix[o1 + 2] - p0_2) * mult + (prefix[o1 + 3] - p0_3) * rollMult;
+      const gd = Math.round(prefix[o1 + 4] - p0_4);
+      const g0 = (prefix[o1 + 5] - p0_5) * rollMult;
+      const g1 = (prefix[o1 + 6] - p0_6) * rollMult;
+      const g2 = (prefix[o1 + 7] - p0_7) * rollMult;
+      const g3 = (prefix[o1 + 8] - p0_8) * rollMult;
+      const g4 = (prefix[o1 + 9] - p0_9) * rollMult;
+      const fos = (prefix[o1 + 10] - p0_10) * rollMult;
+      const pl = (prefix[o1 + 11] - p0_11) * rollMult;
+      const gEq = g0 * gv0 + g1 * gv1 + g2 * gv2 + g3 * gv3;
+      const effPl = expectedDepletedPlates(pl, remPlatesNum);
+      const msc = (canMegaStone && g4 > 0) ? expectedMegaStoneChance(g4, dryNum) : 0;
+
+      accMoney += Math.round(fm + wm);
+      accFight += Math.round(fm);
+      accWall += Math.round(wm);
+      accDirect += Math.round(ds * 10) / 10;
+      accGeodeEq += Math.round(gEq);
+      accShardEq += Math.round(ds + gEq);
+      accGuards += gd;
+      accCleared += maxF - startF + 1;
+      accFossils += Math.round(fos * 100) / 100;
+      accPlates += Math.round(effPl * 100) / 100;
+      accMegaChance += Math.round(msc * 1000) / 1000;
+      accG0 += Math.round(g0 * 100) / 100;
+      accG1 += Math.round(g1 * 100) / 100;
+      accG2 += Math.round(g2 * 100) / 100;
+      accG3 += Math.round(g3 * 100) / 100;
+      accG4 += Math.round(g4 * 100) / 100;
+      i0 += Math.round((prefix[o1 + 12] - prefix[o0 + 12]) * rollMult * 100) / 100;
+      i1 += Math.round((prefix[o1 + 13] - prefix[o0 + 13]) * rollMult * 100) / 100;
+      i2 += Math.round((prefix[o1 + 14] - prefix[o0 + 14]) * rollMult * 100) / 100;
+      i3 += Math.round((prefix[o1 + 15] - prefix[o0 + 15]) * rollMult * 100) / 100;
+      i4 += Math.round((prefix[o1 + 16] - prefix[o0 + 16]) * rollMult * 100) / 100;
+      i5 += Math.round((prefix[o1 + 17] - prefix[o0 + 17]) * rollMult * 100) / 100;
+      i6 += Math.round((prefix[o1 + 18] - prefix[o0 + 18]) * rollMult * 100) / 100;
+      i7 += Math.round((prefix[o1 + 19] - prefix[o0 + 19]) * rollMult * 100) / 100;
+      i8 += Math.round((prefix[o1 + 20] - prefix[o0 + 20]) * rollMult * 100) / 100;
+      i9 += Math.round((prefix[o1 + 21] - prefix[o0 + 21]) * rollMult * 100) / 100;
+      i10 += Math.round((prefix[o1 + 22] - prefix[o0 + 22]) * rollMult * 100) / 100;
+      i11 += Math.round((prefix[o1 + 23] - prefix[o0 + 23]) * rollMult * 100) / 100;
     }
     const loot = {
       fromFloor,
       toFloor: avgFloor,
       floorsCleared: Math.round((accCleared / nRuns) * 10) / 10,
       guards: Math.round((accGuards / nRuns) * 10) / 10,
-      mult: baseLoot.mult,
-      rollMult: baseLoot.rollMult,
-      startBonus: baseLoot.startBonus,
+      mult,
+      rollMult,
+      startBonus,
       money: Math.round(accMoney / nRuns),
       fightMoney: Math.round(accFight / nRuns),
       wallMoney: Math.round(accWall / nRuns),
       directShards: Math.round((accDirect / nRuns) * 10) / 10,
       geodeShardEq: Math.round(accGeodeEq / nRuns),
       shardEq: Math.round(accShardEq / nRuns),
-      geodes: accGeodes.map((v) => Math.round((v / nRuns) * 100) / 100),
+      geodes: [
+        Math.round((accG0 / nRuns) * 100) / 100,
+        Math.round((accG1 / nRuns) * 100) / 100,
+        Math.round((accG2 / nRuns) * 100) / 100,
+        Math.round((accG3 / nRuns) * 100) / 100,
+        Math.round((accG4 / nRuns) * 100) / 100
+      ],
       fossils: Math.round((accFossils / nRuns) * 100) / 100,
       plates: Math.round((accPlates / nRuns) * 100) / 100,
       megaStoneChance: Math.round((accMegaChance / nRuns) * 1000) / 1000,
-      items: Object.fromEntries(Object.entries(accItems).map(([k, v]) => [k, Math.round((v / nRuns) * 100) / 100]))
+      items: {
+        rareCandy: Math.round((i0 / nRuns) * 100) / 100,
+        expCandyS: Math.round((i1 / nRuns) * 100) / 100,
+        expCandyM: Math.round((i2 / nRuns) * 100) / 100,
+        expCandyXL: Math.round((i3 / nRuns) * 100) / 100,
+        expCandyBig: Math.round((i4 / nRuns) * 100) / 100,
+        stone: Math.round((i5 / nRuns) * 100) / 100,
+        stone2: Math.round((i6 / nRuns) * 100) / 100,
+        evoItem: Math.round((i7 / nRuns) * 100) / 100,
+        evoItemSinnoh: Math.round((i8 / nRuns) * 100) / 100,
+        berry: Math.round((i9 / nRuns) * 100) / 100,
+        berry2: Math.round((i10 / nRuns) * 100) / 100,
+        starfBerry: Math.round((i11 / nRuns) * 100) / 100
+      }
     };
     // Friendship scales ordinary rewards only. Geode value and rare drops stay unchanged.
     const bonus = Number(loans[0]?.lootBonus ?? loans[0]?.friendBonus);
     if (bonus > 0 && bonus <= 0.5) {
       const factor = 1 + bonus;
-      for (const key of ["money","fightMoney","wallMoney"]) loot[key] = Math.round(loot[key] * factor);
+      loot.money = Math.round(loot.money * factor);
+      loot.fightMoney = Math.round(loot.fightMoney * factor);
+      loot.wallMoney = Math.round(loot.wallMoney * factor);
       loot.directShards = Math.round(accDirect / nRuns * factor * 10) / 10;
       loot.shardEq = Math.round((accShardEq + accDirect * bonus) / nRuns);
-      for (const key of Object.keys(loot.items)) loot.items[key] = Math.round(accItems[key] / nRuns * factor * 100) / 100;
+      loot.items.rareCandy = Math.round(i0 / nRuns * factor * 100) / 100;
+      loot.items.expCandyS = Math.round(i1 / nRuns * factor * 100) / 100;
+      loot.items.expCandyM = Math.round(i2 / nRuns * factor * 100) / 100;
+      loot.items.expCandyXL = Math.round(i3 / nRuns * factor * 100) / 100;
+      loot.items.expCandyBig = Math.round(i4 / nRuns * factor * 100) / 100;
+      loot.items.stone = Math.round(i5 / nRuns * factor * 100) / 100;
+      loot.items.stone2 = Math.round(i6 / nRuns * factor * 100) / 100;
+      loot.items.evoItem = Math.round(i7 / nRuns * factor * 100) / 100;
+      loot.items.evoItemSinnoh = Math.round(i8 / nRuns * factor * 100) / 100;
+      loot.items.berry = Math.round(i9 / nRuns * factor * 100) / 100;
+      loot.items.berry2 = Math.round(i10 / nRuns * factor * 100) / 100;
+      loot.items.starfBerry = Math.round(i11 / nRuns * factor * 100) / 100;
     }
     const shardEq = loot.shardEq;
     // Live Underground Yn = kn + (Math.max(Ks.end ?? 0, Ks.at.at(-1) ?? Ks.steps) + 1) * STEP_MS
@@ -4650,54 +5407,256 @@
     return Math.max(startF + 20, Math.min(350, est));
   }
 
+  // Fast integer legality checker for deduplicated Underground candidate lists (elite=false, maxLeg=Infinity; preserves AllInOne loan & physUid checks)
+  function ugBuildLegalHelper(specs, ugLegalOpts) {
+    const n = specs.length;
+    const underground = Boolean(ugLegalOpts && ugLegalOpts.underground);
+    const allowMultiMega = Boolean(ugLegalOpts && ugLegalOpts.allowMultiMega);
+    const allowDupSpecies = Boolean(ugLegalOpts && ugLegalOpts.allowDupSpecies);
+    const ignoreTeamApart = Boolean(ugLegalOpts && ugLegalOpts.ignoreTeamApart);
+    const slotKeyInt = new Int32Array(n);
+    const specId = new Int32Array(n);
+    const apartPartner = new Int32Array(n);
+    const isLoan = underground ? new Uint8Array(n) : null;
+    const physUidInt = new Int32Array(n);
+    const keyMap = new Map();
+    const physMap = new Map();
+    let nextKeyId = 1;
+    let nextPhysId = 1;
+
+    // Build quick lookup from TEAM_APART
+    const apartMap = new Map();
+    if (!ignoreTeamApart) {
+      for (let i = 0; i < TEAM_APART.length; i++) {
+        const pair = TEAM_APART[i];
+        if (!Array.isArray(pair[1])) {
+          apartMap.set(pair[0], pair[1]);
+          apartMap.set(pair[1], pair[0]);
+        }
+      }
+    }
+
+    for (let i = 0; i < n; i++) {
+      const sp = specs[i];
+      if (!sp || sp.id == null) {
+        slotKeyInt[i] = -2;
+        continue;
+      }
+      const id = Number(sp.id);
+      specId[i] = id;
+      apartPartner[i] = apartMap.get(id) || 0;
+      if (isLoan && ugLoan(sp)) isLoan[i] = 1;
+      const rawPhys = sp.sourceUid != null
+        ? String(sp.sourceUid)
+        : (sp.uid != null ? String(sp.uid).replace(/:unequip$/, "") : null);
+      if (rawPhys) {
+        let pid = physMap.get(rawPhys);
+        if (pid === undefined) {
+          pid = nextPhysId++;
+          physMap.set(rawPhys, pid);
+        }
+        physUidInt[i] = pid;
+      }
+      const sk = allowDupSpecies
+        ? (!allowMultiMega && isMegaId(id) ? "mega" : null)
+        : teamSlotKeyFast(sp, false, allowMultiMega);
+      if (sk === null) {
+        slotKeyInt[i] = -1;
+      } else {
+        let kid = keyMap.get(sk);
+        if (kid === undefined) {
+          kid = nextKeyId++;
+          keyMap.set(sk, kid);
+        }
+        slotKeyInt[i] = kid;
+      }
+    }
+
+    const pairOk = (a, b) => {
+      if (a === b) return false;
+      const skA = slotKeyInt[a];
+      if (skA === -2 || slotKeyInt[b] === -2) return false;
+      if (isLoan && isLoan[a] && isLoan[b]) return false;
+      const pA = physUidInt[a];
+      if (pA !== 0 && pA === physUidInt[b]) return false;
+      if (skA !== -1 && skA === slotKeyInt[b]) return false;
+      const apA = apartPartner[a];
+      if (apA !== 0 && apA === specId[b]) return false;
+      return true;
+    };
+
+    const isLegalArr = (arr) => {
+      const len = arr.length;
+      if (len <= 1) return len === 0 || slotKeyInt[arr[0]] !== -2;
+      if (len === 2) return pairOk(arr[0], arr[1]);
+      if (len === 3) return pairOk(arr[0], arr[1]) && pairOk(arr[0], arr[2]) && pairOk(arr[1], arr[2]);
+      for (let i = 0; i < len; i++) {
+        if (slotKeyInt[arr[i]] === -2) return false;
+        for (let j = i + 1; j < len; j++) {
+          if (!pairOk(arr[i], arr[j])) return false;
+        }
+      }
+      return true;
+    };
+
+    const canAddIdx = (arr, candIdx) => {
+      if (slotKeyInt[candIdx] === -2) return false;
+      for (let i = 0; i < arr.length; i++) {
+        if (!pairOk(arr[i], candIdx)) return false;
+      }
+      return true;
+    };
+
+    return { pairOk, isLegalArr, canAddIdx };
+  }
+
   // Optimizer matchup evaluator (separate from live Oa matchupScore2v2!):
   // Soft-caps 0x overkill, exposes 4x OHKO risk, weights 0.9x trainer foe damage & cumulative wild HP attrition.
-  // Guards follow a 100% camp full heal (1v1 win/loss dominates, capped floor avoids drowning specialists in Stage 1);
-  // Wilds have only 17% camp heal chance across 15-25 fights (cumulative HP attrition & 4x OHKO risk dominate).
+  // Inlined single-pass evaluation (zero object allocation) + optional per-ally _evalCache for ref foes.
   function ugEvalMatchup(ally, foe, isGuard) {
+    const eCache = !ally.status && !foe.status ? ally._evalCache : null;
+    const refKey = foe._refKey;
+    if (eCache && refKey !== undefined) {
+      const cached = eCache.get(refKey);
+      if (cached !== undefined) return cached;
+    }
+
     const ca = ally.status ? { ...ally, status: null } : ally;
     const cb = foe.status ? { ...foe, status: null } : foe;
-    const mvA = bestMoveSingle(ca, cb);
-    const effA = mvA.typeless ? 1 : typeEff(mvA.t, cb.types);
-    const dA = effA > 0 ? calcHit(ca, cb, mvA, mvA.p, effA, false, 0.925) * (mvA.a / 100) : 0;
-    const rawTKill = dA > 0 ? (cb.st.hp / dA) : 1000;
-    const tKill = Math.max(1, rawTKill);
 
-    const mvB = bestMoveSingle(cb, ca);
-    const effB = mvB.typeless ? 1 : typeEff(mvB.t, ca.types);
-    const rawHitB = effB > 0 ? calcHit(cb, ca, mvB, mvB.p, effB, false, 0.925) : 0;
-    const dB = rawHitB > 0 ? Math.max(1, Math.round(rawHitB * UG_FOE_DMG_SCALE)) * (mvB.a / 100) : 0;
+    // Direction A -> B (inlined single-pass bestMoveSingle + calcHit at 0.925 roll)
+    let mvA, hitA;
+    if (ca.id === 132) {
+      mvA = bestMoveSingle(ca, cb);
+      const effA = mvA.typeless ? 1 : typeEff(mvA.t, cb.types);
+      hitA = effA > 0 ? calcHit(ca, cb, mvA, mvA.p, effA, false, 0.925) : 0;
+    } else {
+      const dmgA = ca.pool.dmg;
+      const aAtk = ca.st.atk;
+      const aSpa = ca.st.spa;
+      const bDef = cb.st.def > 1 ? cb.st.def : 1;
+      const bSpd = cb.st.spd > 1 ? cb.st.spd : 1;
+      const pRatioA = aAtk / bDef;
+      const sRatioA = aSpa / bSpd;
+      const lvTermA = 2 * ca.level / 5 + 2;
+      let bt0, bt1, fastB;
+      if (cb.t0 !== undefined) {
+        bt0 = cb.t0; bt1 = cb.t1; fastB = bt0 >= 0;
+      } else {
+        const dt = cb.types;
+        const dLen = dt.length;
+        bt0 = dLen > 0 ? TYPE_ID[dt[0]] : -1;
+        bt1 = dLen === 2 ? TYPE_ID[dt[1]] : -1;
+        fastB = dLen > 0 && dLen <= 2 && bt0 !== undefined && (dLen === 1 || bt1 !== undefined);
+      }
+      let bestA = null, bestScA = 0, bestEffA = 1;
+      for (let i = 0; i < dmgA.length; i++) {
+        const mv = dmgA[i];
+        const eff = (fastB && mv.ti >= 0)
+          ? (bt1 >= 0 ? TYPE_MAT[mv.ti * TYPE_COUNT + bt0] * TYPE_MAT[mv.ti * TYPE_COUNT + bt1] : TYPE_MAT[mv.ti * TYPE_COUNT + bt0])
+          : typeEff(mv.t, cb.types);
+        if (eff === 0) continue;
+        const sc = (lvTermA * mv.p * (mv.isPhys ? pRatioA : sRatioA) / 50 + 2) * (mv.a / 100) * mv.stabEnv * eff;
+        if (sc > bestScA) { bestScA = sc; bestA = mv; bestEffA = eff; }
+      }
+      if (!bestA) { bestA = STRUGGLE; bestEffA = 1; }
+      mvA = bestA;
+      const isPA = bestA.isPhys;
+      const baseA = lvTermA * bestA.p * (isPA ? aAtk : aSpa) / (isPA ? bDef : bSpd) / 50 + 2;
+      const stabA = bestA.typeless ? 1 : bestA.stabEnv;
+      hitA = Math.max(1, Math.floor(baseA * stabA * bestEffA * lvGapFast(ca.level, cb.level) * 0.925));
+    }
+    const dA = hitA > 0 ? hitA * (mvA.a / 100) : 0;
+    const rawTKill = dA > 0 ? (cb.st.hp / dA) : 1000;
+    const tKill = rawTKill > 1 ? rawTKill : 1;
+
+    // Direction B -> A
+    let mvB, hitB;
+    if (cb.id === 132) {
+      mvB = bestMoveSingle(cb, ca);
+      const effB = mvB.typeless ? 1 : typeEff(mvB.t, ca.types);
+      hitB = effB > 0 ? calcHit(cb, ca, mvB, mvB.p, effB, false, 0.925) : 0;
+    } else {
+      const dmgB = cb.pool.dmg;
+      const bAtk = cb.st.atk;
+      const bSpa = cb.st.spa;
+      const aDef = ca.st.def > 1 ? ca.st.def : 1;
+      const aSpd = ca.st.spd > 1 ? ca.st.spd : 1;
+      const pRatioB = bAtk / aDef;
+      const sRatioB = bSpa / aSpd;
+      const lvTermB = 2 * cb.level / 5 + 2;
+      let at0, at1, fastA;
+      if (ca.t0 !== undefined) {
+        at0 = ca.t0; at1 = ca.t1; fastA = at0 >= 0;
+      } else {
+        const dt = ca.types;
+        const dLen = dt.length;
+        at0 = dLen > 0 ? TYPE_ID[dt[0]] : -1;
+        at1 = dLen === 2 ? TYPE_ID[dt[1]] : -1;
+        fastA = dLen > 0 && dLen <= 2 && at0 !== undefined && (dLen === 1 || at1 !== undefined);
+      }
+      let bestB = null, bestScB = 0, bestEffB = 1;
+      for (let i = 0; i < dmgB.length; i++) {
+        const mv = dmgB[i];
+        const eff = (fastA && mv.ti >= 0)
+          ? (at1 >= 0 ? TYPE_MAT[mv.ti * TYPE_COUNT + at0] * TYPE_MAT[mv.ti * TYPE_COUNT + at1] : TYPE_MAT[mv.ti * TYPE_COUNT + at0])
+          : typeEff(mv.t, ca.types);
+        if (eff === 0) continue;
+        const sc = (lvTermB * mv.p * (mv.isPhys ? pRatioB : sRatioB) / 50 + 2) * (mv.a / 100) * mv.stabEnv * eff;
+        if (sc > bestScB) { bestScB = sc; bestB = mv; bestEffB = eff; }
+      }
+      if (!bestB) { bestB = STRUGGLE; bestEffB = 1; }
+      mvB = bestB;
+      const isPB = bestB.isPhys;
+      const baseB = lvTermB * bestB.p * (isPB ? bAtk : bSpa) / (isPB ? aDef : aSpd) / 50 + 2;
+      const stabB = bestB.typeless ? 1 : bestB.stabEnv;
+      hitB = Math.max(1, Math.floor(baseB * stabB * bestEffB * lvGapFast(cb.level, ca.level) * 0.925));
+    }
+    const dB = hitB > 0 ? Math.max(1, Math.round(hitB * UG_FOE_DMG_SCALE)) * (mvB.a / 100) : 0;
     // Allow tDie down to 0.25 so 4x OHKOs are penalized much harder than 1x 2-hit KOs
+    const caHp = ca.st.hp > 1 ? ca.st.hp : 1;
     const tDie = dB > 0 ? Math.max(0.25, ca.st.hp / dB) : 1000;
 
     const rawLog = Math.log2(tDie / tKill);
     const faster = ca.st.spe > cb.st.spe ? 1 : (ca.st.spe === cb.st.spe ? 0.5 : 0);
     const expHitsTaken = Math.max(0, Math.max(0.6, rawTKill) - faster * 0.85);
-    const hpLostFrac = (expHitsTaken * dB) / Math.max(1, ca.st.hp);
-    const oneHitFrac = dB / Math.max(1, ca.st.hp);
+    const hpLostFrac = (expHitsTaken * dB) / caHp;
+    const oneHitFrac = dB / caHp;
 
     let bonus = 0;
     if (mvA.dr > 0) bonus += mvA.dr * 1.2;
     if (mvA.st) {
-      const st = mvA.st[0];
-      if (st === "burn" || st === "paralysis" || st === "freeze" || st === "sleep") {
-        bonus += (mvA.st[1] / 100) * 0.55;
+      const sc = mvA.stCode;
+      if (sc === 1 || sc === 3 || sc === 4 || sc === 5) {
+        bonus += (mvA.stChance / 100) * 0.55;
+      } else if (!sc) {
+        const st = mvA.st[0];
+        if (st === "burn" || st === "paralysis" || st === "freeze" || st === "sleep") {
+          bonus += (mvA.st[1] / 100) * 0.55;
+        }
       }
     }
 
+    let result;
     if (isGuard) {
       const guardLog = rawLog > 1.5
         ? 1.5 + Math.tanh((rawLog - 1.5) / 2.0) * 1.1
         : (rawLog < 0 ? Math.max(-3.6, rawLog * 1.35) : rawLog);
       const guardPen = Math.min(1.2, hpLostFrac * 0.35) + (oneHitFrac > 0.75 ? (oneHitFrac - 0.75) * 1.2 : 0);
-      return Math.max(-4.2, guardLog - guardPen + bonus + (faster - 0.5) * 0.25);
+      result = Math.max(-4.2, guardLog - guardPen + bonus + (faster - 0.5) * 0.25);
+    } else {
+      const wildLog = rawLog > 1.5
+        ? 1.5 + Math.tanh((rawLog - 1.5) / 2.0) * 1.2
+        : (rawLog < 0 ? rawLog * 1.85 : rawLog);
+      const wildPen = Math.min(4.2, hpLostFrac * 3.4) + (oneHitFrac > 0.60 ? (oneHitFrac - 0.60) * 2.8 : 0);
+      result = wildLog - wildPen + bonus + (faster - 0.5) * 0.20;
     }
 
-    const wildLog = rawLog > 1.5
-      ? 1.5 + Math.tanh((rawLog - 1.5) / 2.0) * 1.2
-      : (rawLog < 0 ? rawLog * 1.85 : rawLog);
-    const wildPen = Math.min(4.2, hpLostFrac * 3.4) + (oneHitFrac > 0.60 ? (oneHitFrac - 0.60) * 2.8 : 0);
-    return wildLog - wildPen + bonus + (faster - 0.5) * 0.20;
+    if (eCache && refKey !== undefined) {
+      if (eCache.size > 4096) eCache.clear();
+      eCache.set(refKey, result);
+    }
+    return result;
   }
 
   function optimizeUndergroundSquad(themeKey, candidateSpecs, opts) {
@@ -4721,39 +5680,42 @@
     const hpBoost = settings.combat?.HP_BOOST ?? 1.1;
     const isNight = false;
     const defaultShinyBonus = opts?.defaultShinyBonus ?? 0.1;
+    const ugCfg = settings.UNDERGROUND || UG || {};
+    const frCfg = ugCfg.FOE_RANKS || { FROM: 100, EVERY: 50, AFTER: 0.01 };
+    ugEnsureCacheConfig(hpBoost, ugCfg.RANK_STAT ?? 1.15, ugCfg.GUARD_MULT ?? 2, frCfg.FROM + (ugCfg.RANK_MAX ?? 5) * frCfg.EVERY, frCfg.AFTER ?? 0.01);
 
-    // Stage 1: Score candidates against ALL theme guards (2x statMult) + 18 stratified wilds at roster-calibrated refFloor
+    // Stage 1: Score candidates against ALL theme guards (2x statMult) + stratified wilds at roster-calibrated refFloor
     const refFloor = opts?.refFloor || ugEstimateRefFloor(candidateSpecs, fromFloor);
     const ref = ugBuildThemeRefFoes(themeKey, fromFloor, { maxWildDex, refFloor, isNight });
     const foes = ref.foes;
+    const weights = ref.weights;
     const nGuards = ref.nGuards;
+    const nFoes = foes.length;
 
     const scored = [];
     const allyTplCache = new Map();
+    const vsBySig = new Map();
     for (let idx = 0; idx < candidateSpecs.length; idx++) {
       const sp = candidateSpecs[idx];
       if (!sp || !TABLES.dex[sp.id]) continue;
-      const lv = Math.min(100, Math.max(1, sp.level || 100));
-      const effShinyBonus = resolveShinyBonus(sp, defaultShinyBonus);
-      const a = {
-        uid: 0, _oaKey: idx,
-        id: sp.id, level: lv, rank: sp.rank || 0, shiny: Boolean(sp.shiny), shinyBonus: effShinyBonus,
-        hpMult: hpBoost, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null,
-        isNight, ban: sp.ban || null, types: TABLES.dex[sp.id].t,
-        st: computeStats({ id: sp.id, level: lv, rank: sp.rank || 0, shiny: Boolean(sp.shiny), shinyBonus: effShinyBonus, hpMult: hpBoost, statMult: sp.statMult, taste: sp.taste || null, tastePct: sp.tastePct || 0, tasteStat: sp.tasteStat || null }),
-        pool: buildMovePool(sp.id, lv, null, isNight, sp.ban), status: null
-      };
-      let score = 0;
-      let wildScore = 0;
-      const vsFoe = new Float64Array(foes.length);
-      for (let fi = 0; fi < foes.length; fi++) {
-        const sc = ugEvalMatchup(a, foes[fi].u, foes[fi].isGuard);
-        vsFoe[fi] = sc;
-        score += sc * foes[fi].w;
-        if (!foes[fi].isGuard) wildScore += sc * foes[fi].w;
-      }
+      const a = ugGetOrBuildAllyTpl(sp, hpBoost, defaultShinyBonus);
       allyTplCache.set(idx, a);
-      scored.push({ spec: sp, cacheIdx: idx, score, wildScore, vsFoe });
+      let cachedScore = vsBySig.get(a._sig);
+      if (!cachedScore) {
+        let score = 0;
+        let wildScore = 0;
+        const vsFoe = new Float64Array(nFoes);
+        for (let fi = 0; fi < nFoes; fi++) {
+          const sc = ugEvalMatchup(a, foes[fi].u, fi < nGuards);
+          vsFoe[fi] = sc;
+          const wsc = sc * weights[fi];
+          score += wsc;
+          if (fi >= nGuards) wildScore += wsc;
+        }
+        cachedScore = { score, wildScore, vsFoe };
+        vsBySig.set(a._sig, cachedScore);
+      }
+      scored.push({ spec: sp, cacheIdx: idx, score: cachedScore.score, wildScore: cachedScore.wildScore, vsFoe: cachedScore.vsFoe });
     }
     scored.sort((a, b) => b.score - a.score);
 
@@ -4764,14 +5726,6 @@
       allowDupSpecies,
       ignoreTeamApart,
       maxLeg: Infinity
-    };
-    const isLegalCombo = (arr) => {
-      const built = [];
-      for (let i = 0; i < arr.length; i++) {
-        if (!isLegalAddition(built, arr[i], ugLegalOpts)) return false;
-        built.push(arr[i]);
-      }
-      return true;
     };
 
     // Shortlist diverse candidates: top-8 overall + top-5 wild-endurance + top-2 specialists for bottleneck guards
@@ -4784,7 +5738,7 @@
     const spCounts = new Map();
     let megaInPool = 0;
     const shortlistKeyOf = (sp) => {
-      if (ugLoan(sp)) return "loan:" + teamSlotKey(sp, { elite:false, allowMultiMega });
+      if (ugLoan(sp)) return "loan:" + teamSlotKeyFast(sp, false, allowMultiMega);
       if (isMegaId(sp.id)) return `mega:${sp.id}:${sp.shiny ? 1 : 0}`;
       const sf = singleFormOf(sp.id);
       return sf !== null ? `sf:${sf}` : `${sp.shiny ? "s" : "n"}:${sp.id}`;
@@ -4823,8 +5777,8 @@
       tryAddPool(scored[idx], idx, 2);
     }
     // 2) Top wild-attrition endurance specialists (ensures all-resist anchors enter Stage 2!)
-    const nWildsRef = Math.max(1, foes.length - nGuards);
-    if (pool.length < poolCap && nGuards < foes.length) {
+    const nWildsRef = Math.max(1, nFoes - nGuards);
+    if (pool.length < poolCap && nGuards < nFoes) {
       const byWild = scored.slice().sort((a, b) => b.wildScore - a.wildScore);
       let addedWild = 0;
       for (let idx = 0; idx < byWild.length && pool.length < poolCap && addedWild < 5; idx++) {
@@ -4870,8 +5824,6 @@
       tryAddPool(scored[idx], idx, allowDupSpecies ? 3 : 1);
     }
 
-    const sharedFoeCache = new Map();
-    const sharedOaCache = new Map();
     const simCommonOpts = {
       fromFloor,
       maxWildDex,
@@ -4884,9 +5836,7 @@
       isNight,
       defaultShinyBonus,
       paired: true,
-      _foeTplCache: sharedFoeCache,
-      _allyTplCache: allyTplCache,
-      _oaCache: sharedOaCache
+      _allyTplCache: allyTplCache
     };
 
     let bestSquad = [];
@@ -4895,18 +5845,22 @@
         if (isLegalAddition(bestSquad, pool[i], ugLegalOpts)) bestSquad.push(pool[i]);
       }
     } else {
+      const poolLegal = ugBuildLegalHelper(pool, ugLegalOpts);
+      const poolProxies = pool.map((sp, pi) => ({ ...sp, _batchCacheKey: poolMeta[pi].cacheIdx }));
       // Stage 2: Score all legal 3-mon combos by guard mastery + worst-guard bottleneck + wild backup attrition,
-      // then simulate top 12 combos with CRN and shared caches.
+      // then simulate top combos with CRN and shared caches.
       const rankedCombos = [];
       for (let i = 0; i < pool.length; i++) {
+        const vi = poolMeta[i].vsFoe;
         for (let j = i + 1; j < pool.length; j++) {
+          if (!poolLegal.pairOk(i, j)) continue;
+          const vj = poolMeta[j].vsFoe;
           for (let k = j + 1; k < pool.length; k++) {
-            const c = [pool[i], pool[j], pool[k]];
-            if (!isLegalCombo(c)) continue;
+            if (!poolLegal.pairOk(i, k) || !poolLegal.pairOk(j, k)) continue;
             let cov = 0;
             let worstGuardBest = Infinity;
-            const vi = poolMeta[i].vsFoe, vj = poolMeta[j].vsFoe, vk = poolMeta[k].vsFoe;
-            for (let fi = 0; fi < foes.length; fi++) {
+            const vk = poolMeta[k].vsFoe;
+            for (let fi = 0; fi < nFoes; fi++) {
               const a = vi[fi], b = vj[fi], d = vk[fi];
               let bestV, secondV;
               if (a >= b && a >= d) { bestV = a; secondV = b >= d ? b : d; }
@@ -4914,31 +5868,27 @@
               else { bestV = d; secondV = a >= b ? a : b; }
               if (fi < nGuards) {
                 const effBest = bestV > 0.8 ? 0.8 + Math.tanh((bestV - 0.8) / 1.5) * 0.6 : bestV;
-                cov += (effBest * 0.88 + secondV * 0.12) * foes[fi].w;
+                cov += (effBest * 0.88 + secondV * 0.12) * weights[fi];
                 if (bestV < worstGuardBest) worstGuardBest = bestV;
               } else {
                 const avgV = (a + b + d) / 3;
-                cov += (bestV * 0.50 + avgV * 0.50) * foes[fi].w;
+                cov += (bestV * 0.50 + avgV * 0.50) * weights[fi];
               }
             }
             if (nGuards > 0 && Number.isFinite(worstGuardBest)) {
               cov += worstGuardBest < 0 ? worstGuardBest * 5.0 : Math.min(1.5, worstGuardBest) * 1.5;
             }
             rankedCombos.push({
-              c,
-              proxies: [
-                { ...pool[i], _batchCacheKey: poolMeta[i].cacheIdx },
-                { ...pool[j], _batchCacheKey: poolMeta[j].cacheIdx },
-                { ...pool[k], _batchCacheKey: poolMeta[k].cacheIdx }
-              ],
+              c: [pool[i], pool[j], pool[k]],
+              proxies: [poolProxies[i], poolProxies[j], poolProxies[k]],
               cov
             });
           }
         }
       }
       rankedCombos.sort((a, b) => b.cov - a.cov);
-      const topCombos = rankedCombos.slice(0, Math.min(16, rankedCombos.length));
-      const screenRuns = Math.min(8, Math.max(4, Number(opts?.screenRuns) || 5));
+      const topCombos = rankedCombos.slice(0, Math.min(12, rankedCombos.length));
+      const screenRuns = Math.min(8, Math.max(3, Number(opts?.screenRuns) || 4));
       const sharedSeed = (themeKey.charCodeAt(0) * 9973 + fromFloor * 131) >>> 0;
       const screened = [];
       for (let ci = 0; ci < topCombos.length; ci++) {
@@ -5018,17 +5968,31 @@
   // =========================================================
   // v0.6.292 Underground Global Multi-Squad x Multi-Theme Joint Coordinator
   // =========================================================
+  const UG_THEME_REF_CACHE = new Map();
+  let _ugRefCfgSig = "";
+
   function ugBuildThemeRefFoes(themeKey, fromFloor, opts) {
-    const th = ugThemePool(themeKey, opts);
+    const canon = normalizeUndergroundTheme(themeKey);
+    const th = canon ? ugThemePool(canon, opts) : null;
     if (!th) return null;
     const hpBoost = settings.combat?.HP_BOOST ?? 1.1;
+    const guardMult = settings.UNDERGROUND?.GUARD_MULT ?? 2;
+    const rankStat = settings.UNDERGROUND?.RANK_STAT ?? 1.15;
+    const cfgSig = `${hpBoost}|${guardMult}|${rankStat}`;
+    if (cfgSig !== _ugRefCfgSig) {
+      _ugRefCfgSig = cfgSig;
+      UG_THEME_REF_CACHE.clear();
+    }
     const isNight = false;
     const refFloor = opts?.refFloor || ugEstimateRefFloor(opts?.specs, fromFloor);
+    const ck = `${canon}|${th.maxWildDex}|${refFloor}`;
+    const hit = UG_THEME_REF_CACHE.get(ck);
+    if (hit) return hit;
+
     const refLv = ugFoeLevel(refFloor);
     const refMult = ugStatMult(refFloor);
     const refRank = ugFoeRank(refFloor, true, () => 0.5);
     const wildRank = ugFoeRank(refFloor, false, () => 0.5);
-    const guardMult = settings.UNDERGROUND?.GUARD_MULT ?? 2;
     const wildTarget = 26;
     let wildSample;
     if (th.wild.length <= wildTarget) {
@@ -5040,41 +6004,68 @@
       }
     }
     const wildW = (18 * 1.2) / Math.max(1, wildSample.length);
-    const foes = [
-      ...th.guard.map((id) => ({
+    const foes = new Array(th.guard.length + wildSample.length);
+    const weights = new Float64Array(foes.length);
+    const refFloorKeyBase = refFloor * 262144;
+    let idx = 0;
+    for (let i = 0; i < th.guard.length; i++) {
+      const id = th.guard[i];
+      const types = TABLES.dex[id].t;
+      const meta = getDexTypeMeta(id, types);
+      foes[idx] = {
         isGuard: true,
         u: {
+          _refKey: refFloorKeyBase + id * 2 + 1,
           id,
           level: refLv,
           rank: refRank,
           hpMult: hpBoost,
           statMult: refMult * guardMult,
-          types: TABLES.dex[id].t,
+          types,
+          t0: meta.t0,
+          t1: meta.t1,
+          typeMask: meta.typeMask,
           st: computeStats({ id, level: refLv, rank: refRank, shiny: false, hpMult: hpBoost, statMult: refMult * guardMult }),
           pool: buildMovePool(id, refLv, null, isNight),
           status: null
         },
         w: 2.0
-      })),
-      ...wildSample.map((id) => ({
+      };
+      weights[idx] = 2.0;
+      idx++;
+    }
+    for (let i = 0; i < wildSample.length; i++) {
+      const id = wildSample[i];
+      const types = TABLES.dex[id].t;
+      const meta = getDexTypeMeta(id, types);
+      foes[idx] = {
         isGuard: false,
         u: {
+          _refKey: refFloorKeyBase + id * 2,
           id,
           level: refLv,
           rank: wildRank,
           hpMult: hpBoost,
           statMult: refMult,
-          types: TABLES.dex[id].t,
+          types,
+          t0: meta.t0,
+          t1: meta.t1,
+          typeMask: meta.typeMask,
           st: computeStats({ id, level: refLv, rank: wildRank, shiny: false, hpMult: hpBoost, statMult: refMult }),
           pool: buildMovePool(id, refLv, null, isNight),
           status: null
         },
         w: wildW
-      }))
-    ];
+      };
+      weights[idx] = wildW;
+      idx++;
+    }
     let weightSum = 0;
-    for (let i = 0; i < foes.length; i++) weightSum += foes[i].w;
-    return { th, foes, nGuards: th.guard.length, weightSum, refFloor };
+    for (let i = 0; i < weights.length; i++) weightSum += weights[i];
+    const out = { th, foes, weights, nGuards: th.guard.length, weightSum, refFloor };
+    if (UG_THEME_REF_CACHE.size > 512) UG_THEME_REF_CACHE.clear();
+    UG_THEME_REF_CACHE.set(ck, out);
+    return out;
   }
 
   function scoreUndergroundMon(spec, themeKey, opts) {
@@ -5087,50 +6078,37 @@
     const ref = opts?._themeRef || ugBuildThemeRefFoes(canon, fromFloor, { ...(opts || {}), specs: [spec], isNight });
     if (!ref) return null;
     const hpBoost = settings.combat?.HP_BOOST ?? 1.1;
-    const lv = Math.min(100, Math.max(1, spec.level || 100));
-    const effShinyBonus = resolveShinyBonus(spec, defaultShinyBonus);
-    const unit = opts?._unit || {
-      id: spec.id,
-      level: lv,
-      rank: spec.rank || 0,
-      shiny: Boolean(spec.shiny),
-      shinyBonus: effShinyBonus,
-      hpMult: hpBoost,
-      taste: spec.taste || null,
-      tastePct: spec.tastePct || 0,
-      tasteStat: spec.tasteStat || null,
-      isNight,
-      ban: spec.ban || null,
-      types: TABLES.dex[spec.id].t,
-      st: computeStats({
-        id: spec.id,
-        level: lv,
-        rank: spec.rank || 0,
-        shiny: Boolean(spec.shiny),
-        shinyBonus: effShinyBonus,
-        hpMult: hpBoost,
-        taste: spec.taste || null,
-        tastePct: spec.tastePct || 0,
-        tasteStat: spec.tasteStat || null
-      }),
-      pool: buildMovePool(spec.id, lv, null, isNight, spec.ban),
-      status: null
-    };
+    const unit = opts?._unit || ugGetOrBuildAllyTpl(spec, hpBoost, defaultShinyBonus);
     const foes = ref.foes;
+    const weights = ref.weights;
+    const nGuards = ref.nGuards;
     const vsFoe = new Float64Array(foes.length);
     let score = 0;
     for (let fi = 0; fi < foes.length; fi++) {
-      const sc = ugEvalMatchup(unit, foes[fi].u, foes[fi].isGuard);
+      const sc = ugEvalMatchup(unit, foes[fi].u, fi < nGuards);
       vsFoe[fi] = sc;
-      score += sc * foes[fi].w;
+      score += sc * (weights ? weights[fi] : foes[fi].w);
     }
     return { theme: canon, spec, score, avgScore: ref.weightSum ? score / ref.weightSum : 0, vsFoe, refFloor: ref.refFloor };
+  }
+
+  function ugEnsureGuardEff(v, nGuards) {
+    let ge = v._ge;
+    if (ge !== undefined) return ge;
+    ge = new Float64Array(nGuards);
+    for (let i = 0; i < nGuards; i++) {
+      const x = v[i];
+      ge[i] = x > 0.8 ? 0.8 + Math.tanh((x - 0.8) / 1.5) * 0.6 : x;
+    }
+    v._ge = ge;
+    return ge;
   }
 
   function ugCoverageScore(memberIndices, themeIdx, vsFoeMat, themeRefs) {
     const len = memberIndices.length;
     if (!len) return -1e9;
     const ref = themeRefs[themeIdx];
+    const weights = ref.weights;
     const foes = ref.foes;
     const nGuards = ref.nGuards || 0;
     const nFoes = foes.length;
@@ -5140,20 +6118,23 @@
       const v0 = vsFoeMat[memberIndices[0]][themeIdx];
       const v1 = vsFoeMat[memberIndices[1]][themeIdx];
       const v2 = vsFoeMat[memberIndices[2]][themeIdx];
-      for (let fi = 0; fi < nFoes; fi++) {
+      const e0 = nGuards > 0 ? (v0._ge || ugEnsureGuardEff(v0, nGuards)) : null;
+      const e1 = nGuards > 0 ? (v1._ge || ugEnsureGuardEff(v1, nGuards)) : null;
+      const e2 = nGuards > 0 ? (v2._ge || ugEnsureGuardEff(v2, nGuards)) : null;
+      for (let fi = 0; fi < nGuards; fi++) {
         const a = v0[fi], b = v1[fi], c = v2[fi];
-        let bestV, secondV;
-        if (a >= b && a >= c) { bestV = a; secondV = b >= c ? b : c; }
-        else if (b >= a && b >= c) { bestV = b; secondV = a >= c ? a : c; }
-        else { bestV = c; secondV = a >= b ? a : b; }
-        if (fi < nGuards) {
-          const effBest = bestV > 0.8 ? 0.8 + Math.tanh((bestV - 0.8) / 1.5) * 0.6 : bestV;
-          cov += (effBest * 0.88 + secondV * 0.12) * foes[fi].w;
-          if (bestV < worstGuardBest) worstGuardBest = bestV;
-        } else {
-          const avgV = (a + b + c) / 3;
-          cov += (bestV * 0.50 + avgV * 0.50) * foes[fi].w;
-        }
+        let bestV, effBest, secondV;
+        if (a >= b && a >= c) { bestV = a; effBest = e0[fi]; secondV = b >= c ? b : c; }
+        else if (b >= a && b >= c) { bestV = b; effBest = e1[fi]; secondV = a >= c ? a : c; }
+        else { bestV = c; effBest = e2[fi]; secondV = a >= b ? a : b; }
+        cov += (effBest * 0.88 + secondV * 0.12) * weights[fi];
+        if (bestV < worstGuardBest) worstGuardBest = bestV;
+      }
+      for (let fi = nGuards; fi < nFoes; fi++) {
+        const a = v0[fi], b = v1[fi], c = v2[fi];
+        const bestV = a >= b ? (a >= c ? a : c) : (b >= c ? b : c);
+        const avgV = (a + b + c) / 3;
+        cov += (bestV * 0.50 + avgV * 0.50) * weights[fi];
       }
     } else {
       for (let fi = 0; fi < nFoes; fi++) {
@@ -5167,13 +6148,14 @@
           sumV += v;
         }
         const avgV = sumV / len;
+        const w = weights ? weights[fi] : foes[fi].w;
         if (fi < nGuards) {
           const sec = len > 1 ? secondV : bestV;
           const effBest = bestV > 0.8 ? 0.8 + Math.tanh((bestV - 0.8) / 1.5) * 0.6 : bestV;
-          cov += (effBest * 0.88 + sec * 0.12) * foes[fi].w;
+          cov += (effBest * 0.88 + sec * 0.12) * w;
           if (bestV < worstGuardBest) worstGuardBest = bestV;
         } else {
-          cov += (bestV * 0.50 + avgV * 0.50) * foes[fi].w;
+          cov += (bestV * 0.50 + avgV * 0.50) * w;
         }
       }
     }
@@ -5184,7 +6166,7 @@
   }
 
   // Exact Min-Cost Max-Flow (SPFA) for globally optimal disjoint K-squad x squadSize assignment
-  function ugSolveMinCostAssignment(squadThemeIndices, squadSize, poolIndices, rawScoreMat, specs, ugLegalOpts) {
+  function ugSolveMinCostAssignment(squadThemeIndices, squadSize, poolIndices, rawScoreMat, specs, ugLegalOpts, legalHelper) {
     const K = squadThemeIndices.length;
     const N = poolIndices.length;
     const SRC = 0;
@@ -5274,13 +6256,17 @@
       }
     }
 
+    const canAdd = legalHelper
+      ? legalHelper.canAddIdx
+      : (arr, ci) => isLegalAddition(arr.map((x) => specs[x]), specs[ci], ugLegalOpts);
+
     // Repair any rare intra-squad legality conflict (e.g. singleFormOf when allowDupSpecies === false)
     const usedSet = new Set();
     for (let q = 0; q < K; q++) {
       const clean = [];
       for (let i = 0; i < squads[q].length; i++) {
         const ci = squads[q][i];
-        if (!usedSet.has(ci) && isLegalAddition(clean.map((x) => specs[x]), specs[ci], ugLegalOpts)) {
+        if (!usedSet.has(ci) && canAdd(clean, ci)) {
           clean.push(ci);
           usedSet.add(ci);
         }
@@ -5292,11 +6278,11 @@
       while (squads[q].length < squadSize) {
         let bestCi = -1;
         let bestSc = -1e18;
-        const curSpecs = squads[q].map((x) => specs[x]);
+        const curSq = squads[q];
         for (let i = 0; i < N; i++) {
           const ci = poolIndices[i];
           if (usedSet.has(ci)) continue;
-          if (!isLegalAddition(curSpecs, specs[ci], ugLegalOpts)) continue;
+          if (!canAdd(curSq, ci)) continue;
           const sc = rawScoreMat[ci][ti];
           if (sc > bestSc) {
             bestSc = sc;
@@ -5317,9 +6303,9 @@
             if (q2 === q) continue;
             for (let j = 0; j < squads[q2].length && !repaired; j++) {
               const donorCi = squads[q2][j];
-              if (!isLegalAddition(curSpecs, specs[donorCi], ugLegalOpts)) continue;
-              const otherWithout = squads[q2].filter((_, idx) => idx !== j).map((x) => specs[x]);
-              if (!isLegalAddition(otherWithout, specs[unusedCi], ugLegalOpts)) continue;
+              if (!canAdd(curSq, donorCi)) continue;
+              const otherWithout = squads[q2].filter((_, idx) => idx !== j);
+              if (!canAdd(otherWithout, unusedCi)) continue;
               squads[q2][j] = unusedCi;
               squads[q].push(donorCi);
               usedSet.add(unusedCi);
@@ -5334,17 +6320,19 @@
   }
 
   // Fast analytical Oa autoSwitch coverage 2-opt (cross-squad swaps + bench replacements)
-  function ugRefineAnalytical(squads, squadThemeIndices, poolIndices, vsFoeMat, themeRefs, specs, ugLegalOpts) {
+  function ugRefineAnalytical(squads, squadThemeIndices, poolIndices, vsFoeMat, themeRefs, specs, ugLegalOpts, legalHelper) {
     const K = squads.length;
-    const isLegalIdxSquad = (arr) => {
-      const built = [];
-      for (let i = 0; i < arr.length; i++) {
-        const sp = specs[arr[i]];
-        if (!isLegalAddition(built, sp, ugLegalOpts)) return false;
-        built.push(sp);
-      }
-      return true;
-    };
+    const isLegalIdxSquad = legalHelper
+      ? legalHelper.isLegalArr
+      : (arr) => {
+          const built = [];
+          for (let i = 0; i < arr.length; i++) {
+            const sp = specs[arr[i]];
+            if (!isLegalAddition(built, sp, ugLegalOpts)) return false;
+            built.push(sp);
+          }
+          return true;
+        };
     const usedSet = new Set();
     const covs = new Float64Array(K);
     for (let q = 0; q < K; q++) {
@@ -5611,6 +6599,8 @@
       ignoreTeamApart,
       maxLeg: Infinity
     };
+    const legalHelper = ugBuildLegalHelper(uniqueSpecs, ugLegalOpts);
+    const isLegalIdxArr = legalHelper.isLegalArr;
     const isLegalSpecs = (arr) => {
       const built = [];
       for (let i = 0; i < arr.length; i++) {
@@ -5621,6 +6611,10 @@
     };
 
     const hpBoost = settings.combat?.HP_BOOST ?? 1.1;
+    const defaultShinyBonus = opts?.defaultShinyBonus ?? 0.1;
+    const ugCfg = settings.UNDERGROUND || UG || {};
+    const frCfg = ugCfg.FOE_RANKS || { FROM: 100, EVERY: 50, AFTER: 0.01 };
+    ugEnsureCacheConfig(hpBoost, ugCfg.RANK_STAT ?? 1.15, ugCfg.GUARD_MULT ?? 2, frCfg.FROM + (ugCfg.RANK_MAX ?? 5) * frCfg.EVERY, frCfg.AFTER ?? 0.01);
 
     // Fast pre-filter for huge rosters (> 110 mons, e.g. 568-mon save or 550-mon full-dex):
     // Keep top power mons + top 6 specialists per type so no theme specialist is ever lost.
@@ -5628,7 +6622,7 @@
     if (uniqueSpecs.length > 110) {
       const quickPower = uniqueSpecs.map((sp, ci) => {
         const lv = Math.min(100, Math.max(1, sp.level || 100));
-        const effShinyBonus = resolveShinyBonus(sp, opts?.defaultShinyBonus ?? 0.1);
+        const effShinyBonus = resolveShinyBonus(sp, defaultShinyBonus);
         const st = computeStats({
           id: sp.id,
           level: lv,
@@ -5641,7 +6635,7 @@
           tastePct: sp.tastePct || 0,
           tasteStat: sp.tasteStat || null
         });
-        const off = Math.max(st.atk, st.spa);
+        const off = st.atk >= st.spa ? st.atk : st.spa;
         const bulk = Math.sqrt(st.hp * ((st.def + st.spd) * 0.5));
         const pwr = off * 1.15 + bulk * 0.95 + st.spe * 0.35;
         return { ci, pwr, types: TABLES.dex[sp.id].t };
@@ -5669,13 +6663,13 @@
       workingIdxList = uniqueSpecs.map((_, ci) => ci);
     }
 
-    // Step A: Build mon x theme synergy matrix once (shared ally templates + roster-calibrated refFloor + ALL guards!)
+    // Step A: Build mon x theme synergy matrix once with cross-theme unique-foe deduplication & parent-wave cache reuse
+    const isPreview = Boolean(opts?._isNextWavePreview);
+    const parentCtx = opts?._parentCtx || null;
     const nThemes = allowedThemes.length;
     const refFloor = opts?.refFloor || ugEstimateRefFloor(uniqueSpecs, fromFloor);
     const themeRefs = allowedThemes.map((tk) => ugBuildThemeRefFoes(tk, fromFloor, { maxWildDex, refFloor }));
     const allyTplCache = new Map();
-    const sharedFoeCache = new Map();
-    const sharedOaCache = new Map();
 
     // Build ally templates & proxy wrappers carrying unique _batchCacheKey without mutating user specs
     const proxySpecs = new Array(uniqueSpecs.length);
@@ -5683,84 +6677,138 @@
     for (let w = 0; w < workingIdxList.length; w++) {
       const ci = workingIdxList[w];
       const sp = uniqueSpecs[ci];
-      const lv = Math.min(100, Math.max(1, sp.level || 100));
-      const isNightBatch = false;
-      const effShinyBonus = resolveShinyBonus(sp, opts?.defaultShinyBonus ?? 0.1);
-      const tpl = {
-        uid: 0,
-        _oaKey: ci,
-        id: sp.id,
-        level: lv,
-        rank: sp.rank || 0,
-        shiny: Boolean(sp.shiny),
-        shinyBonus: effShinyBonus,
-        hpMult: hpBoost,
-        taste: sp.taste || null,
-        tastePct: sp.tastePct || 0,
-        tasteStat: sp.tasteStat || null,
-        isNight: isNightBatch,
-        ban: sp.ban || null,
-        types: TABLES.dex[sp.id].t,
-        st: computeStats({
-          id: sp.id,
-          statMult: sp.statMult,
-          level: lv,
-          rank: sp.rank || 0,
-          shiny: Boolean(sp.shiny),
-          shinyBonus: effShinyBonus,
-          hpMult: hpBoost,
-          taste: sp.taste || null,
-          tastePct: sp.tastePct || 0,
-          tasteStat: sp.tasteStat || null
-        }),
-        pool: buildMovePool(sp.id, lv, null, isNightBatch, sp.ban),
-        status: null
-      };
+      const tpl = ugGetOrBuildAllyTpl(sp, hpBoost, defaultShinyBonus);
       allyTplCache.set(ci, tpl);
       workingUnits[ci] = tpl;
       proxySpecs[ci] = { ...sp, _batchCacheKey: ci };
     }
+
+    // Deduplicate identical (foeId, isGuard) ref foes across all allowedThemes (~50% reduction across 12 themes!)
+    const uniqueFoes = [];
+    const uniqueFoeIndex = new Map();
+    const themeFoeMap = new Array(nThemes);
+    for (let ti = 0; ti < nThemes; ti++) {
+      const foes = themeRefs[ti].foes;
+      const nGuards = themeRefs[ti].nGuards;
+      const mapArr = new Int32Array(foes.length);
+      for (let fi = 0; fi < foes.length; fi++) {
+        const isG = fi < nGuards ? 1 : 0;
+        const fk = foes[fi].u.id * 2 + isG;
+        let uIdx = uniqueFoeIndex.get(fk);
+        if (uIdx === undefined) {
+          uIdx = uniqueFoes.length;
+          uniqueFoeIndex.set(fk, uIdx);
+          uniqueFoes.push({ u: foes[fi].u, isGuard: isG === 1 });
+        }
+        mapArr[fi] = uIdx;
+      }
+      themeFoeMap[ti] = mapArr;
+    }
+
+    const canReuseParentMat = Boolean(
+      parentCtx &&
+      parentCtx.refFloor === refFloor &&
+      parentCtx.maxWildDex === maxWildDex &&
+      parentCtx.fromFloor === fromFloor &&
+      parentCtx.defaultShinyBonus === defaultShinyBonus &&
+      parentCtx.bySigTheme
+    );
+    const parentBySigTheme = canReuseParentMat ? parentCtx.bySigTheme : null;
+    const bySigThemeOut = !isPreview && Array.isArray(opts?.previewNextBays) && opts.previewNextBays.length > 0
+      ? new Map()
+      : null;
 
     const rawScoreMat = new Array(uniqueSpecs.length);
     const wildScoreMat = new Array(uniqueSpecs.length);
     const vsFoeMat = new Array(uniqueSpecs.length);
     const bestThemeIdx = new Int8Array(uniqueSpecs.length).fill(-1);
     const themeMargin = new Float64Array(uniqueSpecs.length);
+    const sigComputedCache = new Map();
+    const uFoeBuf = new Float64Array(uniqueFoes.length);
 
     for (let w = 0; w < workingIdxList.length; w++) {
       const ci = workingIdxList[w];
       const unit = workingUnits[ci];
+      const sig = unit._sig;
+      const hitSameSig = sigComputedCache.get(sig);
+      if (hitSameSig) {
+        rawScoreMat[ci] = hitSameSig.scores;
+        wildScoreMat[ci] = hitSameSig.wScores;
+        vsFoeMat[ci] = hitSameSig.vsArr;
+        bestThemeIdx[ci] = hitSameSig.b1Idx;
+        themeMargin[ci] = hitSameSig.margin;
+        continue;
+      }
       const scores = new Float64Array(nThemes);
       const wScores = new Float64Array(nThemes);
       const vsArr = new Array(nThemes);
       let b1 = -1e18, b2 = -1e18, b1Idx = 0;
-      for (let ti = 0; ti < nThemes; ti++) {
-        const foes = themeRefs[ti].foes;
-        const vf = new Float64Array(foes.length);
-        let sc = 0;
-        let wsc = 0;
-        for (let fi = 0; fi < foes.length; fi++) {
-          const m = ugEvalMatchup(unit, foes[fi].u, foes[fi].isGuard);
-          vf[fi] = m;
-          sc += m * foes[fi].w;
-          if (!foes[fi].isGuard) wsc += m * foes[fi].w;
-        }
-        scores[ti] = sc;
-        wScores[ti] = wsc;
-        vsArr[ti] = vf;
-        if (sc > b1) {
-          b2 = b1;
-          b1 = sc;
-          b1Idx = ti;
-        } else if (sc > b2) {
-          b2 = sc;
+
+      // Check if all needed themes are already cached from parent wave (100% exact reuse for nextWavePreview!)
+      const pEntry = parentBySigTheme ? parentBySigTheme.get(sig) : null;
+      let allHitParent = Boolean(pEntry);
+      if (allHitParent) {
+        for (let ti = 0; ti < nThemes; ti++) {
+          if (!pEntry.has(allowedThemes[ti])) { allHitParent = false; break; }
         }
       }
+
+      if (allHitParent) {
+        for (let ti = 0; ti < nThemes; ti++) {
+          const rec = pEntry.get(allowedThemes[ti]);
+          const sc = rec.sc;
+          scores[ti] = sc;
+          wScores[ti] = rec.wsc;
+          vsArr[ti] = rec.vf;
+          if (sc > b1) { b2 = b1; b1 = sc; b1Idx = ti; }
+          else if (sc > b2) { b2 = sc; }
+        }
+      } else {
+        for (let u = 0; u < uniqueFoes.length; u++) {
+          const uf = uniqueFoes[u];
+          uFoeBuf[u] = ugEvalMatchup(unit, uf.u, uf.isGuard);
+        }
+        let sigMap = bySigThemeOut ? bySigThemeOut.get(sig) : null;
+        if (bySigThemeOut && !sigMap) {
+          sigMap = new Map();
+          bySigThemeOut.set(sig, sigMap);
+        }
+        for (let ti = 0; ti < nThemes; ti++) {
+          const ref = themeRefs[ti];
+          const weights = ref.weights;
+          const nGuards = ref.nGuards;
+          const mapArr = themeFoeMap[ti];
+          const nF = mapArr.length;
+          const vf = new Float64Array(nF);
+          let sc = 0;
+          let wsc = 0;
+          for (let fi = 0; fi < nF; fi++) {
+            const m = uFoeBuf[mapArr[fi]];
+            vf[fi] = m;
+            const wm = m * weights[fi];
+            sc += wm;
+            if (fi >= nGuards) wsc += wm;
+          }
+          scores[ti] = sc;
+          wScores[ti] = wsc;
+          vsArr[ti] = vf;
+          if (sigMap) sigMap.set(allowedThemes[ti], { sc, wsc, vf });
+          if (sc > b1) {
+            b2 = b1;
+            b1 = sc;
+            b1Idx = ti;
+          } else if (sc > b2) {
+            b2 = sc;
+          }
+        }
+      }
+      const margin = nThemes > 1 ? (b1 - b2) : 0;
       rawScoreMat[ci] = scores;
       wildScoreMat[ci] = wScores;
       vsFoeMat[ci] = vsArr;
       bestThemeIdx[ci] = b1Idx;
-      themeMargin[ci] = nThemes > 1 ? (b1 - b2) : 0;
+      themeMargin[ci] = margin;
+      sigComputedCache.set(sig, { scores, wScores, vsArr, b1Idx, margin });
     }
 
     // Build per-theme sorted candidate rankings + diverse activePool for joint optimization
@@ -5831,7 +6879,7 @@
     }
     const activePool = Array.from(activePoolSet);
 
-    // Common Random Numbers (CRN) per-theme deterministic seeds + memoized sim evaluator
+    // Common Random Numbers (CRN) per-theme deterministic seeds + memoized sim evaluator (shared across waves!)
     const userSeed = opts?.seed !== undefined ? (opts.seed >>> 0) : 0;
     const themeSeed = (themeKey, phaseSalt) => {
       let h = (2166136261 ^ userSeed ^ (phaseSalt * 2654435761)) >>> 0;
@@ -5854,15 +6902,38 @@
       remainingPlates,
       isNight: false,
       defaultShinyBonus: opts?.defaultShinyBonus,
-      _foeTplCache: sharedFoeCache,
-      _allyTplCache: allyTplCache,
-      _oaCache: sharedOaCache
+      _allyTplCache: allyTplCache
     };
 
-    const simCache = new Map();
+    const simCache = (parentCtx && parentCtx.simCache && parentCtx.fromFloor === fromFloor && parentCtx.maxWildDex === maxWildDex && parentCtx.userSeed === userSeed && parentCtx.defaultShinyBonus === defaultShinyBonus)
+      ? parentCtx.simCache
+      : new Map();
+    const memberSimSig = (ci) => {
+      const base = workingUnits[ci]?._sig || instKeys[ci];
+      const sp = uniqueSpecs[ci];
+      if (ugLoan(sp)) {
+        const lb = Number(sp.lootBonus ?? sp.friendBonus) || 0;
+        return `${base}#L${lb}`;
+      }
+      return base;
+    };
+    const squadSigKey = (memberIndices) => {
+      const len = memberIndices.length;
+      if (len === 3) {
+        const s0 = memberSimSig(memberIndices[0]);
+        const s1 = memberSimSig(memberIndices[1]);
+        const s2 = memberSimSig(memberIndices[2]);
+        if (s0 <= s1) {
+          if (s1 <= s2) return `${s0};${s1};${s2}`;
+          return s0 <= s2 ? `${s0};${s2};${s1}` : `${s2};${s0};${s1}`;
+        }
+        if (s0 <= s2) return `${s1};${s0};${s2}`;
+        return s1 <= s2 ? `${s1};${s2};${s0}` : `${s2};${s1};${s0}`;
+      }
+      return memberIndices.map((ci) => memberSimSig(ci)).sort().join(";");
+    };
     const evalSquadSim = (themeKey, memberIndices, nRuns, phaseSalt) => {
-      const sortedKey = memberIndices.slice().sort((a, b) => a - b).join(",");
-      const ck = `${phaseSalt}|${nRuns}|${themeKey}|${sortedKey}`;
+      const ck = `${phaseSalt}|${nRuns}|${themeKey}|${squadSigKey(memberIndices)}`;
       let res = simCache.get(ck);
       if (!res) {
         const sqProxies = memberIndices.map((ci) => proxySpecs[ci]);
@@ -5918,7 +6989,7 @@
       if (topPool.length <= squadSize) {
         const built = [];
         for (let i = 0; i < topPool.length; i++) {
-          if (isLegalAddition(built.map((x) => uniqueSpecs[x]), uniqueSpecs[topPool[i]], ugLegalOpts)) {
+          if (legalHelper.canAddIdx(built, topPool[i])) {
             built.push(topPool[i]);
           }
         }
@@ -5926,15 +6997,22 @@
       }
       let bestCombo = null;
       let bestCov = -1e18;
+      const tmpC = [0, 0, 0];
       for (let i = 0; i < topPool.length; i++) {
+        const a = topPool[i];
+        tmpC[0] = a;
         for (let j = i + 1; j < topPool.length; j++) {
+          const b = topPool[j];
+          if (!legalHelper.pairOk(a, b)) continue;
+          tmpC[1] = b;
           for (let k = j + 1; k < topPool.length; k++) {
-            const c = [topPool[i], topPool[j], topPool[k]];
-            if (!isLegalSpecs(c.map((x) => uniqueSpecs[x]))) continue;
-            const cov = ugCoverageScore(c, ti, vsFoeMat, themeRefs);
+            const c = topPool[k];
+            if (!legalHelper.pairOk(a, c) || !legalHelper.pairOk(b, c)) continue;
+            tmpC[2] = c;
+            const cov = ugCoverageScore(tmpC, ti, vsFoeMat, themeRefs);
             if (cov > bestCov) {
               bestCov = cov;
-              bestCombo = c;
+              bestCombo = [a, b, c];
             }
           }
         }
@@ -5944,25 +7022,26 @@
       for (let i = 0; i < ranked.length && fallback.length < squadSize; i++) {
         const ci = ranked[i];
         if (excludeSet && excludeSet.has(ci)) continue;
-        if (isLegalAddition(fallback.map((x) => uniqueSpecs[x]), uniqueSpecs[ci], ugLegalOpts)) {
+        if (legalHelper.canAddIdx(fallback, ci)) {
           fallback.push(ci);
         }
       }
       return fallback;
     };
 
-    // Stage 1: Real-sim profile every allowed theme (at most 6 sims!)
+    // Stage 1: Real-sim profile every allowed theme with full CRN search accuracy
     const probeSquad0 = pickTopLegalSquadForTheme(0, null);
-    const probeSim0 = evalSquadSim(allowedThemes[0], probeSquad0, 4, 1);
+    const probeRuns0 = opts?.searchRuns ? Math.max(2, Math.min(12, Math.floor(Number(opts.searchRuns)))) : 4;
+    const probeSim0 = evalSquadSim(allowedThemes[0], probeSquad0, probeRuns0, 1);
     const estFloorsDepth = Math.max(1, probeSim0.avgFloor - (fromFloor - 1));
     const searchRuns = opts?.searchRuns
-      ? Math.max(2, Math.min(12, Math.floor(Number(opts.searchRuns))))
+      ? probeRuns0
       : (estFloorsDepth > 140 ? 4 : (estFloorsDepth > 60 ? 5 : 8));
 
     const themeProfiles = new Array(nThemes);
     for (let ti = 0; ti < nThemes; ti++) {
       const sq = ti === 0 ? probeSquad0 : pickTopLegalSquadForTheme(ti, null);
-      const sim = (ti === 0 && searchRuns === 4) ? probeSim0 : evalSquadSim(allowedThemes[ti], sq, searchRuns, 1);
+      const sim = (ti === 0 && searchRuns === probeRuns0) ? probeSim0 : evalSquadSim(allowedThemes[ti], sq, searchRuns, 1);
       const cov = ugCoverageScore(sq, ti, vsFoeMat, themeRefs);
       themeProfiles[ti] = {
         theme: allowedThemes[ti],
@@ -6043,15 +7122,17 @@
       // Exact bay-order theme tuple (never re-sorted so squad[q] stays bound to activeLockedBays[q])
       themeTuples.push(lockedTuple.slice());
     } else if (!allowDuplicateThemes) {
-      // Exact enumeration: at most C(6,3)=20 or C(6,4)=15 combinations
+      // Exact enumeration over top <=8 ranked themes: at most C(8,4)=70 combinations (vs C(12,4)=495)
+      const combPool = nThemes > 8 ? themeOrderByObj.slice(0, 8) : null;
+      const poolLen = combPool ? combPool.length : nThemes;
       const comb = [];
       const dfs = (start) => {
         if (comb.length === K) {
           pushTuple(comb);
           return;
         }
-        for (let i = start; i <= nThemes - (K - comb.length); i++) {
-          comb.push(i);
+        for (let i = start; i <= poolLen - (K - comb.length); i++) {
+          comb.push(combPool ? combPool[i] : i);
           dfs(i + 1);
           comb.pop();
         }
@@ -6101,9 +7182,9 @@
     const tupleCandidates = [];
     for (let t = 0; t < themeTuples.length; t++) {
       const tuple = themeTuples[t];
-      const initSquads = ugSolveMinCostAssignment(tuple, squadSize, activePool, rawScoreMat, uniqueSpecs, ugLegalOpts);
+      const initSquads = ugSolveMinCostAssignment(tuple, squadSize, activePool, rawScoreMat, uniqueSpecs, ugLegalOpts, legalHelper);
       const { squads: refinedSquads, covs } = ugRefineAnalytical(
-        initSquads, tuple, activePool, vsFoeMat, themeRefs, uniqueSpecs, ugLegalOpts
+        initSquads, tuple, activePool, vsFoeMat, themeRefs, uniqueSpecs, ugLegalOpts, legalHelper
       );
       // Proxy score combines real-sim per-theme objective weight with normalized coverage delta relative to solo ceiling
       let proxyScore = 0;
@@ -6178,7 +7259,7 @@
         if (topDistinctCand) addEvalCandidate(topDistinctCand);
       }
     }
-    // When K === 1 (e.g. single idle bay), seed evalPool with top-12 diverse legal 3-mon combos (matching optimizeUndergroundSquad quality!)
+    // When K === 1 (e.g. single idle bay), seed evalPool with top diverse legal 3-mon combos (matching optimizeUndergroundSquad quality!)
     let topFinalistsK1 = null;
     if (K === 1 && squadSize === 3 && evalPool.length >= 1) {
       const ti0 = evalPool[0].tuple[0];
@@ -6227,12 +7308,19 @@
         }
       }
       const combos1 = [];
+      const tmpC = [0, 0, 0];
       for (let i = 0; i < topPool0.length; i++) {
+        const a = topPool0[i];
+        tmpC[0] = a;
         for (let j = i + 1; j < topPool0.length; j++) {
+          const b = topPool0[j];
+          if (!legalHelper.pairOk(a, b)) continue;
+          tmpC[1] = b;
           for (let k = j + 1; k < topPool0.length; k++) {
-            const c = [topPool0[i], topPool0[j], topPool0[k]];
-            if (!isLegalSpecs(c.map((x) => uniqueSpecs[x]))) continue;
-            combos1.push({ c, cov: ugCoverageScore(c, ti0, vsFoeMat, themeRefs) });
+            const c = topPool0[k];
+            if (!legalHelper.pairOk(a, c) || !legalHelper.pairOk(b, c)) continue;
+            tmpC[2] = c;
+            combos1.push({ c: [a, b, c], cov: ugCoverageScore(tmpC, ti0, vsFoeMat, themeRefs) });
           }
         }
       }
@@ -6257,7 +7345,7 @@
         }
         if (altSquads.every((sq) => sq && sq.length === squadSize)) {
           const { squads: refinedAlt } = ugRefineAnalytical(
-            altSquads, baseTuple, activePool, vsFoeMat, themeRefs, uniqueSpecs, ugLegalOpts
+            altSquads, baseTuple, activePool, vsFoeMat, themeRefs, uniqueSpecs, ugLegalOpts, legalHelper
           );
           addEvalCandidate({ tuple: baseTuple.slice(), squads: refinedAlt, proxyScore: evalPool[0].proxyScore - 1e-6 });
         }
@@ -6317,11 +7405,10 @@
         }
       : null;
 
-    // Step D: Joint Cross-Squad Local Search Refinement (evaluated by real simulateUndergroundSquad!)
-    const isLegalIdxArr = (arr) => isLegalSpecs(arr.map((ci) => uniqueSpecs[ci]));
+    // Step D: Joint Cross-Squad Local Search Refinement with safe convergence early stopping
     const maxRounds = estFloorsDepth > 140 ? 1 : 2;
     const maxThemeSwaps = estFloorsDepth > 140 ? 2 : 4;
-    const maxCrossMoves = estFloorsDepth > 140 ? 4 : (estFloorsDepth > 60 ? 8 : 14);
+    const maxCrossMoves = estFloorsDepth > 140 ? 4 : (estFloorsDepth > 60 ? 8 : 12);
     const maxBenchMovesPerSquad = estFloorsDepth > 140 ? 2 : (estFloorsDepth > 60 ? 2 : 3);
 
     for (let round = 0; round < maxRounds; round++) {
@@ -6369,7 +7456,7 @@
         }
       }
 
-      // D2: Cross-squad 1-for-1 member swaps (Squad A[i] <-> Squad B[j])
+      // D2: Cross-squad 1-for-1 member swaps (Squad A[i] <-> Squad B[j]) with safe early stop
       if (K >= 2) {
         const crossCandidates = [];
         for (let q1 = 0; q1 < K; q1++) {
@@ -6379,23 +7466,31 @@
             const t1 = bestState.tuple[q1];
             const t2 = bestState.tuple[q2];
             const baseCov = ugCoverageScore(s1, t1, vsFoeMat, themeRefs) + ugCoverageScore(s2, t2, vsFoeMat, themeRefs);
+            const n1 = s1.slice();
+            const n2 = s2.slice();
             for (let i = 0; i < s1.length; i++) {
+              const orig1 = s1[i];
               for (let j = 0; j < s2.length; j++) {
-                const n1 = s1.slice();
-                const n2 = s2.slice();
-                n1[i] = s2[j];
-                n2[j] = s1[i];
-                if (!isLegalIdxArr(n1) || !isLegalIdxArr(n2)) continue;
-                const newCov = ugCoverageScore(n1, t1, vsFoeMat, themeRefs) + ugCoverageScore(n2, t2, vsFoeMat, themeRefs);
-                crossCandidates.push({ q1, q2, i, j, deltaCov: newCov - baseCov });
+                const orig2 = s2[j];
+                n1[i] = orig2;
+                n2[j] = orig1;
+                if (isLegalIdxArr(n1) && isLegalIdxArr(n2)) {
+                  const newCov = ugCoverageScore(n1, t1, vsFoeMat, themeRefs) + ugCoverageScore(n2, t2, vsFoeMat, themeRefs);
+                  crossCandidates.push({ q1, q2, i, j, deltaCov: newCov - baseCov });
+                }
+                n1[i] = orig1;
+                n2[j] = orig2;
               }
             }
           }
         }
         crossCandidates.sort((a, b) => b.deltaCov - a.deltaCov);
         const toTest = crossCandidates.slice(0, maxCrossMoves);
+        let noGainStreak = 0;
+        const maxNoGain = round > 0 ? 3 : 4;
         for (let m = 0; m < toTest.length; m++) {
           const mv = toTest[m];
+          if (noGainStreak >= maxNoGain && mv.deltaCov < 0) break;
           const n1 = bestState.squads[mv.q1].slice();
           const n2 = bestState.squads[mv.q2].slice();
           const tmp = n1[mv.i];
@@ -6414,6 +7509,9 @@
             bestState.sims = trialSims;
             bestState.metric = trialMetric;
             roundImproved = true;
+            noGainStreak = 0;
+          } else {
+            noGainStreak++;
           }
         }
       }
@@ -6430,16 +7528,19 @@
           const ti = bestState.tuple[q];
           const baseCov = ugCoverageScore(sq, ti, vsFoeMat, themeRefs);
           const benchMoves = [];
+          const nSq = sq.slice();
           for (let i = 0; i < sq.length; i++) {
+            const orig = sq[i];
             for (let b = 0; b < benchPool.length; b++) {
               const candCi = benchPool[b];
               if (assignedNow.has(candCi)) continue;
-              const nSq = sq.slice();
               nSq[i] = candCi;
-              if (!isLegalIdxArr(nSq)) continue;
-              const newCov = ugCoverageScore(nSq, ti, vsFoeMat, themeRefs);
-              benchMoves.push({ i, candCi, deltaCov: newCov - baseCov });
+              if (isLegalIdxArr(nSq)) {
+                const newCov = ugCoverageScore(nSq, ti, vsFoeMat, themeRefs);
+                benchMoves.push({ i, candCi, deltaCov: newCov - baseCov });
+              }
             }
+            nSq[i] = orig;
           }
           benchMoves.sort((a, b) => b.deltaCov - a.deltaCov);
           const testBench = benchMoves.slice(0, maxBenchMovesPerSquad);
@@ -6447,15 +7548,15 @@
             const mv = testBench[m];
             if (assignedNow.has(mv.candCi)) continue;
             const origCi = bestState.squads[q][mv.i];
-            const nSq = bestState.squads[q].slice();
-            nSq[mv.i] = mv.candCi;
-            if (!isLegalIdxArr(nSq)) continue;
-            const newSim = evalSquadSim(allowedThemes[ti], nSq, searchRuns, 1);
+            const trialSq = bestState.squads[q].slice();
+            trialSq[mv.i] = mv.candCi;
+            if (!isLegalIdxArr(trialSq)) continue;
+            const newSim = evalSquadSim(allowedThemes[ti], trialSq, searchRuns, 1);
             const trialSims = bestState.sims.slice();
             trialSims[q] = newSim;
             const trialMetric = batchMetric(trialSims);
             if (trialMetric > bestState.metric + 1e-9) {
-              bestState.squads[q] = nSq;
+              bestState.squads[q] = trialSq;
               bestState.sims = trialSims;
               bestState.metric = trialMetric;
               assignedNow.delete(origCi);
@@ -6478,15 +7579,13 @@
     });
 
     const finalSquadsRaw = evalFinalState(bestState.tuple, bestState.squads);
-    const baselineFinalSims = baselineSquads.map((sq, q) =>
-      evalSquadSim(allowedThemes[baselineThemesIdx[q]], sq, finalRuns, 2)
-    );
 
     // Pick best among [post-Step-D bestState, pre-Step-D coordinated state, runnerUpState, naive baseline]
     // on held-out finalRuns (deduped by allocKey; identical squads hit simCache in 0ms).
     let winningRaw = finalSquadsRaw;
     let winningMetric = batchMetric(finalSquadsRaw.map((x) => x.sim));
-    const testedFinalKeys = new Set([allocKeyOf(bestState.tuple, bestState.squads)]);
+    const bestAllocKey = allocKeyOf(bestState.tuple, bestState.squads);
+    const testedFinalKeys = new Set([bestAllocKey]);
     const extraFinalists = [preLocalSearchState, runnerUpState];
     if (topFinalistsK1 && topFinalistsK1.length) {
       topFinalistsK1.sort((a, b) => b.metric - a.metric);
@@ -6507,15 +7606,60 @@
         winningMetric = candMetric;
       }
     }
-    const finalBaselineMetric = batchMetric(baselineFinalSims);
-    if (finalBaselineMetric > winningMetric + 1e-9) {
-      winningRaw = baselineSquads.map((sq, q) => ({
-        q,
-        ti: baselineThemesIdx[q],
-        theme: allowedThemes[baselineThemesIdx[q]],
-        memberIndices: sq,
-        sim: baselineFinalSims[q]
-      }));
+
+    // Smart baseline evaluation: 0 ms cache hit when overlapping; fast 6-run CRN check otherwise,
+    // upgrading to full finalRuns whenever baseline is competitive so fallback & delta >= 0 hold strictly.
+    const baselineKey = allocKeyOf(baselineThemesIdx, baselineSquads);
+    let baselineFinalSims;
+    let baselineFullPrecision = false;
+    if (testedFinalKeys.has(baselineKey)) {
+      baselineFinalSims = baselineSquads.map((sq, q) =>
+        evalSquadSim(allowedThemes[baselineThemesIdx[q]], sq, finalRuns, 2)
+      );
+      baselineFullPrecision = true;
+    } else if (isPreview) {
+      const prevBaseRuns = Math.min(finalRuns, 4);
+      baselineFinalSims = baselineSquads.map((sq, q) =>
+        evalSquadSim(allowedThemes[baselineThemesIdx[q]], sq, prevBaseRuns, 2)
+      );
+    } else {
+      const fastBaseRuns = Math.min(finalRuns, 6);
+      baselineFinalSims = baselineSquads.map((sq, q) => {
+        const th = allowedThemes[baselineThemesIdx[q]];
+        const fullCk = `2|${finalRuns}|${th}|${squadSigKey(sq)}`;
+        const cachedFull = simCache.get(fullCk);
+        return cachedFull || evalSquadSim(th, sq, fastBaseRuns, 2);
+      });
+      if (fastBaseRuns === finalRuns) {
+        baselineFullPrecision = true;
+      } else {
+        const fastBaseMetric = batchMetric(baselineFinalSims);
+        let winShard = 0, winFloor = 0, baseShard = 0, baseFloor = 0;
+        for (let q = 0; q < winningRaw.length; q++) {
+          winShard += winningRaw[q].sim.shardEq || 0;
+          winFloor += winningRaw[q].sim.avgFloor || 0;
+          baseShard += baselineFinalSims[q]?.shardEq || 0;
+          baseFloor += baselineFinalSims[q]?.avgFloor || 0;
+        }
+        if (fastBaseMetric > winningMetric * 0.985 || baseShard > winShard || baseFloor > winFloor) {
+          baselineFinalSims = baselineSquads.map((sq, q) =>
+            evalSquadSim(allowedThemes[baselineThemesIdx[q]], sq, finalRuns, 2)
+          );
+          baselineFullPrecision = true;
+        }
+      }
+    }
+    if (baselineFullPrecision) {
+      const finalBaselineMetric = batchMetric(baselineFinalSims);
+      if (finalBaselineMetric > winningMetric + 1e-9) {
+        winningRaw = baselineSquads.map((sq, q) => ({
+          q,
+          ti: baselineThemesIdx[q],
+          theme: allowedThemes[baselineThemesIdx[q]],
+          memberIndices: sq,
+          sim: baselineFinalSims[q]
+        }));
+      }
     }
 
     // Preserve exact bay order when bayLocked; otherwise order winning squads cleanly by objective value descending
@@ -6780,7 +7924,7 @@
       .sort((a, b) => b.bestScore - a.bestScore)
       .slice(0, 18);
 
-    // Optional next-wave preview (e.g. for active bays after they return, excluding already-used + mining + idle-assigned mons)
+    // Optional next-wave preview (reuses parent Wave 1 synergy matrices & simCache!)
     let nextWavePreview = null;
     if (Array.isArray(opts?.previewNextBays) && opts.previewNextBays.length > 0 && !opts?._isNextWavePreview) {
       const nextSpecs = opts?.previewExcludeAssigned === false
@@ -6793,7 +7937,16 @@
         previewNextBays: null,
         excludeUids: null,
         runs: Math.min(finalRuns, Math.max(6, Number(opts?.previewRuns) || 10)),
-        _isNextWavePreview: true
+        _isNextWavePreview: true,
+        _parentCtx: {
+          refFloor,
+          maxWildDex,
+          fromFloor,
+          userSeed,
+          defaultShinyBonus,
+          bySigTheme: bySigThemeOut,
+          simCache
+        }
       });
     }
 
