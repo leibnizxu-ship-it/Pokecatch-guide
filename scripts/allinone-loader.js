@@ -1,5 +1,19 @@
 // Embedded by build-allinone-userscript.mjs. Keep all network/DOM readiness waits after MAIN.
-function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRuntimeTag, runMainDirect) {
+function isNewerVersion(remote, current) {
+  const parse = v => {
+    if (typeof v !== 'string') return null;
+    const m = v.trim().match(/^(\d+)\.(\d+)\.(\d+)$/);
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+  };
+  const r = parse(remote), c = parse(current);
+  if (!r || !c) return false;
+  for (let i = 0; i < 3; i++) {
+    if (r[i] !== c[i]) return r[i] > c[i];
+  }
+  return false;
+}
+
+function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRuntimeTag, runMainDirect, updateUrl) {
   'use strict';
   const page = unsafeWindow;
   if (page.self !== page.top) return;
@@ -51,9 +65,15 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
   }
   inject();
 
+  const DEFAULT_UPDATE_URL = 'https://leibnizxu-ship-it.github.io/Pokecatch-guide/pokecatch-allinone.user.js';
+  const resolvedUpdateUrl = (typeof updateUrl === 'string' && /^https:\/\//i.test(updateUrl))
+    ? updateUrl : DEFAULT_UPDATE_URL;
+  const UPDATE_CHECK_KEY = 'pcc_us_:update_check';
+  const UPDATE_CHECK_INTERVAL_MS = 6 * 3600 * 1000;
   const channelToken = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     byte => byte.toString(16).padStart(2, '0')).join('');
-  let iframe, popupWin, drawer, handle, backdrop, sheetBar, sheetExpandBtn;
+  let iframe, popupWin, drawerWrap, drawer, handle, backdrop, sheetBar, sheetExpandBtn;
+  let updateBar, updateMsg, updateToast, toastTimer = 0, availableUpdateVersion = '', updateFetchPromise = null;
   let expanded = false, visible = false, started = false, frameBlocked = false, panelReady = false, frameProbeTimer = 0;
   let fabSide = 'right', fabY = 0.72, idleTimer = 0, dragState = null, suppressClickUntil = 0;
   const FAB_POS_KEY = 'pcc_us_:fab_pos';
@@ -181,19 +201,172 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
       }
     });
   } catch {}
+  function openUpdatePage() {
+    try {
+      if (typeof GM_openInTab === 'function') {
+        GM_openInTab(resolvedUpdateUrl, {active: true});
+        return;
+      }
+    } catch {}
+    try {
+      window.open(resolvedUpdateUrl, '_blank', 'noopener');
+    } catch {}
+  }
+  function readUpdateState() {
+    try {
+      if (typeof GM_getValue !== 'function') return {checkedAt: 0, latestVersion: '', dismissedVersion: ''};
+      const raw = GM_getValue(UPDATE_CHECK_KEY);
+      if (raw && typeof raw === 'object') {
+        return {
+          checkedAt: Number.isFinite(raw.checkedAt) ? raw.checkedAt : 0,
+          latestVersion: typeof raw.latestVersion === 'string' ? raw.latestVersion : '',
+          dismissedVersion: typeof raw.dismissedVersion === 'string' ? raw.dismissedVersion : ''
+        };
+      }
+    } catch {}
+    return {checkedAt: 0, latestVersion: '', dismissedVersion: ''};
+  }
+  function writeUpdateState(state) {
+    try {
+      if (typeof GM_setValue === 'function') {
+        GM_setValue(UPDATE_CHECK_KEY, {
+          checkedAt: Number.isFinite(state.checkedAt) ? state.checkedAt : 0,
+          latestVersion: typeof state.latestVersion === 'string' ? state.latestVersion : '',
+          dismissedVersion: typeof state.dismissedVersion === 'string' ? state.dismissedVersion : ''
+        });
+      }
+    } catch {}
+  }
+  function syncHandleUpdateState() {
+    if (!handle) return;
+    const baseTitle = (visible ? '收起' : '打开') + '全能助手 (Alt+P)';
+    handle.title = availableUpdateVersion ? (baseTitle + ' · 有新版 v' + availableUpdateVersion) : baseTitle;
+    handle.classList.toggle('has-update', Boolean(availableUpdateVersion));
+  }
+  function showUpdateAvailable(remoteVersion) {
+    availableUpdateVersion = remoteVersion;
+    if (updateMsg) updateMsg.textContent = '发现新版 v' + remoteVersion + '（当前 v' + manifest.version + '）';
+    if (updateBar) updateBar.hidden = false;
+    syncHandleUpdateState();
+  }
+  function hideUpdateAvailable() {
+    availableUpdateVersion = '';
+    if (updateBar) updateBar.hidden = true;
+    syncHandleUpdateState();
+  }
+  function dismissUpdate() {
+    if (availableUpdateVersion) {
+      const state = readUpdateState();
+      writeUpdateState({
+        checkedAt: state.checkedAt || Date.now(),
+        latestVersion: state.latestVersion || availableUpdateVersion,
+        dismissedVersion: availableUpdateVersion
+      });
+    }
+    hideUpdateAvailable();
+  }
+  function showUpdateToast(message) {
+    if (!updateToast) return;
+    updateToast.textContent = message;
+    updateToast.hidden = false;
+    if (typeof clearTimeout === 'function') clearTimeout(toastTimer);
+    if (typeof setTimeout === 'function') {
+      toastTimer = setTimeout(() => {
+        if (updateToast) updateToast.hidden = true;
+      }, 3000);
+    }
+  }
+  function fetchRemoteVersion() {
+    if (updateFetchPromise) return updateFetchPromise;
+    const sep = resolvedUpdateUrl.includes('?') ? '&' : '?';
+    const url = resolvedUpdateUrl + sep + 't=' + Date.now();
+    updateFetchPromise = download(url, 12000, true).then(text => {
+      const head = String(text || '').slice(0, 4096);
+      if (/^\s*</.test(head)) throw new Error('下载到网页');
+      const match = head.match(/^\/\/\s*@version\s+([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$)/m);
+      if (!match) throw new Error('未找到版本号');
+      return match[1];
+    }).finally(() => {
+      updateFetchPromise = null;
+    });
+    return updateFetchPromise;
+  }
+  async function checkForUpdate(manual = false) {
+    const state = readUpdateState();
+    const now = Date.now();
+    if (!manual && state.checkedAt && now >= state.checkedAt && (now - state.checkedAt < UPDATE_CHECK_INTERVAL_MS)) {
+      if (state.latestVersion && isNewerVersion(state.latestVersion, manifest.version) &&
+          state.dismissedVersion !== state.latestVersion) {
+        await dom;
+        showUpdateAvailable(state.latestVersion);
+      }
+      return;
+    }
+    try {
+      const remoteVersion = await fetchRemoteVersion();
+      const latestState = readUpdateState();
+      const newer = isNewerVersion(remoteVersion, manifest.version);
+      const dismissedVersion = (manual && newer) ? '' : latestState.dismissedVersion;
+      writeUpdateState({checkedAt: Date.now(), latestVersion: remoteVersion, dismissedVersion});
+      await dom;
+      if (newer) {
+        if (manual || dismissedVersion !== remoteVersion) {
+          showUpdateAvailable(remoteVersion);
+          if (manual && !visible) toggle(true);
+        }
+      } else {
+        hideUpdateAvailable();
+        if (manual) showUpdateToast('当前已是最新版本 v' + manifest.version);
+      }
+    } catch {
+      if (manual) {
+        await dom;
+        showUpdateToast('检查更新失败，请稍后重试');
+      }
+    }
+  }
+  function initUpdateCheck() {
+    const state = readUpdateState();
+    if (state.latestVersion && isNewerVersion(state.latestVersion, manifest.version) &&
+        state.dismissedVersion !== state.latestVersion) {
+      showUpdateAvailable(state.latestVersion);
+    }
+    const now = Date.now();
+    if (!state.checkedAt || now < state.checkedAt || (now - state.checkedAt >= UPDATE_CHECK_INTERVAL_MS)) {
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => { checkForUpdate(false); }, 1500);
+      }
+    }
+  }
+  function renderLoadErrorUI(error) {
+    if (!drawer) return;
+    const box = document.createElement('div');
+    box.className = 'pcc-csp-card pcc-load-error';
+    const desc = document.createElement('p');
+    desc.className = 'pcc-csp-desc';
+    desc.textContent = '加载失败，请检查更新并刷新页面。' + (error?.message || String(error || ''));
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pcc-csp-btn pcc-error-update-btn';
+    btn.textContent = '前往更新新版';
+    btn.addEventListener('click', openUpdatePage);
+    box.append(desc, btn);
+    drawer.replaceChildren(box);
+  }
   function toggle(show = !visible) {
     visible = Boolean(show);
     bridge.setPanelVisible(visible || Boolean(popupWin && !popupWin.closed));
     if (!drawer) return;
     const mobile = isMobileViewport();
     lastMobileMode = mobile;
+    if (drawerWrap) drawerWrap.hidden = !visible;
     drawer.hidden = !visible;
     if (backdrop) backdrop.hidden = !(visible && mobile);
     if (sheetBar) sheetBar.hidden = !(visible && mobile);
     handle.setAttribute('aria-expanded', String(visible));
-    handle.title = (visible ? '收起' : '打开') + '全能助手 (Alt+P)';
     handle.textContent = mobile ? (visible ? '×' : '✦') : (visible ? '›' : '‹');
     handle.classList.toggle('open', visible);
+    syncHandleUpdateState();
     armIdleDim();
     if (visible && started) {
       if (frameBlocked) {
@@ -216,6 +389,7 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
   }
   function setExpanded(next) {
     expanded = Boolean(next);
+    if (drawerWrap) drawerWrap.classList.toggle('expanded', expanded);
     if (drawer) drawer.classList.toggle('expanded', expanded);
     if (sheetBar) sheetBar.classList.toggle('expanded', expanded);
     if (sheetExpandBtn) sheetExpandBtn.textContent = expanded ? '半屏' : '全屏';
@@ -230,10 +404,25 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
     style.textContent = [
       ':host{all:initial;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}',
       '.pcc-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.38);pointer-events:auto}',
-      '.pcc-backdrop[hidden],.pcc-sheet-bar[hidden],section[hidden]{display:none!important}',
-      'section{position:fixed;right:0;top:0;width:min(440px,calc(100vw - 26px));height:100vh;height:100dvh;background:#f8fafc;color:#274464;',
-      'box-shadow:-4px 0 20px rgba(16,27,53,.22);font:14px/3 system-ui;text-align:center;pointer-events:auto;overflow:hidden}',
-      'iframe{display:block;border:0;width:100%;height:100%;background:#f8fafc}',
+      '.pcc-backdrop[hidden],.pcc-sheet-bar[hidden],.pcc-drawer[hidden],.pcc-update-bar[hidden],.pcc-update-toast[hidden],section[hidden]{display:none!important}',
+      '.pcc-drawer{position:fixed;right:0;top:0;width:min(440px,calc(100vw - 26px));height:100vh;height:100dvh;display:flex;flex-direction:column;',
+      'background:#f8fafc;color:#274464;box-shadow:-4px 0 20px rgba(16,27,53,.22);pointer-events:auto;overflow:hidden}',
+      '.pcc-update-bar{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;',
+      'background:linear-gradient(90deg,#163052,#165d98);color:#fff;font:600 12px/1.4 system-ui;text-align:left;',
+      'border-bottom:1px solid rgba(255,255,255,.16);box-sizing:border-box}',
+      '.pcc-update-msg{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.pcc-update-actions{flex:0 0 auto;display:flex;align-items:center;gap:6px}',
+      '.pcc-update-btn{border:1px solid rgba(255,255,255,.35);border-radius:6px;padding:3px 9px;font:600 12px/1.3 system-ui;cursor:pointer;white-space:nowrap}',
+      '.pcc-update-now{background:#f59e0b;border-color:#fbbf24;color:#111827}',
+      '.pcc-update-now:hover{background:#fbbf24}',
+      '.pcc-update-dismiss{background:rgba(255,255,255,.14);color:#fff}',
+      '.pcc-update-dismiss:hover{background:rgba(255,255,255,.24)}',
+      '.pcc-update-toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);padding:8px 16px;border-radius:999px;',
+      'background:rgba(22,48,82,.94);color:#fff;font:600 13px/1.3 system-ui;box-shadow:0 6px 20px rgba(15,23,42,.28);',
+      'pointer-events:auto;white-space:nowrap;max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis}',
+      'section{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;background:#f8fafc;color:#274464;',
+      'font:14px/3 system-ui;text-align:center;overflow:hidden}',
+      'iframe{display:block;flex:1;min-height:0;border:0;width:100%;height:100%;background:#f8fafc}',
       '.pcc-csp-card{padding:28px 20px;line-height:1.6;text-align:center}',
       '.pcc-csp-title{font:700 17px/1.4 system-ui;color:#163052;margin-bottom:10px}',
       '.pcc-csp-desc{margin:0 0 18px;font:13px/1.6 system-ui;color:#475569}',
@@ -243,6 +432,8 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
       'button.pcc-fab{position:fixed;right:0;top:42vh;width:22px;height:50px;padding:0;border:1px solid rgba(255,255,255,.35);',
       'border-right:0;border-radius:12px 0 0 12px;background:rgba(22,48,82,.86);color:#fff;cursor:pointer;pointer-events:auto;',
       'font:24px/1 system-ui;box-shadow:-2px 2px 8px rgba(20,35,65,.18);transition:opacity .2s ease}',
+      'button.pcc-fab.has-update::after{content:"";position:absolute;top:4px;right:3px;width:8px;height:8px;border-radius:999px;',
+      'background:#ef4444;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(15,23,42,.25);pointer-events:none}',
       'button.pcc-fab.open{right:min(440px,calc(100vw - 26px))}',
       'button.pcc-fab:hover,button.pcc-fab:focus-visible{background:#165d98;outline:2px solid #8cd7ff}',
       '.pcc-sheet-bar{position:fixed;left:0;right:0;bottom:84vh;bottom:84dvh;height:36px;display:flex;align-items:center;justify-content:space-between;',
@@ -253,12 +444,14 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
       '.pcc-sheet-btn{border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.14);color:#fff;border-radius:999px;',
       'padding:3px 10px;font:600 12px/1.3 system-ui;cursor:pointer;min-height:26px}',
       '@media (max-width:768px),(pointer:coarse){',
-      'section{left:0;right:0;top:auto;bottom:0;width:100vw;height:84vh;height:84dvh;padding-bottom:env(safe-area-inset-bottom,0px);',
+      '.pcc-drawer{left:0;right:0;top:auto;bottom:0;width:100vw;height:84vh;height:84dvh;padding-bottom:env(safe-area-inset-bottom,0px);',
       'box-sizing:border-box;box-shadow:0 -4px 18px rgba(15,23,42,.26)}',
-      'section.expanded{height:94vh;height:94dvh}',
+      '.pcc-drawer.expanded{height:94vh;height:94dvh}',
+      '.pcc-update-bar{flex-wrap:wrap;padding:8px 10px}',
       'button.pcc-fab{width:48px;height:48px;border-radius:999px;border:2px solid rgba(255,255,255,.85);',
       'background:linear-gradient(145deg,#d94834 0%,#b33022 52%,#163052 54%,#1e4270 100%);font:700 20px/1 system-ui;',
       'box-shadow:0 4px 14px rgba(15,23,42,.32);touch-action:none;user-select:none}',
+      'button.pcc-fab.has-update::after{top:2px;right:2px;width:10px;height:10px}',
       'button.pcc-fab.dim{opacity:.74}',
       'button.pcc-fab.open{display:none!important}',
       '}'
@@ -312,8 +505,40 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
     });
     sheetBar.addEventListener('pointercancel', cancelSwipe);
 
+    drawerWrap = document.createElement('div');
+    drawerWrap.className = 'pcc-drawer';
+    drawerWrap.hidden = true;
+
+    updateBar = document.createElement('div');
+    updateBar.className = 'pcc-update-bar';
+    updateBar.hidden = true;
+    updateMsg = document.createElement('span');
+    updateMsg.className = 'pcc-update-msg';
+    const updateActions = document.createElement('div');
+    updateActions.className = 'pcc-update-actions';
+    const updateNowBtn = document.createElement('button');
+    updateNowBtn.type = 'button';
+    updateNowBtn.className = 'pcc-update-btn pcc-update-now';
+    updateNowBtn.textContent = '立即更新';
+    updateNowBtn.addEventListener('click', openUpdatePage);
+    const updateDismissBtn = document.createElement('button');
+    updateDismissBtn.type = 'button';
+    updateDismissBtn.className = 'pcc-update-btn pcc-update-dismiss';
+    updateDismissBtn.textContent = '暂不提示';
+    updateDismissBtn.addEventListener('click', dismissUpdate);
+    updateActions.append(updateNowBtn, updateDismissBtn);
+    updateBar.append(updateMsg, updateActions);
+
     drawer = document.createElement('section');
+    drawer.className = 'pcc-drawer-body';
     drawer.textContent = '正在载入全能助手…';
+    drawerWrap.append(updateBar, drawer);
+
+    updateToast = document.createElement('div');
+    updateToast.className = 'pcc-update-toast';
+    updateToast.setAttribute('role', 'status');
+    updateToast.hidden = true;
+
     handle = document.createElement('button');
     handle.type = 'button';
     handle.className = 'pcc-fab';
@@ -363,19 +588,25 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
       if (Date.now() < suppressClickUntil) return;
       toggle();
     });
-    shadow.append(style, backdrop, sheetBar, drawer, handle);
+    shadow.append(style, backdrop, sheetBar, drawerWrap, updateToast, handle);
     (document.body || document.documentElement).appendChild(host);
     applyFabPos();
     window.addEventListener('resize', syncResponsiveChrome, {passive:true});
     try { window.visualViewport?.addEventListener?.('resize', syncResponsiveChrome, {passive:true}); } catch {}
     toggle(visible);
   }
-  GM_registerMenuCommand('切换全能助手侧栏 (Alt+P)', () => toggle());
+  if (typeof GM_registerMenuCommand === 'function') {
+    GM_registerMenuCommand('检查全能助手更新', () => { checkForUpdate(true); });
+    GM_registerMenuCommand('切换全能助手侧栏 (Alt+P)', () => toggle());
+  }
   const dom = new Promise(resolve => {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => resolve(), {once:true});
     else resolve();
   });
-  dom.then(mount);
+  dom.then(() => {
+    mount();
+    initUpdateCheck();
+  });
 
   function download(url, timeout, anonymous = true) {
     return new Promise((resolve, reject) => GM_xmlhttpRequest({
@@ -468,6 +699,6 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
   load().catch(async error => {
     console.error('[PCC] 启动失败', error);
     await dom;
-    drawer.textContent = '加载失败，请检查更新并刷新页面。' + error.message;
+    renderLoadErrorUI(error);
   });
 }

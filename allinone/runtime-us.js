@@ -85951,7 +85951,7 @@ SOFTWARE.
 }
 };
 if (r && typeof r === 'object') {
-  try { r.__PCC_US_RUNTIME__ = { version: "2.2.4", tag: "ca91ce16c8bfbb7d", modules: m }; } catch (_) {}
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.5", tag: "ca91ce16c8bfbb7d", modules: m }; } catch (_) {}
 }
 return m;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))
