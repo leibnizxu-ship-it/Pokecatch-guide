@@ -44,12 +44,13 @@ if (main.world !== 'MAIN' || main.run_at !== 'document_start' || idle.some(g => 
   throw new Error('Expected the first content script group to contain all document_start MAIN scripts');
 }
 
-function header() {
+function header(runtimeDigest) {
   const tags = [
     ['name', "Poke'Catch 全能助手 AllInOne"],
     ['namespace', 'https://github.com/leibnizxu-ship-it/Pokecatch-guide'],
     ['description', manifest.description], ['author', manifest.author], ['license', 'MIT'],
     ['version', version], ['updateURL', base + entry], ['downloadURL', base + entry],
+    ['require', base + 'allinone/runtime-us.js?v=' + version + '&h=' + runtimeDigest.slice(0, 8)],
     ...main.matches.map(pattern => ['match',pattern]),
     ['run-at','document-start'], ['noframes',''],
     ...['GM_getValue','GM_setValue','GM_deleteValue','GM_listValues','GM_xmlhttpRequest',
@@ -97,7 +98,19 @@ function makeBundle() {
     modules.push(JSON.stringify(file) +
       ': function(window, self, globalThis, chrome, importScripts, document, pageWindow, PCC_DATA, PCC) {\n' + body + '\n}');
   }
-  return '({\n' + modules.join(',\n') + '\n})\n';
+  const rawMap = '{\n' + modules.join(',\n') + '\n}';
+  const runtimeTag = createHash('sha256').update(rawMap).digest('hex').slice(0, 16);
+  const code = [
+    '(function(r){',
+    'var m = ' + rawMap + ';',
+    "if (r && typeof r === 'object') {",
+    '  try { r.__PCC_US_RUNTIME__ = { version: ' + JSON.stringify(version) + ', tag: ' + JSON.stringify(runtimeTag) + ', modules: m }; } catch (_) {}',
+    '}',
+    'return m;',
+    "})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))",
+    ''
+  ].join('\n');
+  return {code, runtimeTag};
 }
 
 function generate() {
@@ -115,16 +128,19 @@ function generate() {
   const engine = JSON.stringify(sources) + '\n';
   write('engine-us.js', engine);
   const engineDigest = createHash('sha256').update(engine).digest('hex');
-  const bundle = makeBundle();
+  const {code: bundle, runtimeTag} = makeBundle();
   write('runtime-us.js', bundle);
   const digest = createHash('sha256').update(bundle).digest('hex');
   const injection = main.js.map(file => 'try {\n' + read(file) +
     '\n} catch (error) { console.error("[PCC] ' + file + '", error); }').join('\n');
+  const runMainDirect = 'function(window, self, globalThis, Object, Array, Function, JSON, Storage, addEventListener, removeEventListener, dispatchEvent) {\n' +
+    injection + '\n}';
   const loader = text(path.join(root,'scripts/allinone-loader.js'));
   const notice = read('THIRD_PARTY_NOTICES.md');
-  const userscript = [header(), '/*\n' + notice + '\n*/', "(() => {\n'use strict';",
+  const userscript = [header(digest), '/*\n' + notice + '\n*/', "(() => {\n'use strict';",
     read('gm-chrome-shim.js'), loader, 'bootAllInOne(' + JSON.stringify(injection) + ', ' +
-    JSON.stringify(manifest) + ', "' + digest + '", "' + engineDigest + '");', '})();', ''].join('\n');
+    JSON.stringify(manifest) + ', "' + digest + '", "' + engineDigest + '", "' + runtimeTag + '", ' +
+    runMainDirect + ');', '})();', ''].join('\n');
   fs.writeFileSync(path.join(stage,entry), userscript);
   for (const file of [path.join(stage,entry), ...['gm-chrome-shim.js','engine-us.js','runtime-us.js','background.js',
     'companion/bg-companion.js','companion/sidepanel.js', ...listed.map(f => 'sandbox/' + f), ...main.js].map(f => path.join(assets,f))]) {

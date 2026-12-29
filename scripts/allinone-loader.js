@@ -1,5 +1,5 @@
 // Embedded by build-allinone-userscript.mjs. Keep all network/DOM readiness waits after MAIN.
-function bootAllInOne(main, manifest, expectedDigest, engineDigest) {
+function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRuntimeTag, runMainDirect) {
   'use strict';
   const page = unsafeWindow;
   if (page.self !== page.top) return;
@@ -14,6 +14,34 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest) {
         console.warn('[PCC] MAIN script', error);
       } finally { script.remove(); }
     }
+    // Strict CSP disallows inline <script> and 'unsafe-eval'; run precompiled MAIN hooks directly on page window.
+    if (typeof runMainDirect === 'function' && typeof page.addEventListener === 'function') {
+      try {
+        const pageStorage = typeof page.Storage === 'function' ? page.Storage
+          : (typeof Storage === 'function' ? Storage : undefined);
+        const pageRemove = typeof page.removeEventListener === 'function' ? page.removeEventListener.bind(page)
+          : (typeof removeEventListener === 'function' ? removeEventListener : undefined);
+        const pageDispatch = typeof page.dispatchEvent === 'function' ? page.dispatchEvent.bind(page)
+          : (typeof dispatchEvent === 'function' ? dispatchEvent : undefined);
+        runMainDirect.call(
+          page,
+          page,
+          page,
+          page,
+          page.Object || Object,
+          page.Array || Array,
+          page.Function || Function,
+          page.JSON || JSON,
+          pageStorage,
+          page.addEventListener.bind(page),
+          pageRemove,
+          pageDispatch
+        );
+        return;
+      } catch (error) {
+        console.warn('[PCC] MAIN direct fallback failed', error);
+      }
+    }
     // Some managers start before <html> exists, or the site disallows inline scripts.
     try {
       page.Function(main).call(page);
@@ -25,11 +53,18 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest) {
 
   const channelToken = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     byte => byte.toString(16).padStart(2, '0')).join('');
-  let iframe, drawer, handle, backdrop, sheetBar, sheetExpandBtn, expanded = false, visible = false, started = false;
+  let iframe, popupWin, drawer, handle, backdrop, sheetBar, sheetExpandBtn;
+  let expanded = false, visible = false, started = false, frameBlocked = false, panelReady = false, frameProbeTimer = 0;
   let fabSide = 'right', fabY = 0.72, idleTimer = 0, dragState = null, suppressClickUntil = 0;
   const FAB_POS_KEY = 'pcc_us_:fab_pos';
-  const bridge = createPccChrome({manifest, channelToken, frame:() => iframe?.contentWindow, toggle, page,
-    engineLoader, gameFetch});
+  const bridge = createPccChrome({manifest, channelToken,
+    frame:() => (popupWin && !popupWin.closed ? popupWin : iframe?.contentWindow),
+    toggle, page, engineLoader, gameFetch,
+    onPanelReady() {
+      panelReady = true;
+      clearTimeout(frameProbeTimer);
+      if (frameBlocked && drawer) renderFrameBlockedUI();
+    }});
   const {getURL} = bridge.chrome.runtime;
   const isMobileViewport = () => {
     try {
@@ -86,9 +121,69 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest) {
     handle.textContent = mobile ? (visible ? '×' : '✦') : (visible ? '›' : '‹');
     applyFabPos();
   }
+  function openStandalonePanel() {
+    const url = getURL('companion/sidepanel-us.html') + '#token=' + channelToken +
+      '&origin=' + encodeURIComponent(location.origin);
+    if (popupWin && !popupWin.closed) {
+      try { popupWin.focus(); } catch {}
+      bridge.setPanelVisible(true);
+      renderFrameBlockedUI();
+      return popupWin;
+    }
+    try {
+      popupWin = window.open(url, 'pcc_allinone_panel', 'width=460,height=860,resizable=yes,scrollbars=yes');
+    } catch { popupWin = null; }
+    if (popupWin) {
+      bridge.setPanelVisible(true);
+      renderFrameBlockedUI();
+    } else if (drawer) {
+      renderFrameBlockedUI('浏览器拦截了弹窗，请允许本站点弹出窗口后重试。');
+    }
+    return popupWin;
+  }
+  function renderFrameBlockedUI(note = '') {
+    if (!drawer) return;
+    const box = document.createElement('div');
+    box.className = 'pcc-csp-card';
+    const title = document.createElement('div');
+    title.className = 'pcc-csp-title';
+    title.textContent = "Poke'Catch 全能助手";
+    const desc = document.createElement('p');
+    desc.className = 'pcc-csp-desc';
+    const connected = Boolean(popupWin && !popupWin.closed && panelReady);
+    desc.textContent = connected
+      ? '独立侧边栏窗口已连接并与当前游戏标签页实时同步。'
+      : '当前站点安全策略 (CSP frame-src) 限制了页内嵌入侧栏，请在独立窗口打开全能助手（与当前页面自动实时同步）。';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pcc-csp-btn';
+    btn.textContent = connected ? '切换到已打开的助手窗口' : '在新窗口打开全能助手';
+    btn.addEventListener('click', openStandalonePanel);
+    box.append(title, desc, btn);
+    if (note) {
+      const hint = document.createElement('p');
+      hint.className = 'pcc-csp-note';
+      hint.textContent = note;
+      box.append(hint);
+    }
+    drawer.replaceChildren(box);
+  }
+  try {
+    document.addEventListener('securitypolicyviolation', e => {
+      const dir = String(e?.effectiveDirective || e?.violatedDirective || '');
+      const uri = String(e?.blockedURI || '');
+      const panelOrigin = new URL(getURL('companion/sidepanel-us.html')).origin;
+      if (/^(?:frame|child|default)-src/i.test(dir) &&
+          (uri.includes('sidepanel-us.html') || uri.includes(panelOrigin))) {
+        frameBlocked = true;
+        clearTimeout(frameProbeTimer);
+        if (drawer && visible) renderFrameBlockedUI();
+      }
+    });
+  } catch {}
   function toggle(show = !visible) {
     visible = Boolean(show);
-    bridge.setPanelVisible(visible);
+    bridge.setPanelVisible(visible || Boolean(popupWin && !popupWin.closed));
     if (!drawer) return;
     const mobile = isMobileViewport();
     lastMobileMode = mobile;
@@ -100,12 +195,23 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest) {
     handle.textContent = mobile ? (visible ? '×' : '✦') : (visible ? '›' : '‹');
     handle.classList.toggle('open', visible);
     armIdleDim();
-    if (visible && started && !iframe) {
-      iframe = document.createElement('iframe');
-      iframe.title = "Poke'Catch 全能助手";
-      iframe.referrerPolicy = 'origin';
-      iframe.src = getURL('companion/sidepanel-us.html') + '#token=' + channelToken;
-      drawer.replaceChildren(iframe);
+    if (visible && started) {
+      if (frameBlocked) {
+        renderFrameBlockedUI();
+      } else if (!iframe) {
+        iframe = document.createElement('iframe');
+        iframe.title = "Poke'Catch 全能助手";
+        iframe.referrerPolicy = 'origin';
+        iframe.src = getURL('companion/sidepanel-us.html') + '#token=' + channelToken;
+        drawer.replaceChildren(iframe);
+        clearTimeout(frameProbeTimer);
+        frameProbeTimer = setTimeout(() => {
+          if (!panelReady && iframe && visible && !frameBlocked) {
+            frameBlocked = true;
+            renderFrameBlockedUI();
+          }
+        }, 3500);
+      }
     }
   }
   function setExpanded(next) {
@@ -128,6 +234,12 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest) {
       'section{position:fixed;right:0;top:0;width:min(440px,calc(100vw - 26px));height:100vh;height:100dvh;background:#f8fafc;color:#274464;',
       'box-shadow:-4px 0 20px rgba(16,27,53,.22);font:14px/3 system-ui;text-align:center;pointer-events:auto;overflow:hidden}',
       'iframe{display:block;border:0;width:100%;height:100%;background:#f8fafc}',
+      '.pcc-csp-card{padding:28px 20px;line-height:1.6;text-align:center}',
+      '.pcc-csp-title{font:700 17px/1.4 system-ui;color:#163052;margin-bottom:10px}',
+      '.pcc-csp-desc{margin:0 0 18px;font:13px/1.6 system-ui;color:#475569}',
+      '.pcc-csp-btn{border:0;border-radius:10px;background:#165d98;color:#fff;padding:10px 18px;font:600 14px/1.2 system-ui;cursor:pointer}',
+      '.pcc-csp-btn:hover{background:#124b7c}',
+      '.pcc-csp-note{margin:12px 0 0;font:12px/1.5 system-ui;color:#b91c1c}',
       'button.pcc-fab{position:fixed;right:0;top:42vh;width:22px;height:50px;padding:0;border:1px solid rgba(255,255,255,.35);',
       'border-right:0;border-radius:12px 0 0 12px;background:rgba(22,48,82,.86);color:#fff;cursor:pointer;pointer-events:auto;',
       'font:24px/1 system-ui;box-shadow:-2px 2px 8px rgba(20,35,65,.18);transition:opacity .2s ease}',
@@ -306,9 +418,47 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest) {
       return Object.freeze(sources);
     }).catch(error => { enginePromise = null; throw error; });
   }
+  function clearPreloadedRuntime() {
+    try { if (typeof window !== 'undefined' && '__PCC_US_RUNTIME__' in window) delete window.__PCC_US_RUNTIME__; } catch {}
+    try { if (typeof globalThis !== 'undefined' && '__PCC_US_RUNTIME__' in globalThis) delete globalThis.__PCC_US_RUNTIME__; } catch {}
+  }
   async function load() {
-    const code = await verified('runtime-us.js', expectedDigest);
-    const modules = Function('"use strict"; return ' + code)();
+    let modules = null;
+    let preloadedMismatch = false;
+    const rt = (typeof window !== 'undefined' && window.__PCC_US_RUNTIME__) ||
+      (typeof globalThis !== 'undefined' && globalThis.__PCC_US_RUNTIME__) || null;
+    if (rt !== null) {
+      clearPreloadedRuntime();
+      if (
+        typeof rt === 'object' &&
+        expectedRuntimeTag &&
+        rt.version === manifest.version &&
+        rt.tag === expectedRuntimeTag &&
+        rt.modules &&
+        typeof rt.modules === 'object'
+      ) {
+        modules = rt.modules;
+      } else {
+        preloadedMismatch = true;
+        console.warn('[PCC] Preloaded @require runtime version/tag mismatch; falling back to verified fetch');
+      }
+    }
+    if (!modules) {
+      const code = await verified('runtime-us.js', expectedDigest);
+      try {
+        modules = Function('"use strict"; return ' + code)();
+      } catch (error) {
+        const msg = String(error?.message || error || '');
+        if (error?.name === 'EvalError' || /unsafe-eval|Content Security Policy/i.test(msg)) {
+          throw new Error(preloadedMismatch
+            ? '预加载运行库版本不匹配且当前站点禁止 eval，请通过最新 pokecatch-allinone.user.js 链接重新安装以更新 @require 依赖'
+            : '当前站点 CSP 禁止动态执行脚本，请通过最新 pokecatch-allinone.user.js 链接重新安装以加载 @require 运行库');
+        }
+        throw error;
+      } finally {
+        clearPreloadedRuntime();
+      }
+    }
     bridge.startBackground(modules);
     await dom;
     bridge.startContent(modules);
