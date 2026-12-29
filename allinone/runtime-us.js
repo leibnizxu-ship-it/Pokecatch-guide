@@ -14066,12 +14066,15 @@ summary:hover{color:var(--text)}
     try{
       if(!state.active||P.returnScreen?.interrupted?.()||P.recovery?.suspended?.())return false;
       if(state.busy&&(state.task==='take'||state.task==='send'||state.task==='planning'))return true;
+      if(!state.busy&&(!live()||(typeof document!=='undefined'&&document.querySelector('#evt-pick.open,.lk-fx,.rc-fx,.capture-fx,.evo-fx'))))return false;
       if(!s||!ug||!planner)return false;
       const info=ug.analyze(s,P.now()),q=info.quota;
       const tail=peekTail81(s);
       if(cfg.take&&info.ready&&!P.app?.faults59?.under&&!state.batch&&!tail&&(info.runs||[]).some(x=>x.ready&&x.done))return true;
       if(cfg.send&&info.ready&&!held59('under')&&info.unlocked&&q.left&&!hasCap(q)){
-        if(state.batch||tail)return true;
+        if(state.batch)return true;
+        if(planner.busy||computing)return false;
+        if(tail)return true;
         if(planner.groupDecision(s,info)?.wait)return false;
         if(state.wait80&&state.wait80.key===planner.holdKey80(s,state.wait80.plan))return false;
         if(planner.needsBoard(s))return Date.now()-(state.lastVisit||0)>10000;
@@ -44812,7 +44815,7 @@ SOFTWARE.
       this.pending=true;
       try{
         const check=()=>{
-          if(Q.isUndergroundPriorityActive?.())throw Object.assign(new Error('地下洞窟自动派遣优先执行，领航暂让'),{ugPreempted:true});
+          if(Q.isUndergroundPriorityActive?.()){this.intercept=false;throw Object.assign(new Error('地下洞窟自动派遣优先执行，领航暂让'),{ugPreempted:true});}
           if(this.account!==owner||!this.leader||!(this.until>Date.now())||this.prefs.globalPause||document.hidden||
              mutex.owner()!==name||this.probe().lost||Q.isPilotBusy())throw Error('操作权变化，已暂停');
           mutex.touch(name,20000);
@@ -53292,6 +53295,9 @@ html.sleeping #${PANEL_ID} { display: none !important; }
   const RESUME_TTL_MS = 3 * 60 * 1000;
   const MUTEX_OWNER = "ug-dispatch";
   const MUTEX_TTL_MS = 120000;
+  const PREEMPTABLE_MUTEX_OWNERS = new Set(["shiny-steer", "hunt-queue", "offline-reroll"]);
+  const PREEMPT_WAIT_MS = 1600;
+  const PREEMPT_POLL_MS = 120;
   const TOAST_HOST_ID = "pcg-ug-dispatch-toast";
   const TOAST_STYLE_ID = "pcg-ug-dispatch-toast-style";
   const UI_FONT_FAMILY =
@@ -53344,6 +53350,33 @@ html.sleeping #${PANEL_ID} { display: none !important; }
   function setDispatchStatus(patch, syncNow = true) {
     dispatchStatus = Object.assign({}, dispatchStatus, patch || {}, { updatedAt: Date.now() });
     if (syncNow) scheduleSync(true);
+  }
+
+  function isPreemptableMutexHolder(mtx) {
+    if (!mtx || typeof mtx.owner !== "function") return false;
+    if (root.PCG_QOL?.getPrefs?.()?.globalPause) return false;
+    const holder = mtx.owner();
+    return Boolean(holder && PREEMPTABLE_MUTEX_OWNERS.has(String(holder)));
+  }
+
+  async function acquireDispatchMutexWithPreempt(mtx) {
+    if (!mtx || typeof mtx.acquire !== "function") return true;
+    if (mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS)) return true;
+    if (!isPreemptableMutexHolder(mtx)) return false;
+    const prevDispatching = dispatching;
+    dispatching = true;
+    try {
+      const deadline = Date.now() + PREEMPT_WAIT_MS;
+      while (Date.now() < deadline) {
+        await new Promise((r) => root.setTimeout(r, PREEMPT_POLL_MS));
+        if (mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS)) return true;
+        const holder = typeof mtx.owner === "function" ? mtx.owner() : "";
+        if (holder && !PREEMPTABLE_MUTEX_OWNERS.has(String(holder))) break;
+      }
+      return Boolean(mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS));
+    } finally {
+      dispatching = prevDispatching;
+    }
   }
 
   // ===========================================================================
@@ -55158,9 +55191,9 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     if (!opts.mutexAlreadyAcquired) {
       assertPilotIdle();
       if (mtx && typeof mtx.acquire === "function") {
-        const ok = mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS);
+        const ok = await acquireDispatchMutexWithPreempt(mtx);
         if (!ok) {
-          const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
+          const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
           return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
         }
       }
@@ -55553,8 +55586,8 @@ html.sleeping #${PANEL_ID} { display: none !important; }
         return { ok: false, error: msg };
       }
       const mtx = root.__PCC_MUTEX__;
-      if (mtx && typeof mtx.isHeldByOther === "function" && mtx.isHeldByOther("stagePlan")) {
-        const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
+      if (mtx && typeof mtx.isHeldByOther === "function" && mtx.isHeldByOther("stagePlan") && !isPreemptableMutexHolder(mtx)) {
+        const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
         const msg = `自动化互斥锁正被「${holder}」占用，请稍后再试。`;
         setDispatchStatus({
           active: false, mode: "stageOnly", step: 0, total: 0, currentBay: null,
@@ -55717,8 +55750,8 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     }
 
     const mtx = root.__PCC_MUTEX__;
-    if (mtx && typeof mtx.isHeldByOther === "function" && mtx.isHeldByOther(MUTEX_OWNER)) {
-      const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
+    if (mtx && typeof mtx.isHeldByOther === "function" && mtx.isHeldByOther(MUTEX_OWNER) && !isPreemptableMutexHolder(mtx)) {
+      const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
       return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
     }
 
@@ -55757,8 +55790,8 @@ html.sleeping #${PANEL_ID} { display: none !important; }
       if (!P.pilotSteps || typeof P.pilotSteps.actions !== "function") {
         return { ok: false, error: "当前页面未加载 PCC.pilotSteps，无法自动派遣。" };
       }
-      if (mtx && typeof mtx.acquire === "function" && !mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS)) {
-        const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
+      if (!(await acquireDispatchMutexWithPreempt(mtx))) {
+        const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
         return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
       }
       dispatching = true;
@@ -55808,8 +55841,8 @@ html.sleeping #${PANEL_ID} { display: none !important; }
         targets.push({ uid: c.holderUid, monId: c.holderId, megaKey: c.megaKey });
       }
 
-      if (mtx && typeof mtx.acquire === "function" && !mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS)) {
-        const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
+      if (!(await acquireDispatchMutexWithPreempt(mtx))) {
+        const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
         return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
       }
 
@@ -55943,8 +55976,8 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     if (!P.pilotSteps || typeof P.pilotSteps.actions !== "function") {
       return { ok: false, error: "当前页面未加载 PCC.pilotSteps，无法自动派遣。" };
     }
-    if (mtx && typeof mtx.acquire === "function" && !mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS)) {
-      const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
+    if (!(await acquireDispatchMutexWithPreempt(mtx))) {
+      const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
       return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
     }
 
@@ -86170,7 +86203,7 @@ SOFTWARE.
 }
 };
 if (r && typeof r === 'object') {
-  try { r.__PCC_US_RUNTIME__ = { version: "2.2.6", tag: "07742a520a007f02", modules: m }; } catch (_) {}
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.6", tag: "fb345a62234adccb", modules: m }; } catch (_) {}
 }
 return m;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))

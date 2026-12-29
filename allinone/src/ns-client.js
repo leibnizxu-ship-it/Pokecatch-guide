@@ -61,7 +61,7 @@ SOFTWARE.
       this.pending=true;
       try{
         const check=()=>{
-          if(Q.isUndergroundPriorityActive?.())throw Object.assign(new Error('地下洞窟自动派遣优先执行，领航暂让'),{ugPreempted:true});
+          if(Q.isUndergroundPriorityActive?.()){this.intercept=false;throw Object.assign(new Error('地下洞窟自动派遣优先执行，领航暂让'),{ugPreempted:true});}
           if(this.account!==owner||!this.leader||!(this.until>Date.now())||this.prefs.globalPause||document.hidden||
              mutex.owner()!==name||this.probe().lost||Q.isPilotBusy())throw Error('操作权变化，已暂停');
           mutex.touch(name,20000);

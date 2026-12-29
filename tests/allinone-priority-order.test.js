@@ -400,8 +400,38 @@ test('ns-client: F.blocked() yields to underground priority (unless globalPause)
   assert.ok(caughtErr && typeof caughtErr.message === 'string', 'preemption should throw an Error-like object');
   assert.match(caughtErr.message, /地下洞窟/);
   assert.equal(caughtErr.ugPreempted, true);
+  assert.equal(F.intercept, false, 'F.intercept must be cleared immediately on ugPreempted');
   assert.equal(F.pending, false, 'F.pending must be cleared in finally');
   assert.equal(w.__PCC_MUTEX__.owner(), null, 'mutex must be released after ugPreempted');
+
+  // F.exclusive also clears F.intercept immediately when ugPreempted triggers on entry check() before act() runs
+  w.PCG_UG_DISPATCH = { isDispatching: () => false };
+  F.intercept = true;
+  const origMtx = w.__PCC_MUTEX__;
+  w.__PCC_MUTEX__ = Object.assign({}, origMtx, {
+    acquire(ownerName, ttl) {
+      const ok = origMtx.acquire(ownerName, ttl);
+      if (ok && ownerName === 'shiny-steer') {
+        w.PCG_UG_DISPATCH = { isDispatching: () => true };
+      }
+      return ok;
+    }
+  });
+  let preActCalls = 0;
+  let preActErr = null;
+  try {
+    await F.exclusive('shiny-steer', async () => { preActCalls++; });
+  } catch (err) {
+    preActErr = err;
+  } finally {
+    w.__PCC_MUTEX__ = origMtx;
+    w.PCG_UG_DISPATCH = { isDispatching: () => false };
+  }
+  assert.equal(preActCalls, 0);
+  assert.equal(preActErr && preActErr.ugPreempted, true);
+  assert.equal(F.intercept, false, 'F.intercept must be cleared immediately even when entry check() throws ugPreempted');
+  assert.equal(F.pending, false);
+  assert.equal(w.__PCC_MUTEX__.owner(), null);
 });
 
 test('shiny-steer: yields on underground priority or disabledActions and does not increment tries on ugPreempted', async () => {
@@ -756,6 +786,289 @@ test('pilot: exports isUndergroundUrgent, executes take/send with pilot-ug while
   assert.equal(calls.snacks, 0);
   assert.equal(calls.addon, 0);
   assert.equal(calls.autoUp, 0);
+});
+
+test('pilot: isUndergroundUrgent returns false during planner.busy (without batch), #evt-pick.open/cutscene, or !live() while idle', async () => {
+  const save = {
+    trainer: { id: 'tr1', since: 100 },
+    adv: { unlocked: 50, badges: [], battle: null },
+    mons: [
+      { uid: 'm1', id: 1, level: 100, rank: 5, shiny: false },
+      { uid: 'm2', id: 4, level: 100, rank: 5, shiny: false },
+      { uid: 'm3', id: 7, level: 100, rank: 5, shiny: false }
+    ],
+    under: { day: '2026-12-29', n: 0, used: {}, slots: [], next: ['lush', 'frozen', 'crystal'] }
+  };
+
+  const { w, getNow } = createQolSandbox({ save });
+  const P = w.PCC;
+  const kv = new Map();
+  let evtPickOpen = false;
+  let captureFxOpen = false;
+  let currentScreen = 'adventure';
+  let isTitled = false;
+
+  w.document.querySelector = (sel) => {
+    if (sel === '#app #tabs') return {};
+    if (sel === '#evt-pick.open,.lk-fx,.rc-fx,.capture-fx,.evo-fx') {
+      return (evtPickOpen || captureFxOpen) ? {} : null;
+    }
+    return null;
+  };
+  w.document.body = { classList: { contains: (cls) => cls === 'titled' && isTitled } };
+
+  const analyzeState = {
+    ready: true,
+    unlocked: true,
+    quota: { left: 10, sent: 0, perDay: 12, used: {}, starts: [1, 30, 60], resetAt: getNow() + 3600000 },
+    runs: [],
+    bays: [{ bay: 0, run: null, next: 'lush' }],
+    takeOrder: [0]
+  };
+
+  P.now = () => getNow();
+  P.parisDay = () => '2026-12-29';
+  P.util = { esc: (x) => String(x), arr: (x) => (Array.isArray(x) ? x : []) };
+  P.data = { solo: false, under: { themes: [{ key: 'lush', name: '繁茂溶洞' }] } };
+  P.app = { verifiedBundle: 'app.test.js', dataState: 'ok', faults59: {}, save };
+  P.page = { state: 'ok' };
+  P.store = { ready: Promise.resolve(), get: (k, def) => (kv.has(k) ? kv.get(k) : def), set: (k, v) => kv.set(k, v) };
+  P.ui = { el: null, onChange: noop, invalidate: noop, scheduleRender: noop, render: noop, toast: noop };
+  P.dex = { isMega: () => false, baseOf: (id) => id };
+  P.engine = { bundleName: () => 'app.test.js', ensure: async () => {}, sync: async () => {}, info: { bundle: 'app.test.js', seedsOk: true } };
+  P.rotation = { ids: () => [] };
+  P.floorReview = { match: () => null, count: () => 0, logView: () => '', actualTag: () => '' };
+  P.returnScreen = { interrupted: () => false, begin: noop, clear: noop, idle: async () => {} };
+  P.recovery = { suspended: () => false, save: noop, clear: noop, changed: noop, started: noop, recoverable: () => false };
+  P.underground = { analyze: () => analyzeState, quota: () => analyzeState.quota };
+  P.planner = {
+    busy: false,
+    result: null,
+    cancel: noop,
+    boardKey: () => 'bk-1',
+    settingsKey: () => 'sk-1',
+    loadout77: () => 'lo-1',
+    startMatches: () => true,
+    skipped: () => [],
+    needsBoard: () => false,
+    reserveIds: () => [],
+    kept: () => false,
+    groupDecision: () => null,
+    freeList: (info) => info.bays.filter((b) => !b.run && b.next),
+    holdKey80: () => 'hk-1',
+    current: () => null,
+    validPlan: () => true,
+    prepare: async () => ({ ok: true, slots: [] })
+  };
+  P.snacks = { defaults: { snackOn: false, snackList: [] }, selection: () => [], enabled: () => false, step: async () => ({ acted: false }) };
+  P.autoUp = { defaults: { up: false, upRestore: false, upList: [], upLeads: [], upRoute: 'best', upCh: 0 }, info: { out: null, pending: false }, invalidate: noop, step: async () => ({ acted: false }) };
+  P.pilotSteps = { read: () => save, modal: () => null, getScreen: () => currentScreen, select: () => null, clearNotice: async () => false, actions: () => ({}) };
+
+  run(w, 'allinone/src/pilot.js');
+  await tick();
+
+  P.pilot.put('send', true);
+  Object.assign(P.pilot.state, { active: true, owner: '100-tr1', day: '2026-12-29', tickAt: 0, busy: false, task: '', batch: null, generation: 1 });
+
+  // Baseline: ready to send -> urgent
+  assert.equal(P.pilot.isUndergroundUrgent(), true);
+
+  // 1. Background planning (planner.busy === true without state.batch) -> NOT urgent
+  P.planner.busy = true;
+  assert.equal(P.pilot.isUndergroundUrgent(), false, 'must not starve shiny-steer/offline-reroll while planner.busy without batch');
+
+  // With a ready batch, still urgent even if planner.busy flipped
+  P.pilot.state.batch = { day: '2026-12-29', settingsKey: 'sk-1', sent: 0, next: 0, slots: [] };
+  assert.equal(P.pilot.isUndergroundUrgent(), true);
+  P.pilot.state.batch = null;
+  P.planner.busy = false;
+  assert.equal(P.pilot.isUndergroundUrgent(), true);
+
+  // 2. Team picker (#evt-pick.open) or cutscene (.capture-fx) while !state.busy -> NOT urgent
+  evtPickOpen = true;
+  assert.equal(P.pilot.isUndergroundUrgent(), false, 'must not starve auto-lineup while #evt-pick.open is active');
+  evtPickOpen = false;
+  captureFxOpen = true;
+  assert.equal(P.pilot.isUndergroundUrgent(), false, 'must not be urgent during capture cutscene while idle');
+  captureFxOpen = false;
+  assert.equal(P.pilot.isUndergroundUrgent(), true);
+
+  // 3. Not live (titled screen or no screen) while !state.busy -> NOT urgent
+  isTitled = true;
+  assert.equal(P.pilot.isUndergroundUrgent(), false, 'must not be urgent on title screen');
+  isTitled = false;
+  currentScreen = '';
+  assert.equal(P.pilot.isUndergroundUrgent(), false, 'must not be urgent when getScreen() is empty');
+  currentScreen = 'adventure';
+  assert.equal(P.pilot.isUndergroundUrgent(), true);
+
+  // 4. While actively executing a send/take/planning step (state.busy === true), stays urgent
+  evtPickOpen = true;
+  P.pilot.state.busy = true;
+  P.pilot.state.task = 'send';
+  assert.equal(P.pilot.isUndergroundUrgent(), true);
+});
+
+test('qol-underground-dispatch: preempts shiny-steer via isDispatching() within 1600ms, lets stageOnly reach stagePlan, and rejects non-preemptable/timeout cleanly', async () => {
+  const save = {
+    trainer: { id: 'tr1', since: 100 },
+    mons: [
+      { uid: 'm1', id: 1, level: 100, rank: 5, shiny: false },
+      { uid: 'm2', id: 4, level: 100, rank: 5, shiny: false },
+      { uid: 'm3', id: 7, level: 100, rank: 5, shiny: false }
+    ],
+    items: {},
+    eventTeams: {},
+    under: { day: '2026-12-29', n: 0, used: {}, slots: [], next: ['lush', 'frozen', 'crystal'] }
+  };
+
+  const { w, advanceNow } = createQolSandbox({ save });
+  const mutex = w.__PCC_MUTEX__;
+
+  // Fast virtual timer so preemption polling completes immediately without real sleeps
+  let timeoutSeq = 0;
+  let onPollTick = null;
+  w.setTimeout = (fn, ms = 0) => {
+    const id = ++timeoutSeq;
+    // Ignore the boot sync timer (1200ms) and toast timers; drive preemption poll timers (120ms)
+    if (ms === 120) {
+      setImmediate(() => {
+        advanceNow(ms);
+        if (onPollTick) onPollTick();
+        fn();
+      });
+    }
+    return id;
+  };
+  w.sessionStorage = {
+    _m: new Map(),
+    getItem(k) { return this._m.has(k) ? this._m.get(k) : null; },
+    setItem(k, v) { this._m.set(k, String(v)); },
+    removeItem(k) { this._m.delete(k); }
+  };
+
+  const plan = {
+    ok: true,
+    online: false,
+    day: '2026-12-29',
+    n0: 0,
+    slots: [{
+      bay: 0,
+      from: 1,
+      theme: 'lush',
+      runN: 0,
+      floors: 120,
+      changes: [],
+      team: save.mons.map((m) => ({ ...m }))
+    }]
+  };
+
+  let stagePlanCalls = 0;
+  let stagePlanSawDispatching = false;
+  let departCalls = 0;
+  let departOwner = null;
+
+  w.PCC.save = { read: () => save };
+  w.PCC.pilot = { state: { active: false, busy: false } };
+  w.PCC.dex = { isMega: () => false, baseOf: (id) => id, name: (id) => `Mon#${id}` };
+  w.PCC.planner = {
+    getState: () => ({ out: plan, valid: true }),
+    getConfig: () => ({}),
+    stagePlan: async () => {
+      stagePlanCalls++;
+      stagePlanSawDispatching = Boolean(w.PCG_UG_DISPATCH.isDispatching());
+      mutex.release('shiny-steer');
+    }
+  };
+  w.PCC.pilotSteps = {
+    modal: () => null,
+    dismissOfflineRecap: async () => {},
+    same: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+    actions: () => ({
+      underground: async () => {},
+      editBay: async () => {},
+      depart: async () => {
+        departCalls++;
+        departOwner = mutex.owner();
+        save.under.n += 1;
+        save.under.slots.push({ bay: 0 });
+        return { res: null };
+      }
+    })
+  };
+
+  run(w, 'allinone/companion/qol/qol-underground-dispatch.js');
+  const D = w.PCG_UG_DISPATCH;
+  assert.ok(D && typeof D.handleDispatch === 'function');
+
+  // 1. stageAndDepart preempts shiny-steer: signals isDispatching() -> shiny-steer releases -> acquires ug-dispatch
+  assert.equal(mutex.acquire('shiny-steer', 20000), true);
+  let pollsObserved = 0;
+  let sawDispatchingDuringWait = false;
+  let sawUgPriorityDuringWait = false;
+  onPollTick = () => {
+    pollsObserved++;
+    if (D.isDispatching()) sawDispatchingDuringWait = true;
+    if (w.PCG_QOL.isUndergroundPriorityActive()) sawUgPriorityDuringWait = true;
+    if (pollsObserved === 2) {
+      mutex.release('shiny-steer');
+    }
+  };
+
+  const res = await D.handleDispatch({ mode: 'stageAndDepart' });
+  onPollTick = null;
+
+  assert.equal(res.ok, true, `expected preemption to succeed, got ${JSON.stringify(res)}`);
+  assert.equal(res.started, true);
+  assert.equal(sawDispatchingDuringWait, true, 'must signal isDispatching() while preempting shiny-steer');
+  assert.equal(sawUgPriorityDuringWait, true, 'must activate PCG_QOL.isUndergroundPriorityActive() while preempting');
+  assert.equal(mutex.owner(), 'ug-dispatch', 'must hold ug-dispatch mutex immediately after preemption succeeds');
+
+  // Let queued executeSequentialDepart microtask finish and release lock
+  await tick();
+  await tick();
+  assert.equal(departCalls, 1);
+  assert.equal(departOwner, 'ug-dispatch');
+  assert.equal(D.isDispatching(), false);
+  assert.equal(mutex.owner(), null);
+
+  // Reset bay state for stageOnly test
+  save.under.slots = [];
+  save.under.n = 0;
+
+  // 2. stageOnly does NOT reject prematurely when shiny-steer holds mutex; reaches planner.stagePlan()
+  assert.equal(mutex.acquire('shiny-steer', 20000), true);
+  const stageRes = await D.handleDispatch({ mode: 'stageOnly' });
+  assert.equal(stageRes.ok, true, `stageOnly must not reject prematurely on shiny-steer: ${JSON.stringify(stageRes)}`);
+  await tick();
+  await tick();
+  assert.equal(stagePlanCalls, 1);
+  assert.equal(stagePlanSawDispatching, true);
+  assert.equal(D.isDispatching(), false);
+
+  // 3. Non-preemptable holder (e.g. casino-auto) rejects immediately without waiting or leaking dispatching
+  assert.equal(mutex.acquire('casino-auto', 20000), true);
+  let nonPreemptPolls = 0;
+  onPollTick = () => { nonPreemptPolls++; };
+  const blockedRes = await D.handleDispatch({ mode: 'stageAndDepart' });
+  onPollTick = null;
+  assert.equal(blockedRes.ok, false);
+  assert.match(blockedRes.error, /casino-auto/);
+  assert.equal(nonPreemptPolls, 0, 'non-preemptable holder should reject immediately without polling');
+  assert.equal(D.isDispatching(), false);
+  mutex.release('casino-auto');
+
+  // 4. Preemptable holder (offline-reroll) that never yields times out cleanly and restores isDispatching() === false
+  assert.equal(mutex.acquire('offline-reroll', 20000), true);
+  let timeoutPolls = 0;
+  onPollTick = () => { timeoutPolls++; };
+  const timeoutRes = await D.handleDispatch({ mode: 'stageAndDepart' });
+  onPollTick = null;
+  assert.equal(timeoutRes.ok, false);
+  assert.match(timeoutRes.error, /offline-reroll/);
+  assert.ok(timeoutPolls >= 10, `expected polling up to 1600ms, saw ${timeoutPolls} polls`);
+  assert.equal(D.isDispatching(), false, 'dispatching flag must be restored to false on preemption timeout');
+  mutex.release('offline-reroll');
 });
 
 test('addon-exec: yields in checkSafetyGuards, buildStandaloneCtx, and standaloneTick when underground priority or dispatch is active', async () => {

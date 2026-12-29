@@ -5810,7 +5810,8 @@ details.compact-details summary {
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 6px;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .pc-order-jump-btn {

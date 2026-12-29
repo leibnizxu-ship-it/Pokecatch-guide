@@ -388,12 +388,15 @@
     try{
       if(!state.active||P.returnScreen?.interrupted?.()||P.recovery?.suspended?.())return false;
       if(state.busy&&(state.task==='take'||state.task==='send'||state.task==='planning'))return true;
+      if(!state.busy&&(!live()||(typeof document!=='undefined'&&document.querySelector('#evt-pick.open,.lk-fx,.rc-fx,.capture-fx,.evo-fx'))))return false;
       if(!s||!ug||!planner)return false;
       const info=ug.analyze(s,P.now()),q=info.quota;
       const tail=peekTail81(s);
       if(cfg.take&&info.ready&&!P.app?.faults59?.under&&!state.batch&&!tail&&(info.runs||[]).some(x=>x.ready&&x.done))return true;
       if(cfg.send&&info.ready&&!held59('under')&&info.unlocked&&q.left&&!hasCap(q)){
-        if(state.batch||tail)return true;
+        if(state.batch)return true;
+        if(planner.busy||computing)return false;
+        if(tail)return true;
         if(planner.groupDecision(s,info)?.wait)return false;
         if(state.wait80&&state.wait80.key===planner.holdKey80(s,state.wait80.plan))return false;
         if(planner.needsBoard(s))return Date.now()-(state.lastVisit||0)>10000;
