@@ -253,7 +253,7 @@ function createMiniDom(htmlSource) {
   return { document, byId, FakeElement };
 }
 
-function bootAppSandbox(initialHash = "", initialSearch = "") {
+function bootAppSandbox(initialHash = "", initialSearch = "", extraWin = null) {
   const { document, byId, FakeElement } = createMiniDom(HTML);
   const storage = new Map();
   const winListeners = new Map();
@@ -307,30 +307,39 @@ function bootAppSandbox(initialHash = "", initialSearch = "") {
     Promise,
     console
   };
+  if (extraWin && typeof extraWin === "object") {
+    Object.assign(windowObj, extraWin);
+  }
   windowObj.window = windowObj;
   windowObj.self = windowObj;
   windowObj.globalThis = windowObj;
 
   const ctx = vm.createContext(windowObj);
-  const scripts = [
-    "data.js",
-    "dex-data.js",
-    "secrets-data.js",
-    "edison-data.js",
-    "edison-extra-data.js",
-    "kalos-data.js",
-    "model-data.js",
-    "plugin-extra-data.js",
-    "sim-engine.js",
-    "guide-models.js",
-    "raid-model.js",
-    "training-planner.js",
-    "gem-planner.js",
-    "app.js"
-  ];
-  for (const file of scripts) {
-    const code = fs.readFileSync(path.join(ROOT, file), "utf8");
-    vm.runInContext(code, ctx, { filename: file });
+  if (!bootAppSandbox._compiledScripts) {
+    const scripts = [
+      "data.js",
+      "dex-data.js",
+      "secrets-data.js",
+      "edison-data.js",
+      "edison-extra-data.js",
+      "kalos-data.js",
+      "model-data.js",
+      "plugin-extra-data.js",
+      "sim-engine.js",
+      "ug-worker-client.js",
+      "guide-models.js",
+      "raid-model.js",
+      "training-planner.js",
+      "gem-planner.js",
+      "app.js"
+    ];
+    bootAppSandbox._compiledScripts = scripts.map((file) => {
+      const code = fs.readFileSync(path.join(ROOT, file), "utf8");
+      return new vm.Script(code, { filename: file });
+    });
+  }
+  for (const script of bootAppSandbox._compiledScripts) {
+    script.runInContext(ctx);
   }
   return { window: windowObj, document, byId, storage, FakeElement };
 }
@@ -358,7 +367,8 @@ test("index.html uses v0.6.292 / 34dfb8a4eb / v1.3, standalone Cave nav, eager v
   assert.doesNotMatch(HTML, /id="(shiny|predict)-viewer-frame"[^>]*loading="lazy"/, "Viewer iframes inside hidden sections must not use loading='lazy' (causes blank origin='null' race)");
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(scriptSrcs.length, 15);
+  assert.equal(scriptSrcs.length, 16);
+  assert.ok(scriptSrcs.includes("ug-worker-client.js?v=20261225"), "index.html must load ug-worker-client.js?v=20261225");
   for (const src of scriptSrcs) {
     assert.ok(src.endsWith("?v=20261225"), `Expected ?v=20261225 on ${src}`);
   }
@@ -518,6 +528,13 @@ test("hash routes activate sub-modes, canonical caves dedup, Mega Boss clamps ti
   assert.ok(api.buildSearchMatches("Zekrom").some((r) => r.id === 644), "English name Zekrom must match #644");
   assert.ok(api.buildSearchMatches("90225").some((r) => r.id === 90225), "Special ID 90225 must match");
   assert.ok(api.buildSearchMatches("水淹").some((r) => r.badge === "地下洞窟"), "水淹 must match Flooded cave theme");
+  assert.equal(api.CANONICAL_CAVE_IDS.size, 12, "v0.6.35 must expose all 12 canonical underground cave themes");
+  for (const newCave of ["lush", "industrial", "frozen", "ossuary", "hideout", "meteor"]) {
+    assert.ok(api.CANONICAL_CAVE_IDS.has(newCave), `CANONICAL_CAVE_IDS must include v0.6.35 theme ${newCave}`);
+  }
+  assert.ok(api.buildSearchMatches("繁茂").some((r) => r.badge === "地下洞窟"), "繁茂 must match Lush cave theme");
+  assert.ok(api.buildSearchMatches("陨石").some((r) => r.badge === "地下洞窟"), "陨石 must match Meteor cave theme");
+  assert.ok(api.buildSearchMatches("冰封").some((r) => r.badge === "地下洞窟"), "冰封 must match Frozen cave theme");
   assert.ok(api.buildSearchMatches("龙系").some((r) => r.badge === "属性配队" || r.badge === "宝石升阶"), "龙系 must match type shortcuts");
 
   const gsInput = byId.get("global-search-input");
@@ -1421,10 +1438,13 @@ test("Underground Cave global multi-squad coordinator (auto_batch): save mode, c
     assert.ok(!teamHtml.includes("/sprites/pokemon/shiny/644.png"), "PC Normal Zekrom must use normal sprite");
   }
 
-  // Preset: 一键跳过幽暗+远古 -> drops shadowy & ancient, assigns only flooded/volcanic/crystal/tunnels
+  // Preset: 一键跳过幽暗+远古 -> drops shadowy & ancient, leaving the remaining 10 v0.6.35 themes
   const fakeNoHard = { dataset: { cavePreset: "no_hard" }, closest: (s) => (s === "[data-cave-preset]" ? fakeNoHard : null) };
   ctrlEl.dispatchEvent({ type: "click", target: fakeNoHard });
-  assert.deepEqual([...api.getState().caveBatchAllowedThemes], ["flooded", "volcanic", "crystal", "tunnels"]);
+  assert.deepEqual(
+    [...api.getState().caveBatchAllowedThemes],
+    ["flooded", "volcanic", "crystal", "tunnels", "lush", "industrial", "frozen", "ossuary", "hideout", "meteor"]
+  );
   const noHardBatch = [...window._caveBatchCache.values()].at(-1).batchRes;
   for (const sq of noHardBatch.squads) {
     assert.ok(sq.theme !== "shadowy" && sq.theme !== "ancient", `Excluded theme ${sq.theme} must not be selected`);
@@ -2007,7 +2027,7 @@ test("All Legendaries (Mega + Regular + Special Forms) support Shiny Capture (ti
   const api = window.__POKECATCH_UI_API;
   const SIM = window.POKECATCH_SIM_ENGINE;
 
-  // 1) Engine exact v0.6.292 math on Mega Mewtwo Y (#71502) & Regular Mewtwo (#150)
+  // 1) Engine exact v0.6.35 math on Mega Mewtwo Y (#71502) & Regular Mewtwo (#150)
   const squad = [
     { id: 250, level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct: 0.2, tasteStat: "atk" },
     { id: 589, level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct: 0.2, tasteStat: "atk" },
@@ -2021,7 +2041,7 @@ test("All Legendaries (Mega + Regular + Special Forms) support Shiny Capture (ti
   assert.equal(simE5.bossHp, 32754, "Mega Mewtwo Y Elite V exact HP must be 32,754");
   assert.equal(simE5.bossStats.spe, 573, "Mega Mewtwo Y Elite V exact Spe must be 573");
   assert.equal(simChroma.chroma, true);
-  assert.equal(simChroma.bossHp, 36045, "Mega Mewtwo Y Shiny Capture exact HP must be 36,045 (+10%, no ELITE_CHROMA discount)");
+  assert.equal(simChroma.bossHp, 28836, "Mega Mewtwo Y Shiny Capture exact HP must be 28,836 (v0.6.35 ELITE_CHROMA [0.8, 0.97])");
   assert.equal(simChroma.bossStats.spe, 630, "Mega Mewtwo Y Shiny Capture exact Spe must be 630 (+10%)");
   assert.equal(simChroma.bossStats.spa, 869, "Mega Mewtwo Y Shiny Capture exact SpA must be 869 (+10%)");
   assert.equal(simChroma.winRate, 100);
@@ -2051,14 +2071,15 @@ test("All Legendaries (Mega + Regular + Special Forms) support Shiny Capture (ti
   assert.match(testedHtml, /×2\.21 · 1%闪捕/);
   assert.match(testedHtml, /data-tier-step="5"[\s\S]*?<span class="tier-step-sub">×2\.01 · 至尊宝石<\/span>/, "Mega Raid Elite V should display 至尊宝石 (separate from tier 6 异色抓取)");
   assert.match(testedHtml, /data-chroma-farm="1"/, "Shiny Capture farming recommendation banner must render");
-  assert.match(testedHtml, /32,754 → 36,045 HP/, "Banner must compare Elite V HP vs Shiny Capture exact HP");
+  assert.match(testedHtml, /32,754 → 28,836 HP/, "Banner must compare Elite V HP vs Shiny Capture exact v0.6.35 HP");
   assert.match(testedHtml, /573 → 630/, "Banner must compare Elite V Speed vs Shiny Capture exact Speed");
   assert.match(testedHtml, /(较精英 V 自动换阵|沿用精英 V 阵容)/, "Banner must report squad comparison vs Elite V");
   assert.doesNotMatch(testedHtml, /最脆位为[\s\S]*?存活 100%/, "Must never call a 100%-survival mon the most fragile slot");
   assert.match(sumHtml, /★ ×2\.21/);
-  assert.match(sumHtml, /36,045 HP/);
+  assert.match(sumHtml, /28,836 HP/);
   assert.match(sumHtml, /速度 630/);
-  assert.match(notesHtml, /超级团体战 · 异色抓取实机机制/);
+  assert.match(notesHtml, /超级团体战 · 异色抓取实机机制（v0\.6\.35）/);
+  assert.match(notesHtml, /血量 ×0\.8 \/ 威力 ×0\.97/, "Mega Raid notes must show exact v0.6.35 ELITE_CHROMA multiplier");
   assert.doesNotMatch(testedHtml + sumHtml + teamHtml + notesHtml, /\bNaN\b|\bundefined\b/);
 
   // 3) Save mode also computes live save win rate on tier 6 and keeps legality
@@ -2872,3 +2893,204 @@ test("#underground hash route opens #cave cleanly and ?embed=sidepanel applies b
   assert.match(CSS, /body\.is-sidepanel\s+\.viewer-frame\s*\{[^}]*min-height:\s*460px;/);
   assert.match(CSS, /body\.is-sidepanel\s+#daily-broadcast/);
 });
+
+test("Underground Cave Web Worker wiring: Mock Worker async render, latest-wins stale drop, and applySaveText clearCache + epoch guard", async () => {
+  // Default sandbox without Worker must keep synchronous fallback active
+  const syncBoot = bootAppSandbox("#overview", "");
+  assert.equal(syncBoot.window.POKECATCH_UG_WORKER.isWorkerSupported(), false);
+
+  const workerInstances = [];
+  class MockWorker {
+    constructor(url) {
+      this.url = url;
+      this.posted = [];
+      this.terminated = false;
+      this.onmessage = null;
+      this.onerror = null;
+      workerInstances.push(this);
+    }
+    postMessage(msg) {
+      this.posted.push(msg);
+    }
+    terminate() {
+      this.terminated = true;
+    }
+    emitMessage(data) {
+      if (typeof this.onmessage === "function") {
+        this.onmessage({ data });
+      }
+    }
+  }
+
+  const flushMicrotasks = async () => {
+    for (let i = 0; i < 6; i++) {
+      await Promise.resolve();
+    }
+  };
+
+  const buildMockBatchResult = (reqMsg, avgFloor, shardEq) => {
+    const specs = reqMsg.args[0] || [];
+    const opts = reqMsg.args[1] || {};
+    const themes = ["flooded", "volcanic", "tunnels", "ice"];
+    const squadCount = Math.min(4, Math.floor(specs.length / 3));
+    const squads = [];
+    for (let i = 0; i < squadCount; i++) {
+      const members = specs.slice(i * 3, i * 3 + 3);
+      const loot = {
+        fromFloor: opts.fromFloor || 100,
+        toFloor: avgFloor,
+        avgFloor,
+        floorsCleared: Math.max(10, avgFloor - (opts.fromFloor || 100)),
+        guards: 12,
+        mult: 1.2,
+        money: 120000,
+        directShards: 350,
+        shardEq,
+        geodes: [4, 3, 2, 1, 0.2],
+        gemsNonSupreme: 10,
+        items: { expCandyBig: 5, expCandyXL: 2 },
+        plates: 0.3,
+        fossils: 0.4,
+        megaStone: 0.1
+      };
+      squads.push({
+        theme: themes[i],
+        squad: members,
+        reason: `mock-${opts.objective || "floor"}-${i + 1}`,
+        sim: {
+          valid: true,
+          avgFloor,
+          avgFloorExact: avgFloor,
+          maxFloor: avgFloor + 15,
+          minFloor: avgFloor - 12,
+          p20: avgFloor - 8,
+          shardEq,
+          sph: Math.round(shardEq * 2),
+          durationMin: 30,
+          fromFloor: opts.fromFloor || 100,
+          loot
+        }
+      });
+    }
+    const totalShardEq = shardEq * squadCount;
+    return {
+      squads,
+      totalLoot: {
+        fromFloor: opts.fromFloor || 100,
+        toFloor: avgFloor,
+        avgFloor,
+        floorsCleared: Math.max(10, avgFloor - (opts.fromFloor || 100)) * squadCount,
+        guards: 12 * squadCount,
+        mult: 1.2,
+        money: 120000 * squadCount,
+        directShards: 350 * squadCount,
+        shardEq: totalShardEq,
+        totalSph: totalShardEq * 2,
+        avgDurationMin: 30,
+        maxDurationMin: 34,
+        geodes: [16, 12, 8, 4, 0.8],
+        gemsNonSupreme: 40,
+        items: { expCandyBig: 20, expCandyXL: 8 },
+        plates: 1.2,
+        fossils: 1.6,
+        megaStone: 0.4
+      },
+      summary: {
+        squadCount,
+        requestedSquadCount: opts.squadCount || 4,
+        totalMons: squadCount * 3,
+        avgFloor,
+        avgFloorExact: avgFloor,
+        maxFloor: avgFloor + 15,
+        minFloor: avgFloor - 12,
+        totalShardEq,
+        totalSph: totalShardEq * 2,
+        avgDurationMin: 30,
+        maxDurationMin: 34,
+        fromFloor: opts.fromFloor || 100,
+        selectedThemes: squads.map((s) => s.theme)
+      },
+      skippedThemes: [],
+      bench: specs.slice(12, 15).map((sp) => ({ spec: sp, bestTheme: "flooded", margin: 12 })),
+      baselineComparison: null
+    };
+  };
+
+  const { window, byId } = bootAppSandbox("#overview", "", { Worker: MockWorker });
+  const api = window.__POKECATCH_UI_API;
+  assert.equal(window.POKECATCH_UG_WORKER.isWorkerSupported(), true);
+
+  // 1) Switch to #cave (auto_batch): renders pending status immediately & dispatches reqId=1
+  api.switchWorkspace("cave");
+  assert.equal(workerInstances.length, 1, "MockWorker should be instantiated lazily on first cave solve");
+  const w = workerInstances[0];
+  assert.equal(w.posted.length, 1);
+  const req1 = w.posted[0];
+  assert.equal(req1.type, "optimizeBatch");
+  assert.ok(Array.isArray(req1.args[0]) && req1.args[0].length >= 12);
+  assert.equal(req1.args[0][0]._item, undefined, "Worker payload must strip non-cloneable _item");
+  assert.equal(req1.args[0][0]._ugSpecIdx, 0, "Worker payload must stamp _ugSpecIdx for rehydration");
+
+  const summaryEl = byId.get("opt-summary");
+  const multiEl = byId.get("opt-cave-multisquad");
+  const ctrlEl = byId.get("opt-cave-controls");
+  assert.match(summaryEl.innerHTML, /cave-worker-pending/, "Initial async cave solve must render pending banner");
+  assert.equal(window._caveBatchCache?.size || 0, 0, "Cache must remain empty while worker is in-flight");
+
+  // 2) Rapidly switch objective floor -> loot before req1 returns: dispatches req2 on same channel
+  const fakeLootObj = { dataset: { caveObjective: "loot" }, closest: (s) => (s === "[data-cave-objective]" ? fakeLootObj : null) };
+  ctrlEl.dispatchEvent({ type: "click", target: fakeLootObj });
+  assert.equal(w.posted.length, 2);
+  const req2 = w.posted[1];
+  assert.equal(req2.type, "optimizeBatch");
+  assert.equal(req2.args[1].objective, "loot");
+
+  // 3) Replay stale req1 response first -> latest-wins MUST drop it without updating DOM or cache
+  w.emitMessage({ reqId: req1.reqId, ok: true, result: buildMockBatchResult(req1, 211, 1111), elapsedMs: 12, cached: false });
+  await flushMicrotasks();
+  assert.equal(window._caveBatchCache?.size || 0, 0, "Stale req1 result must NOT populate _caveBatchCache");
+  assert.match(summaryEl.innerHTML, /cave-worker-pending/, "Stale req1 result must NOT replace pending state");
+
+  // 4) Replay latest req2 response -> populates cache, rehydrates _item, and renders 4 full squad cards
+  w.emitMessage({ reqId: req2.reqId, ok: true, result: buildMockBatchResult(req2, 345, 5678), elapsedMs: 18, cached: false });
+  await flushMicrotasks();
+  assert.equal(window._caveBatchCache?.size, 1, "Latest req2 result must populate _caveBatchCache");
+  const cachedEntry = [...window._caveBatchCache.values()][0];
+  assert.ok(cachedEntry.batchRes.squads[0].squad[0]._item, "_item must be rehydrated on squad specs after Worker round-trip");
+  assert.doesNotMatch(summaryEl.innerHTML, /cave-worker-pending/, "Completed async render must remove pending banner");
+  assert.equal((multiEl.innerHTML.match(/class="cave-squad-card /g) || []).length, 4, "Completed async render must display 4 squad cards");
+  assert.equal(multiEl.style.opacity, "", "Pending opacity dimming must be cleared after completion");
+  assert.match(summaryEl.innerHTML, /345F/);
+  assert.doesNotMatch(summaryEl.innerHTML + multiEl.innerHTML, /\bNaN\b|\bundefined\b/);
+
+  // 5) Trigger req3 (objective -> sph), navigate away to overview, then import a save via applySaveText:
+  //    must post clearCache to Worker AND reject late req3 from old epoch!
+  const fakeSphObj = { dataset: { caveObjective: "sph" }, closest: (s) => (s === "[data-cave-objective]" ? fakeSphObj : null) };
+  ctrlEl.dispatchEvent({ type: "click", target: fakeSphObj });
+  const req3 = w.posted.find((m) => m.type === "optimizeBatch" && m.args[1].objective === "sph");
+  assert.ok(req3, "Switching objective to sph should dispatch req3");
+
+  api.switchWorkspace("overview");
+  const minimalSave = {
+    trainer: { name: "WorkerEpochTester", tag: "9001" },
+    money: 100000,
+    stats: { playMs: 3600000 },
+    mons: [{ id: 150, uid: "u_m2", level: 100, rank: 5, shiny: true, reg: "kanto" }],
+    team: ["u_m2"],
+    adv: { badges: ["Maître"] },
+    under: { best: 120, extra: 0 }
+  };
+  api.applySaveText(JSON.stringify(minimalSave), { source: "file" }, true, false, true);
+
+  assert.ok(
+    w.posted.some((m) => m.type === "clearCache"),
+    "applySaveText must invoke POKECATCH_UG_WORKER.clearCache() and post clearCache to Worker"
+  );
+  assert.equal(window._caveBatchCache?.size || 0, 0, "applySaveText must clear _caveBatchCache");
+
+  // Late response for req3 (old epoch) arrives after save import -> must be discarded by ugWorkerEpoch guard
+  w.emitMessage({ reqId: req3.reqId, ok: true, result: buildMockBatchResult(req3, 299, 4321), elapsedMs: 25, cached: false });
+  await flushMicrotasks();
+  assert.equal(window._caveBatchCache?.size || 0, 0, "Late old-epoch Worker response must NOT pollute new save cache");
+});
+

@@ -9,18 +9,39 @@ require("../dex-data.js");
 const regions = global.POKECATCH_DEX_DATA.regions;
 
 test("client snapshot covers all six generations, forms, status and multi-hit metadata", () => {
-  assert.equal(model.build,"34d9d7d808");
-  assert.equal(model.version,"0.6.292");
+  assert.equal(model.build,"4683d5b759");
+  assert.equal(model.version,"0.6.35");
+  assert.equal(model.date,"2026-12-27");
+  assert.match(model.source,/\/bundle\/app\.443c0fff1a\.js$/);
+  assert.ok(model.sha256.startsWith("443c0fff1a"));
   assert.equal(model.CANDY_RUN.SB_DAY,Infinity);
   assert.equal(model.CANDY_RUN.SB_SLOW,30);
   assert.equal(model.CANDY_RUN.SB_SLOW_EVERY,20);
   assert.deepEqual(model.CANDY_RUN.CURVE,[[1,80],[56,100]]);
   assert.equal(model.TOWER.BOSS_LEVEL,3);
+  assert.deepEqual(model.PENSION.SHINY_LOCK,[490]);
+  assert.deepEqual(model.ELITE,{OVER:0.1,FREEZE_MS:900000,LEGENDS:1});
+  assert.equal(model.MEGA_CHAPTER.POWER,0.6);
   assert.deepEqual(model.MEGA_CHAPTER.PITY,{FROM:30,STEP:0.005,SHINY_FROM:10,SHINY_STEP:0.01});
+  assert.deepEqual(model.UNDERGROUND.WALL_DEEP,{FROM:250,MS:5000});
+  assert.equal(model.UNDERGROUND.FLOOR_EXTRA,0.83);
+  assert.equal(model.UNDERGROUND.DEEP_FROM,200);
+  assert.equal(model.UNDERGROUND.DEEP_OVER,0.002);
+  assert.equal(model.UNDERGROUND.DEEP2_FROM,250);
+  assert.equal(model.UNDERGROUND.DEEP2_OVER,0.003);
+  assert.equal(model.UNDERGROUND.THEMES.length,12);
+  for (const key of ["lush","industrial","frozen","ossuary","hideout","meteor"]) {
+    assert.ok(model.UNDERGROUND.THEMES.some(t => t.key === key), `Missing v0.6.35 underground theme: ${key}`);
+  }
+  assert.deepEqual(model.UNDERGROUND.MEGA_STONES,{KEYS:["aerodactylite","steelixite","sablenite"],RATE:0.1,PITY:{FROM:10,STEP:0.025}});
   assert.deepEqual(model.evolves[706],[705,50]);
   assert.equal(model.evoConds[687].flip,true);
   assert.equal(model.mega.length,50);
   assert.equal(model.mega.filter(id=>engine.monInfo(id).l).length,8);
+  assert.equal(model.megaStats["73031"].b[1],147);
+  assert.equal(model.megaStats["73081"].b[1],140);
+  assert.deepEqual(model.effects["dark-void"],["sleep",60]);
+  assert.equal(model.moveNames["hyperspace-fury"],"异次元猛攻");
   for(let id=1;id<=721;id++) assert.ok(engine.hasMon(id));
   assert.deepEqual(engine.getMove("toxic").st,["poison",75]);
   assert.equal(engine.getMove("pin-missile").bp,25);
@@ -569,7 +590,7 @@ test("scoreMonForBoss & optimizeBossSquad reflect Normal Boss Aura advantage and
   assert.ok(!optT5.squad.some((m) => m.uid === "norm_644"), "Elite maxLeg=1 must not include both copies");
 });
 
-test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.292 Chroma stats", () => {
+test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.35 Chroma stats", () => {
   const invalid = engine.simulateBossSquad(71502, 6, [], 10);
   assert.equal(invalid.valid, false);
   assert.equal(invalid.avgBossHpLeft, 1);
@@ -580,13 +601,13 @@ test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.292 Chroma stat
   assert.equal(easySim.winRate, 100);
   assert.equal(easySim.avgBossHpLeft, 0);
 
-  // Exact live v0.6.292 Mega Mewtwo Y (71502) Elite V vs Chroma stats (+10% via combat.SHINY_STAT_BONUS)
+  // Exact live v0.6.35 Mega Mewtwo Y (71502) Elite V vs Chroma stats (+10% via combat.SHINY_STAT_BONUS, ELITE_CHROMA [0.8, 0.97])
   const probe = [{ id: 248, level: 100, rank: 5, shiny: true }];
   const e5Sim = engine.simulateBossSquad(71502, 5, probe, 5);
   const e6Sim = engine.simulateBossSquad(71502, 6, probe, 5);
   assert.equal(e5Sim.bossHp, 32754);
   assert.equal(e5Sim.bossStats.spe, 573);
-  assert.equal(e6Sim.bossHp, 36045);
+  assert.equal(e6Sim.bossHp, 28836);
   assert.equal(e6Sim.bossStats.spe, 630);
   assert.equal(e6Sim.chroma, true);
   assert.ok(e6Sim.avgBossHpLeft > 0 && e6Sim.avgBossHpLeft <= 1);
@@ -694,9 +715,10 @@ test("71502 Mega Mewtwo Y 14-mon save repro: Chroma tier 6 never collapses to 0%
     assert.ok(!e6.squad.some((m) => m.id === 609), `sb=${sb}: E6opt must not load fragile Chandelure 609`);
   }
 
-  // Even with useStatus: false (disabling byCC seed), local search must still upgrade 72481 -> 72821 via high-fidelity confirm
+  // Under v0.6.35 ELITE_CHROMA [0.8, 0.97], local search with useStatus=false must still find a high-win-rate Mega squad without fragile Chandelure 609
   const specs14 = buildSpecs(0.14, 0.15);
   const e6NoStatus = engine.optimizeBossSquad(71502, 6, specs14, { maxLeg: 1, useStatus: false });
-  assert.ok(e6NoStatus.sim.winRate >= 25, `Local search with useStatus=false must still find 72821 upgrade (got ${e6NoStatus.sim.winRate}%)`);
-  assert.ok(e6NoStatus.squad.some((m) => m.id === 72821), "Local search must swap 72481 -> 72821 even without CC seed");
+  assert.ok(e6NoStatus.sim.winRate >= 80, `Local search with useStatus=false must achieve high WR under v0.6.35 (got ${e6NoStatus.sim.winRate}%)`);
+  assert.ok(e6NoStatus.squad.some((m) => m.id === 72481 || m.id === 72821), "Local search must retain a high-WR Mega (72481 or 72821)");
+  assert.ok(!e6NoStatus.squad.some((m) => m.id === 609), "Local search must not load fragile Chandelure 609");
 });

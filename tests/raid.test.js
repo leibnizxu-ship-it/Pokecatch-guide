@@ -116,3 +116,68 @@ test("Shiny Legendaries & Shiny Mega Legendaries work in World Shield (+10% fixe
   const r0 = raid.simulateBloc(legTeamNoSh, 143, "atk", 12345);
   assert.ok(r20.damage > r10.damage && r10.damage > r0.damage, `Expected +20% (${r20.damage}) > +10% (${r10.damage}) > non-shiny (${r0.damage})`);
 });
+
+test("v0.6.35 ELITE_CHROMA includes all 8 Legendary Mega Raids and eliminates +25% Boss HP overestimation", () => {
+  const expected = {
+    71501: [0.8, 0.965],
+    71502: [0.8, 0.97],
+    73801: [0.8, 0.97],
+    73811: [0.8, 0.98],
+    73821: [0.8, 0.96],
+    73831: [0.8, 0.96],
+    73841: [0.8, 0.96],
+    77191: [0.8, 0.96]
+  };
+  for (const [idStr, adj] of Object.entries(expected)) {
+    const id = Number(idStr);
+    assert.deepEqual(engine.ELITE_CHROMA[id], adj, `ELITE_CHROMA[${id}] must match v0.6.35 live values`);
+    const simE5 = engine.simulateBossSquad(id, 5, squad.slice(0, 6), 2, { seed: 7 });
+    const simC6 = engine.simulateBossSquad(id, 6, squad.slice(0, 6), 2, { seed: 7 });
+    assert.ok(simC6.bossHp < simE5.bossHp, `Mega Raid ${id} Capture ✨ HP (${simC6.bossHp}) must be lower than Elite V (${simE5.bossHp}) due to 0.8x chroma HP discount`);
+  }
+});
+
+test("v0.6.35 WEATHER_DMG includes psyche (+10% psychic) and GuideModels aligns Mega Stone pity & indoor night", () => {
+  assert.deepEqual(engine.WEATHER_DMG.psyche, { psychic: 1.1 });
+  assert.equal(engine.envMult("psyche", false, "psychic"), 1.1);
+  assert.equal(engine.envMult("psyche", false, "fire"), 1);
+
+  global.POKECATCH_MODEL = require("../model-data.js");
+  global.POKECATCH_SIM_ENGINE = engine;
+  require("../guide-models.js");
+  const guide = global.GuideModels;
+
+  const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-12, `${msg || "float"}: ${a} vs ${b}`);
+
+  // Supreme geode pity: 0.10 + max(0, dry + 2 - 10) * 0.025
+  close(guide.geodeMegaStoneRate(0), 0.1);
+  close(guide.geodeMegaStoneRate(8), 0.1);
+  close(guide.geodeMegaStoneRate(9), 0.125);
+  close(guide.geodeMegaStoneRate(10), 0.15);
+  close(guide.geodeMegaStoneRate(25), 0.525);
+
+  // Wild Mega Stone pity (venusaurite rate=0.01 -> FROM=100, STEP=0.005)
+  close(guide.megaWildStoneRate(0.01, 98), 0.01);
+  close(guide.megaWildStoneRate(0.01, 100), 0.02);
+  close(guide.megaWildStoneRate(0.01, 120), 0.12);
+  close(guide.megaWildStoneRate(0.01, 140), 0.22);
+
+  // Spot Mega Stone pity (FROM=35, STEP=0.005)
+  close(guide.megaSpotStoneRate(30), 0.01);
+  close(guide.megaSpotStoneRate(34), 0.015);
+  close(guide.megaSpotStoneRate(35), 0.02);
+  close(guide.megaSpotStoneRate(40), 0.045);
+
+  // Chapter Mega Raid pity (normal FROM=30/0.005, shiny FROM=10/0.01)
+  close(guide.megaChapterStoneRate(29, false), 0.035);
+  close(guide.megaChapterStoneRate(30, false), 0.04);
+  close(guide.megaChapterStoneRate(9, true), 0.04);
+  close(guide.megaChapterStoneRate(10, true), 0.05);
+
+  // Houndoominite indoor night rule: inside: true allows night phase even on indoor nodes (no "day" cond)
+  const houndoomDrop = { gem: "houndoominite", fam: [228, 229], rate: 0.015, when: "night", inside: true };
+  assert.equal(guide.megaDropMatchesNode(houndoomDrop, { conds: new Set(), phaseKey: "night" }), true);
+  assert.equal(guide.megaDropMatchesNode(houndoomDrop, { conds: new Set(["day"]), phaseKey: "night" }), false);
+  assert.equal(guide.megaDropMatchesNode(houndoomDrop, { conds: new Set(), phaseKey: "day" }), false);
+});
+

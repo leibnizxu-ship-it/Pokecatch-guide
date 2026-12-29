@@ -25,17 +25,48 @@ function threshold(roll,k){
   return Math.max(...[0,1,2,3].map(i=>roll('wildcatch',k,i)))**4;
 }
 const flavors={atk:'辣 · 物攻',def:'酸 · 物防',spa:'涩 · 特攻',spd:'苦 · 特防',spe:'甜 · 速度'};
-function candy(roll,mon){
+const TASTE_KEYS=['atk','def','spa','spd','spe'];
+const TASTE_REC='P1:10,11,13,14,16,17,19,27,28,29,30,31,32,33,34,46,47,62,66,67,74,75,76,79,84,88,90,95,98,99,104,105,108,109,110,111,112,118,127,140,141,158,159,160,167,168,185,190,194,195,204,205,206,207,208,209,210,211,212,213,216,217,220,221,227,231,232,236,246,247,248,258,259,260,261,262,263,265,266,268,274,276,286,287,290,292,293,294,296,297,300,302,303,304,305,306,307,308,316,317,318,327,328,329,336,338,341,342,347,348,353,354,355,356,359,369,371,372,374,376,377,389,396,397,399,400,401,402,403,404,405,408,409,410,412,418,430,431,434,435,438,442,443,444,447,449,450,451,454,455,463,464,473,477,498,499,500,504,505,506,507,508,509,519,520,522,524,525,526,531,532,533,534,538,539,543,544,551,552,554,557,558,559,560,564,565,566,568,569,572,585,588,589,594,597,598,599,600,602,610,611,614,619,621,622,623,624,625,626,627,628,629,630,633,634,636,650,651,652,659,660,661,662,664,674,675,679,680,686,687,688,689,696,697,710,711,712,713,41201,41202,58501,58502,58503,71001,71002,71003,71102,71103,72081,72121,72141,72481,72601,73021,73031,73061 P3:15,21,23,24,39,41,48,56,68,83,89,106,107,119,130,133,136,143,147,148,149,161,197,214,234,235,237,313,349,352,427,446,475,529,530,708,709,71301,73541 P4:18,20,22,42,50,51,52,53,57,61,77,78,85,115,123,128,142,162,169,215,241,244,250,264,277,288,289,291,301,330,335,373,383,398,419,424,428,432,445,452,461,466,470,472,486,494,510,521,523,542,545,550,553,555,567,573,586,601,612,620,632,638,639,644,663,676,701,717,718,52101,55001,58601,58602,58603,64501,64601,64801,67601,67602,67603,67604,67605,67606,67607,67608,67609,70151,71101,71151,71271,71421,71501,72571,73081,73591,73731,74281,74451,74751 S1:80,81,82,102,103,114,116,117,120,129,138,139,175,177,183,184,191,201,202,203,218,219,222,223,224,245,267,278,279,285,299,309,320,321,324,331,332,360,361,362,363,364,365,366,368,415,416,433,436,437,462,465,471,481,485,489,495,496,501,502,503,511,513,515,527,535,536,546,548,556,562,563,570,595,604,605,607,608,609,613,631,666,667,684,703,719,721,20101,20102,20103,20104,20105,20106,20107,20108,20109,20110,20111,20112,20113,20114,20115,20116,20117,20118,20119,20120,20121,20122,20123,20124,20125,20126,20127,35101,35102,35103,41302,47901,47902,47903,47904,47905,55501,66601,66602,66603,66604,66605,66606,66607,66608,66609,66610,66611,66612,66613,66614,66615,66616,66617,66618,66619,70031,70091,70801,75311 S3:1,2,3,4,5,12,35,36,37,43,44,45,54,55,72,86,92,96,97,113,131,134,137,155,156,163,164,165,166,170,171,173,174,176,179,180,181,182,186,187,188,192,199,200,226,228,238,242,252,255,270,271,272,280,281,282,283,284,314,315,322,323,325,326,337,344,345,346,350,357,358,378,393,394,395,406,413,420,421,422,423,439,440,456,458,467,468,476,488,517,518,574,575,576,577,578,579,582,583,584,590,591,592,593,606,618,653,654,656,669,670,671,672,673,677,682,683,691,692,693,694,698,699,700,704,705,706,714,720,42101,42201,42301,59201,59301,66901,66902,66903,66904,67001,67002,67003,67004,67101,67102,67103,67104,71811,72001,73231 S4:6,25,26,38,49,63,64,65,93,94,100,101,121,122,124,125,135,145,146,150,151,157,178,189,193,196,229,239,243,253,254,310,311,312,370,380,381,382,385,386,407,417,429,441,457,469,474,479,480,482,483,484,490,491,492,493,497,512,514,516,528,547,549,561,571,587,596,615,617,635,637,641,642,643,647,648,655,657,658,668,678,695,702,715,38601,38602,38603,49201,49301,49302,49303,49304,49305,49306,49307,49308,49309,49310,49311,49312,49313,49314,49315,49316,49317,64101,64201,64602,66801,67801,70062,70181,70651,70941,71502,72291,72541,72821,73101,73621,73801,73811,73821,77191,90025,90125,90225 m1:132,379,453 m4:640 p1:7,8,69,257,275,298,351,375,387,388,537,580,685,690,707 p3:9,40,87,144,240,333,334,343 p4:59,198,319,478,581,645,73191,73761,73831,74481 s1:70,91,152,153,154,225,230,256,273,339,340,367,390,391,411,414,540,541,603,616,665,681,41301,68101,73341,74601 s3:58,71,172,233,269,295,425,426,459,460,17201 s4:60,73,126,249,251,384,392,448,487,646,649,716,48701,64901,64902,64903,64904,70061,73841';
+let _tasteRecMap=null;
+function tasteRecommend(id,stats){
+  if(!_tasteRecMap){
+    _tasteRecMap=new Map();
+    for(const grp of TASTE_REC.split(' ')){
+      const [code,ids]=grp.split(':');
+      for(const n of ids.split(',')) _tasteRecMap.set(Number(n),code);
+    }
+  }
+  const numId=Number(id);
+  let code=_tasteRecMap.get(numId)??_tasteRecMap.get(baseOf(numId));
+  if(!code&&stats&&Number.isFinite(stats.atk)&&Number.isFinite(stats.spa)){
+    code=stats.spa>stats.atk?'S':'P';
+  }
+  if(!code) return null;
+  const up='Ppm'.includes(code[0])?'atk':'spa';
+  const dn=up==='atk'?'spa':'atk';
+  const sub=code[1]!=null?TASTE_KEYS[Number(code[1])]??null:null;
+  const roleLabel={P:'物攻手',S:'特攻手',p:'混攻偏物',s:'混攻偏特',m:'均衡型'}[code[0]]||'常规';
+  return {role:code[0],roleLabel,up,dn,sub,upLabel:flavors[up],dnLabel:flavors[dn],subLabel:sub?flavors[sub]:null};
+}
+function candy(roll,mon,count=20){
+  const n=Math.max(1,Math.min(200,Math.floor(Number(count)||20)));
   let hate=mon.taste?.h;
-  return Array.from({length:20},(_,i)=>{
+  return Array.from({length:n},(_,i)=>{
     const key=mon.uid+':'+(Math.max(0,Math.floor(+mon.td||0))+i);
-    function pick(skip,n){
+    function pick(skip,slot){
       const choices=Object.keys(flavors).filter(k=>k!==skip);
-      return choices[Math.floor(roll('taste',key,n)*choices.length)];
+      return choices[Math.floor(roll('taste',key,slot)*choices.length)];
     }
     hate=pick(hate,0);
     return [i+1,flavors[pick(hate,1)],flavors[hate]];
   });
+}
+function candyHits(roll,mon,rec,count=100){
+  const rows=candy(roll,mon,count);
+  if(!rec) return {rows,hateAt:0,bothAt:0};
+  const hateAt=rows.findIndex(([, ,h])=>h===rec.dnLabel)+1;
+  const bothAt=rows.findIndex(([,u,h])=>u===rec.upLabel&&h===rec.dnLabel)+1;
+  return {rows,hateAt,bothAt};
 }
 // Reels encoded by three-symbol payout. 6 and 8 also pay for a left pair.
 const reels=[
@@ -132,9 +163,23 @@ function slotBestByBudget(roll,sq,budget,maxSpins=50000){
   return {budget,rows,bestNet,bestCoins};
 }
 
-// v0.6.292 WorldTrade deterministic shiny acceptance & market mood/speed simulation
+// v0.6.35 WorldTrade deterministic shiny acceptance (including mystTick), Paris-day caps, 24h market & takeChance
 const WT_SHINY_MOOD=[[.15,.3,.6],[.6,1,1],[.2,2,1.6],[.05,3,2.5]];
 const WT_SHINY_GOLDEN=['2026-12-19T15'];
+const WT_SHINY_MYST={EVERY:[7.5,15,10],FIRST:[2,8],P:[.02,.108],BANDS:[[.8,1.25],[.5,1],[0,.8]],POP:2/3};
+const WT_CONFIG={
+  JITTER:.2,
+  SHINY_TICK:[0,20,8,12],
+  SHINY_TICK_FIRST:[0,.06,.13,.8],
+  SHINY_TICK_DECAY:.82,
+  SHINY_TICK_P:[0,.009,.009,.12],
+  SHINY_SLOW:[3,3,3,12],
+  SHINY_MIN:[3,3,3,12],
+  SHINY_LIFE:180,
+  SHINY_TARGET:[180,180,90,120],
+  SHINY_AFTER:.25,
+  SHINY_SURE:[0,0,0,1]
+};
 function fnv1a32(str){
   let h=2166136261;
   for(const ch of String(str)) h=Math.imul(h^ch.charCodeAt(0),16777619);
@@ -161,6 +206,9 @@ function worldMoodLevel(minIdx){
   }
   return 1;
 }
+function worldTradeMoodLevel(ms=Date.now()){
+  return worldMoodLevel(Math.floor(ms/6e4));
+}
 function worldTradeMood(ms=Date.now()){
   const j=worldMoodLevel(Math.floor(ms/6e4));
   return j<0?1:WT_SHINY_MOOD[j][1];
@@ -168,6 +216,18 @@ function worldTradeMood(ms=Date.now()){
 function worldTradeSpeed(ms=Date.now()){
   const j=worldMoodLevel(Math.floor(ms/6e4));
   return j<0?1:(WT_SHINY_MOOD[j][2]||1);
+}
+function worldTradeMarketRuns(now=Date.now(),hours=24){
+  const H=36e5,start=Math.floor(now/H)*H,count=Math.max(1,Math.min(168,Math.floor(Number(hours)||24)));
+  const runs=[];
+  for(let i=0;i<count;i++){
+    const at=start+i*H,lv=worldTradeMoodLevel(at);
+    if(lv<0) return [];
+    const last=runs[runs.length-1];
+    if(last&&last.lv===lv) last.end=at+H;
+    else runs.push({at,end:at+H,lv,mood:worldTradeMood(at),speed:worldTradeSpeed(at)});
+  }
+  return runs;
 }
 function tradeTickRoll(str){
   let n=2166136261;
@@ -177,10 +237,43 @@ function tradeTickRoll(str){
   n^=n>>>13;
   return (n>>>0)/4294967296;
 }
-function resolveWorldTrade(offer){
+function mystTick(offer,until=offer?.expires,pick){
+  if(!offer||!offer.myst||!offer.at||offer.no!=null||offer.ready) return offer;
+  const cfg=WT_SHINY_MYST;
+  const end=offer.expires-5*6e4;
+  const span=Math.max(1,(offer.expires-offer.at)/3);
+  const accept=(at,band,tag,fallback)=>{
+    const chosen=typeof pick==='function'?pick(offer,band,tag,fallback):true;
+    if(!chosen) return false;
+    offer.ready=Math.round(at);
+    if(typeof chosen==='number'&&chosen>0) offer.anyId=chosen;
+    offer.mb=band;
+    offer.no=false;
+    return true;
+  };
+  for(let k=offer.mk||0,cur=offer.mt||offer.at;k<1e3;k++){
+    const rng=mulberry32(fnv1a32(`${offer.id}:${k}`));
+    const draw=rng();
+    const band0=Math.max(0,Math.min(2,Math.floor((cur-offer.at)/span)));
+    const stepMin=k?cfg.EVERY[band0]:cfg.FIRST[0]+(cfg.FIRST[1]-cfg.FIRST[0])*rng();
+    cur+=stepMin*6e4/(worldTradeSpeed(cur)||1);
+    if(cur>end){
+      if(until>=end&&!(offer.sure&&accept(end,2,'end',true))) offer.no=true;
+      return offer;
+    }
+    const band1=Math.max(0,Math.min(2,Math.floor((cur-offer.at)/span)));
+    if(cur>until||(draw<cfg.P[0]+cfg.P[1]*(offer.pop||0)&&accept(cur,band1,`${k}:pick`,false))) return offer;
+    offer.mk=k+1;
+    offer.mt=cur;
+  }
+  return offer;
+}
+function resolveWorldTrade(offer,opts){
   if(!offer||typeof offer!=='object') return {ready:null,no:false};
   const t={...offer};
-  if(t.tx&&t.at&&t.no==null&&!t.ready){
+  if(t.myst&&t.at&&t.no==null&&!t.ready){
+    mystTick(t,t.expires,opts?.pick);
+  }else if(t.tx&&t.at&&t.no==null&&!t.ready){
     const g=t.expires-5*6e4;
     for(let cur=t.at,re=0;re<1e3;re++){
       cur+=((re===0&&t.t0)||t.tx)*6e4/(worldTradeSpeed(cur)||1);
@@ -205,7 +298,162 @@ function resolveWorldTrade(offer){
   if(t.ask!=null&&t.no==null&&t.ready){
     t.no=t.roll>=Math.min(0.95,t.ask*worldTradeMood(t.ready));
   }
-  return {ready:t.ready,no:Boolean(t.no)};
+  const res={ready:t.ready,no:Boolean(t.no)};
+  if(t.myst) res.myst=true;
+  if(t.anyId!=null) res.anyId=t.anyId;
+  return res;
+}
+let _parisDayFmt=null;
+function parisDay(ms){
+  _parisDayFmt||=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Paris'});
+  return _parisDayFmt.format(ms);
+}
+function worldTradeCaps(save){
+  const badges=Array.isArray(save?.adv?.badges)?save.adv.badges:[];
+  return [2+['Maître Johto','Maître Sinnoh','Maître Kalos'].filter(b=>badges.includes(b)).length,2,1];
+}
+function resolveWorldTrades(save,opts={}){
+  const now=opts.now??Date.now();
+  const outs=Array.isArray(opts.outs)?opts.outs:(Array.isArray(save?.worldOuts)?save.worldOuts:[]);
+  const caps=Array.isArray(opts.caps)?opts.caps:worldTradeCaps(save);
+  const tierTable=opts.tiers||(typeof POKECATCH_MODEL!=='undefined'?POKECATCH_MODEL.tiers:null);
+  const tierOf=typeof opts.tierOf==='function'?opts.tierOf:(id=>{
+    const b=baseOf(id);
+    const raw=tierTable?.[id]??tierTable?.[b];
+    return Math.min(2,Number.isFinite(raw)?raw:0);
+  });
+  const today=parisDay(now);
+  const used=save?.worldReset1912&&save?.worldDay?.d>=today&&Array.isArray(save?.worldDay?.ns)?save.worldDay.ns:[0,0,0];
+  const left=new Map(),results=new Map();
+  const items=outs.map(o=>({o,r:resolveWorldTrade(o,opts)}));
+  for(const {o,r} of items){
+    if(r.no||!r.ready){
+      results.set(o.id??o,{...r,end:'back',cap:false,at:o.expires,mystOpen:Boolean(o.myst&&!o.ready&&!o.no)});
+    }
+  }
+  const accepted=items.filter(({r})=>!r.no&&r.ready).sort((a,b)=>a.r.ready-b.r.ready);
+  for(const {o,r} of accepted){
+    const ready=r.ready;
+    let end='done';
+    const day=o.mon?.shiny?parisDay(Math.max(now,ready)):null;
+    if(day&&(o.day||day)===day){
+      const tier=tierOf(o.mon.id),k=`${day}:${tier}`;
+      const avail=left.has(k)?left.get(k):((caps[tier]??1)-(day===today?(+used[tier]||0):0));
+      end=avail<=0?'cap':'done';
+      left.set(k,end==='cap'?avail:avail-1);
+    }
+    results.set(o.id??o,{...r,end,cap:end==='cap',at:ready,mystOpen:Boolean(o.myst&&!o.ready&&!o.no)});
+  }
+  return results;
+}
+function tradeTakeChance(demandBars,delayMin,now=Date.now()){
+  const n=Math.floor(Number(demandBars)||0);
+  const d=Number(delayMin);
+  if(!Number.isFinite(d)||d<0) return 0;
+  const C=WT_CONFIG,M=6e4,H=36e5,tx=(C.SHINY_TICK[n]||0)*M;
+  if(!tx) return 0;
+  if(C.SHINY_SURE[n]) return 1;
+  const tp=(Array.isArray(C.SHINY_TICK_P)?C.SHINY_TICK_P[n]:C.SHINY_TICK_P)||0;
+  const tf=C.SHINY_TICK_FIRST[n]??tp;
+  const tr=C.SHINY_TICK_DECAY||0;
+  const end=now+(C.SHINY_LIFE-5)*M;
+  const top=C.SHINY_TARGET[n]?now+C.SHINY_TARGET[n]*M:Infinity;
+  const ta=C.SHINY_AFTER??1;
+  const speeds=new Map();
+  const speed=t=>{
+    const h=Math.floor(t/H);
+    if(!speeds.has(h)) speeds.set(h,worldTradeSpeed(h*H)||1);
+    return speeds.get(h);
+  };
+  const first=Math.max(C.SHINY_MIN[n]||0,d*(C.SHINY_SLOW[n]||1))*M/speed(now);
+  if(!(first>0)) return 0;
+  const ticks=j=>{
+    const ts=[];
+    for(let t=now+first*j;t<=end;t+=tx/speed(t)) ts.push(t);
+    return ts;
+  };
+  const chance=j=>1-ticks(j).reduce((q,t,k)=>q*(1-Math.min(1,Math.max(tp,tf*(tr**k))*(t>top?ta:1))),1);
+  let sum=0;
+  for(let j=1-C.JITTER;j<1+C.JITTER;){
+    let dt=Infinity;
+    for(const t of ticks(j)){
+      for(const b of [(Math.floor(t/H)+1)*H,end,top]) if(b>t) dt=Math.min(dt,b-t);
+    }
+    const j2=Math.min(1+C.JITTER,j+dt/first);
+    sum+=(j2-j)*chance((j+j2)/2);
+    j=j2;
+  }
+  return sum/(2*C.JITTER);
 }
 
-if(typeof module!=='undefined') module.exports={fraction,rolls,candy,threshold,slots,upcoming,slotPlan,slotTrace,slotBestByBudget,SLOT_MULTS,SLOT_EV,SLOT_COIN_VAL,worldTradeMood,worldTradeSpeed,tradeTickRoll,resolveWorldTrade};
+// v0.6.35 Eggs: SHINY_LOCK (Manaphy #490), pen.wait gift egg offset, and egg.so server outcome
+const EGG_SHINY_LOCK=[490];
+function eggNextIndex(save){
+  const p=save?.pension||{};
+  const existing=Array.isArray(p.eggs)?p.eggs:[];
+  const gifts=Array.isArray(p.wait)?p.wait.length:0;
+  const base=Number.isSafeInteger(p.laid)&&p.laid>=0?p.laid:Math.max(0,Math.floor(+save?.stats?.hatched||0))+existing.length;
+  return base+gifts;
+}
+function eggIsShiny(roll,e,rates={},shinyLock=EGG_SHINY_LOCK){
+  if(!e||typeof e!=='object') return false;
+  const locked=Array.isArray(shinyLock)&&shinyLock.includes(e.id);
+  if(Number.isInteger(e.so)&&!locked) return e.so===1;
+  if('shiny' in e&&e.shiny!=null) return Boolean(e.shiny);
+  if(locked) return false;
+  const baseRate=+rates.SHINY_RATE||1/512;
+  const parentRate=+rates.SHINY_PARENT_RATE||1/16;
+  const oldParentRate=+rates.SHINY_PARENT_RATE_OLD||.1;
+  const berryMult=+rates.SHINY_BERRY_MULT||2;
+  const rate=Math.max(e.sp?(+e.sp===2?parentRate:oldParentRate):0,baseRate)*(e.bx?berryMult:1);
+  const value=Number.isInteger(e.k)?roll('egg',e.k):fraction(String(e.uid??e.laidAt));
+  return value<rate;
+}
+
+// v0.6.35 Wild & Forms: S.link berry side==='from' invalidation and complete baseOf mapping
+function isBuffActive(save,family,now=+(save?.lastTick||Date.now())){
+  const b=save?.buffs?.[family];
+  if(!b||!(b.until>now)) return false;
+  if(b.side==='from'&&save?.link?.side==='to') return false;
+  return true;
+}
+const SPECIAL_BASE_MAP={
+  90025:25,90125:25,90225:25,
+  71001:710,71002:710,71003:710,
+  71101:711,71102:711,71103:711,
+  71301:713,
+  72001:720
+};
+function baseOf(id){
+  const n=Number(id);
+  if(!Number.isFinite(n)||n<=0) return null;
+  const k=Math.floor(n);
+  if(SPECIAL_BASE_MAP[k]!=null) return SPECIAL_BASE_MAP[k];
+  if(k>=1&&k<=721) return k;
+  if(k>=90000&&k<91000){
+    const sp=k%100;
+    if(sp>=1&&sp<=721) return sp;
+    const sp3=k%1000;
+    if(sp3>=1&&sp3<=721) return sp3;
+  }
+  if((k>=71001&&k<=71009)||(k>=71101&&k<=71109)||(k>=72001&&k<=72009)){
+    return Math.floor(k/100);
+  }
+  if(k>=70000&&k<90000){
+    const sp=Math.floor((k-70000)/10);
+    if(sp>=1&&sp<=721) return sp;
+  }
+  const sp=Math.floor(k/100);
+  if(sp>=1&&sp<=721) return sp;
+  return null;
+}
+function wildCaptureProb(id,mult,model){
+  const baseId=baseOf(id)??id;
+  const base=model?.capture?.[id]??model?.capture?.[baseId];
+  if(!Number.isFinite(base)) return null;
+  const isLegend=Boolean(model?.legend?.includes(id)||model?.legend?.includes(baseId));
+  const prob=(isLegend?3/255:Math.min(.6,base*.6/255))*mult;
+  return {baseId,base,isLegend,prob};
+}
+
+if(typeof module!=='undefined') module.exports={fraction,rolls,candy,candyHits,flavors,TASTE_REC,tasteRecommend,threshold,slots,upcoming,slotPlan,slotTrace,slotBestByBudget,SLOT_MULTS,SLOT_EV,SLOT_COIN_VAL,WT_SHINY_MYST,WT_CONFIG,worldTradeMood,worldTradeMoodLevel,worldTradeSpeed,worldTradeMarketRuns,tradeTickRoll,mystTick,resolveWorldTrade,parisDay,worldTradeCaps,resolveWorldTrades,tradeTakeChance,EGG_SHINY_LOCK,eggNextIndex,eggIsShiny,isBuffActive,baseOf,wildCaptureProb};

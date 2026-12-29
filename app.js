@@ -188,7 +188,10 @@
     });
   }
 
-  const CANONICAL_CAVE_IDS = new Set(["flooded", "volcanic", "crystal", "shadowy", "ancient", "tunnels"]);
+  const CANONICAL_CAVE_IDS = new Set([
+    "flooded", "volcanic", "crystal", "shadowy", "ancient", "tunnels",
+    "lush", "industrial", "frozen", "ossuary", "hideout", "meteor"
+  ]);
   const OPT_MODES = new Set(["boss", "cave", "candy", "world", "bloc", "league"]);
   const hashAliases = {
     overview: ["overview"],
@@ -279,7 +282,7 @@
   const CAVE_HEADER_CHROME = {
     kicker: "Underground Expedition",
     title: "地下洞窟探险与实机层数预测",
-    pills: `<span class="ed-pill is-accent"><strong>实机 v0.6.292</strong> · 1–4 并发槽 · 每队 3 人限 <strong>1 Mega</strong></span>
+    pills: `<span class="ed-pill is-accent"><strong>实机 v0.6.35</strong> · 1–4 并发槽 · 每队 3 人限 <strong>1 Mega</strong></span>
               <span class="ed-pill">不限传说 · 同种支持 <strong>1 普通 + 1 异色</strong>同队</span>
               <span class="ed-pill is-teal">实况槽位续配 · 跨主题联排 · 🔬 自选层数预测</span>`
   };
@@ -473,7 +476,13 @@
     crystal: ["水晶", "结晶", "crystal", "冰超钢"],
     shadowy: ["幽暗", "暗影", "shadowy", "dark", "shadowed", "幽恶毒"],
     ancient: ["古迹", "远古", "遗迹", "ancient", "龙格妖"],
-    tunnels: ["隧道", "坑道", "矿道", "幽邃", "tunnels", "galleries", "一般虫飞"]
+    tunnels: ["隧道", "坑道", "矿道", "幽邃", "tunnels", "galleries", "一般虫飞"],
+    lush: ["繁茂", "茂密", "lush", "luxuriants", "草虫妖"],
+    industrial: ["工业", "工厂", "industrial", "industriels", "电钢毒"],
+    frozen: ["冰封", "极寒", "冰川", "frozen", "geles", "冰水飞"],
+    ossuary: ["骸骨", "骨冢", "白骨", "ossuary", "ossuaire", "幽地岩"],
+    hideout: ["巢穴", "据点", "藏身处", "hideout", "repaire", "格恶一般"],
+    meteor: ["陨石", "流星", "天火", "meteor", "meteorite", "龙火超"]
   };
 
   const TIER_ZH_SEARCH = ["普通", "罕见", "稀有", "传说", "至尊"];
@@ -902,7 +911,13 @@
     shadowy: "幽暗溶洞",
     ancient: "远古遗迹",
     galleries: "幽邃矿道",
-    tunnels: "幽邃矿道"
+    tunnels: "幽邃矿道",
+    lush: "繁茂洞窟",
+    industrial: "工业洞窟",
+    frozen: "冰封洞窟",
+    ossuary: "骸骨洞窟",
+    hideout: "巢穴洞窟",
+    meteor: "陨石洞窟"
   };
 
   function normalizeCaveThemeKey(themeKey) {
@@ -1234,7 +1249,7 @@
       currentFoeId,
       towerBest: Math.max(0, Math.trunc(Number(saveObj.tower?.top || saveObj.tower?.best?.floor) || 0)),
       towerBp: Math.max(0, Math.trunc(Number(saveObj.tower?.bp) || 0)),
-      underBest: Math.max(0, Math.trunc(Number(saveObj.under?.best) || 0)),
+      underBest: Math.max(0, Math.trunc(Number(saveObj.under?.top) || 0), Math.trunc(Number(saveObj.under?.best) || 0)),
       underDay: typeof saveObj.under?.day === "string" ? saveObj.under.day : null,
       underSent: Math.max(0, Math.trunc(Number(saveObj.under?.sent) || 0)),
       underUsed: saveObj.under?.used && typeof saveObj.under.used === "object" ? Object.keys(saveObj.under.used) : [],
@@ -2173,10 +2188,7 @@
     } catch (_) {}
 
     // Default to save-first pool on first import; never override the user's chosen Boss with save's active battle
-    window._caveMultiCache?.clear();
-    window._caveBatchCache?.clear();
-    window._caveLiveBaysCache?.clear();
-    window._caveCustomOptRefCache?.clear();
+    invalidateAllCaveCaches();
     window._activeCaveSquadIdx = 0;
     if (!hadSave) {
       caveLiveInspectBay = null;
@@ -2325,10 +2337,7 @@
     window._leagueOptCache?.clear();
     window._leagueSaveTierCache?.clear();
     window._worldCaptureCache?.clear();
-    window._caveMultiCache?.clear();
-    window._caveBatchCache?.clear();
-    window._caveLiveBaysCache?.clear();
-    window._caveCustomOptRefCache?.clear();
+    invalidateAllCaveCaches();
     window._activeCaveSquadIdx = 0;
     lastRawSaveObj = null;
     caveLivePreviewNext = false;
@@ -3797,7 +3806,9 @@
         const caveKeyToId = {
           dark: "shadowy", shadowed: "shadowy", galleries: "tunnels", molten: "volcanic",
           flooded: "flooded", volcanic: "volcanic", crystal: "crystal",
-          shadowy: "shadowy", ancient: "ancient", tunnels: "tunnels"
+          shadowy: "shadowy", ancient: "ancient", tunnels: "tunnels",
+          lush: "lush", industrial: "industrial", frozen: "frozen",
+          ossuary: "ossuary", hideout: "hideout", meteor: "meteor"
         };
         const resolvedCave = target ? (caveKeyToId[target] || target) : null;
         switchWorkspace("cave", resolvedCave);
@@ -3881,7 +3892,13 @@
     { id: "crystal", name: "水晶 Crystal (敌方: 冰/超/钢)", enemyTypes: ["ice", "psychic", "steel"] },
     { id: "shadowy", name: "幽暗 Shadowy (敌方: 幽/恶/毒)", enemyTypes: ["ghost", "dark", "poison"] },
     { id: "ancient", name: "古迹 Ancient (敌方: 龙/格斗/妖精)", enemyTypes: ["dragon", "fighting", "fairy"] },
-    { id: "tunnels", name: "隧道 Tunnels (敌方: 一般/虫/飞)", enemyTypes: ["normal", "bug", "flying"] }
+    { id: "tunnels", name: "隧道 Tunnels (敌方: 一般/虫/飞)", enemyTypes: ["normal", "bug", "flying"] },
+    { id: "lush", name: "繁茂 Lush (敌方: 草/虫/妖精)", enemyTypes: ["grass", "bug", "fairy"] },
+    { id: "industrial", name: "工业 Industrial (敌方: 电/钢/毒)", enemyTypes: ["electric", "steel", "poison"] },
+    { id: "frozen", name: "冰封 Frozen (敌方: 冰/水/飞)", enemyTypes: ["ice", "water", "flying"] },
+    { id: "ossuary", name: "骸骨 Ossuary (敌方: 幽/地/岩)", enemyTypes: ["ghost", "ground", "rock"] },
+    { id: "hideout", name: "巢穴 Hideout (敌方: 格斗/恶/一般)", enemyTypes: ["fighting", "dark", "normal"] },
+    { id: "meteor", name: "陨石 Meteor (敌方: 龙/火/超)", enemyTypes: ["dragon", "fire", "psychic"] }
   ];
 
   const CAVE_LIVE_BAYS_ID = "live_bays";
@@ -3895,7 +3912,13 @@
     crystal: "水晶",
     shadowy: "幽暗",
     ancient: "古迹",
-    tunnels: "隧道"
+    tunnels: "隧道",
+    lush: "繁茂",
+    industrial: "工业",
+    frozen: "冰封",
+    ossuary: "骸骨",
+    hideout: "巢穴",
+    meteor: "陨石"
   };
   const CAVE_BATCH_OBJECTIVES = [
     { id: "floor", label: "最高层数优先", short: "最高层数", desc: "优先拉高整批到达层数，高阶晶洞与碎片随层数自然放大" },
@@ -3928,6 +3951,62 @@
   let caveCustomSlots = [];
   let caveCustomSlotQueries = ["", "", ""];
   let caveCustomUserEdited = false;
+
+  // Underground Web Worker async coordination (active ONLY when real Worker is supported & non-file://)
+  let ugWorkerEpoch = 0;
+  let ugRenderSeq = 0;
+
+  function canUseUgWorker() {
+    const w = window.POKECATCH_UG_WORKER;
+    return Boolean(
+      w &&
+      typeof w.isWorkerSupported === "function" &&
+      w.isWorkerSupported() &&
+      typeof w.optimizeBatchAsync === "function"
+    );
+  }
+
+  function invalidateAllCaveCaches(opts) {
+    ugWorkerEpoch++;
+    ugRenderSeq++;
+    window._caveMultiCache?.clear();
+    window._caveBatchCache?.clear();
+    window._caveLiveBaysCache?.clear();
+    window._caveCustomOptRefCache?.clear();
+    if (opts?.includeLive) {
+      window._caveLiveCache?.clear();
+    }
+    window.POKECATCH_UG_WORKER?.clearCache();
+  }
+
+  function clearCavePendingVisuals() {
+    if (optCaveMultiSquadEl) optCaveMultiSquadEl.style.opacity = "";
+    if (optBestTeamEl) optBestTeamEl.style.opacity = "";
+  }
+
+  function renderCaveComputingState(title, subtitle, preserveExisting) {
+    const banner = `<div class="cave-worker-pending" role="status" aria-live="polite" style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--bg-subtle);color:var(--ink);margin-bottom:10px;">
+      <span class="tag tag-cobalt">⏳ 后台求解中…</span>
+      <span style="font-size:0.86rem;"><strong>${esc(title)}</strong>${subtitle ? ` <span style="color:var(--ink-soft);">· ${esc(subtitle)}</span>` : ""}</span>
+    </div>`;
+    if (preserveExisting && optSummaryEl && optSummaryEl.innerHTML.trim()) {
+      const prev = optSummaryEl.innerHTML.replace(/<div class="cave-worker-pending"[\s\S]*?<\/div>\s*/g, "");
+      optSummaryEl.innerHTML = banner + prev;
+      if (optCaveMultiSquadEl) optCaveMultiSquadEl.style.opacity = "0.62";
+      if (optBestTeamEl) optBestTeamEl.style.opacity = "0.62";
+    } else {
+      if (optSummaryEl) optSummaryEl.innerHTML = banner;
+      if (optCaveMultiSquadEl) {
+        optCaveMultiSquadEl.hidden = false;
+        optCaveMultiSquadEl.style.opacity = "1";
+        optCaveMultiSquadEl.innerHTML = `<div class="empty-state" style="grid-column:1 / -1;">正在独立后台线程计算最优地下洞窟阵容（可随时切换参数，旧任务自动取消）…</div>`;
+      }
+      if (optCaveLootEl) { optCaveLootEl.hidden = true; optCaveLootEl.innerHTML = ""; }
+      if (optCaveStartCompareEl) { optCaveStartCompareEl.hidden = true; optCaveStartCompareEl.innerHTML = ""; }
+      if (optBestTeamEl) { optBestTeamEl.style.opacity = "1"; optBestTeamEl.innerHTML = ""; }
+      if (optTableBodyEl) optTableBodyEl.innerHTML = "";
+    }
+  }
   let caveDisplayedSquad = null;
   let _customDexCatalogCache = null;
 
@@ -4345,7 +4424,7 @@
     return { dmg: base * stab * eff * lvMult * nightMult * 0.925, eff, stab };
   }
 
-  // v0.6.292 实机核心规则常量（与 model-data.js 对齐，统一驱动全站 UI 与计算逻辑）
+  // v0.6.35 实机核心规则常量（与 model-data.js 对齐，统一驱动全站 UI 与计算逻辑）
   const GAME_RULES_V61 = {
     UNDERGROUND_DAILY_RUNS: 10, // 基础 8 + 槽位加赠 [1,1,0] = 10 趟/天
     UNDERGROUND_SLOTS: 4,
@@ -4435,7 +4514,7 @@
     }
   }
 
-  // 跨模块通用底层规则：实机 v0.6.292 合法配队校验、区域链接分组与统一成本公式
+  // 跨模块通用底层规则：实机 v0.6.35 合法配队校验、区域链接分组与统一成本公式
   function groupOfReg(reg) {
     return reg === "kanto2" ? "johto" : (reg || "");
   }
@@ -4821,6 +4900,8 @@
   }
 
   function renderOptimizer() {
+    const myRenderSeq = ++ugRenderSeq;
+    clearCavePendingVisuals();
     syncOptimizerWorkspaceChrome(activeOptMode === "cave");
     const isCandy = activeOptMode === "candy";
     const candyPlanEl = document.getElementById("candy-plan");
@@ -4911,7 +4992,7 @@
       const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V", "★ 异色抓取"];
       const shinyStatBonus = model.combat?.SHINY_STAT_BONUS ?? model.SHINY_STAT_BONUS ?? 0.1;
       const eliteMult = Math.pow(1.15, rankTier) * (isChromaTier ? (1 + shinyStatBonus) : 1);
-      // Real Boss stats & HP from live v0.6.292 engine (Capture ✨: enemy rank 5 + shiny +10% all stats * ELITE_CHROMA [hp, power])
+      // Real Boss stats & HP from live v0.6.35 engine (Capture ✨: enemy rank 5 + shiny +10% all stats * ELITE_CHROMA [hp, power])
       const bossStats = calcFullStats(boss.base, 100, isChromaTier, rankTier, true, shinyStatBonus);
       const edisonBoss = EDISON?.bosses?.[boss.id] || null;
       const simZone = window.POKECATCH_SIM_ENGINE?.zoneInfo?.(boss.id) || null;
@@ -4954,7 +5035,7 @@
         return (100 - ((pow - p0) / (p1 - p0)) * (100 - aMin)) / 100;
       }
 
-      // v0.6.292: bosses do not ban player from bringing the same species
+      // v0.6.35: bosses do not ban player from bringing the same species
       const bossGenReg = { 1: "kanto", 2: "johto", 3: "hoenn", 4: "sinnoh", 5: "unova", 6: "kalos" }[boss.gen || 1] || null;
       const bossLinkTo = poolMode === "save" ? importedSave?.link?.to : null;
       const legalCandidates = bossLinkTo && bossGenReg
@@ -5599,24 +5680,24 @@
       if (noEliteMode) bossBottomNotes.push(`<p class="region-summary">该神兽暂无独立精英关，已按普通难度（×1.00）求解。</p>`);
       if (isChromaTier) {
         const hasChromaDiscount = bossChromaAdj[0] !== 1 || bossChromaAdj[1] !== 1;
+        const adjClause = hasChromaDiscount
+          ? `并套用实机 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）`
+          : `且无 <code>ELITE_CHROMA</code> 血量折扣（等效坦度较精英 V 提升约 +21%）`;
         if (isMegaBoss) {
           bossBottomNotes.push(
-            `<p class="region-summary"><strong>超级团体战 · 异色抓取实机机制（v0.6.292）：</strong>需先完成普通形态首捕（同精英 I 面板，1%/胜）并通关精英 I–V 后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong>（综合面板 ×2.21，且无常规神兽的 <code>ELITE_CHROMA</code> 血量折扣），等效坦度较精英 V 提升约 +21%、速度 +10%。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜），队伍仍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+            `<p class="region-summary"><strong>超级团体战 · 异色抓取实机机制（v0.6.35）：</strong>需先完成普通形态首捕（同精英 I 面板，1%/胜）并通关精英 I–V 后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong>（综合面板 ×2.21），${adjClause}。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜），队伍仍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
           );
         } else if (isGenesectDrive) {
           bossBottomNotes.push(
-            `<p class="region-summary"><strong>盖诺赛克特卡带 · 异色抓取实机机制（v0.6.292）：</strong>需先捕获异色盖诺赛克特（#649）并完成对应卡带任务后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong> 并继承本体 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+            `<p class="region-summary"><strong>盖诺赛克特卡带 · 异色抓取实机机制（v0.6.35）：</strong>需先捕获异色盖诺赛克特（#649）并完成对应卡带任务后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong> 并继承本体 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
           );
         } else if (isDeoxysForm) {
           bossBottomNotes.push(
-            `<p class="region-summary"><strong>代欧奇希斯形态 · 异色抓取实机机制（v0.6.292）：</strong>通关代欧奇希斯（#386）精英 V 后解锁全 4 形态异色抓取；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong> 并套用该形态 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+            `<p class="region-summary"><strong>代欧奇希斯形态 · 异色抓取实机机制（v0.6.35）：</strong>通关代欧奇希斯（#386）精英 V 后解锁全 4 形态异色抓取；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong> 并套用该形态 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
           );
         } else {
-          const adjClause = hasChromaDiscount
-            ? `并套用实机 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）`
-            : `且无 <code>ELITE_CHROMA</code> 血量折扣（等效坦度较精英 V 提升约 +21%）`;
           bossBottomNotes.push(
-            `<p class="region-summary"><strong>神兽区域 · 异色抓取实机机制（v0.6.292）：</strong>通关该神兽精英 V 后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong>（综合面板 ×2.21），${adjClause}。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+            `<p class="region-summary"><strong>神兽区域 · 异色抓取实机机制（v0.6.35）：</strong>通关该神兽精英 V 后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong>（综合面板 ×2.21），${adjClause}。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
           );
         }
       }
@@ -6895,16 +6976,16 @@
                 <span class="cave-ctrl-label">参与洞窟主题</span>
                 <div class="cave-ctrl-group">
                   ${themeBtns}
-                  <button type="button" class="cave-ctrl-btn is-preset ${allSelected ? "is-active" : ""}" data-cave-preset="all">全选6主题·自动择优</button>
+                  <button type="button" class="cave-ctrl-btn is-preset ${allSelected ? "is-active" : ""}" data-cave-preset="all">全选${CAVE_ALL_THEMES.length}主题·自动择优</button>
                   <button type="button" class="cave-ctrl-btn is-preset ${noHardSelected ? "is-active" : ""}" data-cave-preset="no_hard">一键跳过幽暗+远古</button>
                 </div>
               </div>
               <div class="cave-ctrl-row">
                 <span class="cave-ctrl-label">并发主题规则</span>
                 <div class="cave-ctrl-group">
-                  <button type="button" class="cave-ctrl-btn ${!caveBatchAllowDupThemes ? "is-active" : ""}" data-cave-dup-themes="0">每队不同主题（v0.6.292 实机）</button>
+                  <button type="button" class="cave-ctrl-btn ${!caveBatchAllowDupThemes ? "is-active" : ""}" data-cave-dup-themes="0">每队不同主题（v0.6.35 实机）</button>
                   <button type="button" class="cave-ctrl-btn ${caveBatchAllowDupThemes ? "is-active" : ""}" data-cave-dup-themes="1">允许同主题多队（理论/多波）</button>
-                  <span class="cave-ctrl-hint">${caveBatchAllowDupThemes ? "允许多个队伍重复进入最高收益主题，适合规划多波次或理论上限" : "实机 v0.6.292 同步槽位强制不同主题，全局联合求解避免队伍内卷"}</span>
+                  <span class="cave-ctrl-hint">${caveBatchAllowDupThemes ? "允许多个队伍重复进入最高收益主题，适合规划多波次或理论上限" : "实机 v0.6.35 同步槽位强制不同主题，全局联合求解避免队伍内卷"}</span>
                 </div>
               </div>
             </div>`;
@@ -7085,7 +7166,7 @@
                   <input type="checkbox" data-cave-custom-cmp-opt="1" ${caveCustomCompareOpt ? "checked" : ""} />
                   <span>同种子对照【${esc(cThemeShort)}】最优推荐队</span>
                 </label>
-                <span class="cave-ctrl-hint">v0.6.292 实机战斗引擎 · 换宠/调练度即实时预测，点按钮可手动重算</span>
+                <span class="cave-ctrl-hint">v0.6.35 实机战斗引擎 · 换宠/调练度即实时预测，点按钮可手动重算</span>
               </div>
             </div>`;
         }
@@ -7124,7 +7205,7 @@
       }
       const sumObj = UG_SUM?.withLegend || null;
       const caveBottomNotes = [
-        `<p class="region-summary">实机 v0.6.292 地下规则：最多 4 并发槽位（默认严格不同主题），每日 8/9/10/10 趟（巴黎 0 点重置）；每队 3 只独立个体（<strong>单队限 1 只 Mega</strong>、不限传说、非单形态物种允许 <strong>1 普通 + 1 异色</strong>同队，黑白冰互斥与 12 单形态唯一规则生效），每场战斗自动按克制切换最优人选，每 10 层营地满血后遇 2× 守卫。晶洞/宝石/碎片/Mega石掉落与主题无关，仅阿尔宙斯石板受主题属性 ×4 加权；起步倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30（墙时 45s→10s），叠加 ×1.2 掉落倍率。</p>`
+        `<p class="region-summary">实机 v0.6.35 地下规则：12 大洞窟主题 · 最多 4 并发槽位（默认严格不同主题），每日 8/9/10/10 趟（巴黎 0 点重置）；每队 3 只独立个体（<strong>单队限 1 只 Mega</strong>、不限传说、非单形态物种允许 <strong>1 普通 + 1 异色</strong>同队，黑白冰互斥与 12 单形态唯一规则生效），每场战斗自动按克制切换最优人选，每 10 层营地满血后遇 2× 守卫。晶洞/宝石/碎片/Mega石掉落与主题无关，仅阿尔宙斯石板受主题属性 ×4 加权；起步倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30（墙时 30s→10s，250F+ 5s），叠加 ×1.2 掉落倍率。</p>`
       ];
       if (ugExtraParts.length) {
         caveBottomNotes.push(`<p class="region-summary">${esc(ugExtraParts.join(" ｜ "))}</p>`);
@@ -7331,8 +7412,8 @@
         const titleText = isExact
           ? `${titleBadge}${esc(labelPrefix)}${isBatchView ? "合并" : ""}确定带回（直读存档 slot.res）`
           : (isBatchView
-            ? `${esc(labelPrefix)}合并预计带回（实机 v0.6.292 掉落模型）`
-            : `${esc(labelPrefix)}单趟预计带回（实机 v0.6.292 掉落模型）`);
+            ? `${esc(labelPrefix)}合并预计带回（实机 v0.6.35 掉落模型）`
+            : `${esc(labelPrefix)}单趟预计带回（实机 v0.6.35 掉落模型）`);
         const totalShardLabel = isExact
           ? (isBatchView ? "整批确定总碎片等值" : "本趟确定总碎片等值")
           : (isBatchView ? "整批总碎片等值" : "单趟总碎片等值");
@@ -7514,7 +7595,7 @@
             optCaveLootEl.innerHTML = "";
           }
           optBestTeamEl.innerHTML = `<div class="cave-live-empty">
-            <div>请至少在上方选择 1 只宝可梦，即可调用 v0.6.292 实机引擎预测精确到达层数、关键层达标概率、翻车杀手榜与预计带回掉落。</div>
+            <div>请至少在上方选择 1 只宝可梦，即可调用 v0.6.35 实机引擎预测精确到达层数、关键层达标概率、翻车杀手榜与预计带回掉落。</div>
             <div class="cave-live-empty-actions">
               <button type="button" class="btn btn-primary" data-cave-custom-quick="optimal">📥 载入【${esc(cThemeShort)}】最优队</button>
               <button type="button" class="btn btn-secondary" data-cave-custom-quick="flooded_dragons">🐉 水淹三龙示例(焰白+捷克+帝牙)</button>
@@ -7958,31 +8039,86 @@
               allowDupSpecies: false
             };
 
-            let dispatchBatch = null;
-            let nextWaveBatch = null;
+            let liveBatchCall = null;
             if (caveLivePreviewNext && activeSlots.length > 0) {
-              if (allNextAssigned.length && SIM?.optimizeUndergroundBatch) {
-                dispatchBatch = SIM.optimizeUndergroundBatch(specs, {
-                  ...optCommon,
-                  assignedBays: allNextAssigned
-                });
+              if (allNextAssigned.length) {
+                liveBatchCall = { role: "dispatch", opts: { ...optCommon, assignedBays: allNextAssigned } };
               }
-            } else {
-              if (idleAssigned.length && SIM?.optimizeUndergroundBatch) {
-                dispatchBatch = SIM.optimizeUndergroundBatch(specs, {
+            } else if (idleAssigned.length) {
+              liveBatchCall = {
+                role: "dispatch",
+                opts: {
                   ...optCommon,
                   assignedBays: idleAssigned,
                   previewNextBays: activeNextAssigned.length ? activeNextAssigned : null,
                   previewExcludeAssigned: true,
                   previewRuns: 10
-                });
+                }
+              };
+            } else if (activeNextAssigned.length) {
+              liveBatchCall = {
+                role: "nextWave",
+                opts: { ...optCommon, assignedBays: activeNextAssigned, runs: 12 }
+              };
+            }
+
+            if (liveBatchCall && canUseUgWorker() && SIM?.optimizeUndergroundBatch) {
+              const myEpoch = ugWorkerEpoch;
+              const objMetaPending = CAVE_BATCH_OBJECTIVES.find((o) => o.id === caveBatchObjective) || CAVE_BATCH_OBJECTIVES[0];
+              const preserveOld = window._activeCaveTheme === CAVE_LIVE_BAYS_ID && Boolean(optCaveMultiSquadEl?.innerHTML?.trim());
+              window._activeCaveTheme = CAVE_LIVE_BAYS_ID;
+              renderCaveComputingState(
+                caveLivePreviewNext ? `预演收完后全 ${slotsMax} 槽续配` : `求解 ${slotsMax} 槽实况与下波续配`,
+                `目标：${objMetaPending.short} · 起步 ${fromFloor}F`,
+                preserveOld
+              );
+              window.POKECATCH_UG_WORKER.optimizeBatchAsync(specs, liveBatchCall.opts, {
+                channel: "cave-main",
+                cacheKey: `ep${myEpoch}|live|${liveBatchCall.role}|${liveCacheKey}`
+              }).then((res) => {
+                if (!res || res.stale) return;
+                if (myEpoch !== ugWorkerEpoch) return;
+                let rawBatch = res.ok && res.result ? res.result : null;
+                if (!rawBatch) {
+                  try {
+                    rawBatch = SIM.optimizeUndergroundBatch(specs, liveBatchCall.opts);
+                  } catch (_) {
+                    clearCavePendingVisuals();
+                    return;
+                  }
+                }
+                const dispatchBatch = liveBatchCall.role === "dispatch" ? rawBatch : null;
+                const nextWaveBatch = liveBatchCall.role === "dispatch"
+                  ? (dispatchBatch?.nextWavePreview || null)
+                  : rawBatch;
+                const freshLive = {
+                  activeEvalsByBay,
+                  dispatchBatch,
+                  nextWaveBatch,
+                  excludedCooldownCount,
+                  poolCount: poolItems.length,
+                  excludeUidList: [...excludeUidSet]
+                };
+                if (liveBaysCache.size > 20) liveBaysCache.clear();
+                liveBaysCache.set(liveCacheKey, freshLive);
+                if (myRenderSeq !== ugRenderSeq) return;
+                if (activeOptMode === "cave" && (optTargetEl?.value || defaultCaveTarget) === CAVE_LIVE_BAYS_ID) {
+                  clearCavePendingVisuals();
+                  renderOptimizer();
+                }
+              });
+              return;
+            }
+
+            let dispatchBatch = null;
+            let nextWaveBatch = null;
+            if (liveBatchCall && SIM?.optimizeUndergroundBatch) {
+              const syncBatch = SIM.optimizeUndergroundBatch(specs, liveBatchCall.opts);
+              if (liveBatchCall.role === "dispatch") {
+                dispatchBatch = syncBatch;
                 nextWaveBatch = dispatchBatch?.nextWavePreview || null;
-              } else if (activeNextAssigned.length && SIM?.optimizeUndergroundBatch) {
-                nextWaveBatch = SIM.optimizeUndergroundBatch(specs, {
-                  ...optCommon,
-                  assignedBays: activeNextAssigned,
-                  runs: 12
-                });
+              } else {
+                nextWaveBatch = syncBatch;
               }
             }
 
@@ -8017,6 +8153,7 @@
             if (sq.bay !== undefined && sq.bay !== null) nextWaveByBay.set(sq.bay, sq);
           }
 
+          window._activeCaveTheme = CAVE_LIVE_BAYS_ID;
           window._caveLiveBaysLast = {
             previewMode: caveLivePreviewNext && activeSlots.length > 0,
             slotsMax,
@@ -8599,24 +8736,63 @@
           }
 
           const specs = poolItems.map((it) => toUgSpec(it.mon, it));
+          const batchOpts = {
+            squadCount: requestedSquadCount,
+            allowedThemes: effectiveAllowedThemes,
+            allowDuplicateThemes: caveBatchAllowDupThemes,
+            objective: caveBatchObjective,
+            fromFloor,
+            runs: isSavePool ? 14 : 12,
+            megaUnlocked,
+            kalosDone,
+            arceusUnlocked,
+            stoneDry,
+            remainingMegaStones,
+            remainingPlates,
+            maxWildDex,
+            allowMultiMega: false,
+            allowDupSpecies: false
+          };
+
+          if (canUseUgWorker() && SIM?.optimizeUndergroundBatch) {
+            const myEpoch = ugWorkerEpoch;
+            const objMetaPending = CAVE_BATCH_OBJECTIVES.find((o) => o.id === caveBatchObjective) || CAVE_BATCH_OBJECTIVES[0];
+            const preserveOld = window._activeCaveTheme === CAVE_AUTO_BATCH_ID && Boolean(optCaveMultiSquadEl?.innerHTML?.trim());
+            window._activeCaveTheme = CAVE_AUTO_BATCH_ID;
+            renderCaveComputingState(
+              `联排 ${requestedSquadCount} 队（${effectiveAllowedThemes.length} 主题）`,
+              `目标：${objMetaPending.short} · 起步 ${fromFloor}F`,
+              preserveOld
+            );
+            window.POKECATCH_UG_WORKER.optimizeBatchAsync(specs, batchOpts, {
+              channel: "cave-main",
+              cacheKey: `ep${myEpoch}|batch|${batchCacheKey}`
+            }).then((res) => {
+              if (!res || res.stale) return;
+              if (myEpoch !== ugWorkerEpoch) return;
+              let finalBatchRes = res.ok && res.result ? res.result : null;
+              if (!finalBatchRes) {
+                try {
+                  finalBatchRes = SIM.optimizeUndergroundBatch(specs, batchOpts);
+                } catch (_) {
+                  clearCavePendingVisuals();
+                  return;
+                }
+              }
+              const fresh = { batchRes: finalBatchRes, poolCount: poolItems.length, excludedCooldownCount };
+              if (batchCache.size > 24) batchCache.clear();
+              batchCache.set(batchCacheKey, fresh);
+              if (myRenderSeq !== ugRenderSeq) return;
+              if (activeOptMode === "cave" && (optTargetEl?.value || defaultCaveTarget) === CAVE_AUTO_BATCH_ID) {
+                clearCavePendingVisuals();
+                renderOptimizer();
+              }
+            });
+            return;
+          }
+
           const batchRes = SIM?.optimizeUndergroundBatch
-            ? SIM.optimizeUndergroundBatch(specs, {
-                squadCount: requestedSquadCount,
-                allowedThemes: effectiveAllowedThemes,
-                allowDuplicateThemes: caveBatchAllowDupThemes,
-                objective: caveBatchObjective,
-                fromFloor,
-                runs: isSavePool ? 14 : 12,
-                megaUnlocked,
-                kalosDone,
-                arceusUnlocked,
-                stoneDry,
-                remainingMegaStones,
-                remainingPlates,
-                maxWildDex,
-                allowMultiMega: false,
-                allowDupSpecies: false
-              })
+            ? SIM.optimizeUndergroundBatch(specs, batchOpts)
             : { squads: [], totalLoot: null, summary: { squadCount: 0, requestedSquadCount, totalMons: 0, avgFloor: 0, maxFloor: 0, minFloor: 0, totalShardEq: 0, totalSph: 0, avgDurationMin: 0, maxDurationMin: 0, fromFloor, selectedThemes: [] }, skippedThemes: [], bench: [], baselineComparison: null };
 
           cachedBatch = { batchRes, poolCount: poolItems.length, excludedCooldownCount };
@@ -8977,6 +9153,88 @@
               if (shortlisted.length >= 72) break;
             }
 
+            if (canUseUgWorker() && typeof window.POKECATCH_UG_WORKER.optimizeSquadAsync === "function" && SIM?.optimizeUndergroundSquad) {
+              const myEpoch = ugWorkerEpoch;
+              const preserveOld = window._activeCaveTheme === theme.id && Boolean(optCaveMultiSquadEl?.innerHTML?.trim());
+              window._activeCaveTheme = theme.id;
+              renderCaveComputingState(`单主题【${singleThemeShort}】4 队不重复排班`, `起步 ${fromFloor}F · 后台逐队求解`, preserveOld);
+              (async () => {
+                const usedInstances = new Set();
+                const squads = [];
+                for (let s = 0; s < 4; s++) {
+                  const remaining = shortlisted.filter((it) => !usedInstances.has(it.mon.instanceKey));
+                  if (!remaining.length) break;
+                  const specs = remaining.map((it) => toUgSpec(it.mon, it));
+                  const sqOpts = {
+                    fromFloor,
+                    runs: 14,
+                    megaUnlocked,
+                    kalosDone,
+                    arceusUnlocked,
+                    stoneDry,
+                    remainingMegaStones,
+                    remainingPlates,
+                    maxWildDex,
+                    allowMultiMega: false,
+                    allowDupSpecies: false
+                  };
+                  const res = await window.POKECATCH_UG_WORKER.optimizeSquadAsync(theme.id, specs, sqOpts, {
+                    channel: "cave-main",
+                    cacheKey: `ep${myEpoch}|singleSave|${cacheKey}|s${s}`
+                  });
+                  if (!res || res.stale || myEpoch !== ugWorkerEpoch || myRenderSeq !== ugRenderSeq) return;
+                  let chosenItems = [];
+                  let sqSim = null;
+                  if (res.ok && res.result?.squad?.length) {
+                    chosenItems = res.result.squad.map((sp) => sp._item).filter(Boolean);
+                    sqSim = res.result.sim || null;
+                  } else if (!res.ok) {
+                    try {
+                      const ugRes = SIM.optimizeUndergroundSquad(theme.id, specs, sqOpts);
+                      if (ugRes?.squad?.length) {
+                        chosenItems = ugRes.squad.map((sp) => sp._item).filter(Boolean);
+                        sqSim = ugRes.sim || null;
+                      }
+                    } catch (_) {
+                      // Fall through to heuristic fallback below
+                    }
+                  }
+                  if (!chosenItems.length) {
+                    for (const it of remaining) {
+                      if (chosenItems.length >= 3) break;
+                      if (!isLegalTeamMember(chosenItems.map((x) => x.mon), it.mon, { isElite: false, allowMultiMega: false })) continue;
+                      chosenItems.push(it);
+                    }
+                    if (chosenItems.length && SIM?.simulateUndergroundSquad) {
+                      sqSim = SIM.simulateUndergroundSquad(theme.id, chosenItems.map((it) => toUgSpec(it.mon, it)), 14, {
+                        fromFloor,
+                        megaUnlocked,
+                        kalosDone,
+                        arceusUnlocked,
+                        stoneDry,
+                        remainingMegaStones,
+                        remainingPlates,
+                        maxWildDex
+                      });
+                    }
+                  }
+                  if (!chosenItems.length) break;
+                  for (const it of chosenItems) usedInstances.add(it.mon.instanceKey);
+                  squads.push({ squadIdx: s, members: chosenItems, sim: sqSim });
+                }
+                if (myEpoch !== ugWorkerEpoch) return;
+                const fresh = { squads, scoredAll, fromFloor };
+                if (cache.size > 16) cache.clear();
+                cache.set(cacheKey, fresh);
+                if (myRenderSeq !== ugRenderSeq) return;
+                if (activeOptMode === "cave" && (optTargetEl?.value || defaultCaveTarget) === theme.id) {
+                  clearCavePendingVisuals();
+                  renderOptimizer();
+                }
+              })();
+              return;
+            }
+
             const usedInstances = new Set();
             const squads = [];
             for (let s = 0; s < 4; s++) {
@@ -9229,38 +9487,76 @@
               top3.push(item);
               if (top3.length >= 3) break;
             }
+            const liveSpecs = candidates.map((m) => toUgSpec(m));
+            const liveSquadOpts = {
+              fromFloor,
+              runs: 20,
+              megaUnlocked: true,
+              kalosDone: true,
+              arceusUnlocked: true,
+              remainingMegaStones: 6,
+              remainingPlates: 17,
+              maxWildDex: 721,
+              allowMultiMega: false
+            };
+            const mapLiveCards = (ugOpt) => (
+              ugOpt?.squad?.length
+                ? ugOpt.squad.map((sp) => (
+                    scored.find((x) => x.mon.id === sp.id && Boolean(x.mon.shiny) === Boolean(sp.shiny)) ||
+                    scored.find((x) => x.mon.id === sp.id) || {
+                      mon: candidates.find((c) => c.id === sp.id) || { id: sp.id, name: getMonName(sp.id), level: sp.level, rank: sp.rank, shiny: sp.shiny, types: [] },
+                      sim: soloMap.get(sp.id),
+                      estFloor: ugOpt.sim?.avgFloor || 0,
+                      lossPct: "—",
+                      avgHit: "—",
+                      hp: "—",
+                      bestMoveLabel: "主攻",
+                      enduranceIndex: "—",
+                      tasteRec: { primary: "辣(物攻)", shortPrimary: "辣" }
+                    }
+                  ))
+                : top3
+            );
+
+            if (canUseUgWorker() && typeof window.POKECATCH_UG_WORKER.optimizeSquadAsync === "function" && SIM?.optimizeUndergroundSquad && candidates.length) {
+              const myEpoch = ugWorkerEpoch;
+              const preserveOld = window._activeCaveTheme === theme.id && Boolean(optBestTeamEl?.innerHTML?.trim());
+              window._activeCaveTheme = theme.id;
+              renderCaveComputingState(`求解单主题【${singleThemeShort}】全图鉴满配`, `20 局实机模拟 · 起步 ${fromFloor}F`, preserveOld);
+              window.POKECATCH_UG_WORKER.optimizeSquadAsync(theme.id, liveSpecs, liveSquadOpts, {
+                channel: "cave-main",
+                cacheKey: `ep${myEpoch}|singleLive|${liveKey}`
+              }).then((res) => {
+                if (!res || res.stale || myEpoch !== ugWorkerEpoch) return;
+                let ugOpt = res.ok && res.result ? res.result : null;
+                if (!ugOpt) {
+                  try {
+                    ugOpt = SIM.optimizeUndergroundSquad(theme.id, liveSpecs, liveSquadOpts);
+                  } catch (_) {
+                    clearCavePendingVisuals();
+                    return;
+                  }
+                }
+                const fresh = { scored, ugOpt, liveCardsList: mapLiveCards(ugOpt) };
+                if (liveCache.size > 36) liveCache.clear();
+                liveCache.set(liveKey, fresh);
+                if (myRenderSeq !== ugRenderSeq) return;
+                if (activeOptMode === "cave" && (optTargetEl?.value || defaultCaveTarget) === theme.id) {
+                  clearCavePendingVisuals();
+                  renderOptimizer();
+                }
+              });
+              return;
+            }
+
             const ugOpt = SIM?.optimizeUndergroundSquad && candidates.length
-              ? SIM.optimizeUndergroundSquad(theme.id, candidates.map((m) => toUgSpec(m)), {
-                  fromFloor,
-                  runs: 20,
-                  megaUnlocked: true,
-                  kalosDone: true,
-                  arceusUnlocked: true,
-                  remainingMegaStones: 6,
-                  remainingPlates: 17,
-                  maxWildDex: 721,
-                  allowMultiMega: false
-                })
+              ? SIM.optimizeUndergroundSquad(theme.id, liveSpecs, liveSquadOpts)
               : null;
-            const liveCardsList = ugOpt?.squad?.length
-              ? ugOpt.squad.map((sp) => {
-                  return scored.find((x) => x.mon.id === sp.id && Boolean(x.mon.shiny) === Boolean(sp.shiny)) || scored.find((x) => x.mon.id === sp.id) || {
-                    mon: candidates.find((c) => c.id === sp.id) || { id: sp.id, name: getMonName(sp.id), level: sp.level, rank: sp.rank, shiny: sp.shiny, types: [] },
-                    sim: soloMap.get(sp.id),
-                    estFloor: ugOpt.sim?.avgFloor || 0,
-                    lossPct: "—",
-                    avgHit: "—",
-                    hp: "—",
-                    bestMoveLabel: "主攻",
-                    enduranceIndex: "—",
-                    tasteRec: { primary: "辣(物攻)", shortPrimary: "辣" }
-                  };
-                })
-              : top3;
-            liveCached = { scored, ugOpt, liveCardsList };
+            liveCached = { scored, ugOpt, liveCardsList: mapLiveCards(ugOpt) };
             if (liveCache.size > 36) liveCache.clear();
             liveCache.set(liveKey, liveCached);
           }
+          window._activeCaveTheme = theme.id;
           const { scored, ugOpt, liveCardsList } = liveCached;
           const ugSim = ugOpt?.sim;
 
@@ -10202,10 +10498,7 @@
   }
   if (optCaveFromEl) {
     optCaveFromEl.addEventListener("change", () => {
-      window._caveMultiCache?.clear();
-      window._caveBatchCache?.clear();
-      window._caveLiveBaysCache?.clear();
-      window._caveCustomOptRefCache?.clear();
+      invalidateAllCaveCaches({ includeLive: true });
       renderOptimizer();
     });
   }
@@ -12561,7 +12854,7 @@
         </table>
       </div>
 
-      <div class="subhead">全 50 只 Mega 种族值与 42 颗 Mega 石获取路线（v0.6.292 实机规则 · 同步存档实时显示双石与保底）</div>
+      <div class="subhead">全 50 只 Mega 种族值与 42 颗 Mega 石获取路线（v0.6.35 实机规则 · 同步存档实时显示双石与保底）</div>
       <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin-bottom:10px;">
         <div style="display:flex; flex-wrap:wrap; gap:6px;">
           ${cats.map((c) => `<button type="button" class="tab-btn ${activeMegaCat === c.key ? "is-active" : ""}" data-mega-cat="${c.key}" style="padding:4px 10px; font-size:12px;">${esc(c.label)}</button>`).join("")}
