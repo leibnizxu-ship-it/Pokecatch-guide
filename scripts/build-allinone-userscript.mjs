@@ -140,7 +140,7 @@ function generate() {
   const userscript = [header(digest), '/*\n' + notice + '\n*/', "(() => {\n'use strict';",
     read('gm-chrome-shim.js'), loader, 'bootAllInOne(' + JSON.stringify(injection) + ', ' +
     JSON.stringify(manifest) + ', "' + digest + '", "' + engineDigest + '", "' + runtimeTag + '", ' +
-    runMainDirect + ');', '})();', ''].join('\n');
+    runMainDirect + ', ' + JSON.stringify(base + entry) + ');', '})();', ''].join('\n');
   fs.writeFileSync(path.join(stage,entry), userscript);
   for (const file of [path.join(stage,entry), ...['gm-chrome-shim.js','engine-us.js','runtime-us.js','background.js',
     'companion/bg-companion.js','companion/sidepanel.js', ...listed.map(f => 'sandbox/' + f), ...main.js].map(f => path.join(assets,f))]) {

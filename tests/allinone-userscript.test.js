@@ -670,3 +670,344 @@ test('strict CSP frame-src fallback opens standalone window and bridges over win
   bridge.chrome.runtime.onMessage.addListener((m, from, reply) => { if (m === 'ping') reply('pong'); });
   assert.equal(await child.chrome.runtime.sendMessage('ping'), 'pong');
 });
+
+function updateCheckerSandbox({
+  initialStore = {},
+  remoteResponder = () => ({status: 200, responseText: '// ==UserScript==\n// @version      9.9.9\n// ==/UserScript==\n'}),
+  hasGmOpenInTab = true,
+  preload = true,
+  corruptFetch = false,
+  nowMs = 1_800_000_000_000
+} = {}) {
+  const store = new Map(Object.entries(initialStore));
+  const updateRequests = [];
+  const openedTabs = [];
+  const windowOpened = [];
+  const menus = new Map();
+  const failures = [];
+  const warnings = [];
+  const timers = new Map();
+  let timerSeq = 0;
+  let now = nowMs;
+  let shadowRoot = null;
+  let drawer = null;
+  const noop = () => {};
+
+  function makeClassList(el) {
+    const classes = new Set();
+    const syncFromClassName = () => {
+      classes.clear();
+      for (const c of String(el._className || '').split(/\s+/)) if (c) classes.add(c);
+    };
+    const syncToClassName = () => { el._className = [...classes].join(' '); };
+    return {
+      add(...names) { syncFromClassName(); for (const n of names) if (n) classes.add(n); syncToClassName(); },
+      remove(...names) { syncFromClassName(); for (const n of names) classes.delete(n); syncToClassName(); },
+      toggle(name, force) {
+        syncFromClassName();
+        const next = force === undefined ? !classes.has(name) : Boolean(force);
+        if (next) classes.add(name); else classes.delete(name);
+        syncToClassName();
+        return next;
+      },
+      contains(name) { syncFromClassName(); return classes.has(name); }
+    };
+  }
+
+  function element(tag) {
+    const elEvents = {};
+    const el = {
+      tagName: tag, _className: '', hidden: false, title: '', textContent: '', dataset: {}, children: [],
+      style: {setProperty: noop, removeProperty: noop},
+      get className() { return this._className; },
+      set className(v) { this._className = String(v || ''); },
+      getAttribute: () => null, hasAttribute: () => false, setAttribute: noop, removeAttribute: noop,
+      append(...args) { this.children.push(...args); },
+      replaceChildren(...args) { this.children = args; },
+      appendChild(node) { this.append(node); return node; },
+      attachShadow() {
+        const sr = element('shadow');
+        if (this.id === 'pcc-allinone-us-host') shadowRoot = sr;
+        return sr;
+      },
+      remove: noop,
+      addEventListener(name, fn) { (elEvents[name] ??= []).push(fn); },
+      removeEventListener: noop,
+      dispatchEvent(e) { for (const fn of elEvents[e.type] || []) fn(e); },
+      click() { this.dispatchEvent({type: 'click'}); },
+      querySelector: () => tag === 'shadow' ? element('panel') : null, querySelectorAll: () => [],
+      getElementById: () => null, matches: () => false, closest: () => null, contains: () => false
+    };
+    el.classList = makeClassList(el);
+    if (tag === 'section' && !drawer) drawer = el;
+    return el;
+  }
+
+  function findByClass(node, cls) {
+    if (!node) return null;
+    if (node.classList?.contains(cls)) return node;
+    for (const child of node.children || []) {
+      const hit = findByClass(child, cls);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  const document = {
+    ...element('document'), readyState: 'complete', head: element('head'), body: element('body'),
+    documentElement: element('html'), createElement: element, createElementNS: (ns, t) => element(t),
+    createTextNode: element, scripts: []
+  };
+  document.documentElement.appendChild = () => {};
+  const storage = {getItem: () => null, setItem: noop};
+  const FakeDate = class extends Date { static now() { return now; } };
+  const events = {};
+  const win = {
+    document, location: new URL('https://pokecatch-online.app/play'), URL, URLSearchParams,
+    crypto: webcrypto, TextEncoder, TextDecoder, Event, CustomEvent, structuredClone, performance,
+    localStorage: storage, sessionStorage: storage, navigator: {language: 'zh-CN'},
+    matchMedia: () => ({matches: false, addEventListener: noop}),
+    MutationObserver: class { observe() {} disconnect() {} }, getComputedStyle: () => ({}),
+    Date: FakeDate,
+    setTimeout(fn, ms = 0) {
+      const id = ++timerSeq;
+      timers.set(id, {fn, at: now + Math.max(0, Number(ms) || 0), ms: Number(ms) || 0});
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    setInterval: noop, clearInterval: noop,
+    requestAnimationFrame: noop, cancelAnimationFrame: noop, postMessage: noop, removeEventListener: noop,
+    addEventListener(name, fn) { (events[name] ??= []).push(fn); },
+    dispatchEvent(e) { for (const fn of events[e.type] || []) fn(e); },
+    open(...args) { windowOpened.push(args); return null; },
+    console: {...console, warn(...args) { warnings.push(args.join(' ')); },
+      error(...args) { failures.push(args.join(' ')); }},
+    GM_listValues: () => [...store.keys()],
+    GM_setValue: (k, v) => store.set(k, structuredClone(v)),
+    GM_getValue: k => structuredClone(store.get(k)),
+    GM_deleteValue: k => store.delete(k),
+    GM_registerMenuCommand: (label, fn) => { menus.set(label, fn); },
+    GM_xmlhttpRequest(opts) {
+      if (opts.url.includes(entry)) {
+        updateRequests.push(opts.url);
+        const res = remoteResponder(opts);
+        if (res === 'error') { opts.onerror?.(); return; }
+        if (res === 'timeout') { opts.ontimeout?.(); return; }
+        opts.onload(res);
+        return;
+      }
+      if (opts.url.includes('runtime-us.js')) {
+        opts.onload({status: 200, responseText: read(bundle) + (corruptFetch ? '\n// corrupt' : '')});
+        return;
+      }
+      opts.onerror?.();
+    }
+  };
+  if (hasGmOpenInTab) {
+    win.GM_openInTab = (...args) => openedTabs.push(args);
+  }
+  win.self = win.top = win.window = win.parent = win.unsafeWindow = win;
+  vm.createContext(win, {codeGeneration: {strings: false, wasm: false}});
+  if (preload) {
+    vm.runInContext(read(bundle), win);
+  }
+  const code = read(entry).replace('bridge.startContent(modules);', 'bridge.startContent(modules); window.testStarted = true;');
+  vm.runInContext(code, win);
+
+  async function flushMicrotasks() {
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+  }
+  async function advance(ms) {
+    await flushMicrotasks();
+    const end = now + ms;
+    while (true) {
+      let next = null;
+      for (const [id, t] of timers) {
+        if (t.at <= end && (!next || t.at < next[1].at)) next = [id, t];
+      }
+      if (!next) break;
+      const [id, t] = next;
+      now = t.at;
+      timers.delete(id);
+      t.fn();
+      await flushMicrotasks();
+    }
+    now = end;
+    await flushMicrotasks();
+  }
+
+  return {
+    win, store, updateRequests, openedTabs, windowOpened, menus, failures, warnings, timers,
+    get shadow() { return shadowRoot; },
+    get drawer() { return drawer; },
+    find: cls => findByClass(shadowRoot, cls),
+    advance, flushMicrotasks
+  };
+}
+
+test('update checker semver comparison handles multi-digit segments and invalid inputs', () => {
+  const ctx = {};
+  vm.runInNewContext(read('scripts/allinone-loader.js'), ctx);
+  assert.equal(ctx.isNewerVersion('2.2.10', '2.2.5'), true);
+  assert.equal(ctx.isNewerVersion('2.3.0', '2.2.99'), true);
+  assert.equal(ctx.isNewerVersion('3.0.0', '2.99.99'), true);
+  assert.equal(ctx.isNewerVersion('2.2.5', '2.2.5'), false);
+  assert.equal(ctx.isNewerVersion('2.2.4', '2.2.5'), false);
+  assert.equal(ctx.isNewerVersion('1.9.99', '2.0.0'), false);
+  assert.equal(ctx.isNewerVersion('invalid', '2.2.5'), false);
+  assert.equal(ctx.isNewerVersion('', '2.2.5'), false);
+  assert.equal(ctx.isNewerVersion(null, '2.2.5'), false);
+});
+
+test('update checker renders .pcc-update-bar and FAB .has-update on newer version, opens tab and persists dismiss', async () => {
+  const cur = manifest().version;
+  const env = updateCheckerSandbox({
+    remoteResponder: () => ({status: 200, responseText: '// ==UserScript==\n// @version      9.8.7\n// ==/UserScript==\n'})
+  });
+  await env.flushMicrotasks();
+  assert.equal(env.win.testStarted, true);
+  assert.equal(env.updateRequests.length, 0, 'auto check waits for 1500ms delay');
+
+  await env.advance(1500);
+  assert.equal(env.updateRequests.length, 1);
+  assert.ok(env.updateRequests[0].startsWith(base + entry + '?t='));
+
+  const bar = env.find('pcc-update-bar');
+  const msg = env.find('pcc-update-msg');
+  const fab = env.find('pcc-fab');
+  const nowBtn = env.find('pcc-update-now');
+  const dismissBtn = env.find('pcc-update-dismiss');
+  assert.ok(bar && msg && fab && nowBtn && dismissBtn);
+  assert.equal(bar.hidden, false);
+  assert.equal(msg.textContent, `发现新版 v9.8.7（当前 v${cur}）`);
+  assert.equal(fab.classList.contains('has-update'), true);
+  assert.ok(fab.title.includes('· 有新版 v9.8.7'));
+
+  nowBtn.click();
+  assert.deepEqual(plain(env.openedTabs), [[base + entry, {active: true}]]);
+
+  dismissBtn.click();
+  assert.equal(bar.hidden, true);
+  assert.equal(fab.classList.contains('has-update'), false);
+  assert.equal(fab.title.includes('有新版'), false);
+  const saved = env.store.get('pcc_us_:update_check');
+  assert.equal(saved.latestVersion, '9.8.7');
+  assert.equal(saved.dismissedVersion, '9.8.7');
+  assert.ok(Number.isFinite(saved.checkedAt) && saved.checkedAt > 0);
+  assert.deepEqual(env.failures, []);
+
+  // Fallback to window.open when GM_openInTab is absent.
+  const fallbackEnv = updateCheckerSandbox({
+    hasGmOpenInTab: false,
+    initialStore: {'pcc_us_:update_check': {checkedAt: 1_800_000_000_000 - 1000, latestVersion: '9.8.7', dismissedVersion: ''}}
+  });
+  await fallbackEnv.flushMicrotasks();
+  assert.equal(fallbackEnv.updateRequests.length, 0, 'cached newer version shows immediately without network');
+  assert.equal(fallbackEnv.find('pcc-update-bar').hidden, false);
+  fallbackEnv.find('pcc-update-now').click();
+  assert.deepEqual(plain(fallbackEnv.windowOpened), [[base + entry, '_blank', 'noopener']]);
+});
+
+test('update checker enforces 6-hour throttle and ignores @version beyond first 4 KB', async () => {
+  const nowMs = 1_800_000_000_000;
+  // Within 6h window: zero timer scheduled and zero network request.
+  const throttled = updateCheckerSandbox({
+    nowMs,
+    initialStore: {'pcc_us_:update_check': {checkedAt: nowMs - 2 * 3600 * 1000, latestVersion: manifest().version, dismissedVersion: ''}}
+  });
+  await throttled.flushMicrotasks();
+  await throttled.advance(10000);
+  assert.equal(throttled.updateRequests.length, 0);
+  assert.equal(throttled.find('pcc-update-bar').hidden, true);
+
+  // Past 6h window with @version only after 4 KB: safely ignored without error.
+  const past4kb = updateCheckerSandbox({
+    nowMs,
+    initialStore: {'pcc_us_:update_check': {checkedAt: nowMs - 7 * 3600 * 1000, latestVersion: '', dismissedVersion: ''}},
+    remoteResponder: () => ({status: 200, responseText: 'a'.repeat(4200) + '\n// @version      9.9.9\n'})
+  });
+  await past4kb.advance(1500);
+  assert.equal(past4kb.updateRequests.length, 1);
+  assert.equal(past4kb.find('pcc-update-bar').hidden, true);
+  assert.deepEqual(past4kb.failures, []);
+});
+
+test('menu command 检查全能助手更新 bypasses throttle/dismiss and shows banner or 3s toast', async () => {
+  const cur = manifest().version;
+  const nowMs = 1_800_000_000_000;
+  let mode = 'newer';
+  const env = updateCheckerSandbox({
+    nowMs,
+    initialStore: {'pcc_us_:update_check': {checkedAt: nowMs - 60_000, latestVersion: '9.9.0', dismissedVersion: '9.9.0'}},
+    remoteResponder: () => {
+      if (mode === 'newer') return {status: 200, responseText: '// ==UserScript==\n// @version      9.9.0\n// ==/UserScript==\n'};
+      if (mode === 'latest') return {status: 200, responseText: `// ==UserScript==\n// @version      ${cur}\n// ==/UserScript==\n`};
+      return 'error';
+    }
+  });
+  await env.flushMicrotasks();
+  assert.equal(env.find('pcc-update-bar').hidden, true, 'dismissed version stays hidden on boot');
+  assert.equal(env.drawer.hidden, true);
+  const checkMenu = env.menus.get('检查全能助手更新');
+  assert.equal(typeof checkMenu, 'function');
+
+  // 1) Manual check finds newer version: bypasses 6h throttle & dismiss, opens drawer and shows bar.
+  checkMenu();
+  await env.flushMicrotasks();
+  assert.equal(env.updateRequests.length, 1);
+  assert.equal(env.find('pcc-update-bar').hidden, false);
+  assert.equal(env.drawer.hidden, false);
+  assert.equal(env.store.get('pcc_us_:update_check').dismissedVersion, '');
+
+  // 2) Manual check sees already latest: hides bar and shows 3s toast.
+  mode = 'latest';
+  checkMenu();
+  await env.flushMicrotasks();
+  assert.equal(env.updateRequests.length, 2);
+  assert.equal(env.find('pcc-update-bar').hidden, true);
+  const toast = env.find('pcc-update-toast');
+  assert.equal(toast.hidden, false);
+  assert.equal(toast.textContent, `当前已是最新版本 v${cur}`);
+  await env.advance(3000);
+  assert.equal(toast.hidden, true);
+
+  // 3) Manual check network failure: shows 3s failure toast.
+  mode = 'fail';
+  checkMenu();
+  await env.flushMicrotasks();
+  assert.equal(toast.hidden, false);
+  assert.equal(toast.textContent, '检查更新失败，请稍后重试');
+  await env.advance(3000);
+  assert.equal(toast.hidden, true);
+  assert.deepEqual(env.failures, []);
+});
+
+test('offline/HTML auto update check degrades silently and load failure includes 前往更新新版 button', async () => {
+  for (const responder of [
+    () => 'error',
+    () => 'timeout',
+    () => ({status: 503, responseText: 'unavailable'}),
+    () => ({status: 200, responseHeaders: 'content-type: text/html; charset=utf-8', responseText: '<html>// @version 9.9.9</html>'}),
+    () => ({status: 200, responseText: '<!DOCTYPE html><html>// @version 9.9.9</html>'})
+  ]) {
+    const env = updateCheckerSandbox({remoteResponder: responder});
+    await env.advance(1500);
+    assert.equal(env.win.testStarted, true);
+    assert.deepEqual(env.failures, []);
+    assert.equal(env.find('pcc-update-bar').hidden, true);
+    assert.equal(env.find('pcc-update-toast').hidden, true);
+  }
+
+  // Load failure (corrupt runtime) renders clickable 前往更新新版 button targeting updateUrl.
+  const failedEnv = updateCheckerSandbox({preload: false, corruptFetch: true});
+  for (let i = 0; i < 60 && !failedEnv.find('pcc-error-update-btn'); i++) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.ok(failedEnv.failures.length > 0);
+  const errBtn = failedEnv.find('pcc-error-update-btn');
+  assert.ok(errBtn, 'load failure must render 前往更新新版 button');
+  assert.equal(errBtn.textContent, '前往更新新版');
+  errBtn.click();
+  assert.deepEqual(plain(failedEnv.openedTabs), [[base + entry, {active: true}]]);
+});
+
