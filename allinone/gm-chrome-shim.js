@@ -1,6 +1,6 @@
 // Shared by the userscript sandbox and the Pages side panel. Never install GM APIs on the game window.
 'use strict';
-function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, page = window, engineLoader, gameFetch}) {
+function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, page = window, engineLoader, gameFetch, onPanelReady}) {
   const base = 'https://leibnizxu-ship-it.github.io/Pokecatch-guide/allinone/';
   const panel = Boolean(parentOrigin);
   const nav = window.navigator || {};
@@ -20,7 +20,7 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
     if (panel) window.dispatchEvent(new Event('pcc-panel-visibility'));
     else if (ready) send({kind:'panel-visibility', visible});
   }
-  const peer = panel ? () => window.parent : frame;
+  const peer = panel ? () => (window.parent !== window ? window.parent : window.opener) : frame;
   const origin = parentOrigin || new URL(base).origin;
   const prefix = 'pcc_us_:';
   const session = new Map();
@@ -227,6 +227,7 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
     if (kind === 'ready' && !panel) {
       ready = true;
       if (toggle) send({kind:'panel-visibility', visible:panelVisible});
+      onPanelReady?.();
     }
     if (kind === 'panel-visibility' && panel && typeof packet.visible === 'boolean') setPanelVisible(packet.visible);
     if (kind === 'change' && panel) changed.emit(packet.delta, packet.area);
@@ -263,6 +264,7 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
     alarms.set(name, setTimeout(fire, Math.max(0, delay)));
   }
 
+  let execScope = null;
   const noop = api(() => {});
   const chrome = {
     storage: {local:area('local'), session:area('session'), onChanged:changed},
@@ -308,20 +310,46 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
         // Manifest files have already been installed by the loader. Do not duplicate timers or hooks.
         if (files) return [];
         const scope = world === 'MAIN' ? page : content;
-        const run = Function('window', 'chrome', 'args', 'return (' + func.toString() + ')(...args)');
+        let run;
+        try {
+          run = Function('window', 'chrome', 'args', 'return (' + func.toString() + ')(...args)');
+        } catch {
+          // Strict CSP disallows Function(); forward worker window proxy to scope during sync invocation.
+          const prev = execScope;
+          let out;
+          execScope = scope;
+          try { out = func.apply(scope, args); } finally { execScope = prev; }
+          return [{frameId:0, result: await out}];
+        }
         return [{frameId:0, result: await run(scope, scope.chrome, args)}];
       })
     }
   };
 
   // Native methods require a real Window receiver. All extension globals stay in private scopes.
-  function scopeFor(apiObject) {
+  function scopeFor(apiObject, forwardExec = false) {
     const target = Object.assign(Object.create(null), {chrome:apiObject});
     const scope = new Proxy(target, {
       get(obj, key) {
+        if (forwardExec && execScope) {
+          const v = execScope[key];
+          return typeof v === 'function' && !v.prototype && execScope === page ? v.bind(page) : v;
+        }
         if (key in obj) return obj[key];
         const value = window[key];
         return typeof value === 'function' && !value.prototype ? value.bind(window) : value;
+      },
+      set(obj, key, value) {
+        if (forwardExec && execScope) {
+          execScope[key] = value;
+          return true;
+        }
+        obj[key] = value;
+        return true;
+      },
+      deleteProperty(obj, key) {
+        if (forwardExec && execScope) return delete execScope[key];
+        return delete obj[key];
       }
     });
     target.globalThis = target.window = target.self = target.top = target.parent = scope;
@@ -334,7 +362,7 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
     const runtime = Object.create(chrome.runtime);
     runtime.onMessage = background;
     runtime.sendMessage = api(message => panelListening() ? request('message', [message, {id}]) : undefined);
-    worker = scopeFor({...chrome, runtime});
+    worker = scopeFor({...chrome, runtime}, true);
     function importScripts(...paths) {
       for (const path of paths) {
         if (!Object.hasOwn(modules, path)) throw new Error('Missing import: ' + path);
@@ -367,9 +395,17 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
 }
 
 // Executed as the first blocking script in the generated sidepanel-us.html.
-if (typeof document !== 'undefined' && document.currentScript?.dataset.manifest && window.parent !== window) {
-  const channelToken = new URLSearchParams(location.hash.slice(1)).get('token');
-  const parentOrigin = location.ancestorOrigins?.[0] || (document.referrer && new URL(document.referrer).origin);
+if (typeof document !== 'undefined' && document.currentScript?.dataset.manifest &&
+    (window.parent !== window || (window.opener && window.opener !== window))) {
+  const hashParams = new URLSearchParams(location.hash.slice(1));
+  const channelToken = hashParams.get('token');
+  let parentOrigin = location.ancestorOrigins?.[0] || (document.referrer && new URL(document.referrer).origin);
+  if (!parentOrigin && window.opener && window.opener !== window) {
+    try {
+      const hinted = hashParams.get('origin');
+      if (hinted) parentOrigin = new URL(hinted).origin;
+    } catch {}
+  }
   if (/^[a-f0-9]{32}$/.test(channelToken) &&
       /^https:\/\/(?:[a-z0-9-]+\.)*pokecatch-online\.(?:app|netlify\.app|pages\.dev)$/i.test(parentOrigin)) {
     const manifest = JSON.parse(decodeURIComponent(document.currentScript.dataset.manifest));

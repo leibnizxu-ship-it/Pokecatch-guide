@@ -1,4 +1,5 @@
-({
+(function(r){
+var m = {
 "background.js": function(window, self, globalThis, chrome, importScripts, document, pageWindow, PCC_DATA, PCC) {
 /* PokeCatch小助手 —— 后台：
  *  ① 把页面里的提醒转成系统通知（设置里开启后才会用到）；
@@ -85948,4 +85949,9 @@ SOFTWARE.
 })();
 
 }
-})
+};
+if (r && typeof r === 'object') {
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.4", tag: "ca91ce16c8bfbb7d", modules: m }; } catch (_) {}
+}
+return m;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))
