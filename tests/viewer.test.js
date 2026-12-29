@@ -3,7 +3,11 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
-const {rolls,upcoming,candy,slots,threshold,slotPlan,slotBestByBudget,resolveWorldTrade,worldTradeSpeed}=require('../viewer/assets/core.js');
+const {
+  rolls,upcoming,candy,candyHits,tasteRecommend,slots,threshold,slotPlan,slotBestByBudget,
+  resolveWorldTrade,resolveWorldTrades,mystTick,parisDay,worldTradeCaps,worldTradeSpeed,worldTradeMarketRuns,tradeTakeChance,
+  eggNextIndex,eggIsShiny,isBuffActive,baseOf,wildCaptureProb
+}=require('../viewer/assets/core.js');
 const roll=rolls({since:456,id:123});
 
 test('wild and egg rolls have independent counters and inclusive distances',()=>{
@@ -81,6 +85,165 @@ test('resolveWorldTrade predicts v0.6.292 shiny WorldTrade acceptance and refusa
   const normalRefused=resolveWorldTrade({id:'world-norm',world:true,expires:at+3600000,ready:0});
   assert.equal(normalRefused.ready,0);
   assert.equal(normalRefused.no,false);
+});
+
+test('v0.6.34+ mystery shiny offer (o.myst / mystTick) resolves accurately instead of misreporting refusal',()=>{
+  const at=new Date('2026-12-19T15:00:00Z').getTime();
+  const mystSure={
+    id:'world-myst-1',
+    world:true,
+    myst:true,
+    at,
+    expires:at+180*60000,
+    ready:0,
+    pop:0.75,
+    sure:true,
+    mon:{id:25,shiny:true}
+  };
+  const resSure=resolveWorldTrade(mystSure);
+  assert.equal(resSure.no,false);
+  assert.equal(resSure.myst,true);
+  assert.ok(resSure.ready>at && resSure.ready<=mystSure.expires-5*60000);
+
+  // Mid-offer resume via mk/mt produces the exact same ready timestamp
+  const partial={...mystSure};
+  mystTick(partial,at+10*60000);
+  if(!partial.ready){
+    const resumed=resolveWorldTrade(partial);
+    assert.equal(resumed.ready,resSure.ready);
+    assert.equal(resumed.no,false);
+  }
+
+  // Mystery offer with no valid pick and sure: false resolves to no: true
+  const mystBlocked=resolveWorldTrade({...mystSure,id:'world-myst-empty',sure:false},{pick:()=>null});
+  assert.equal(mystBlocked.no,true);
+});
+
+test('resolveWorldTrades enforces Paris-day shiny daily caps (worldDay.ns / caps) and marks overflow offers as cap',()=>{
+  const now=new Date('2026-12-19T15:00:00Z').getTime();
+  const today=parisDay(now);
+  const save={
+    adv:{badges:['Maître Johto']}, // caps = [3, 2, 1]
+    worldReset1912:1,
+    worldDay:{d:today,ns:[2,0,1]}, // common has 1 left, epic (tier 2) has 0 left
+    worldOuts:[
+      {id:'c1',day:today,ready:now+600000,expires:now+3600000,mon:{id:10,shiny:true}}, // tier 0 -> done (consumes last slot)
+      {id:'c2',day:today,ready:now+1200000,expires:now+3600000,mon:{id:10,shiny:true}}, // tier 0 -> cap
+      {id:'e1',day:today,ready:now+300000,expires:now+3600000,mon:{id:1,shiny:true}},  // tier 2 -> cap (already 1/1 used)
+      {id:'n1',day:today,ready:now+900000,expires:now+3600000,mon:{id:1,shiny:false}}  // non-shiny -> done
+    ]
+  };
+  assert.deepEqual(worldTradeCaps(save),[3,2,1]);
+  assert.deepEqual(worldTradeCaps({adv:{badges:['Maître Johto','Maître Sinnoh','Maître Kalos']}}),[5,2,1]);
+
+  const map=resolveWorldTrades(save,{now,tiers:{1:2,10:0}});
+  assert.equal(map.get('c1').end,'done');
+  assert.equal(map.get('c1').cap,false);
+  assert.equal(map.get('c2').end,'cap');
+  assert.equal(map.get('c2').cap,true);
+  assert.equal(map.get('e1').end,'cap');
+  assert.equal(map.get('e1').cap,true);
+  assert.equal(map.get('n1').end,'done');
+});
+
+test('worldTradeMarketRuns spans 24h and tradeTakeChance computes analytical acceptance rate',()=>{
+  const golden=new Date('2026-12-19T15:00:00Z').getTime();
+  const runs=worldTradeMarketRuns(golden,24);
+  assert.ok(runs.length>=1);
+  assert.equal(runs[0].lv,3);
+  assert.equal(runs[runs.length-1].end-runs[0].at,24*3600000);
+
+  assert.equal(tradeTakeChance(0,8,golden),0);
+  assert.equal(tradeTakeChance(3,8,golden),1);
+  const p2=tradeTakeChance(2,8,golden);
+  assert.ok(p2>0 && p2<1,'demand 2 takeChance should be strictly between 0 and 1');
+});
+
+test('eggIsShiny enforces Manaphy #490 SHINY_LOCK, respects egg.so, and eggNextIndex skips pen.wait gift eggs',()=>{
+  const rates={SHINY_RATE:1/512,SHINY_PARENT_RATE:1/16,SHINY_PARENT_RATE_OLD:0.1,SHINY_BERRY_MULT:2};
+  // #1739 is a guaranteed shiny roll for our test trainer (verified in test 1)
+  assert.equal(eggIsShiny(roll,{id:25,k:1739},rates),true);
+  // Manaphy #490 is shiny-locked: must NOT report shiny even on shiny roll #1739 or so:1
+  assert.equal(eggIsShiny(roll,{id:490,k:1739,sp:2,bx:1},rates),false);
+  assert.equal(eggIsShiny(roll,{id:490,k:1739,so:1},rates),false);
+  // Explicit quest fixed shiny Manaphy still reports true
+  assert.equal(eggIsShiny(roll,{id:490,shiny:true},rates),true);
+  // Server outcome egg.so overrides formula for unlocked species
+  assert.equal(eggIsShiny(roll,{id:25,k:1739,so:0},rates),false);
+  assert.equal(eggIsShiny(roll,{id:25,k:1,so:1},rates),true);
+
+  // pen.wait gift eggs shift next breeding egg index forward
+  assert.equal(eggNextIndex({pension:{laid:100,eggs:[{id:25}],wait:[{id:490},{id:636}]}}),102);
+  assert.equal(eggNextIndex({stats:{hatched:50},pension:{eggs:[{id:25},{id:25}],wait:[{id:490}]}}),53);
+});
+
+test('isBuffActive invalidates S.link side=from berries when on side=to and baseOf maps all special forms',()=>{
+  const now=1_700_000_000_000;
+  const saveOnTo={
+    lastTick:now,
+    link:{side:'to',from:'kanto',to:'kalos'},
+    buffs:{
+      shiny:{key:'starf-berry',until:now+60000,side:'from'},
+      capture:{key:'golden-razz-berry',until:now+60000,side:'to'}
+    }
+  };
+  assert.equal(isBuffActive(saveOnTo,'shiny',now),false);
+  assert.equal(isBuffActive(saveOnTo,'capture',now),true);
+  assert.equal(isBuffActive({...saveOnTo,link:{side:'from',from:'kanto',to:'kalos'}},'shiny',now),true);
+
+  // Special forms & event Pikachus must map to exact base species IDs
+  assert.equal(baseOf(90025),25);
+  assert.equal(baseOf(90125),25);
+  assert.equal(baseOf(90225),25);
+  assert.equal(baseOf(66601),666);
+  assert.equal(baseOf(71001),710);
+  assert.equal(baseOf(72001),720);
+  assert.equal(baseOf(70061),6);
+  assert.equal(baseOf(49317),493);
+  assert.equal(baseOf(20101),201);
+  assert.equal(baseOf(17201),172);
+
+  const modelCtx={window:{}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','model-data.js'),'utf8'),modelCtx);
+  const model=modelCtx.POKECATCH_MODEL||modelCtx.window.POKECATCH_MODEL;
+  const hoopaCap=wildCaptureProb(72001,1.5,model);
+  assert.ok(hoopaCap && hoopaCap.baseId===720 && hoopaCap.isLegend===true);
+  const santaPikaCap=wildCaptureProb(90125,1.5,model);
+  assert.ok(santaPikaCap && santaPikaCap.baseId===25 && santaPikaCap.base===model.capture[25]);
+});
+
+test('tasteRecommend fixes spa > atk special attackers and candy supports 20/50/100 depth including non-shiny UI',()=>{
+  // Special attackers must recommend spa up / atk down (never hardcoded atk up)
+  for(const spId of [65,94,150,282,49317,90125]){
+    const rec=tasteRecommend(spId);
+    assert.ok(rec,'rec exists for #'+spId);
+    assert.equal(rec.up,'spa','#'+spId+' should prefer spa');
+    assert.equal(rec.dn,'atk','#'+spId+' should dislike atk');
+  }
+  // Physical attackers recommend atk up / spa down
+  for(const phyId of [68,248,445]){
+    const rec=tasteRecommend(phyId);
+    assert.equal(rec.up,'atk');
+    assert.equal(rec.dn,'spa');
+  }
+  // Unlisted species falls back to stats.spa > stats.atk
+  const customSp=tasteRecommend(99999,{atk:60,spa:135});
+  assert.equal(customSp.up,'spa');
+  assert.equal(customSp.dn,'atk');
+
+  // 100-depth lookahead covers 21-99 hit window
+  const rows100=candy(roll,{uid:'nonshiny-1',shiny:false},100);
+  assert.equal(rows100.length,100);
+  const hit=candyHits(roll,{uid:'nonshiny-1',shiny:false},tasteRecommend(150),100);
+  assert.equal(hit.rows.length,100);
+  assert.ok(hit.hateAt>=1 && hit.hateAt<=100);
+
+  // Verify 口味王.html exposes non-shiny scope toggle and 20/50/100 depth options
+  const tasteHtml=fs.readFileSync(path.join(__dirname,'..','viewer','口味王.html'),'utf8');
+  assert.match(tasteHtml,/id="tasteScope"/);
+  assert.match(tasteHtml,/value="all"/);
+  assert.match(tasteHtml,/id="tasteDepth"/);
+  assert.match(tasteHtml,/value="100"/);
 });
 
 test('pokemon.js includes v0.6.292 Fairy Arceus 49317 and all viewer HTML files share unified cache-busting',()=>{

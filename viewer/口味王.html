@@ -10,7 +10,7 @@
   <main>
     <a href="../index.html">← Pokecatch 攻略站</a>
     <h1>口味王</h1>
-    <p>仅查询闪光个体；按名字搜索，固定显示接下来 20 颗糖果。</p>
+    <p>支持全部个体（含非闪光）与闪光筛选；可切换 20 / 50 / 100 颗前瞻深度，并按物攻 / 特攻定位标注推荐口味与首中步数。</p>
     <nav class="page-nav" aria-label="功能页面">
       <a data-feature href="打开闪光查看器.html">功能入口</a>
       <a data-feature href="路闪与捕捉.html">路闪与捕捉</a>
@@ -32,7 +32,21 @@
       <section class="card">
         <div class="v-taste-bar">
           <label class="control">宝可梦名字
-            <input id="search" type="search" placeholder="输入中文名或英文名" autocomplete="off">
+            <input id="search" type="search" placeholder="输入中文名、英文名或编号" autocomplete="off">
+          </label>
+          <label class="control">个体范围
+            <select id="tasteScope">
+              <option value="all" selected>全部宝可梦（含非闪光）</option>
+              <option value="shiny">仅闪光个体</option>
+              <option value="normal">仅非闪光个体</option>
+            </select>
+          </label>
+          <label class="control">前瞻深度
+            <select id="tasteDepth">
+              <option value="20">前瞻 20 颗</option>
+              <option value="50">前瞻 50 颗</option>
+              <option value="100" selected>前瞻 100 颗（覆盖 21–99 颗）</option>
+            </select>
           </label>
           <div class="v-taste-stats">
             <p id="stock"></p>
@@ -44,7 +58,7 @@
 
         <details class="v-notes">
           <summary>规则说明</summary>
-          <p>同名的不同闪光个体分别计算。重新抽取会清空已有口味培养；后续格假设连续给该个体喂彩虹糖果。</p>
+          <p>支持查看全部持有宝可梦（包含非闪光个体），同名不同个体按独立 UID 分别计算；重新抽取会清空已有口味培养，后续格假设连续喂食彩虹糖果。特攻手（<code>spa &gt; atk</code>）自动推荐「喜涩·特攻 / 厌辣·物攻」，物攻手推荐「喜辣·物攻 / 厌涩·特攻」，并标注前瞻深度内的嫌弃首中与双命中步数。</p>
         </details>
       </section>
     </section>

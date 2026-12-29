@@ -81,8 +81,8 @@
             <p class="muted" style="margin:0">输入中文名、英文名或图鉴编号，默认对照选中路闪</p>
           </div>
           <div class="controls">
-            <label class="control" style="flex:1 1 280px">宝可梦名称或编号
-              <input id="pokemonSearch" type="search" list="pokemonSuggestions" autocomplete="off" value="" placeholder="输入部分名字、英文名或编号，选择匹配的宝可梦">
+            <label class="control" style="flex:1 1 280px">宝可梦名称或编号（支持特殊形态）
+              <input id="pokemonSearch" type="search" list="pokemonSuggestions" autocomplete="off" value="" placeholder="输入中文名、英文名、图鉴编号或特殊形态（如 解放胡帕 / 66601）">
             </label>
             <datalist id="pokemonSuggestions"></datalist>
           </div>
@@ -100,8 +100,8 @@
 
         <details class="v-notes">
           <summary>规则说明</summary>
-          <p>基础捕获值越大越容易抓，与稀有度不是一一对应。普通物种实际概率 = min(60%，基础捕获值 × 0.6 ÷ 255) × 树果倍率。传说／幻之宝可梦按默认 3 ÷ 255 × 倍率计算；团体战、游走宝可梦、大师球及战斗专用概率等另有规则，不适用本表。收录本地源码中的 721 种基础物种，形态及超级进化的特殊战斗需另查。</p>
-          <p>捕捉预测仅适用于该序号的野生闪光。基础捕获值是物种数据，不等于稀有度；所需最终捕捉率由四次判定共同决定。默认假设捕捉时金色蔓莓果生效，不读取存档中的捕捉树果状态。已收集重复宝可梦的自动转糖等流程不适用。</p>
+          <p>基础捕获值越大越容易抓，与稀有度不是一一对应。普通物种实际概率 = min(60%，基础捕获值 × 0.6 ÷ 255) × 树果倍率。传说／幻之宝可梦按默认 3 ÷ 255 × 倍率计算；特殊形态通过 <code>baseOf</code> 自动映射基础物种捕获率，不会出现显示缺失。</p>
+          <p>跨区远征（<code>S.link.side === 'to'</code>）期间，在出发侧吃下的树果（<code>b.side === 'from'</code>）会自动判定失效并提示。捕捉预测仅适用于该序号的野生闪光；团体战、游走宝可梦、大师球及已收集重复转糖等另有规则。</p>
         </details>
       </section>
       <p id="detected"></p>

@@ -23,6 +23,37 @@ version = re.search(r'CHANGELOG=\[\{date:"([\d-]+)",title:"[^"]*?v([\d.]+)', s)
 data = dict(version=version[2], date=version[1], build=build, source=url, sha256=digest)
 config = s.split('.CONFIG={SAVE_KEY:', 1)[1].split('.TYPE_CHART=', 1)[0]
 # Only take literal move/config properties. Never evaluate the client.
+def extract_braced(text, marker, open_ch='{', close_ch='}'):
+    idx = text.find(marker)
+    if idx < 0:
+        raise ValueError(f'Missing marker: {marker}')
+    i = idx + len(marker) - 1
+    if text[i] != open_ch:
+        raise ValueError(f'Expected {open_ch} at {marker}')
+    depth = 0
+    in_str = None
+    esc = False
+    while i < len(text):
+        ch = text[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == '\\':
+                esc = True
+            elif ch == in_str:
+                in_str = None
+        else:
+            if ch in ('"', "'"):
+                in_str = ch
+            elif ch == open_ch:
+                depth += 1
+            elif ch == close_ch:
+                depth -= 1
+                if depth == 0:
+                    return text[idx + len(marker) - 1 : i + 1]
+        i += 1
+    raise ValueError(f'Unclosed {open_ch}{close_ch} for {marker}')
+
 def object_literal(text):
     return json.loads(re.sub(r'([{,])([\w-]+):', r'\1"\2":', text))
 
@@ -31,11 +62,11 @@ def numeric_object(body):
 
 groups = {
     'combat': 'CAPTURE_BONUS CAPTURE_MAX LEGENDARY_CAPTURE_RATE SHINY_RATE SHINY_STAT_BONUS LEVEL_GAP CRIT_CHANCE CRIT_MULT HP_BOOST HP_LEVEL_MAX HP_LEVEL_SCALE OFFLINE_XP_MULT OFFLINE_ITEM_RATE BUFF_MIN BUFF_STACK',
-    'SHINY_DEX': 'MAX STEPS', 'PENSION': 'EGG_MIN HATCH_MIN SHINY_RATE SHINY_PARENT_RATE SHINY_BERRY_MULT',
+    'SHINY_DEX': 'MAX STEPS', 'PENSION': 'EGG_MIN HATCH_MIN SHINY_RATE SHINY_PARENT_RATE SHINY_BERRY_MULT SHINY_LOCK',
     'ROAMING': 'CATCH MIN_LEVEL STAY_MIN', 'TOWER': 'LEVEL_START LEVEL_STEP LEVEL_MAX SIZE BP_FLOOR BP_BOSS BOSS_EVERY BOSS_LEVEL OVER_PT',
     'TASTES': 'MAX CAP LIKE0 DIS0', 'CANDY_RUN': 'TEAM RANK_FROM RANK_EVERY OVER_AFTER CAMP SB_N SB_AT SB_EVERY SB_SLOW SB_SLOW_EVERY SB_DAY CURVE',
-    'LEGEND_ZONE': 'COUNTER RAGE WILD', 'ELITE': 'OVER FREEZE_MS LEGENDS', 'MEGA_CHAPTER': 'GEM SHINY HP EVENT PITY',
-    'UNDERGROUND': 'TEAM PER_DAY PER_BOUGHT SLOT_BUY FLOORS LOOT_MULT LV0 STEP OVER CAMP GUARD_EVERY GUARD_MULT START_FLOORS RANK_MAX RANK_STAT GEM_PRICE GEM_FUSE GEM_FUSE_TOP OFFER_HOURS',
+    'LEGEND_ZONE': 'COUNTER RAGE WILD', 'ELITE': 'OVER FREEZE_MS LEGENDS', 'MEGA_CHAPTER': 'GEM SHINY POWER HP EVENT PITY',
+    'UNDERGROUND': 'TEAM PER_DAY PER_BOUGHT SLOT_BUY FLOORS LOOT_MULT LV0 STEP OVER CAMP GUARD_EVERY GUARD_MULT FLOOR_EXTRA DEEP_FROM DEEP_OVER DEEP2_FROM DEEP2_OVER FOE_RANKS EXTRA_FIGHTS WALL_MS WALL_SLOW WALL_FROM WALL_DEEP START_FLOORS START_BONUS GEODE_UP RANK_MAX RANK_STAT GEM_PRICE GEM_FUSE GEM_FUSE_MEGA GEM_FUSE_TOP OFFER_HOURS',
     'BLOC_BOSS': 'TEAM RIPOSTE_S HIT_S SPECIAL_S SPECIAL_X BOSS_S SPREAD_X LIKE BST HP_K TEAM_K BOSS_K',
     'WORLDBOSS': 'TEAM SHIELD_DAYS CAPTURE_H PER_DAY RUN_S REF RUN_EXP MIN_S MAX_S DPS SPREAD CATCH',
     'RAID': 'MINE ALLIES CATCH PITY CATCH_LEVEL WEATHER_BOOST', 'ONLINE_TRADE': 'LEVEL HOURS FEE QUEST SHINY_FEE',
@@ -44,12 +75,12 @@ groups = {
     'MARKET': 'TAX BUYS SHINY_BUYS', 'EVENT': 'ANNOUNCE_MIN OPEN_MIN',
 }
 for group, names in groups.items():
-    chunk = config if group == 'combat' else config.split(','+group+':{',1)[1]
+    chunk = config if group == 'combat' else extract_braced(config, ','+group+':{')[1:-1]
     data[group] = {}
     for name in names.split():
-        val = re.search(r'(?:^|[,{])'+name+r':(\[[\de.,\[\]]+\]|\{[^{}]+\}|[\de./]+)(?=[,}])', chunk)[1]
+        val = re.search(r'(?:^|[,{])'+name+r':(\[[\de.,\[\]]+\]|\{[^{}]+\}|[\de./]+)(?=[,}]|$)', chunk)[1]
         if val.startswith('['):
-            number = json.loads(val)
+            number = json.loads(re.sub(r'([:,\[])\.', r'\g<1>0.', val))
         elif val.startswith('{'):
             number = numeric_object(val)
         else:
@@ -61,6 +92,12 @@ for group, names in groups.items():
                 if number.is_integer():
                     number = int(number)
         data[group][name] = number
+ug_raw = extract_braced(config, ',UNDERGROUND:{')
+ug_themes = numeric_object(extract_braced(ug_raw, 'THEMES:[', '[', ']'))
+data['UNDERGROUND']['THEMES'] = [{'key': t['key'], 'types': t['types']} for t in ug_themes]
+data['UNDERGROUND']['MEGA_STONES'] = numeric_object(extract_braced(ug_raw, 'MEGA_STONES:{'))
+if len(data['UNDERGROUND']['THEMES']) < 12:
+    raise ValueError(f"Check UNDERGROUND themes: {len(data['UNDERGROUND']['THEMES'])}")
 data['casinoBets'] = [int(x) for x in re.findall(r'bet:(\d+)',config.split('CASINOS:[')[1].split('ONLINE_TRADE:')[0])]
 data['berries'] = {name:float(value) for name,value in re.findall(r'"([a-z-]+-berry)":\{[^{}]+?mult:([.0-9]+)',config.split('BUFF_BERRIES:{')[1].split('UNDERGROUND:{')[0])}
 dex = s.split('.POKEDEX=[',1)[1].split('.EVOLUTIONS=',1)[0]
@@ -71,7 +108,7 @@ data['legend'] = [int(i) for i,l,m in flags if '0' in (l,m)]
 data['mega'] = [int(i) for i in re.findall(r'id:(\d+),tag:',s.split('KALOS={megas:[')[1].split('],forms:')[0]) if 70000<=int(i)<90000]
 if len(data['mega'])!=50:
     raise ValueError('Check Mega list')
-evolutions = s.split('.EVOLUTIONS={',1)[1].split('},a.',1)[0]
+evolutions = extract_braced(s, '.EVOLUTIONS={')[1:-1]
 data['baby'] = [int(row.split(',',1)[0]) for row in dex.split('{id:')[1:] if 'baby:!0' in row]
 data['evolves'] = {}
 data['evoConds'] = {}
@@ -79,7 +116,9 @@ data['next'] = {}
 evo_entries = re.findall(r'(\d+):\[(.+?)\](?=,\d+:\[|$)', evolutions)
 for base, options in evo_entries:
     if int(base) <= 721 and int(base) not in (137,233):
-        data['next'][base] = min(map(int,re.findall(r'to:(\d+)',options)))
+        targets = list(map(int, re.findall(r'to:(\d+)', options)))
+        if targets:
+            data['next'][base] = min(targets)
     for m in re.finditer(r'\{to:(\d+),level:(\d+)(?:,([^}]+))?\}', options):
         target, level, extra = m.group(1), m.group(2), m.group(3) or ''
         if int(target)<=721 and int(base)<=721 and int(base) not in (137,233):
@@ -99,7 +138,7 @@ for time_id, period in re.findall(r'(\d+):"([^"]+)"', re.search(r'TIME_EVOLUTION
 if len(data['evolves']) < 200:
     raise ValueError('Review evolution table')
 
-moves = s.split('.MOVES={',1)[1].split('},a.',1)[0]
+moves = extract_braced(s, '.MOVES={')[1:-1]
 power = {name:int(p) for name,p in re.findall(r'"?([\w-]+)"?:\{name:"[^"]*",type:"[^"]*",power:(\d+),',moves)}
 multi = object_literal(re.search(r'MULTI_HIT:(\{[^{}]+\})',config)[1])
 data['multi'] = {name:[hits,power[name]] for name,hits in multi.items() if name in power}
@@ -132,7 +171,7 @@ for row in s.split('KALOS={megas:[')[1].split('],forms:')[0].split('{base:')[1:]
         mega[int(key_id[1])] = int(row.split(',')[0]), get_stats(row)
 if len(mega)!=50:
     raise ValueError('Check Mega stats')
-habitats = numeric_object(s.split('.HABITATS=',1)[1].split(',a.STATUS=',1)[0])
+habitats = numeric_object(extract_braced(s, '.HABITATS={'))
 minimum = numeric_object(re.search(r'TIER_MIN:(\{[^}]+\})',config)[1])
 for base, bst in mega.values():
     minimum[str(base)] = max(minimum.get(str(base),0), 1 + int(bst >= 600))

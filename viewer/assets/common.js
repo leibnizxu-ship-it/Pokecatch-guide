@@ -33,24 +33,10 @@ const matches=(p,q)=>!q||p[1].includes(q)||p[2].includes(q)||p[0]===Number(q.rep
 const name=id=>species[id-1]?.[1]||formNames[id]||'#'+id;
 
 function resolveBaseId(id){
+  if(typeof baseOf==='function') return baseOf(id);
   const n=Number(id);
   if(!Number.isFinite(n)||n<=0) return null;
   if(n>=1&&n<=721) return Math.floor(n);
-  if(n>=90000&&n<91000){
-    const sp3=n%1000;
-    if(sp3>=1&&sp3<=721) return sp3;
-    const sp=n%100;
-    if(sp>=1&&sp<=721) return sp;
-  }
-  if((n>=71001&&n<=71009)||(n>=71101&&n<=71109)||(n>=72001&&n<=72009)){
-    return Math.floor(n/100);
-  }
-  if(n>=70000&&n<90000){
-    const sp=Math.floor((n-70000)/10);
-    if(sp>=1&&sp<=721) return sp;
-  }
-  const sp=Math.floor(n/100);
-  if(sp>=1&&sp<=721) return sp;
   return null;
 }
 function pokeSpriteUrl(id,shiny=false){
@@ -98,10 +84,18 @@ function wild(){
   put('wildNote','起始序号 '+start+'，仅计算普通野外生成。点击任意里程碑卡片可立即切换下方宝可梦捕捉对照。');
   const refNow=+(save.lastTick||Date.now());
   const detParts=[];
-  if(save.buffs?.shiny?.until>refNow) detParts.push('存档星桃果生效中（×2）');
-  if(save.buffs?.capture?.until>refNow){
+  const shinyActive=typeof isBuffActive==='function'?isBuffActive(save,'shiny',refNow):(save.buffs?.shiny?.until>refNow);
+  const captureActive=typeof isBuffActive==='function'?isBuffActive(save,'capture',refNow):(save.buffs?.capture?.until>refNow);
+  if(shinyActive){
+    detParts.push('存档星桃果生效中（×2）');
+  }else if(save.buffs?.shiny?.until>refNow&&save.buffs.shiny.side==='from'&&save.link?.side==='to'){
+    detParts.push('存档星桃果因跨区远征（from→to）暂停失效');
+  }
+  if(captureActive){
     const ck=save.buffs.capture.key;
     detParts.push('存档捕捉果生效中（'+(ck==='golden-razz-berry'?'金色蔓莓果 ×1.5':'蔓莓果 ×1.25')+'）');
+  }else if(save.buffs?.capture?.until>refNow&&save.buffs.capture.side==='from'&&save.link?.side==='to'){
+    detParts.push('存档捕捉果因跨区远征（from→to）暂停失效');
   }
   put('detected',detParts.length?'存档状态提示：'+detParts.join(' · '):'');
   const mult=+$('captureMult').value;
@@ -142,18 +136,34 @@ function wild(){
     const limit=threshold(roll,k);
     put('captureResult','序号 '+k+' · 最终捕获率须高于 '+pct(limit));
     const q=$('pokemonSearch').value.trim().toLowerCase();
-    const list=species.filter(p=>matches(p,q));
+    const list=species.filter(p=>matches(p,q)).map(([id,cn])=>({id,cn}));
+    if(q&&typeof formNames==='object'&&formNames){
+      const qNum=Number(q.replace('#',''));
+      for(const [fidStr,fname] of Object.entries(formNames)){
+        const fid=Number(fidStr);
+        if(!Number.isFinite(fid)) continue;
+        const bId=resolveBaseId(fid);
+        const en=(species[(bId||0)-1]?.[2]||'').toLowerCase();
+        if(fname.toLowerCase().includes(q)||fid===qNum||(en&&en.includes(q))){
+          list.push({id:fid,cn:fname});
+        }
+      }
+    }
     const m=POKECATCH_MODEL;
     let okCount=0;
-    const evaluated=list.map(([id,cn])=>{
-      const base=m.capture[id];
-      const isLegend=m.legend.includes(id);
-      const prob=(isLegend?3/255:Math.min(.6,base*.6/255))*mult;
+    const evaluated=[];
+    for(const {id,cn} of list){
+      const cap=typeof wildCaptureProb==='function'?wildCaptureProb(id,mult,m):null;
+      const baseId=cap?cap.baseId:(resolveBaseId(id)??id);
+      const base=cap?cap.base:(m.capture[id]??m.capture[baseId]);
+      if(!Number.isFinite(base)) continue;
+      const isLegend=cap?cap.isLegend:(m.legend.includes(id)||m.legend.includes(baseId));
+      const prob=cap?cap.prob:(isLegend?3/255:Math.min(.6,base*.6/255))*mult;
       const ok=prob>limit;
       if(ok) okCount++;
-      return {id,cn,base,isLegend,prob,ok};
-    });
-    put('pokemonCount','序号 '+k+' · '+list.length+' 种匹配（可捕捉 '+okCount+' 种）');
+      evaluated.push({id,baseId,cn,base,isLegend,prob,ok});
+    }
+    put('pokemonCount','序号 '+k+' · '+evaluated.length+' 种匹配（可捕捉 '+okCount+' 种）');
 
     const pokeRoot=$('pokemonTable');
     pokeRoot.classList.add('v-visual-wrap');
@@ -175,7 +185,8 @@ function wild(){
         top.append(makeSpriteImg(item.id,item.cn,false,48));
         const info=el(top,'div','v-poke-info');
         el(info,'div','v-poke-name',item.cn);
-        el(info,'div','v-poke-id','#'+String(item.id).padStart(3,'0')+' · 基础 '+item.base+(item.isLegend?' · 传说':''));
+        const formTag=item.id!==item.baseId?' · 形态→#'+item.baseId:'';
+        el(info,'div','v-poke-id','#'+String(item.id).padStart(3,'0')+' · 基础 '+item.base+(item.isLegend?' · 传说':'')+formTag);
         const probWrap=el(card,'div','v-prob-wrap');
         const track=el(probWrap,'div','v-prob-track');
         const fill=el(track,'div','v-prob-fill '+(item.ok?'is-ok':'is-no'));
@@ -204,12 +215,14 @@ function wild(){
 
 function eggs(){
   const p=save.pension||{}, existing=p.eggs||[], rates=POKECATCH_MODEL.PENSION;
-  const start=p.laid??((+save.stats?.hatched||0)+existing.length);
+  const gifts=Array.isArray(p.wait)?p.wait.length:0;
+  const start=typeof eggNextIndex==='function'?eggNextIndex(save):((p.laid??((+save.stats?.hatched||0)+existing.length))+gifts);
+  const waitNote=gifts>0?'（已跳过 '+gifts+' 枚待入位赠蛋）':'';
   for(const [id,base,toneCls] of [['eggNormal',rates.SHINY_RATE,'tone-mid'],['eggShiny',rates.SHINY_PARENT_RATE,'tone-easy']]){
     const prob=base*($('eggBerry').value==='yes'?2:1);
     const rows=upcoming(roll,'egg',start,prob,+$('count').value);
     put(id+'Hero',rows.length?'第 '+rows[0][0]+' 枚新蛋 · '+pct(prob):'预测范围内未找到闪光');
-    put(id+'Note','起始产蛋序号 '+start+' · 单枚闪光率 '+pct(prob));
+    put(id+'Note','起始产蛋序号 '+start+waitNote+' · 单枚闪光率 '+pct(prob));
     const root=$(id+'Table');
     root.classList.add('v-visual-wrap');
     root.replaceChildren();
@@ -236,25 +249,25 @@ function eggs(){
   const queuedRoot=$('eggQueuedTable');
   const bxCharges=Math.max(0,Math.floor(+p.bx||0));
   const bxNote=bxCharges>0?' · 培育屋已预喂蛋闪果 ×'+bxCharges:'';
+  const lockList=Array.isArray(rates.SHINY_LOCK)?rates.SHINY_LOCK:(typeof EGG_SHINY_LOCK!=='undefined'?EGG_SHINY_LOCK:[490]);
   queuedRoot.classList.add('v-visual-wrap');
   queuedRoot.replaceChildren();
   if(!existing.length){
-    put('eggStoredNote','当前存档中暂无待孵化的蛋'+bxNote);
+    put('eggStoredNote','当前存档中暂无待孵化的蛋'+waitNote+bxNote);
     el(queuedRoot,'div','v-empty','暂无已有蛋');
     return;
   }
   const grid=el(queuedRoot,'div','v-egg-grid');
   let shinyTotal=0;
   existing.forEach((e,i)=>{
-    const rate=(e.sp?(+e.sp===2?rates.SHINY_PARENT_RATE:.1):rates.SHINY_RATE)*(e.bx?2:1);
-    const value=Number.isInteger(e.k)?roll('egg',e.k):fraction(String(e.uid??e.laidAt));
-    const isShiny=Boolean(e.shiny??(value<rate));
+    const isLocked=lockList.includes(e.id);
+    const isShiny=typeof eggIsShiny==='function'?eggIsShiny(roll,e,rates,lockList):Boolean(e.shiny);
     if(isShiny) shinyTotal++;
     const monName=e.id?name(e.id):'未知物种';
     const card=el(grid,'div','v-egg-card'+(isShiny?' is-shiny':''));
     const top=el(card,'div','v-egg-top');
     el(top,'span','v-egg-idx','蛋 #'+(i+1));
-    el(top,'span',isShiny?'v-egg-badge-shiny':'v-egg-badge-norm',isShiny?'✦ 闪光':'普通');
+    el(top,'span',isShiny?'v-egg-badge-shiny':'v-egg-badge-norm',isShiny?'✦ 闪光':(isLocked?'锁闪':'普通'));
     const sprWrap=el(card,'div','v-egg-spr');
     if(e.id){
       sprWrap.append(makeSpriteImg(e.id,monName,isShiny,52));
@@ -263,9 +276,15 @@ function eggs(){
       fb.style.width='52px';fb.style.height='52px';
     }
     el(card,'div','v-egg-name',monName);
-    el(card,'div','v-egg-sub',Number.isInteger(e.k)?'序号 #'+e.k:(e.id?'#'+e.id:'待孵化'));
+    const subParts=[];
+    if(Number.isInteger(e.k)) subParts.push('序号 #'+e.k);
+    else if(e.id) subParts.push('#'+e.id);
+    else subParts.push('待孵化');
+    if(isLocked&&!e.shiny) subParts.push('锁闪');
+    else if(Number.isInteger(e.so)) subParts.push('已结算');
+    el(card,'div','v-egg-sub',subParts.join(' · '));
   });
-  put('eggStoredNote','共 '+existing.length+' 枚已有蛋 · 预计闪光 '+shinyTotal+' 枚'+bxNote);
+  put('eggStoredNote','共 '+existing.length+' 枚已有蛋 · 预计闪光 '+shinyTotal+' 枚'+waitNote+bxNote);
 }
 const slotState={mult:50,budget:'wallet',spins:500,zoomFrom:1,zoomTo:500,trace:null,wired:false};
 function fmtWan(n){
@@ -572,13 +591,77 @@ function fmtCountdown(sec){
   const h=Math.floor(sec/3600),m=Math.floor(sec/60)%60,s=sec%60;
   return h+'时 '+m+'分 '+s+'秒';
 }
-function tradeStatusInfo(o,now){
-  const resolved=typeof resolveWorldTrade==='function'?resolveWorldTrade(o):{ready:o.ready,no:Boolean(o.no)};
-  const refused=Boolean(resolved.no||resolved.ready===0),when=refused?o.expires:resolved.ready;
+function fmtHourMin(ms){
+  const d=new Date(ms);
+  return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+}
+const MOOD_LABELS=['低迷','平稳','活跃','狂热'];
+const MOOD_COLORS=['#64748b','#0051d5','#15803d','#b70011'];
+function renderTradeMarket(now){
+  const root=$('tradeMarket');
+  if(!root||typeof worldTradeMarketRuns!=='function') return;
+  const minKey=String(Math.floor(now/6e4));
+  if(root.dataset.minKey===minKey) return;
+  root.dataset.minKey=minKey;
+  const runs=worldTradeMarketRuns(now,24);
+  if(!runs.length){
+    root.replaceChildren();
+    el(root,'div','v-empty','暂无市场行情数据');
+    return;
+  }
+  const cur=runs[0];
+  put('tradeMarketNote',`当前：${MOOD_LABELS[cur.lv]||'平稳'}（情绪 ×${cur.mood} · 成交速率 ×${cur.speed}）· 以下为未来 24 小时合并时段`);
+  root.classList.add('v-visual-wrap');
+  root.replaceChildren();
+  const strip=el(root,'div','');
+  strip.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:stretch';
+  runs.forEach((r,idx)=>{
+    const item=el(strip,'div','');
+    const col=MOOD_COLORS[r.lv]||'#475569';
+    item.style.cssText=`flex:1 1 110px;min-width:104px;padding:8px 10px;border-radius:10px;border:1px solid ${idx===0?col:'#dce3ec'};background:${r.lv>=2?'#f0fdf4':r.lv===0?'#f8fafc':'#ffffff'}`;
+    item.title=`${fmtHourMin(r.at)}–${fmtHourMin(r.end)} · ${MOOD_LABELS[r.lv]}（情绪 ×${r.mood} · 速率 ×${r.speed}）`;
+    const head=el(item,'div','');
+    head.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:.82rem;font-weight:700';
+    const badge=el(head,'span','',MOOD_LABELS[r.lv]);
+    badge.style.color=col;
+    el(head,'span','','×'+r.speed);
+    const span=el(item,'div','',`${idx===0?'现在':fmtHourMin(r.at)} – ${fmtHourMin(r.end)}`);
+    span.style.cssText='font-size:.78rem;color:#64748b;margin-top:3px;font-variant-numeric:tabular-nums';
+  });
+}
+function renderTradeChance(now){
+  const out=$('tradeChanceResult');
+  if(!out||typeof tradeTakeChance!=='function') return;
+  const demand=Number($('tradeDemand')?.value||2);
+  const delay=Math.max(1,Number($('tradeDelay')?.value||8));
+  const hourIdx=Math.floor(now/36e5);
+  const sig=`${demand}|${delay}|${hourIdx}`;
+  if(out.dataset.sig===sig) return;
+  out.dataset.sig=sig;
+  const cur=tradeTakeChance(demand,delay,now)*100;
+  let bestP=cur,bestAt=now;
+  if(cur<99.95){
+    const baseHour=hourIdx*36e5;
+    for(let i=1;i<24;i++){
+      const at=baseHour+i*36e5;
+      const p=tradeTakeChance(demand,delay,at)*100;
+      if(p>bestP){bestP=p;bestAt=at}
+    }
+  }
+  const curTxt=cur.toFixed(1)+'%';
+  const tip=bestP>=cur+3?` · 未来 24h 最佳时段：${fmtHourMin(bestAt)}（预计 ${bestP.toFixed(1)}%，+${(bestP-cur).toFixed(1)}%）`:' · 当前已接近未来 24h 较优时段';
+  out.textContent=`当前挂单预计接受率：${curTxt}${tip}`;
+}
+function tradeStatusInfo(o,now,batchRes){
+  const resolved=batchRes||(typeof resolveWorldTrade==='function'?resolveWorldTrade(o):{ready:o.ready,no:Boolean(o.no)});
+  const isCap=resolved.end==='cap'||Boolean(resolved.cap);
+  const refused=Boolean(resolved.no||resolved.ready===0||isCap);
+  const when=isCap?resolved.at:(refused?o.expires:resolved.ready);
   const left=when?Math.ceil((when-now)/1000):0;
   let state,cls;
   if(o.expires<=now){state='已到期';cls='is-exp'}
-  else if(o.no||(resolved.no&&!o.tx)){state='拒绝';cls='is-no'}
+  else if(isCap){state='达上限退回';cls='is-no'}
+  else if(o.no||(resolved.no&&!o.tx&&!o.myst)){state='拒绝';cls='is-no'}
   else if(resolved.no||resolved.ready===0){state='期限内无接受计划';cls='is-no'}
   else if(!when){state='无本地日程';cls='is-exp'}
   else if(left>0){state='预计接受';cls='is-ok'}
@@ -588,13 +671,24 @@ function tradeStatusInfo(o,now){
   if(cls==='is-wait'||cls==='is-exp') prog=100;
   else if(when&&startAt&&when>startAt) prog=Math.max(4,Math.min(100,Math.round(((now-startAt)/(when-startAt))*100)));
   else if(left>0) prog=Math.max(6,Math.min(96,Math.round((1-Math.min(1,left/86400))*100)));
-  const timeText=when?(refused?'到期 ':'预计 ')+new Date(when).toLocaleString():'—';
+  const timeText=when?(isCap?'上限退回 ':(refused?'到期 ':'预计 '))+new Date(when).toLocaleString():'—';
   const cdText=left>0?'剩余 '+fmtCountdown(left):(cls==='is-wait'?'已到达结算时间':'—');
-  return {state,cls,prog,timeText,cdText};
+  return {state,cls,prog,timeText,cdText,isCap,myst:Boolean(o.myst)};
 }
 function trades(){
+  const now=Date.now();
+  renderTradeMarket(now);
+  renderTradeChance(now);
   const offers=[save.tradeOut,...(save.worldOuts||[])].filter(Boolean);
-  put('tradeCount','挂单 '+offers.length+' 条 · 闪光交易受每日额度限制，最终以游戏结算为准');
+  const batchMap=typeof resolveWorldTrades==='function'?resolveWorldTrades(save,{now,tiers:typeof POKECATCH_MODEL!=='undefined'?POKECATCH_MODEL.tiers:null}):new Map();
+  let quotaNote='';
+  if(typeof worldTradeCaps==='function'&&typeof parisDay==='function'){
+    const caps=worldTradeCaps(save),today=parisDay(now);
+    const used=save.worldReset1912&&save.worldDay?.d>=today&&Array.isArray(save.worldDay?.ns)?save.worldDay.ns:[0,0,0];
+    const rem=caps.map((c,i)=>Math.max(0,c-(+used[i]||0)));
+    quotaNote=` · 巴黎日(${today})异色剩余额度：普通 ${rem[0]}/${caps[0]} · 稀有 ${rem[1]}/${caps[1]} · 史诗 ${rem[2]}/${caps[2]}`;
+  }
+  put('tradeCount','挂单 '+offers.length+' 条'+quotaNote);
   const root=$('tradeTable');
   root.classList.add('v-visual-wrap');
   if(!offers.length){
@@ -602,15 +696,14 @@ function trades(){
     el(root,'div','v-empty','当前存档暂无交易挂单');
     return;
   }
-  const sig=JSON.stringify(offers.map(o=>[o.id??null,o.mon?.id??null,Boolean(o.mon?.shiny),o.anyId||o.want||null,Boolean(o.no),o.ready??null,o.at??null,o.tx??null,o.expires??null]));
-  const now=Date.now();
+  const sig=JSON.stringify(offers.map(o=>[o.id??null,o.mon?.id??null,Boolean(o.mon?.shiny),Boolean(o.myst),o.anyId||o.want||null,Boolean(o.no),o.ready??null,o.at??null,o.tx??null,o.expires??null]));
   const existingList=root.firstElementChild;
   if(existingList&&existingList.classList.contains('v-trade-list')&&existingList.dataset.sig===sig){
     const cards=existingList.querySelectorAll('.v-trade-card');
     offers.forEach((o,i)=>{
       const card=cards[i];
       if(!card) return;
-      const st=tradeStatusInfo(o,now);
+      const st=tradeStatusInfo(o,now,batchMap.get(o.id??o));
       const pill=card.querySelector('.v-trade-status');
       if(pill){pill.className='v-trade-status '+st.cls;pill.textContent=st.state}
       const tm=card.querySelector('.v-trade-time');
@@ -626,12 +719,13 @@ function trades(){
   const list=el(root,'div','v-trade-list');
   list.dataset.sig=sig;
   for(const o of offers){
-    const st=tradeStatusInfo(o,now);
+    const res=batchMap.get(o.id??o);
+    const st=tradeStatusInfo(o,now,res);
     const sentId=o.mon?.id;
     const sentShiny=Boolean(o.mon?.shiny);
     const sentName=sentId?name(sentId):'未知宝可梦';
-    const wantId=o.anyId||o.want;
-    const wantName=wantId?name(wantId):'任意宝可梦';
+    const wantId=res?.anyId||o.anyId||o.want;
+    const wantName=wantId?name(wantId):(o.myst?'神秘异色':'任意宝可梦');
     const card=el(list,'div','v-trade-card');
 
     const left=el(card,'div','v-trade-mon');
@@ -644,6 +738,7 @@ function trades(){
     const mid=el(card,'div','v-trade-mid');
     el(mid,'span','v-trade-arrow','⇄');
     el(mid,'span','v-trade-status '+st.cls,st.state);
+    if(o.myst) el(mid,'span','v-shiny-tag','神秘异色');
     el(mid,'div','v-trade-cd',st.cdText);
     el(mid,'div','v-trade-time',st.timeText);
     const bar=el(mid,'div','v-trade-bar');
@@ -654,7 +749,7 @@ function trades(){
     const rightInfo=el(right,'div','v-trade-mon-info');
     el(rightInfo,'span','v-trade-mon-label','希望获得');
     el(rightInfo,'div','v-trade-mon-name',wantName);
-    right.append(makeSpriteImg(wantId,wantName,false,52));
+    right.append(makeSpriteImg(wantId,wantName,Boolean(o.myst),52));
   }
 }
 
@@ -685,38 +780,61 @@ function matchesMonQuery(id,q){
 }
 function taste(){
   const q=$('search').value.trim().toLowerCase();
+  const scope=$('tasteScope')?.value||'all';
+  const depth=Math.max(20,Math.min(100,Number($('tasteDepth')?.value||100)));
   const owned=collectOwnedMons(save);
-  const entries=owned.filter(({mon})=>mon.shiny&&matchesMonQuery(mon.id,q));
+  const entries=owned.filter(({mon})=>{
+    if(scope==='shiny'&&!mon.shiny) return false;
+    if(scope==='normal'&&mon.shiny) return false;
+    return matchesMonQuery(mon.id,q);
+  });
   const baseStock=save.bag?.['mystery-candy']??save.items?.['mystery-candy'];
   const stashStock=save.link?.stash?.items?.['mystery-candy']||0;
   const stock=baseStock==null&&!stashStock?null:(Number(baseStock)||0)+(Number(stashStock)||0);
   put('stock',stock==null?'':'彩虹糖果库存 '+stock);
-  put('matchInfo','匹配 '+entries.length+' 只闪光个体');
+  const scopeLabel=scope==='shiny'?'闪光个体':scope==='normal'?'非闪光个体':'个体';
+  put('matchInfo','匹配 '+entries.length+' 只'+scopeLabel+' · 前瞻 '+depth+' 颗');
   const container=$('cards');
   container.replaceChildren();
   if(!entries.length){
-    el(container,'div','v-empty','没有匹配的闪光个体');
+    el(container,'div','v-empty','没有匹配的'+scopeLabel);
     return;
   }
   let offset=0;
   function more(){
     for(const {mon:m,loc} of entries.slice(offset,offset+10)){
       const monName=name(m.id);
+      const isShiny=Boolean(m.shiny);
+      const rec=typeof tasteRecommend==='function'?tasteRecommend(m.id):null;
       const card=el(container,'article','v-taste-card');
       const head=el(card,'div','v-taste-head');
-      head.append(makeSpriteImg(m.id,monName,true,56));
+      head.append(makeSpriteImg(m.id,monName,isShiny,56));
       const title=el(head,'div','v-taste-title');
       el(title,'strong','',monName);
       const meta=el(title,'div','v-taste-meta');
       el(meta,'span','','Lv.'+(m.level??'?'));
       if(loc) el(meta,'span','',loc);
       el(meta,'span','',m.uid!=null?'#'+m.uid+(m.td?' · 已喂 '+m.td+' 颗':''):'缺少个体编号');
-      el(meta,'span','v-shiny-tag','✦ 闪光');
+      if(isShiny) el(meta,'span','v-shiny-tag','✦ 闪光');
+      else el(meta,'span','','普通');
       if(m.uid!=null){
+        const hitInfo=typeof candyHits==='function'?candyHits(roll,m,rec,depth):{rows:candy(roll,m,depth),hateAt:0,bothAt:0};
+        if(rec){
+          const recBar=el(card,'div','note');
+          recBar.style.cssText='margin:6px 0 8px;font-size:.84rem;color:#334155';
+          const hateTxt=hitInfo.hateAt?`第 ${hitInfo.hateAt} 颗`:`前 ${depth} 颗未中`;
+          const bothTxt=hitInfo.bothAt?`第 ${hitInfo.bothAt} 颗`:`前 ${depth} 颗未中`;
+          const curMatch=m.taste?.h===rec.dn?' · ⚠ 当前嫌弃已达标':'';
+          recBar.textContent=`推荐（${rec.roleLabel}）：喜 ${rec.upLabel} / 厌 ${rec.dnLabel}${rec.subLabel?' · 副 '+rec.subLabel:''}｜嫌弃首中：${hateTxt}｜双命中：${bothTxt}${curMatch}`;
+        }
         const grid=el(card,'div','v-candy-grid');
-        for(const [idx,like,hate] of candy(roll,m)){
+        for(const [idx,like,hate] of hitInfo.rows){
           const chip=el(grid,'div','v-candy-chip');
-          el(chip,'div','v-candy-idx','#'+idx);
+          const matchHate=Boolean(rec&&hate===rec.dnLabel);
+          const matchBoth=Boolean(matchHate&&like===rec.upLabel);
+          if(matchBoth) chip.style.cssText='border-color:#d97706;background:#fffbeb;box-shadow:0 0 0 1px #f59e0b';
+          else if(matchHate) chip.style.cssText='border-color:#15803d;background:#f0fdf4';
+          el(chip,'div','v-candy-idx','#'+idx+(matchBoth?' ★':matchHate?' ✓':''));
           el(chip,'div','v-fl-pill is-like '+flavorClass(like),'♥ '+like);
           el(chip,'div','v-fl-pill is-hate '+flavorClass(hate),'✕ '+hate);
         }
@@ -731,7 +849,7 @@ function taste(){
   }
   more();
 }
-const SESSION_FIELDS=['lastTick','updatedAt','trainer','mons','pension','under','link','buffs','wildN','stats','casino','money','tradeOut','worldOuts','bag','items'];
+const SESSION_FIELDS=['lastTick','updatedAt','trainer','mons','pension','under','link','buffs','wildN','stats','casino','money','tradeOut','worldOuts','worldDay','worldReset1912','adv','bag','items'];
 let lastLoadedText='';
 const render={home:()=>{},wild,eggs,slots:casino,trades,taste}[page];
 function load(text,label){
@@ -798,6 +916,7 @@ for(const select of document.querySelectorAll('select')) select.onchange=()=>{
   render();
 };
 if(page==='taste') $('search').oninput=taste;
+if(page==='trades'&&$('tradeDelay')) $('tradeDelay').oninput=()=>renderTradeChance(Date.now());
 if(page==='wild'){
   for(const [id,n,en] of species){
     const item=node($('pokemonSuggestions'),'option',en+' · #'+id);
@@ -840,8 +959,8 @@ const EMBEDDED_EMPTY_COPY={
   wild:{ico:'✦',desc:'同步或导入游戏存档后，自动推演未来路闪里程碑与全图鉴捕捉判定。'},
   eggs:{ico:'🥚',desc:'同步或导入游戏存档后，自动对比双亲闪光里程碑并预览孵蛋器中的蛋。'},
   slots:{ico:'7',desc:'同步或导入游戏存档后，按当前余额与种子模拟各倍率净收益曲线、777 节点与最优倍数。'},
-  trades:{ico:'⇄',desc:'同步或导入游戏存档后，自动查看挂单精灵、电脑接受时间与实时倒计时。'},
-  taste:{ico:'🍬',desc:'同步或导入游戏存档后，按闪光个体查询接下来 20 颗彩虹糖果的口味序列。'}
+  trades:{ico:'⇄',desc:'同步或导入游戏存档后，自动查看 24h 市场行情、挂单结局（含神秘异色与巴黎日额度）及挂前接受率参考。'},
+  taste:{ico:'🍬',desc:'同步或导入游戏存档后，支持查询全部/闪光个体最多 100 颗彩虹糖果的口味序列与物攻/特攻推荐。'}
 };
 function syncEmbeddedEmpty(){
   const box=$('embeddedEmpty');

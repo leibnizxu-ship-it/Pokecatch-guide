@@ -950,3 +950,199 @@ test("optimizeFossilTakeOrder evaluates up to 4! = 24 permutations and finds str
   assert.ok(inferred.bestShinies > inferred.baselineShinies);
   assert.deepEqual(inferred.bestOrder, [2, 0]);
 });
+
+test("patchSimClock keeps Date.now and performance.now in lockstep for v0.6.342+ Clock anti-jump and restores both in finally", () => {
+  const baseDate = 1798448736752;
+  let fakePerf = 1200;
+  const origNow = () => baseDate;
+  const origPerfNow = () => fakePerf;
+  const mockWin = {
+    Date: { now: origNow },
+    performance: { now: origPerfNow }
+  };
+
+  // Simulate v0.6.342+ Clock.ge() anti-jump guard (threshold 30_000 ms)
+  let skew = 0;
+  let anchor = [mockWin.Date.now(), mockWin.performance.now()];
+  const clockNow = () => {
+    const diff = Math.round(mockWin.Date.now() - anchor[0] - (mockWin.performance.now() - anchor[1]));
+    if (Math.abs(diff) > 30000) {
+      anchor = [mockWin.Date.now(), mockWin.performance.now()];
+      skew -= diff;
+    }
+    return mockWin.Date.now() + skew;
+  };
+
+  const tBefore = clockNow();
+  assert.equal(tBefore, baseDate);
+
+  const patch = pred.patchSimClock(mockWin, baseDate + pred.HORIZON_MS, 0);
+  try {
+    assert.equal(patch.deltaMs, pred.HORIZON_MS);
+    const tAfter = clockNow();
+    assert.equal(tAfter - tBefore, pred.HORIZON_MS, "+8h advance must be accepted by Clock.ge() without skew rollback");
+    assert.equal(skew, 0);
+    throw new Error("simulated abort");
+  } catch (err) {
+    assert.equal(err.message, "simulated abort");
+  } finally {
+    patch.restore();
+  }
+
+  assert.equal(mockWin.Date.now, origNow, "w.Date.now must be restored to origNow");
+  assert.equal(mockWin.performance.now, origPerfNow, "w.performance.now must be restored to origPerfNow");
+  assert.equal(mockWin.Date.now(), baseDate);
+  assert.equal(mockWin.performance.now(), 1200);
+});
+
+test("buildPrelude + patchSimClock syncs load-time bound Ln.now() in v0.6.35 and skips Proxy __seal so Clock.now / STORY.levelCap stay writable", () => {
+  const bootNow = 1798448736752;
+  const preludeHtml = pred.buildPrelude('{"lastTick":1798419936752}', bootNow);
+  const scriptMatch = preludeHtml.match(/<script>([\s\S]*)<\/script>/i);
+  assert.ok(scriptMatch, "buildPrelude must emit a <script> block");
+
+  let rawPerf = 250;
+  const fakeWindow = {
+    Proxy,
+    Reflect,
+    Object,
+    Date: class MockDate extends Date {},
+    Math,
+    Promise,
+    performance: {
+      now() {
+        return rawPerf;
+      }
+    },
+    fetch: async () => ({ ok: true })
+  };
+  fakeWindow.window = fakeWindow;
+  fakeWindow.globalThis = fakeWindow;
+
+  const ctx = vm.createContext(fakeWindow);
+  vm.runInContext(scriptMatch[1], ctx, { filename: "prelude.js" });
+
+  // Simulate v0.6.35 app.443c0fff1a.js boot:
+  // 1) Ln binds rl.performance.now at load time
+  // 2) Es is a Proxy module table with `if(i==="__seal")return au;`
+  // 3) Es.__seal?.() is invoked at the end of boot
+  const gameBootScript = `
+    "use strict";
+    let sealed = false;
+    const rl = globalThis;
+    const Ln = Object.freeze({ now: rl.performance.now.bind(rl.performance) });
+    const t = Object.create(null);
+    const Dl = (k) => Object.prototype.hasOwnProperty.call(t, k);
+    const eu = (o) => {
+      if (!o || typeof o !== "object") return;
+      for (const k of Object.keys(o)) {
+        Object.defineProperty(o, k, { writable: false, configurable: false });
+      }
+      Object.freeze(o);
+    };
+    const au = function () {
+      sealed = true;
+      ["Adventure", "Game", "Clock", "STORY"].forEach((k) => eu(t[k]));
+      Object.freeze(t);
+    };
+    const Es = new Proxy(Object.create(null), {
+      get: function (a, i) {
+        if (Dl(i)) return t[i];
+        if (i === "__seal") return au;
+        return rl[i];
+      },
+      set: function (a, i, r) {
+        t[i] = r;
+        return true;
+      }
+    });
+    let clockSkew = 0;
+    let Xe = [Date.now(), Ln.now()];
+    Es.Clock = {
+      get skew() { return clockSkew; },
+      now() {
+        const l = Math.round(Date.now() - Xe[0] - (Ln.now() - Xe[1]));
+        if (Math.abs(l) > 30000) {
+          Xe = [Date.now(), Ln.now()];
+          clockSkew -= l;
+        }
+        return Date.now() + clockSkew;
+      }
+    };
+    Es.STORY = { levelCap: 100 };
+    Es.Game = { S: { lastTick: 1798419936752 } };
+    Es.Adventure = { offline: () => ({ done: true, progress: 1, sum: {} }) };
+    Es.__seal?.();
+    globalThis.__testState = {
+      isSealed: () => sealed,
+      getLnNow: () => Ln.now()
+    };
+  `;
+  vm.runInContext(gameBootScript, ctx, { filename: "v0635-mock.js" });
+
+  // 1) Proxy __seal was skipped -> au() never ran, Clock.now & STORY.levelCap remain writable
+  assert.equal(fakeWindow.__testState.isSealed(), false, "v0.6.35 Proxy __seal must be skipped");
+  const mods = pred.extractGameModules(fakeWindow);
+  assert.ok(mods && mods.Adventure && mods.Game && mods.Clock && mods.STORY);
+  assert.equal(mods.Game.S.lastTick, 1798419936752);
+
+  const origClockNow = mods.Clock.now;
+  mods.Clock.now = () => 123456;
+  assert.equal(mods.Clock.now(), 123456, "Clock.now must remain writable");
+  mods.Clock.now = origClockNow;
+
+  mods.STORY.levelCap = 200;
+  assert.equal(mods.STORY.levelCap, 200, "STORY.levelCap must remain writable");
+
+  // 2) Advance rawPerf by 2s during boot, then jump +8h via patchSimClock -> Ln.now() stays in lockstep
+  rawPerf = 2250;
+  const tBefore = mods.Clock.now();
+  const patch = pred.patchSimClock(fakeWindow, tBefore + pred.HORIZON_MS, mods.Clock.skew);
+  assert.equal(mods.Clock.now() - tBefore, pred.HORIZON_MS, "Bound Ln.now() must advance +8h in sync with Date.now()");
+  assert.equal(mods.Clock.skew, 0);
+  assert.equal(fakeWindow.__testState.getLnNow(), fakeWindow.performance.now());
+
+  patch.restore();
+  assert.equal(fakeWindow.__pcgPerfPin, undefined);
+  assert.equal(fakeWindow.__pcgPerfOffset, 0);
+  assert.equal(fakeWindow.Date.now(), tBefore);
+});
+
+test("extractGameModules remains backward compatible with legacy __pcgH handlers and patchProxySealCode neutralizes v0.6.35 __seal", () => {
+  // Legacy __pcgH-only window (no __pcgP)
+  const legacyGame = { S: { lastTick: 1 } };
+  const legacyAdv = { offline: () => ({}) };
+  const legacyWin = {
+    __pcgH: [
+      { get: () => null },
+      {
+        get(_t, prop) {
+          if (prop === "Adventure") return legacyAdv;
+          if (prop === "Game") return legacyGame;
+          if (prop === "Clock") return { skew: 0 };
+          return null;
+        }
+      }
+    ]
+  };
+  const extracted = pred.extractGameModules(legacyWin);
+  assert.ok(extracted);
+  assert.equal(extracted.Adventure, legacyAdv);
+  assert.equal(extracted.Game, legacyGame);
+  assert.equal(extracted.Clock.skew, 0);
+
+  // Source-level v0.6.35 Proxy __seal pattern from app.443c0fff1a.js
+  const liveSnippet =
+    'Es=new Proxy(Object.create(null),{get:function(a,i){if(Dl(i))return t[i];if(i==="__seal")return au;return rl[i]}})';
+  const patched = pred.patchProxySealCode(liveSnippet);
+  assert.equal(patched.patched, true);
+  assert.ok(patched.code.includes('if(i==="__seal")return function(){};'));
+  assert.ok(!patched.code.includes("return au;"));
+
+  // Legacy / unrelated code is untouched
+  const legacySnippet = "var obj={__seal:function(){},get Adventure(){return adv}};";
+  const untouched = pred.patchProxySealCode(legacySnippet);
+  assert.equal(untouched.patched, false);
+  assert.equal(untouched.code, legacySnippet);
+});
+

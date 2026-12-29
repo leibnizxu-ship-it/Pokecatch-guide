@@ -243,6 +243,16 @@
       return mon;
     });
     // FriendLend borrowed copies (save.fl.copies) & own lent list (save.eventTeams.lend)
+    const FRIEND_LEND_MAX = 3;
+    const flUsed = save.fl && typeof save.fl === "object" && save.fl.used && typeof save.fl.used === "object"
+      ? save.fl.used
+      : {};
+    const friendUsedCounts = {};
+    for (const [usedKey, val] of Object.entries(flUsed)) {
+      if (!val || typeof usedKey !== "string" || !usedKey.startsWith("f:")) continue;
+      const fUid = usedKey.split(":")[1] || "";
+      if (fUid) friendUsedCounts[fUid] = (friendUsedCounts[fUid] || 0) + 1;
+    }
     const borrowedMons = [];
     const flCopies = save.fl && typeof save.fl === "object" && save.fl.copies && typeof save.fl.copies === "object"
       ? save.fl.copies
@@ -256,24 +266,40 @@
         const shinyBonus = isShiny ? (region ? shinyProgress[region.id].bonus : M.combat.SHINY_STAT_BONUS) : 0;
         const level = Math.max(1, Math.min(100, Math.floor(+raw.level || 1)));
         const rank = Math.max(0, Math.min(5, Math.floor(+raw.rank || 0)));
+        const uid = raw.uid != null ? String(raw.uid) : String(copyKey);
+        const lentFromUid = raw.lent?.from != null
+          ? String(raw.lent.from)
+          : (uid.startsWith("f:") ? (uid.split(":")[1] || "") : "");
+        const usedToday = Boolean(flUsed[uid]);
+        const friendUsedCount = lentFromUid ? (friendUsedCounts[lentFromUid] || 0) : 0;
+        const friendRemaining = Math.max(0, FRIEND_LEND_MAX - friendUsedCount);
+        const canBorrowToday = !usedToday && (!lentFromUid || friendUsedCount < FRIEND_LEND_MAX);
         borrowedMons.push({
           ...raw,
-          uid: raw.uid != null ? String(raw.uid) : String(copyKey),
+          uid,
           id,
           level,
           rank,
           shiny: isShiny,
           shinyBonus,
           borrowed: true,
-          lentFrom: raw.lent?.name ? String(raw.lent.name).split("#")[0] : ""
+          lentFrom: raw.lent?.name ? String(raw.lent.name).split("#")[0] : "",
+          lentFromUid,
+          usedToday,
+          friendUsedCount,
+          friendRemaining,
+          canBorrowToday
         });
       }
     }
     const lentUids = Array.isArray(save.eventTeams?.lend)
       ? save.eventTeams.lend.map(x => String(x || "")).filter(Boolean)
       : [];
+    const underDeepest = Math.max(Number(save.under?.top) || 0, Number(save.under?.best) || 0);
+    const underStartFloors = M.UNDERGROUND?.START_FLOORS || [25, 50, 75, 100, 150];
+    const underUnlockedStarts = [1, ...underStartFloors.filter(f => underDeepest >= f)];
 
-    return { dexOwnedSet, shinyProgress, mons, borrowedMons, lentUids, ownedById, ownedByVariant, underActiveSlots, pensionMons, tradingMons };
+    return { dexOwnedSet, shinyProgress, mons, borrowedMons, lentUids, ownedById, ownedByVariant, underActiveSlots, underDeepest, underUnlockedStarts, pensionMons, tradingMons };
   }
 
   function acquisition(id, name) {
@@ -284,7 +310,7 @@
     if (id === 556) return { type: 'casino', map: '合众 · 雷文市游乐厅 (1,000 代币) / 卡洛斯 · 朋友狩猎', weather: '不限', time: '不可孵蛋（朋友狩猎基础池亦可遭遇；柏青哥累计 150,000 币必得异色）' };
     if (id === 707) return { type: 'casino', map: '卡洛斯 · 密阿雷市游乐厅 (1,200 代币兑换)', weather: '不限', time: '不可孵蛋（游乐厅限定；柏青哥累计 200,000 币必得异色）' };
     if (id === 201) return { type: 'wild', map: '城都 · 阿露福遗迹 / 神奥 · 随意遗迹', weather: 'U–X 雨天/雷暴；Y/Z/!/? 雷暴专属', time: 'A–O 基础（K–O 白天）、P–T 夜晚；任意字母均计入 #201 物种图鉴' };
-    const weather = {rain:'雨天',storm:'雷暴',sun:'晴天',sand:'沙暴',snow:'雪天',ash:'灰烬',blizzard:'暴风雪',fog:'雾天',breeze:'微风',gale:'强风'};
+    const weather = {rain:'雨天',storm:'雷暴',sun:'晴天',sand:'沙暴',snow:'雪天',ash:'灰烬',blizzard:'暴风雪',fog:'雾天',breeze:'微风',gale:'强风',psyche:'超能场'};
     const timing = {day:'白天',night:'夜晚',spring:'春季',summer:'夏季',autumn:'秋季',winter:'冬季'};
     const path = M.evolves[id];
     if (path) {
@@ -466,6 +492,76 @@
     });
   }
 
-  root.GuideModels = {megaRoster, unpack, tierName, budget, capture, collection, damage, acquisition, forecast, modeNote, candyFloor, candyStats};
+  const FRIEND_LEND_MAX = 3;
+  function ugDeepestFloor(under) {
+    if (!under || typeof under !== "object") return 0;
+    return Math.max(Number(under.top) || 0, Number(under.best) || 0);
+  }
+  function ugUnlockedStarts(under) {
+    const deepest = ugDeepestFloor(under);
+    const floors = M.UNDERGROUND?.START_FLOORS || [25, 50, 75, 100, 150];
+    return [1, ...floors.filter(f => deepest >= f)];
+  }
+  function friendLendStatus(save) {
+    const used = save?.fl && typeof save.fl === "object" && save.fl.used && typeof save.fl.used === "object" ? save.fl.used : {};
+    const byFriend = {};
+    for (const [k, v] of Object.entries(used)) {
+      if (!v || typeof k !== "string" || !k.startsWith("f:")) continue;
+      const fUid = k.split(":")[1] || "";
+      if (fUid) byFriend[fUid] = (byFriend[fUid] || 0) + 1;
+    }
+    const remainingFor = (friendUid) => Math.max(0, FRIEND_LEND_MAX - (byFriend[String(friendUid || "")] || 0));
+    const canBorrow = (mon) => {
+      if (!mon || !mon.uid) return true;
+      const uid = String(mon.uid);
+      if (used[uid]) return false;
+      const fUid = mon.lent?.from != null ? String(mon.lent.from) : (mon.lentFromUid ? String(mon.lentFromUid) : (uid.startsWith("f:") ? (uid.split(":")[1] || "") : ""));
+      return !fUid || (byFriend[fUid] || 0) < FRIEND_LEND_MAX;
+    };
+    return { maxPerFriend: FRIEND_LEND_MAX, byFriend, remainingFor, canBorrow };
+  }
+  function geodeMegaStoneRate(stoneDry = 0) {
+    const ms = M.UNDERGROUND?.MEGA_STONES;
+    const base = ms?.RATE ?? 0.1;
+    const from = ms?.PITY?.FROM ?? 10;
+    const step = ms?.PITY?.STEP ?? 0.025;
+    const dry = Math.max(0, Math.floor(Number(stoneDry) || 0));
+    return Math.min(1, base + Math.max(0, dry + 2 - from) * step);
+  }
+  const MEGA_WILD_PITY_FROM = { 0.01: 100, 0.015: 75, 0.03: 50 };
+  function megaWildStoneRate(baseRate, dry = 0) {
+    const rate = Math.max(0, Number(baseRate) || 0);
+    if (!rate) return 0;
+    const from = MEGA_WILD_PITY_FROM[rate] ?? Math.round(1.5 / rate);
+    const d = Math.max(0, Math.floor(Number(dry) || 0));
+    return Math.min(1, rate + Math.max(0, d + 2 - from) * 0.005);
+  }
+  function megaSpotStoneRate(dry = 0) {
+    const d = Math.max(0, Math.floor(Number(dry) || 0));
+    return Math.min(1, 0.01 + Math.max(0, d + 2 - 35) * 0.005);
+  }
+  function megaChapterStoneRate(dry = 0, shiny = false) {
+    const mc = M.MEGA_CHAPTER || {};
+    const base = mc.GEM ?? 0.03;
+    const pity = mc.PITY || { FROM: 30, STEP: 0.005, SHINY_FROM: 10, SHINY_STEP: 0.01 };
+    const from = shiny ? (pity.SHINY_FROM ?? 10) : (pity.FROM ?? 30);
+    const step = shiny ? (pity.SHINY_STEP ?? 0.01) : (pity.STEP ?? 0.005);
+    const d = Math.max(0, Math.floor(Number(dry) || 0));
+    return Math.min(1, base + Math.max(0, d + 2 - from) * step);
+  }
+  // Live v0.6.35 Mega drop condition C(drop, condSet): honors drop.inside (e.g. houndoominite indoor night).
+  function megaDropMatchesNode(drop, ctx) {
+    if (!drop || !drop.when) return true;
+    const conds = ctx?.conds instanceof Set ? ctx.conds : new Set(Array.isArray(ctx?.conds) ? ctx.conds : []);
+    if (conds.has(drop.when)) return true;
+    const phaseKey = ctx?.phaseKey || "";
+    return Boolean(drop.inside) && !conds.has("day") && phaseKey === drop.when;
+  }
+
+  root.GuideModels = {
+    megaRoster, unpack, tierName, budget, capture, collection, damage, acquisition, forecast, modeNote, candyFloor, candyStats,
+    FRIEND_LEND_MAX, ugDeepestFloor, ugUnlockedStarts, friendLendStatus,
+    geodeMegaStoneRate, megaWildStoneRate, megaSpotStoneRate, megaChapterStoneRate, megaDropMatchesNode
+  };
   if (typeof document !== 'undefined') mount();
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -353,11 +353,11 @@
     const clockJs = hasClockPin
       ? "try{window.__pcgNow=" +
         Math.round(+targetNow) +
-        ';Date.now=function(){return window.__pcgNow};if(typeof window.fetch==="function"&&typeof window.Response==="function"){var _f=window.fetch.bind(window);window.fetch=function(u,o){var s=typeof u==="string"?u:(u&&u.url)||"";if(s.indexOf("?clock=")>=0){return Promise.resolve(new Response("",{status:200,headers:{"Date":new Date(window.__pcgNow).toUTCString()}}))}return _f(u,o)};}}catch(e){window.__clkErr=String(e)}'
+        ';window.__pcgPerfOffset=0;var _pn=(window.performance&&typeof window.performance.now==="function")?window.performance.now.bind(window.performance):null;var _p0=_pn?_pn():0;Date.now=function(){return window.__pcgNow+(_pn?Math.round(_pn()-_p0):0)};if(_pn){var _pcgPerf=function(){return typeof window.__pcgPerfPin==="number"?window.__pcgPerfPin:(_pn()+(window.__pcgPerfOffset||0))};_pcgPerf.__pcgSynced=true;try{window.performance.now=_pcgPerf}catch(e1){try{Object.defineProperty(window.performance,"now",{configurable:true,writable:true,value:_pcgPerf})}catch(e2){}}}if(typeof window.fetch==="function"&&typeof window.Response==="function"){var _f=window.fetch.bind(window);window.fetch=function(u,o){var s=typeof u==="string"?u:(u&&u.url)||"";if(s.indexOf("?clock=")>=0){return Promise.resolve(new Response("",{status:200,headers:{"Date":new Date(window.__pcgNow).toUTCString()}}))}return _f(u,o)};}}catch(e){window.__clkErr=String(e)}'
       : "";
     return (
       "<scr" +
-      'ipt>(function(){try{var P=window.Proxy;window.__pcgH=[];window.Proxy=new P(P,{construct:function(t,a){var p=Reflect.construct(t,a);try{var h=a[1];if(h&&typeof h.get==="function")window.__pcgH.push(h);}catch(e){}return p;}});}catch(e){window.__hookErr=String(e)}' +
+      'ipt>(function(){try{var P=window.Proxy;window.__pcgH=[];window.__pcgP=[];window.Proxy=new P(P,{construct:function(t,a,nt){var h=a[1],na=a;try{if(h&&typeof h.get==="function"){window.__pcgH.push(h);var og=h.get;var wh=Object.assign({},h,{get:function(tg,pr,rc){if(pr==="__seal")return function(){};return og.call(this,tg,pr,rc)}});na=[a[0],wh];}}catch(e){}var p=Reflect.construct(t,na,nt);try{if(h&&typeof h.get==="function")window.__pcgP.push(p);}catch(e){}return p;}});}catch(e){window.__hookErr=String(e)}' +
       clockJs +
       'try{var data={"' +
       GAME_SAVE_KEY +
@@ -1401,6 +1401,152 @@
     return true;
   }
 
+  const PROXY_SEAL_RE =
+    /if\(([A-Za-z_$][\w$]*)\(([A-Za-z_$][\w$]*)\)\)return\s+([A-Za-z_$][\w$]*)\[\2\];\s*if\(\2===["']__seal["']\)return\s+([A-Za-z_$][\w$]*);/;
+
+  function patchProxySealCode(code) {
+    if (typeof code !== "string" || !code) return { code: String(code || ""), patched: false };
+    let patched = false;
+    const out = code.replace(PROXY_SEAL_RE, (_, hasFn, keyVar, tblVar) => {
+      patched = true;
+      return `if(${hasFn}(${keyVar}))return ${tblVar}[${keyVar}];if(${keyVar}==="__seal")return function(){};`;
+    });
+    return { code: out, patched };
+  }
+
+  function extractGameModules(w) {
+    if (!w) return null;
+    if (w.__pcgA) return w.__pcgA;
+
+    const trySource = (getter) => {
+      try {
+        const adv0 = getter("Adventure");
+        if (adv0 && typeof adv0.offline === "function") {
+          const safeGet = (prop) => {
+            try {
+              return getter(prop);
+            } catch (_) {
+              return null;
+            }
+          };
+          w.__pcgA = {
+            Game: safeGet("Game"),
+            Adventure: adv0,
+            Clock: safeGet("Clock"),
+            STORY: safeGet("STORY"),
+            LegendZones: safeGet("LegendZones"),
+            FORMS: safeGet("FORMS"),
+            Mega: safeGet("Mega"),
+            ITEM_NAMES: safeGet("ITEM_NAMES"),
+            _t: safeGet("_t")
+          };
+          return w.__pcgA;
+        }
+      } catch (_) {}
+      return null;
+    };
+
+    if (Array.isArray(w.__pcgP)) {
+      for (let j = 0; j < w.__pcgP.length; j++) {
+        const p = w.__pcgP[j];
+        if (!p || (typeof p !== "object" && typeof p !== "function")) continue;
+        const found = trySource((prop) => p[prop]);
+        if (found) return found;
+      }
+    }
+
+    if (Array.isArray(w.__pcgH)) {
+      for (let j = 0; j < w.__pcgH.length; j++) {
+        const h = w.__pcgH[j];
+        if (!h || typeof h.get !== "function") continue;
+        const found = trySource((prop) => h.get({}, prop));
+        if (found) return found;
+      }
+    }
+
+    return null;
+  }
+
+  function setPerfNow(perfObj, fn) {
+    if (!perfObj) return false;
+    try {
+      perfObj.now = fn;
+      if (perfObj.now === fn) return true;
+    } catch (_) {}
+    try {
+      Object.defineProperty(perfObj, "now", { configurable: true, writable: true, value: fn });
+      return perfObj.now === fn;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function patchSimClock(w, targetNow, skew) {
+    const safeSkew = Number.isFinite(+skew) ? +skew : 0;
+    const origNow = w && w.Date && typeof w.Date.now === "function" ? w.Date.now : null;
+    const perfObj = w && w.performance ? w.performance : null;
+    const origPerfNow = perfObj && typeof perfObj.now === "function" ? perfObj.now : null;
+    const hadOwnPerfNow = !!(perfObj && Object.prototype.hasOwnProperty.call(perfObj, "now"));
+    const prevPcgNow = w ? w.__pcgNow : undefined;
+    const prevPerfOffset = w ? w.__pcgPerfOffset : undefined;
+    const prevPerfPin = w ? w.__pcgPerfPin : undefined;
+
+    const desiredDateNow = targetNow - safeSkew;
+    const beforeDateNow = origNow ? origNow.call(w.Date) : desiredDateNow;
+    const deltaMs = desiredDateNow - beforeDateNow;
+    const basePerf = origPerfNow ? origPerfNow.call(perfObj) : 0;
+    const targetPerf = basePerf + deltaMs;
+
+    if (w) {
+      w.__pcgNow = targetNow;
+      w.__pcgPerfOffset = (typeof prevPerfOffset === "number" ? prevPerfOffset : 0) + deltaMs;
+      w.__pcgPerfPin = targetPerf;
+    }
+    if (w && w.Date && origNow) {
+      w.Date.now = () => desiredDateNow;
+    }
+    let perfPatched = false;
+    if (origPerfNow && !origPerfNow.__pcgSynced) {
+      perfPatched = setPerfNow(perfObj, () => targetPerf);
+    }
+
+    let restored = false;
+    return {
+      deltaMs,
+      desiredDateNow,
+      targetPerf,
+      restore() {
+        if (restored) return;
+        restored = true;
+        if (w && w.Date && origNow) {
+          w.Date.now = origNow;
+        }
+        if (w) {
+          if (prevPcgNow === undefined) delete w.__pcgNow;
+          else w.__pcgNow = prevPcgNow;
+          if (prevPerfOffset === undefined) delete w.__pcgPerfOffset;
+          else w.__pcgPerfOffset = prevPerfOffset;
+          if (prevPerfPin === undefined) delete w.__pcgPerfPin;
+          else w.__pcgPerfPin = prevPerfPin;
+        }
+        if (perfPatched && perfObj) {
+          if (hadOwnPerfNow) {
+            setPerfNow(perfObj, origPerfNow);
+          } else {
+            try {
+              delete perfObj.now;
+            } catch (_) {
+              setPerfNow(perfObj, origPerfNow);
+            }
+            if (perfObj.now !== origPerfNow) {
+              setPerfNow(perfObj, origPerfNow);
+            }
+          }
+        }
+      }
+    };
+  }
+
   async function buildSimFrame(raw, tick) {
     cleanupFrame();
     const future = JSON.parse(raw);
@@ -1434,36 +1580,9 @@
       if (activeFrame !== ifr) throw new Error("aborted");
       await sleep(i < 80 ? 60 : 150);
       try {
-        if (!w.__pcgA && w.__pcgH) {
-          for (let j = 0; j < w.__pcgH.length; j++) {
-            try {
-              const h = w.__pcgH[j];
-              const adv0 = h.get({}, "Adventure");
-              if (adv0 && typeof adv0.offline === "function") {
-                const safeGet = (prop) => {
-                  try {
-                    return h.get({}, prop);
-                  } catch (_) {
-                    return null;
-                  }
-                };
-                w.__pcgA = {
-                  Game: h.get({}, "Game"),
-                  Adventure: adv0,
-                  Clock: safeGet("Clock"),
-                  LegendZones: safeGet("LegendZones"),
-                  FORMS: safeGet("FORMS"),
-                  Mega: safeGet("Mega"),
-                  ITEM_NAMES: safeGet("ITEM_NAMES"),
-                  _t: safeGet("_t")
-                };
-                break;
-              }
-            } catch (_) {}
-          }
-        }
-        if (w.__pcgA && w.__pcgA.Game && w.__pcgA.Game.S) {
-          A = w.__pcgA;
+        const mods = extractGameModules(w);
+        if (mods && mods.Game && mods.Game.S) {
+          A = mods;
           break;
         }
       } catch (_) {}
@@ -1520,6 +1639,7 @@
     render();
 
     let eng = null;
+    let clockPatch = null;
     try {
       if (isExtensionPage()) {
         const fastEl = el("offpred-fast");
@@ -1620,10 +1740,8 @@
 
       S.lastTick = OLD;
       const targetNow = OLD + HORIZON_MS;
-      w.__pcgNow = targetNow;
       const skew = (A.Clock && A.Clock.skew) || 0;
-      const origNow = w.Date.now;
-      w.Date.now = () => targetNow - skew;
+      clockPatch = patchSimClock(w, targetNow, skew);
 
       const adv = A.Adventure.offline(HORIZON_MS);
       const events = [];
@@ -1813,7 +1931,7 @@
         };
       }
 
-      w.Date.now = origNow;
+      if (clockPatch) clockPatch.restore();
 
       const hitFastStop = !!(
         fastMode &&
@@ -1858,6 +1976,7 @@
         render();
       }
     } finally {
+      if (clockPatch) clockPatch.restore();
       cleanupFrame(eng && eng.ifr);
     }
   }
@@ -2511,6 +2630,9 @@
     extractSave,
     buildPrelude,
     injectHead,
+    patchProxySealCode,
+    extractGameModules,
+    patchSimClock,
     formatOfflineResult,
     renderItems,
     syncSave,

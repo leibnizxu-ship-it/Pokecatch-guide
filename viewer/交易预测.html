@@ -29,6 +29,40 @@
     <section id="results" hidden>
       <div class="meta"><strong id="fileName"></strong><span id="saveTime"></span></div>
 
+      <section class="card">
+        <div class="card-head">
+          <span class="icon" aria-hidden="true">☀</span>
+          <div>
+            <h2>未来 24 小时市场情绪与成交速率</h2>
+            <p id="tradeMarketNote" class="note" style="margin:2px 0 0"></p>
+          </div>
+        </div>
+        <div class="v-stage" id="tradeMarket"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="icon" aria-hidden="true">%</span>
+          <div>
+            <h2>挂单前异色接受率参考（24h 择时）</h2>
+            <small>按需求格数与基础等待分钟，解析估算当前挂单接受率及未来 24 小时最佳时段</small>
+          </div>
+        </div>
+        <div class="controls" id="tradeChanceControls">
+          <label class="control">需求档位（游戏内条数）
+            <select id="tradeDemand">
+              <option value="1">1 格 · 低需求</option>
+              <option value="2" selected>2 格 · 中需求</option>
+              <option value="3">3 格 · 高需求（保底必接）</option>
+            </select>
+          </label>
+          <label class="control">基础等待分钟（delayMin）
+            <input id="tradeDelay" type="number" min="1" max="120" step="1" value="8">
+          </label>
+        </div>
+        <p id="tradeChanceResult" class="note" role="status"></p>
+      </section>
+
       <section class="card queued">
         <div class="card-head">
           <span class="icon" aria-hidden="true">⇄</span>
@@ -42,7 +76,7 @@
 
         <details class="v-notes">
           <summary>规则说明</summary>
-          <p>读取新版 app.js 已写入存档的接受日程和拒绝标记。闪光交易仍受结算时的每日额度限制；倒计时不会推进游戏。继续游戏后请重新导入最新存档。</p>
+          <p>完整支持普通挂单、v0.6.29+ 异色挂单与 v0.6.34+ 神秘异色单（<code>o.myst</code> / <code>mystTick</code>）。按巴黎日（Europe/Paris）逐笔扣减当日各稀有度异色额度（<code>worldDay.ns</code> / <code>caps</code>），超额单将直接标注「达上限退回」而非误报接受。倒计时不会推进游戏，继续游戏后请重新导入最新存档。</p>
         </details>
       </section>
     </section>
