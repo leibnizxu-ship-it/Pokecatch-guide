@@ -6560,48 +6560,12 @@ details.compact-details summary {
   .ug-progress-fill.is-indeterminate {
     animation: none !important;
   }
-  /* Stack navigation horizontally on top so narrow 360px screens get 100% content width */
+  /* Keep left vertical navigation rail (.pd-rail) on all viewports (narrow sidepanel & mobile) */
   .pd-body {
-    flex-direction: column;
+    flex-direction: row;
   }
   .pd-rail {
-    width: 100%;
-    flex: none;
-    flex-direction: row;
-    align-items: center;
-    overflow-x: auto;
-    overflow-y: hidden;
-    padding: 5px 8px;
-    gap: 5px;
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    scrollbar-width: none;
-  }
-  .pd-rail::-webkit-scrollbar {
-    display: none;
-  }
-  .pd-rail-btn {
-    flex-direction: row;
-    width: auto;
-    flex: none;
-    padding: 5px 10px;
-    min-height: 34px;
-    gap: 4px;
-    border-radius: 999px;
-  }
-  .pd-rail .pd-pill {
-    width: 18px;
-    height: 18px;
-  }
-  .pd-rail .pd-pill svg {
-    width: 15px;
-    height: 15px;
-  }
-  .pd-rail .dot {
-    position: static;
-    min-width: 16px;
-    height: 16px;
-    font-size: 10px;
+    flex-direction: column;
   }
   .pd-appbar {
     padding: 6px 10px;
