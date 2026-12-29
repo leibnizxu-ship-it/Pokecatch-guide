@@ -5744,6 +5744,10 @@ details.compact-details summary {
   background: var(--bg-elevated);
 }
 
+.pc-order-row.is-top-priority.is-enabled {
+  border-color: rgba(21, 128, 61, 0.34);
+}
+
 .pc-order-row.is-disabled {
   opacity: 0.6;
 }
@@ -5794,11 +5798,44 @@ details.compact-details summary {
   flex-shrink: 0;
 }
 
+.pc-layer-tag.is-top-priority {
+  background: var(--teal-soft);
+  border-color: rgba(21, 128, 61, 0.34);
+  color: var(--teal);
+}
+
 .pc-order-right {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.pc-order-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(109, 40, 217, 0.32);
+  background: var(--purple-soft);
+  color: var(--purple);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.pc-order-jump-btn:hover {
+  background: var(--bg-subtle);
+  border-color: var(--purple);
+  color: var(--ink);
 }
 
 .pc-rank-badge {

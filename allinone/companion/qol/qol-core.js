@@ -47,8 +47,32 @@
   });
 
   // ---------------------------------------------------------------------------
-  // 1. Shared Automation Mutex (window.__PCC_MUTEX__)
+  // 1. Shared Automation Mutex (window.__PCC_MUTEX__) & Underground Priority
   // ---------------------------------------------------------------------------
+  const UNDERGROUND_MUTEX_OWNERS = Object.freeze(new Set(["ug-dispatch", "stagePlan", "ug-embed-stage", "pilot-ug"]));
+
+  function isUndergroundOwner(ownerName) {
+    return UNDERGROUND_MUTEX_OWNERS.has(typeof ownerName === "string" ? ownerName.trim() : "");
+  }
+
+  function isUndergroundPriorityActive() {
+    try {
+      if (root.PCC && root.PCC.underPlan && root.PCC.underPlan.staging) return true;
+      if (root.PCG_UG_DISPATCH && typeof root.PCG_UG_DISPATCH.isDispatching === "function" && root.PCG_UG_DISPATCH.isDispatching()) {
+        return true;
+      }
+      if (mutex && typeof mutex.owner === "function" && isUndergroundOwner(mutex.owner())) {
+        return true;
+      }
+      if (root.PCC && root.PCC.pilot && typeof root.PCC.pilot.isUndergroundUrgent === "function" && root.PCC.pilot.isUndergroundUrgent()) {
+        return true;
+      }
+    } catch (err) {
+      // Ignore inspection errors
+    }
+    return false;
+  }
+
   function createMutex() {
     let currentOwner = null;
     let expiresAt = 0;
@@ -62,9 +86,11 @@
     }
 
     function acquire(ownerName, ttlMs) {
-      if(currentPrefs.globalPause||(!['shiny-steer','hunt-queue'].includes(ownerName)&&root.PCC?.fusion?.blocked?.()))return false;
       const name = typeof ownerName === "string" ? ownerName.trim() : "";
-      if (!name) return false;
+      if (!name || currentPrefs.globalPause) return false;
+      const isUg = isUndergroundOwner(name);
+      if (!isUg && isUndergroundPriorityActive()) return false;
+      if (!isUg && !["shiny-steer", "hunt-queue"].includes(name) && root.PCC?.fusion?.blocked?.()) return false;
       const now = Date.now();
       pruneIfExpired(now);
       if (currentOwner && currentOwner !== name) {
@@ -105,10 +131,13 @@
     }
 
     function isHeldByOther(ownerName) {
-      if(currentPrefs.globalPause||(!['shiny-steer','hunt-queue'].includes(ownerName)&&root.PCC?.fusion?.blocked?.()))return true;
+      if (currentPrefs.globalPause) return true;
+      const name = typeof ownerName === "string" ? ownerName.trim() : "";
+      const isUg = isUndergroundOwner(name);
+      if (!isUg && isUndergroundPriorityActive()) return true;
+      if (!isUg && !["shiny-steer", "hunt-queue"].includes(name) && root.PCC?.fusion?.blocked?.()) return true;
       pruneIfExpired();
       if (!currentOwner) return false;
-      const name = typeof ownerName === "string" ? ownerName.trim() : "";
       return currentOwner !== name;
     }
 
@@ -141,8 +170,11 @@
   // 2. Pilot / Automation Busy Guard
   // ---------------------------------------------------------------------------
   function isPilotBusy() {
-    if(currentPrefs.globalPause)return true;
+    if (currentPrefs.globalPause) return true;
     try {
+      if (root.PCG_UG_DISPATCH && typeof root.PCG_UG_DISPATCH.isDispatching === "function" && root.PCG_UG_DISPATCH.isDispatching()) {
+        return true;
+      }
       const P = root.PCC;
       if (!P) return false;
       if (P.pilot && P.pilot.state && (P.pilot.state.busy || P.pilot.state.task)) {
@@ -166,6 +198,8 @@
   }
 
   function canAutomate(ownerName) {
+    const isUg = isUndergroundOwner(ownerName);
+    if (!isUg && isUndergroundPriorityActive()) return false;
     if (isPilotBusy()) return false;
     if (ownerName && mutex.isHeldByOther(ownerName)) return false;
     return true;
@@ -627,6 +661,8 @@
     UI_FONT_FAMILY,
     DEFAULT_PREFS,
     mutex,
+    isUndergroundOwner,
+    isUndergroundPriorityActive,
     isPilotBusy,
     canAutomate,
     ready: () => readyPromise,

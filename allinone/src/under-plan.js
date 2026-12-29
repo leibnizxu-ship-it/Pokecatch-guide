@@ -659,8 +659,16 @@
     const mtx=root.__PCC_MUTEX__;
     let lockHeld=false;
     try{
-      if(mtx&&!mtx.acquire('stagePlan',120000))throw Error('当前有其他自动操作正在进行，请稍后再试。');
-      lockHeld=!!mtx;
+      if(mtx){
+        const deadline=Date.now()+1600;
+        let acquired=mtx.acquire('stagePlan',120000);
+        while(!acquired&&Date.now()<deadline){
+          await new Promise(done=>root.setTimeout(done,120));
+          acquired=mtx.acquire('stagePlan',120000);
+        }
+        if(!acquired)throw Error('当前有其他自动操作正在进行，请稍后再试。');
+        lockHeld=true;
+      }
       if(typeof steps.dismissOfflineRecap==='function')await steps.dismissOfflineRecap();
       const s=check(), targets=new Map(plan.slots.map(row=>[row.bay,row.team.map(m=>m.uid)]));
       const activeBays=new Set((Array.isArray(s.under?.slots)?s.under.slots:[]).map(x=>Number(x?.bay)).filter(Number.isFinite));

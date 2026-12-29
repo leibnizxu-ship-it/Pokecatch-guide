@@ -1917,9 +1917,36 @@
     }
 
     if (mtx && typeof mtx.acquire === "function" && !mtx.acquire(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS)) {
-      const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
-      setNotice("warn", `自动化互斥锁正被「${holder}」占用，请稍候。`, 7000);
-      return;
+      let holder = typeof mtx.owner === "function" ? mtx.owner() : "";
+      let acquired = false;
+      if (holder === "shiny-steer" || holder === "hunt-queue" || holder === "offline-reroll") {
+        const up = (P.underPlan = P.underPlan || {});
+        const prevStaging = Boolean(up.staging);
+        if (!prevStaging) up.staging = true;
+        stagingBay = bay;
+        try {
+          const deadline = Date.now() + 1600;
+          while (Date.now() < deadline && checkAlive()) {
+            await new Promise((r) => root.setTimeout(r, 120));
+            if (!checkAlive()) break;
+            if (mtx.acquire(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS)) {
+              acquired = true;
+              break;
+            }
+            holder = typeof mtx.owner === "function" ? mtx.owner() : holder;
+            if (holder && holder !== "shiny-steer" && holder !== "hunt-queue" && holder !== "offline-reroll") break;
+          }
+        } finally {
+          if (!prevStaging && P.underPlan) P.underPlan.staging = false;
+          if (!acquired) stagingBay = null;
+        }
+      }
+      if (!acquired) {
+        if (!checkAlive()) return;
+        const curHolder = (typeof mtx.owner === "function" ? mtx.owner() : holder) || "其他模块";
+        setNotice("warn", `自动化互斥锁正被「${curHolder}」占用，请稍候。`, 7000);
+        return;
+      }
     }
 
     stagingBay = bay;

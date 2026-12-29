@@ -258,8 +258,32 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   });
 
   // ---------------------------------------------------------------------------
-  // 1. Shared Automation Mutex (window.__PCC_MUTEX__)
+  // 1. Shared Automation Mutex (window.__PCC_MUTEX__) & Underground Priority
   // ---------------------------------------------------------------------------
+  const UNDERGROUND_MUTEX_OWNERS = Object.freeze(new Set(["ug-dispatch", "stagePlan", "ug-embed-stage", "pilot-ug"]));
+
+  function isUndergroundOwner(ownerName) {
+    return UNDERGROUND_MUTEX_OWNERS.has(typeof ownerName === "string" ? ownerName.trim() : "");
+  }
+
+  function isUndergroundPriorityActive() {
+    try {
+      if (root.PCC && root.PCC.underPlan && root.PCC.underPlan.staging) return true;
+      if (root.PCG_UG_DISPATCH && typeof root.PCG_UG_DISPATCH.isDispatching === "function" && root.PCG_UG_DISPATCH.isDispatching()) {
+        return true;
+      }
+      if (mutex && typeof mutex.owner === "function" && isUndergroundOwner(mutex.owner())) {
+        return true;
+      }
+      if (root.PCC && root.PCC.pilot && typeof root.PCC.pilot.isUndergroundUrgent === "function" && root.PCC.pilot.isUndergroundUrgent()) {
+        return true;
+      }
+    } catch (err) {
+      // Ignore inspection errors
+    }
+    return false;
+  }
+
   function createMutex() {
     let currentOwner = null;
     let expiresAt = 0;
@@ -273,9 +297,11 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     }
 
     function acquire(ownerName, ttlMs) {
-      if(currentPrefs.globalPause||(!['shiny-steer','hunt-queue'].includes(ownerName)&&root.PCC?.fusion?.blocked?.()))return false;
       const name = typeof ownerName === "string" ? ownerName.trim() : "";
-      if (!name) return false;
+      if (!name || currentPrefs.globalPause) return false;
+      const isUg = isUndergroundOwner(name);
+      if (!isUg && isUndergroundPriorityActive()) return false;
+      if (!isUg && !["shiny-steer", "hunt-queue"].includes(name) && root.PCC?.fusion?.blocked?.()) return false;
       const now = Date.now();
       pruneIfExpired(now);
       if (currentOwner && currentOwner !== name) {
@@ -316,10 +342,13 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     }
 
     function isHeldByOther(ownerName) {
-      if(currentPrefs.globalPause||(!['shiny-steer','hunt-queue'].includes(ownerName)&&root.PCC?.fusion?.blocked?.()))return true;
+      if (currentPrefs.globalPause) return true;
+      const name = typeof ownerName === "string" ? ownerName.trim() : "";
+      const isUg = isUndergroundOwner(name);
+      if (!isUg && isUndergroundPriorityActive()) return true;
+      if (!isUg && !["shiny-steer", "hunt-queue"].includes(name) && root.PCC?.fusion?.blocked?.()) return true;
       pruneIfExpired();
       if (!currentOwner) return false;
-      const name = typeof ownerName === "string" ? ownerName.trim() : "";
       return currentOwner !== name;
     }
 
@@ -352,8 +381,11 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   // 2. Pilot / Automation Busy Guard
   // ---------------------------------------------------------------------------
   function isPilotBusy() {
-    if(currentPrefs.globalPause)return true;
+    if (currentPrefs.globalPause) return true;
     try {
+      if (root.PCG_UG_DISPATCH && typeof root.PCG_UG_DISPATCH.isDispatching === "function" && root.PCG_UG_DISPATCH.isDispatching()) {
+        return true;
+      }
       const P = root.PCC;
       if (!P) return false;
       if (P.pilot && P.pilot.state && (P.pilot.state.busy || P.pilot.state.task)) {
@@ -377,6 +409,8 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   }
 
   function canAutomate(ownerName) {
+    const isUg = isUndergroundOwner(ownerName);
+    if (!isUg && isUndergroundPriorityActive()) return false;
     if (isPilotBusy()) return false;
     if (ownerName && mutex.isHeldByOther(ownerName)) return false;
     return true;
@@ -838,6 +872,8 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     UI_FONT_FAMILY,
     DEFAULT_PREFS,
     mutex,
+    isUndergroundOwner,
+    isUndergroundPriorityActive,
     isPilotBusy,
     canAutomate,
     ready: () => readyPromise,
@@ -10674,8 +10710,16 @@ summary:hover{color:var(--text)}
     const mtx=root.__PCC_MUTEX__;
     let lockHeld=false;
     try{
-      if(mtx&&!mtx.acquire('stagePlan',120000))throw Error('当前有其他自动操作正在进行，请稍后再试。');
-      lockHeld=!!mtx;
+      if(mtx){
+        const deadline=Date.now()+1600;
+        let acquired=mtx.acquire('stagePlan',120000);
+        while(!acquired&&Date.now()<deadline){
+          await new Promise(done=>root.setTimeout(done,120));
+          acquired=mtx.acquire('stagePlan',120000);
+        }
+        if(!acquired)throw Error('当前有其他自动操作正在进行，请稍后再试。');
+        lockHeld=true;
+      }
       if(typeof steps.dismissOfflineRecap==='function')await steps.dismissOfflineRecap();
       const s=check(), targets=new Map(plan.slots.map(row=>[row.bay,row.team.map(m=>m.uid)]));
       const activeBays=new Set((Array.isArray(s.under?.slots)?s.under.slots:[]).map(x=>Number(x?.bay)).filter(Number.isFinite));
@@ -13648,7 +13692,7 @@ summary:hover{color:var(--text)}
   const stamp=()=>P.parisDay(P.now());
   const activeKey=s=>'assistant13-'+who(s);
   const state={active:false,owner:'',generation:0,busy:false,status:'未启动',log:[],sessionCandies:0,sessionSnacks:0,snackLast:{},snackFault:{},pending:null,
-    batch:null,sessionSent:0,sessionTake:0,retry:0,task:'',started:0,waiting:''};
+    batch:null,sessionSent:0,sessionTake:0,retry:0,task:'',started:0,waiting:'',lockOwner:''};
   let cfg={...defaults},loaded='',unlock=null,control=null,engineValidated=false,computing=null;
   const fresh=()=>{const s=read();if(P.app)P.app.save=s;return s;};
   const refresh=()=>{if(ui.el){ui.invalidate();if(['automation','autounder','plan','home','up','guard','snacks'].includes(ui.tab)||P.addons?.pilotSlots?.some(x=>x.tab===ui.tab))ui.scheduleRender(110);}};
@@ -13683,7 +13727,10 @@ summary:hover{color:var(--text)}
     P.returnScreen.clear();state.finished='';
     P.recovery?.clear();
     if(unlock){unlock();unlock=null;}
+    const prevOwner=state.lockOwner;state.lockOwner='';
+    if(prevOwner)mtx()?.release?.(prevOwner);
     mtx()?.release?.('pilot');
+    mtx()?.release?.('pilot-ug');
     note(msg,true);
     if(msg!=='已暂停'&&ui.el)ui.toast({key:'auto-paused',title:'自动化已暂停',text:msg,ttl:12000});
   }
@@ -13715,8 +13762,9 @@ summary:hover{color:var(--text)}
   function guard(token){
     if(!state.active||token!==state.generation)throw Error('已停止');
     if(!state.pending&&P.returnScreen.interrupted())throw Object.assign(new Error('玩家正在操作，稍后继续。'),{deferred:true});
-    if(mtx()?.isHeldByOther?.('pilot'))throw Object.assign(new Error('其他自动任务正在执行，稍后继续。'),{deferred:true});
-    mtx()?.touch?.('pilot',60000);
+    const owner=state.lockOwner||'pilot';
+    if(mtx()?.isHeldByOther?.(owner))throw Object.assign(new Error('其他自动任务正在执行，稍后继续。'),{deferred:true});
+    mtx()?.touch?.(owner,60000);
     if(P.recovery?.suspended())fail('等待游戏连接恢复');
     if(!accountOK())fail('训练家已变化');
     if(!live()||document.querySelector('#modal-root .cl-modal,.sleep-fx'))fail('等待游戏恢复或处理存档选择。');
@@ -13727,8 +13775,11 @@ summary:hover{color:var(--text)}
     clearInterval(tickTimer);
     P.returnScreen.clear();state.finished='';
     computing=null;state.generation++;state.active=false;state.batch=null;state.busy=false;
+    const prevOwner=state.lockOwner;state.lockOwner='';
     if(unlock){unlock();unlock=null;}
+    if(prevOwner)mtx()?.release?.(prevOwner);
     mtx()?.release?.('pilot');
+    mtx()?.release?.('pilot-ug');
   }
   async function start(ticket=null){
     if(P.recovery?.tab)await P.recovery.tab;
@@ -13759,7 +13810,7 @@ summary:hover{color:var(--text)}
     }
     if(who(read())!==account||!hasJobs()){if(unlock)unlock();unlock=null;return;}
     Object.assign(state,{active:true,tail81:null,wait80:null,owner:account,started:Date.now(),batch:null,
-      sessionCandies:0,sessionSnacks:0,snackLast:{},snackFault:{},pending:null,sessionSent:0,sessionTake:0,retry:0,waiting:'',task:'',lastMap:0,day:stamp(),lastVisit:0});
+      sessionCandies:0,sessionSnacks:0,snackLast:{},snackFault:{},pending:null,sessionSent:0,sessionTake:0,retry:0,waiting:'',task:'',lockOwner:'',lastMap:0,day:stamp(),lastVisit:0});
     state.generation++;state.tickAt=0;state.capKey=null;state.upEmpty='';engineValidated=false;
     state.upSession=null;state.finished='';P.returnScreen.clear();
     if(!ticket)note('已启动，正在核对游戏版本和任务。',true);
@@ -14010,16 +14061,43 @@ summary:hover{color:var(--text)}
     return r?.who===state.owner&&r.until>Date.now();
   }
 
+  const peekTail81=s=>{const t=state.tail81;return t&&t.key===planner.boardKey(s)?t.rows:undefined;};
+  function isUndergroundUrgent(s=read()){
+    try{
+      if(!state.active||P.returnScreen?.interrupted?.()||P.recovery?.suspended?.())return false;
+      if(state.busy&&(state.task==='take'||state.task==='send'||state.task==='planning'))return true;
+      if(!s||!ug||!planner)return false;
+      const info=ug.analyze(s,P.now()),q=info.quota;
+      const tail=peekTail81(s);
+      if(cfg.take&&info.ready&&!P.app?.faults59?.under&&!state.batch&&!tail&&(info.runs||[]).some(x=>x.ready&&x.done))return true;
+      if(cfg.send&&info.ready&&!held59('under')&&info.unlocked&&q.left&&!hasCap(q)){
+        if(state.batch||tail)return true;
+        if(planner.groupDecision(s,info)?.wait)return false;
+        if(state.wait80&&state.wait80.key===planner.holdKey80(s,state.wait80.plan))return false;
+        if(planner.needsBoard(s))return Date.now()-(state.lastVisit||0)>10000;
+        if(!planner.freeList(info).length)return Boolean((info.bays||[]).some(x=>!x.run&&!x.next)&&Date.now()-(state.lastVisit||0)>30000);
+        const protectedIds=new Set(planner.reserveIds(s));
+        const need=(P.friends?.offers(s)||[]).some(m=>!P.friends.reason(s,m))?2:3;
+        if((s.mons||[]).filter(m=>!q.used[m.uid]&&!protectedIds.has(m.uid)).length>=need)return true;
+      }
+      return false;
+    }catch{
+      return false;
+    }
+  }
+
   async function tick(){
-    if(P.fusion?.blocked())return;
+    const ugUrgent=isUndergroundUrgent();
+    if(P.fusion?.blocked?.()&&!ugUrgent)return;
     if(!state.active||state.busy||P.returnScreen.interrupted()||P.recovery?.suspended()||Date.now()<(state.tickAt||0))return;
+    const lockOwner=ugUrgent?'pilot-ug':'pilot';
     const m=mtx();
-    if(m&&(m.isHeldByOther?.('pilot')||!m.acquire?.('pilot',60000))){
+    if(m&&(m.isHeldByOther?.(lockOwner)||!m.acquire?.(lockOwner,60000))){
       note('等待其他自动任务释放控制权…');
       state.tickAt=Date.now()+800;
       return;
     }
-    const g=state.generation;state.busy=true;state.task='';
+    const g=state.generation;state.busy=true;state.task='';state.lockOwner=lockOwner;
     const act=actions(()=>guard(g),title=>note(title));
     let ready=false;
     P.returnScreen.begin();
@@ -14092,6 +14170,9 @@ summary:hover{color:var(--text)}
           await dispatch(act,s,g);return;
         }
       }
+      if(P.fusion?.blocked?.()||(lockOwner==='pilot-ug'&&P.fusion?.intercept&&P.fusion?.leader&&P.fusion?.until>Date.now()&&P.fusion?.prefs?.huntOwner===P.fusion?.account)){
+        return note(waitMsg||'地下探险已处理完毕，控制权交回闪光领航。');
+      }
       if(P.snacks?.enabled(cfg)){
         const snack=await P.snacks.step({s:fresh(),c:cfg,st:state,act,read:fresh,check:()=>guard(g),note});
         if(snack.acted)return;
@@ -14140,12 +14221,14 @@ summary:hover{color:var(--text)}
       }
       const action=!!state.task;
       state.busy=false;state.task='';
-      mtx()?.release?.('pilot');
+      const relOwner=state.lockOwner||lockOwner;
+      state.lockOwner='';
+      mtx()?.release?.(relOwner);
       state.tickAt=Date.now()+(action?120:780);
       if(state.active)P.recovery?.save();
     }
   }
-  P.pilot={get version(){return version();},note,detach,reserveUse,hasJobs,hasAddonJobs,tick,capsFor,state,load,put,ledgerView,historyCard,reviewStats,record,start,halt,today,get config(){return cfg;}};
+  P.pilot={get version(){return version();},note,detach,reserveUse,hasJobs,hasAddonJobs,isUndergroundUrgent,tick,capsFor,state,load,put,ledgerView,historyCard,reviewStats,record,start,halt,today,get config(){return cfg;}};
   store.ready.then(()=>{
     load(read());
     window.PCG_QOL.pollCore(()=>{const s=read();if(s?.under?.slots?.length)record(s);},5500,()=>state.active);
@@ -23248,7 +23331,9 @@ summary:hover{color:var(--text)}
     if (a.event || a.pending) return { ok: false, why: '等待活动或剧情选择结束' };
     if (a.paused) return { ok: false, why: '游戏处于暂停状态，恢复后自动接管' };
     if (a.battle?.boss && !allowMegaZone) return { ok: false, why: '等待首领战结束' };
-    if (P.underPlan?.staging) return { ok: false, why: '地下探险正在一键编队，扩展暂停本拍' };
+    if (P.underPlan?.staging || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) {
+      return { ok: false, why: '地下洞窟自动派遣优先执行，扩展暂停本拍' };
+    }
     if (isMutexHeldByOther({ allowPilotHost: Boolean(P.pilot?.state?.active && !standaloneBusy) })) {
       const holder = getMutexOwner();
       return { ok: false, why: '地图互斥锁正被 ' + (holder || '其他自动化') + ' 占用，扩展已退让' };
@@ -25011,6 +25096,9 @@ summary:hover{color:var(--text)}
     const check = () => {
       if (!standalonePilotState.active) throw new Error('已停止');
       if (P.pilot?.state?.active) throw defer('原版调度器已接管，独立循环让位');
+      if (P.underPlan?.staging || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) {
+        throw defer('地下洞窟自动派遣优先执行，扩展让位');
+      }
       const domReady = checkDomReady();
       if (!domReady.ok) throw defer(domReady.why);
       const cur = P.pilotSteps?.read ? P.pilotSteps.read() : (P.save ? P.save.read() : s);
@@ -25043,7 +25131,7 @@ summary:hover{color:var(--text)}
 
   async function standaloneTick(opts) {
     if (standaloneBusy || restoreBusy) return null;
-    if (P.pilot?.state?.active || P.pilot?.state?.busy || P.underPlan?.staging) return null;
+    if (P.pilot?.state?.active || P.pilot?.state?.busy || P.underPlan?.staging || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) return null;
     if (isMutexHeldByOther()) return null;
     const State = getState();
     if (!State || !P.pilotSteps?.actions) return null;
@@ -44717,12 +44805,14 @@ SOFTWARE.
       await chrome.storage.local.set({[key]:{...old,...patch}});
     },
     async exclusive(name,act){
+      if(Q.isUndergroundPriorityActive?.())return;
       if(this.pending||!this.leader||!(this.until>Date.now())||!Q.canAutomate(name)||this.prefs.globalPause||document.hidden)return;
       const owner=this.account,mutex=window.__PCC_MUTEX__;
       if(!owner||!mutex.acquire(name,20000))return;
       this.pending=true;
       try{
         const check=()=>{
+          if(Q.isUndergroundPriorityActive?.())throw Object.assign(new Error('地下洞窟自动派遣优先执行，领航暂让'),{ugPreempted:true});
           if(this.account!==owner||!this.leader||!(this.until>Date.now())||this.prefs.globalPause||document.hidden||
              mutex.owner()!==name||this.probe().lost||Q.isPilotBusy())throw Error('操作权变化，已暂停');
           mutex.touch(name,20000);
@@ -44763,7 +44853,7 @@ SOFTWARE.
     if(!F.leader)F.intercept=false;
   },1800,false,true);
   addEventListener('visibilitychange',()=>{if(document.hidden){F.leader=false;F.intercept=false}});
-  F.blocked=()=>!!F.prefs.globalPause||!!(F.intercept&&F.leader&&F.until>Date.now()&&F.prefs.huntOwner===F.account);
+  F.blocked=()=>!!F.prefs.globalPause||(!Q.isUndergroundPriorityActive?.()&&!!(F.intercept&&F.leader&&F.until>Date.now()&&F.prefs.huntOwner===F.account));
 })();
 
 },
@@ -45472,19 +45562,48 @@ SOFTWARE.
   // ---------------------------------------------------------------------------
   // 4. 500-Round Auto-Seed-Reroll State Machine
   // ---------------------------------------------------------------------------
+  function isPreemptedByHigherPriority() {
+    return (
+      QOL.isPilotBusy() ||
+      Boolean(QOL.isUndergroundPriorityActive?.()) ||
+      Boolean(QOL.mutex?.isHeldByOther?.(MUTEX_OWNER))
+    );
+  }
+
   async function waitVisibleAndIdle(run) {
     if (!ownsRun(run)) return false;
-    if (root.document?.hidden) {
-      run.phase = "等待标签页回到前台…";
-      if (!saveAuto()) return false;
-      while (root.document.hidden && ownsRun(run)) await sleep(500);
+    while (ownsRun(run)) {
+      if (root.document?.hidden) {
+        QOL.mutex?.release?.(MUTEX_OWNER);
+        run.phase = "等待标签页回到前台…";
+        if (!saveAuto()) return false;
+        while (root.document?.hidden && ownsRun(run)) await sleep(500);
+        if (!ownsRun(run)) return false;
+      }
+      if (isPreemptedByHigherPriority()) {
+        QOL.mutex?.release?.(MUTEX_OWNER);
+        run.phase = QOL.isUndergroundPriorityActive?.()
+          ? "地下洞窟优先执行中，暂停等待…"
+          : "等待挂机操作完成…";
+        if (!saveAuto()) return false;
+        while (isPreemptedByHigherPriority() && ownsRun(run)) await sleep(600);
+        if (!ownsRun(run)) return false;
+      }
+      if (QOL.mutex?.owner?.() !== MUTEX_OWNER) {
+        if (!QOL.mutex?.acquire?.(MUTEX_OWNER, 180000)) {
+          run.phase = QOL.isUndergroundPriorityActive?.()
+            ? "地下洞窟优先执行中，暂停等待…"
+            : "等待自动化锁释放…";
+          if (!saveAuto()) return false;
+          await sleep(600);
+          continue;
+        }
+      }
+      if (!root.document?.hidden && !isPreemptedByHigherPriority()) {
+        return ownsRun(run);
+      }
     }
-    if (QOL.isPilotBusy()) {
-      run.phase = "等待挂机操作完成…";
-      if (!saveAuto()) return false;
-      while (QOL.isPilotBusy() && ownsRun(run)) await sleep(600);
-    }
-    return ownsRun(run);
+    return false;
   }
 
   function evaluateAuto(run, result) {
@@ -45581,6 +45700,7 @@ SOFTWARE.
     const onTitle = () => doc.body?.classList?.contains("titled") || Boolean(doc.querySelector(".title-fx"));
     for (let i = 0; i < 30 && onTitle(); i++) {
       if (!ownsRun(run)) return;
+      if (isPreemptedByHigherPriority() && !(await waitVisibleAndIdle(run))) return;
       await sleep(100);
     }
     if (onTitle()) {
@@ -45588,24 +45708,31 @@ SOFTWARE.
       return;
     }
     await sleep(button ? 800 : 500);
-    if (!(await waitVisibleAndIdle(run))) return;
-    if (isAutoStaleInStorage(run)) {
-      run.on = false;
-      auto = null;
-      removeBar(false);
-      return;
-    }
-    run.phase = "刷新换种子…";
-    if (saveAuto()) {
-      root.location.reload();
+    while (ownsRun(run)) {
+      if (!(await waitVisibleAndIdle(run))) return;
+      if (isAutoStaleInStorage(run)) {
+        run.on = false;
+        auto = null;
+        removeBar(false);
+        return;
+      }
+      run.phase = "刷新换种子…";
+      if (!saveAuto()) return;
+      if (!QOL.isUndergroundPriorityActive?.() && !isPreemptedByHigherPriority()) {
+        root.location.reload();
+        return;
+      }
+      QOL.mutex?.release?.(MUTEX_OWNER);
     }
   }
 
   async function runAuto(run, afterReload) {
     if (activeRun || !ownsRun(run)) return;
     if (!QOL.mutex.acquire(MUTEX_OWNER, 180000)) {
-      stopAuto("其他自动化任务正在占用，请稍后重试");
-      return;
+      if (!afterReload && !QOL.isUndergroundPriorityActive?.()) {
+        stopAuto("其他自动化任务正在占用，请稍后重试");
+        return;
+      }
     }
     activeRun = run;
     barDismissed = false;
@@ -45617,6 +45744,7 @@ SOFTWARE.
       if (afterReload) {
         for (let i = 0; i < 40 && !root.document?.querySelector?.(".ti-go"); i++) {
           if (!ownsRun(run)) return;
+          if (isPreemptedByHigherPriority() && !(await waitVisibleAndIdle(run))) return;
           await sleep(500);
         }
         await sleep(500);
@@ -45624,6 +45752,7 @@ SOFTWARE.
 
       for (let i = 0, outside = 0; i < 80; i++) {
         if (!ownsRun(run)) return;
+        if (isPreemptedByHigherPriority() && !(await waitVisibleAndIdle(run))) return;
         const zone = quickZone(QOL.readRawSave());
         if (zone.ok || (zone.reason === "notinzone" && ++outside >= 4)) break;
         await sleep(500);
@@ -45644,6 +45773,7 @@ SOFTWARE.
       run.targetMs = clampTargetMsValue(run.targetMs) || 30 * 60000;
       run.phase = `观星计算中（${q.foeName}）…`;
       if (!saveAuto()) return;
+      if (!(await waitVisibleAndIdle(run))) return;
       QOL.mutex.touch(MUTEX_OWNER, 180000);
 
       const res = await runOfflineSim(raw, getActiveTargetMs, run.mode);
@@ -45670,7 +45800,7 @@ SOFTWARE.
     if (activeRun || sim.running) {
       return { ok: false, error: "already_running" };
     }
-    if (QOL.isPilotBusy()) {
+    if (QOL.isPilotBusy() || QOL.isUndergroundPriorityActive?.()) {
       return { ok: false, error: "pilot_busy" };
     }
     const q = quickZone(QOL.readRawSave());
@@ -54633,10 +54763,16 @@ html.sleeping #${PANEL_ID} { display: none !important; }
   // ===========================================================================
   // 5. Sequential Staging, Mega Equip & Depart Execution
   // ===========================================================================
-  function assertPilotIdle() {
+  function assertPilotIdle(opts) {
     const P = getPCC();
-    if (P && P.pilot && P.pilot.state && P.pilot.state.active) {
-      throw new Error("请先暂停游戏内自动化，再执行地下一键派遣。");
+    const st = P && P.pilot && P.pilot.state;
+    if (st) {
+      if (opts && opts.requireInactive && st.active) {
+        throw new Error("请先暂停游戏内自动化，再执行地下一键上阵。");
+      }
+      if (st.busy || st.task) {
+        throw new Error("游戏内自动化正在执行操作，请稍候再执行地下一键派遣。");
+      }
     }
     if (P && P.underPlan && P.underPlan.staging) {
       throw new Error("当前正在执行上阵操作，请稍候。");
@@ -55407,7 +55543,7 @@ html.sleeping #${PANEL_ID} { display: none !important; }
         return { ok: false, error: "当前版本未提供 stagePlan 接口。" };
       }
       try {
-        assertPilotIdle();
+        assertPilotIdle({ requireInactive: true });
       } catch (err) {
         const msg = String((err && err.message) || err);
         setDispatchStatus({
@@ -56037,6 +56173,8 @@ html.sleeping #${PANEL_ID} { display: none !important; }
 
   root.PCG_UG_DISPATCH = Object.freeze({
     __initialized: true,
+    isDispatching: () => Boolean(dispatching || dispatchStatus.active),
+    getDispatchStatus: () => Object.assign({}, dispatchStatus),
     buildUgPlanSnapshot,
     buildClaimOrderSnapshot,
     detectMegaConflicts,
@@ -57970,9 +58108,36 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     }
 
     if (mtx && typeof mtx.acquire === "function" && !mtx.acquire(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS)) {
-      const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
-      setNotice("warn", `自动化互斥锁正被「${holder}」占用，请稍候。`, 7000);
-      return;
+      let holder = typeof mtx.owner === "function" ? mtx.owner() : "";
+      let acquired = false;
+      if (holder === "shiny-steer" || holder === "hunt-queue" || holder === "offline-reroll") {
+        const up = (P.underPlan = P.underPlan || {});
+        const prevStaging = Boolean(up.staging);
+        if (!prevStaging) up.staging = true;
+        stagingBay = bay;
+        try {
+          const deadline = Date.now() + 1600;
+          while (Date.now() < deadline && checkAlive()) {
+            await new Promise((r) => root.setTimeout(r, 120));
+            if (!checkAlive()) break;
+            if (mtx.acquire(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS)) {
+              acquired = true;
+              break;
+            }
+            holder = typeof mtx.owner === "function" ? mtx.owner() : holder;
+            if (holder && holder !== "shiny-steer" && holder !== "hunt-queue" && holder !== "offline-reroll") break;
+          }
+        } finally {
+          if (!prevStaging && P.underPlan) P.underPlan.staging = false;
+          if (!acquired) stagingBay = null;
+        }
+      }
+      if (!acquired) {
+        if (!checkAlive()) return;
+        const curHolder = (typeof mtx.owner === "function" ? mtx.owner() : holder) || "其他模块";
+        setNotice("warn", `自动化互斥锁正被「${curHolder}」占用，请稍候。`, 7000);
+        return;
+      }
     }
 
     stagingBay = bay;
@@ -67633,9 +67798,48 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 ((P)=>{
- const F=P.fusion, PARK_KEY='pcc.park21',R=P.pilotSteps;
+ const F=P.fusion,Q=F.Q,PARK_KEY='pcc.park21',PREFS_PREFIX='pcgComp.prefs.',R=P.pilotSteps;
  let hold=null,lastMove=0,stamp='',tries=0;
  let loadedOwner;
+ const whoOf=s=>s?.trainer?.id!=null&&s?.trainer?.since!=null?s.trainer.since+'-'+s.trainer.id:'default';
+ const orderDisabledMap=new Map(),orderLoadingSet=new Set();
+ const cacheOrderPref=(w,raw)=>{
+   if(raw&&typeof raw==='object'&&Array.isArray(raw.disabledActions)){
+     orderDisabledMap.set(w,raw.disabledActions.includes('shiny_steer'));
+   }else{
+     orderDisabledMap.set(w,null);
+   }
+ };
+ const ensureOrderDisabledLoaded=w=>{
+   if(orderDisabledMap.has(w)||orderLoadingSet.has(w)||!chrome?.storage?.local?.get)return;
+   orderLoadingSet.add(w);
+   const pk=PREFS_PREFIX+w;
+   try{
+     chrome.storage.local.get([pk],items=>{
+       orderLoadingSet.delete(w);
+       if(chrome.runtime?.lastError)return;
+       cacheOrderPref(w,items?.[pk]);
+     });
+   }catch{orderLoadingSet.delete(w);}
+ };
+ try{
+   chrome?.storage?.onChanged?.addListener((changes,area)=>{
+     if(area!=='local'||!changes)return;
+     for(const key of Object.keys(changes)){
+       if(!key.startsWith(PREFS_PREFIX))continue;
+       cacheOrderPref(key.slice(PREFS_PREFIX.length),changes[key]?.newValue);
+     }
+   });
+ }catch{}
+ const isShinySteerDisabledByOrder=s=>{
+   const w=whoOf(s);
+   ensureOrderDisabledLoaded(w);
+   const cached=orderDisabledMap.get(w);
+   if(typeof cached==='boolean')return cached;
+   try{
+     return Boolean(P.mdAddon?.state?.getCfg?.(s)?.disabledActions?.includes?.('shiny_steer'));
+   }catch{return false;}
+ };
  const savePark=async value=>{hold=value;await chrome.storage.local.set({[PARK_KEY+'.'+loadedOwner]:value})};
  F.poll(async()=>{
 
@@ -67645,10 +67849,15 @@ SOFTWARE.
    if(!owner||!a||!F.leader||!(F.until>Date.now())||document.hidden||pref.globalPause||document.body.classList.contains('titled')||F.rerolling?.()){
      F.intercept=false;return;
    }
+   if(Q.isUndergroundPriorityActive?.()){F.intercept=false;F.note='等待地下洞窟自动派遣完成';return;}
+   if(isShinySteerDisabledByOrder(s)){F.intercept=false;F.note='首页优先排程已停用闪光领航';return;}
    if(owner!==loadedOwner){
      loadedOwner=owner;tries=0;stamp='';hold=null;F.intercept=false;
-     const k=PARK_KEY+'.'+owner;
-     hold=(await chrome.storage.local.get(k))[k];return;
+     const k=PARK_KEY+'.'+owner,w=whoOf(s),pk=PREFS_PREFIX+w;
+     const items=await chrome.storage.local.get([k,pk]);
+     hold=items[k];
+     cacheOrderPref(w,items[pk]);
+     return;
    }
    if(hold?.owner!==owner)hold=null;
    if(!enabled&&!custom&&!hold){F.intercept=false;F.note='原版 P0–P4';return}
@@ -67657,6 +67866,8 @@ SOFTWARE.
    let p;
    try{p=!enabled&&hold?{}:await F.predict('land')}catch(e){F.intercept=false;throw e}
    if(document.hidden||!F.leader||!(F.until>Date.now())||F.account!==owner||F.prefs.globalPause||F.prefs.huntOwner!==owner||F.prefs.huntMode!==mode||F.prefs.shinyAuto!==pref.shinyAuto||F.save?.wildN!==s.wildN||F.save?.adv?.chapter!==a.chapter)return;
+   if(Q.isUndergroundPriorityActive?.()){F.intercept=false;F.note='等待地下洞窟自动派遣完成';return;}
+   if(isShinySteerDisabledByOrder(F.save||s)){F.intercept=false;F.note='首页优先排程已停用闪光领航';return;}
    const success=hold&&((s.wildN>hold.n+1)||((s.wildN>hold.n)&&!a.battle)||!enabled);
    const active=enabled&&!p.far&&p.n!=null;
    if(!active&&!success&&['queue','elite'].includes(mode)&&
@@ -67689,14 +67900,19 @@ SOFTWARE.
    if(!dest&&!key)return;
    await F.exclusive(active||hold?'shiny-steer':'hunt-queue',async guard=>{
      const check=()=>{
-       guard();if(F.account!==owner||F.prefs.huntOwner!==owner||F.prefs.huntMode!==mode||F.prefs.shinyAuto!==pref.shinyAuto)throw Error('配置已更改');
+       guard();
+       if(isShinySteerDisabledByOrder(F.save)){F.intercept=false;throw Error('首页优先排程已停用闪光领航');}
+       if(F.account!==owner||F.prefs.huntOwner!==owner||F.prefs.huntMode!==mode||F.prefs.shinyAuto!==pref.shinyAuto)throw Error('配置已更改');
      };
      const act=R.actions(check,msg=>{F.note=msg});check();
      if(key&&pref.enhancedBerry&&P.pilot.state.active&&P.pilot.config.snackOn&&P.pilot.config.snackList.includes(key)){
        const st=P.pilot.state,c=P.pilot.config,ok=P.snacks.reason(F.save,c,st,key);
        if(ok.ready&&!st.pending){
          // 领航独立标记任务，扣量和回执仍由 pilot.reserveUse 写入同一份 st。
-         try{await P.snacks.step({s:F.save,c:{...c,snackList:[key]},st,taskState:{},act,read:R.read,check,note:x=>{F.note=x}})}finally{lastMove=Date.now()}
+         let snackPreempted=false;
+         try{await P.snacks.step({s:F.save,c:{...c,snackList:[key]},st,taskState:{},act,read:R.read,check,note:x=>{F.note=x}})}
+         catch(err){if(err?.ugPreempted){snackPreempted=true;F.intercept=false;}throw err;}
+         finally{if(!snackPreempted)lastMove=Date.now()}
          return;
        }
      }
@@ -67712,7 +67928,7 @@ SOFTWARE.
        return b?.chapter===a.chapter&&live.wildN===s.wildN&&!b.paused&&!b.pending&&!b.zone&&!b.event&&!b.tower;
      };
      const changing=zone!=null||dest.ch!==a.chapter;
-     let moved=false;
+     let moved=false,ugPreempted=false;
      try{
        if(!valid())return;
        if(zone==null&&pref.fastWrite&&!a.league){
@@ -67723,9 +67939,12 @@ SOFTWARE.
          const target=zone==null?dest:{...dest,kind:dest.kind==='raid'?'raid':'zone',chapter:dest.chapter||'目标战'};
          moved=await act.travel(target,restart,false,valid);
        }
+     }catch(err){
+       if(err?.ugPreempted){ugPreempted=true;F.intercept=false;}
+       throw err;
      }finally{
        // 快写和地图回退合计一次，点击前失败或等待超时也从本轮结束时节流。
-       attempted();
+       if(!ugPreempted)attempted();
        if(moved&&changing){tries=0;stamp=''}
      }
      if(success&&moved){await savePark(null);F.intercept=!!custom}
@@ -85951,7 +86170,7 @@ SOFTWARE.
 }
 };
 if (r && typeof r === 'object') {
-  try { r.__PCC_US_RUNTIME__ = { version: "2.2.5", tag: "ca91ce16c8bfbb7d", modules: m }; } catch (_) {}
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.6", tag: "07742a520a007f02", modules: m }; } catch (_) {}
 }
 return m;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))

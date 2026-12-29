@@ -1499,10 +1499,16 @@
   // ===========================================================================
   // 5. Sequential Staging, Mega Equip & Depart Execution
   // ===========================================================================
-  function assertPilotIdle() {
+  function assertPilotIdle(opts) {
     const P = getPCC();
-    if (P && P.pilot && P.pilot.state && P.pilot.state.active) {
-      throw new Error("请先暂停游戏内自动化，再执行地下一键派遣。");
+    const st = P && P.pilot && P.pilot.state;
+    if (st) {
+      if (opts && opts.requireInactive && st.active) {
+        throw new Error("请先暂停游戏内自动化，再执行地下一键上阵。");
+      }
+      if (st.busy || st.task) {
+        throw new Error("游戏内自动化正在执行操作，请稍候再执行地下一键派遣。");
+      }
     }
     if (P && P.underPlan && P.underPlan.staging) {
       throw new Error("当前正在执行上阵操作，请稍候。");
@@ -2273,7 +2279,7 @@
         return { ok: false, error: "当前版本未提供 stagePlan 接口。" };
       }
       try {
-        assertPilotIdle();
+        assertPilotIdle({ requireInactive: true });
       } catch (err) {
         const msg = String((err && err.message) || err);
         setDispatchStatus({
@@ -2903,6 +2909,8 @@
 
   root.PCG_UG_DISPATCH = Object.freeze({
     __initialized: true,
+    isDispatching: () => Boolean(dispatching || dispatchStatus.active),
+    getDispatchStatus: () => Object.assign({}, dispatchStatus),
     buildUgPlanSnapshot,
     buildClaimOrderSnapshot,
     detectMegaConflicts,

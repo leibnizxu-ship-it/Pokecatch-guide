@@ -702,19 +702,48 @@
   // ---------------------------------------------------------------------------
   // 4. 500-Round Auto-Seed-Reroll State Machine
   // ---------------------------------------------------------------------------
+  function isPreemptedByHigherPriority() {
+    return (
+      QOL.isPilotBusy() ||
+      Boolean(QOL.isUndergroundPriorityActive?.()) ||
+      Boolean(QOL.mutex?.isHeldByOther?.(MUTEX_OWNER))
+    );
+  }
+
   async function waitVisibleAndIdle(run) {
     if (!ownsRun(run)) return false;
-    if (root.document?.hidden) {
-      run.phase = "等待标签页回到前台…";
-      if (!saveAuto()) return false;
-      while (root.document.hidden && ownsRun(run)) await sleep(500);
+    while (ownsRun(run)) {
+      if (root.document?.hidden) {
+        QOL.mutex?.release?.(MUTEX_OWNER);
+        run.phase = "等待标签页回到前台…";
+        if (!saveAuto()) return false;
+        while (root.document?.hidden && ownsRun(run)) await sleep(500);
+        if (!ownsRun(run)) return false;
+      }
+      if (isPreemptedByHigherPriority()) {
+        QOL.mutex?.release?.(MUTEX_OWNER);
+        run.phase = QOL.isUndergroundPriorityActive?.()
+          ? "地下洞窟优先执行中，暂停等待…"
+          : "等待挂机操作完成…";
+        if (!saveAuto()) return false;
+        while (isPreemptedByHigherPriority() && ownsRun(run)) await sleep(600);
+        if (!ownsRun(run)) return false;
+      }
+      if (QOL.mutex?.owner?.() !== MUTEX_OWNER) {
+        if (!QOL.mutex?.acquire?.(MUTEX_OWNER, 180000)) {
+          run.phase = QOL.isUndergroundPriorityActive?.()
+            ? "地下洞窟优先执行中，暂停等待…"
+            : "等待自动化锁释放…";
+          if (!saveAuto()) return false;
+          await sleep(600);
+          continue;
+        }
+      }
+      if (!root.document?.hidden && !isPreemptedByHigherPriority()) {
+        return ownsRun(run);
+      }
     }
-    if (QOL.isPilotBusy()) {
-      run.phase = "等待挂机操作完成…";
-      if (!saveAuto()) return false;
-      while (QOL.isPilotBusy() && ownsRun(run)) await sleep(600);
-    }
-    return ownsRun(run);
+    return false;
   }
 
   function evaluateAuto(run, result) {
@@ -811,6 +840,7 @@
     const onTitle = () => doc.body?.classList?.contains("titled") || Boolean(doc.querySelector(".title-fx"));
     for (let i = 0; i < 30 && onTitle(); i++) {
       if (!ownsRun(run)) return;
+      if (isPreemptedByHigherPriority() && !(await waitVisibleAndIdle(run))) return;
       await sleep(100);
     }
     if (onTitle()) {
@@ -818,24 +848,31 @@
       return;
     }
     await sleep(button ? 800 : 500);
-    if (!(await waitVisibleAndIdle(run))) return;
-    if (isAutoStaleInStorage(run)) {
-      run.on = false;
-      auto = null;
-      removeBar(false);
-      return;
-    }
-    run.phase = "刷新换种子…";
-    if (saveAuto()) {
-      root.location.reload();
+    while (ownsRun(run)) {
+      if (!(await waitVisibleAndIdle(run))) return;
+      if (isAutoStaleInStorage(run)) {
+        run.on = false;
+        auto = null;
+        removeBar(false);
+        return;
+      }
+      run.phase = "刷新换种子…";
+      if (!saveAuto()) return;
+      if (!QOL.isUndergroundPriorityActive?.() && !isPreemptedByHigherPriority()) {
+        root.location.reload();
+        return;
+      }
+      QOL.mutex?.release?.(MUTEX_OWNER);
     }
   }
 
   async function runAuto(run, afterReload) {
     if (activeRun || !ownsRun(run)) return;
     if (!QOL.mutex.acquire(MUTEX_OWNER, 180000)) {
-      stopAuto("其他自动化任务正在占用，请稍后重试");
-      return;
+      if (!afterReload && !QOL.isUndergroundPriorityActive?.()) {
+        stopAuto("其他自动化任务正在占用，请稍后重试");
+        return;
+      }
     }
     activeRun = run;
     barDismissed = false;
@@ -847,6 +884,7 @@
       if (afterReload) {
         for (let i = 0; i < 40 && !root.document?.querySelector?.(".ti-go"); i++) {
           if (!ownsRun(run)) return;
+          if (isPreemptedByHigherPriority() && !(await waitVisibleAndIdle(run))) return;
           await sleep(500);
         }
         await sleep(500);
@@ -854,6 +892,7 @@
 
       for (let i = 0, outside = 0; i < 80; i++) {
         if (!ownsRun(run)) return;
+        if (isPreemptedByHigherPriority() && !(await waitVisibleAndIdle(run))) return;
         const zone = quickZone(QOL.readRawSave());
         if (zone.ok || (zone.reason === "notinzone" && ++outside >= 4)) break;
         await sleep(500);
@@ -874,6 +913,7 @@
       run.targetMs = clampTargetMsValue(run.targetMs) || 30 * 60000;
       run.phase = `观星计算中（${q.foeName}）…`;
       if (!saveAuto()) return;
+      if (!(await waitVisibleAndIdle(run))) return;
       QOL.mutex.touch(MUTEX_OWNER, 180000);
 
       const res = await runOfflineSim(raw, getActiveTargetMs, run.mode);
@@ -900,7 +940,7 @@
     if (activeRun || sim.running) {
       return { ok: false, error: "already_running" };
     }
-    if (QOL.isPilotBusy()) {
+    if (QOL.isPilotBusy() || QOL.isUndergroundPriorityActive?.()) {
       return { ok: false, error: "pilot_busy" };
     }
     const q = quickZone(QOL.readRawSave());

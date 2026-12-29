@@ -1404,7 +1404,9 @@
     if (a.event || a.pending) return { ok: false, why: '等待活动或剧情选择结束' };
     if (a.paused) return { ok: false, why: '游戏处于暂停状态，恢复后自动接管' };
     if (a.battle?.boss && !allowMegaZone) return { ok: false, why: '等待首领战结束' };
-    if (P.underPlan?.staging) return { ok: false, why: '地下探险正在一键编队，扩展暂停本拍' };
+    if (P.underPlan?.staging || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) {
+      return { ok: false, why: '地下洞窟自动派遣优先执行，扩展暂停本拍' };
+    }
     if (isMutexHeldByOther({ allowPilotHost: Boolean(P.pilot?.state?.active && !standaloneBusy) })) {
       const holder = getMutexOwner();
       return { ok: false, why: '地图互斥锁正被 ' + (holder || '其他自动化') + ' 占用，扩展已退让' };
@@ -3167,6 +3169,9 @@
     const check = () => {
       if (!standalonePilotState.active) throw new Error('已停止');
       if (P.pilot?.state?.active) throw defer('原版调度器已接管，独立循环让位');
+      if (P.underPlan?.staging || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) {
+        throw defer('地下洞窟自动派遣优先执行，扩展让位');
+      }
       const domReady = checkDomReady();
       if (!domReady.ok) throw defer(domReady.why);
       const cur = P.pilotSteps?.read ? P.pilotSteps.read() : (P.save ? P.save.read() : s);
@@ -3199,7 +3204,7 @@
 
   async function standaloneTick(opts) {
     if (standaloneBusy || restoreBusy) return null;
-    if (P.pilot?.state?.active || P.pilot?.state?.busy || P.underPlan?.staging) return null;
+    if (P.pilot?.state?.active || P.pilot?.state?.busy || P.underPlan?.staging || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) return null;
     if (isMutexHeldByOther()) return null;
     const State = getState();
     if (!State || !P.pilotSteps?.actions) return null;

@@ -848,7 +848,8 @@
   }
 
   const GLOBAL_ACTION_CATEGORIES = Object.freeze([
-    { key: "underground", label: "地下洞窟自动领回/派遣", layer: "L1", desc: "自动领回完成远征并按规划派发下一轮" },
+    { key: "underground", label: "地下洞窟自动领回/派遣", layer: "最高", desc: "自动化最高优先级：自动领回完成远征并按规划派发下一轮（优先于闪光领航及其他任务）" },
+    { key: "shiny_steer", label: "闪光领航（路闪追踪与定位）", layer: "P-1", desc: "野生异色追踪预测、队列追捕与自动卡闪定位（仅次于地下自动派遣）" },
     { key: "snacks", label: "冒险树果自动续吃", layer: "L2", desc: "冒险树果增益到期自动续补" },
     { key: "mega_pickup", label: "金色据点零消耗待拾取", layer: "P0", desc: "mega.wait 已出货的普通/闪光超级石零消耗领取" },
     { key: "mega_raid", label: "章节天气 Mega 团本", layer: "P0", desc: "限时章节天气超级团本与 Ch.89 异色团本" },
@@ -873,6 +874,12 @@
         seen.add(k);
         out.push(k);
       }
+    }
+    if (out.length > 0 && !seen.has("shiny_steer")) {
+      const ugIdx = out.indexOf("underground");
+      const insertAt = ugIdx >= 0 ? ugIdx + 1 : Math.min(1, out.length);
+      out.splice(insertAt, 0, "shiny_steer");
+      seen.add("shiny_steer");
     }
     for (const defKey of DEFAULT_ACTION_ORDER) {
       if (!seen.has(defKey)) out.push(defKey);
@@ -5187,11 +5194,44 @@
     const save = state.save;
     if (catKey === "underground") {
       const ug = state.ugPlan;
+      if (ug && ug.dispatchStatus && ug.dispatchStatus.active) {
+        return { cls: "chip-teal", text: "自动派遣中" };
+      }
       if (ug && ug.valid && Array.isArray(ug.slots) && ug.slots.length > 0) {
         return { cls: "chip-teal", text: `已规划 ${ug.slots.length} 洞` };
       }
       const activeSlots = Array.isArray(save?.under?.slots) ? save.under.slots.length : 0;
       return { cls: activeSlots > 0 ? "chip-cobalt" : "", text: activeSlots > 0 ? `${activeSlots} 洞远征中` : "待规划" };
+    }
+    if (catKey === "shiny_steer") {
+      const disabledSet = new Set(state.userPrefs?.disabledActions || []);
+      if (disabledSet.has("shiny_steer")) {
+        return { cls: "", text: "已停用" };
+      }
+      const qol = normalizeQolPrefs(state.qolPrefs);
+      const t = save?.trainer;
+      const account = t?.id ? `${t.id}/${t.since}` : "";
+      const ownerMatch = !qol.huntOwner || !account || qol.huntOwner === account;
+      const idsCount = ownerMatch && Array.isArray(qol.huntIds) ? qol.huntIds.length : 0;
+      const shinyAuto = Boolean(ownerMatch && qol.shinyAuto);
+      const mode = ownerMatch ? (qol.huntMode || "pilot") : "pilot";
+      const modeLabels = {
+        queue: "队列追捕",
+        elite: "精英追捕",
+        chapter: "章节追捕",
+        items: "道具追捕",
+        steps: "步数重开"
+      };
+      if (shinyAuto && idsCount > 0) {
+        return { cls: "chip-purple", text: `领航中 · ${idsCount}目标` };
+      }
+      if (mode !== "pilot") {
+        return { cls: "chip-cobalt", text: modeLabels[mode] || `追捕 · ${mode}` };
+      }
+      if (idsCount > 0) {
+        return { cls: "chip-gold", text: `已选 ${idsCount} 目标` };
+      }
+      return { cls: "", text: "待机" };
     }
     if (catKey === "snacks") {
       const now = state.nowOverride ?? plan?.now ?? state.now ?? Date.now();
@@ -5238,9 +5278,11 @@
   }
 
   function renderPrioritySection1Html(state, userPrefs, missingMegas) {
+    const normPrefs = normalizeUserPrefs(userPrefs);
     const expanded = state.actionOrderExpanded !== false;
-    const order = normalizeActionOrder(userPrefs.actionOrder);
-    const disabledSet = new Set(userPrefs.disabledActions || []);
+    const order = normalizeActionOrder(normPrefs.actionOrder);
+    const disabledSet = new Set(normPrefs.disabledActions || []);
+    const stateForChip = Object.assign({}, state, { userPrefs: normPrefs });
     const catByKey = Object.fromEntries(GLOBAL_ACTION_CATEGORIES.map((c) => [c.key, c]));
     const isCustom = order.some((k, i) => k !== DEFAULT_ACTION_ORDER[i]) || disabledSet.size > 0;
     const enabledCount = order.length - disabledSet.size;
@@ -5249,19 +5291,24 @@
       const meta = catByKey[key];
       if (!meta) return "";
       const enabled = !disabledSet.has(key);
-      const statusChip = getGlobalActionStatusChip(key, state, missingMegas);
+      const isTopPriority = key === "underground";
+      const statusChip = getGlobalActionStatusChip(key, stateForChip, missingMegas);
+      const jumpBtnHtml = key === "shiny_steer"
+        ? `<button type="button" class="pc-order-jump-btn" data-action="goto-shiny-steer" title="前往路闪与闪光领航面板">领航页</button>`
+        : "";
       return `
-        <div class="pc-order-row ${enabled ? "is-enabled" : "is-disabled"}" data-action-order-row="${escHtml(key)}">
+        <div class="pc-order-row ${enabled ? "is-enabled" : "is-disabled"}${isTopPriority ? " is-top-priority" : ""}" data-action-order-row="${escHtml(key)}">
           <span class="pc-rank-badge num ${enabled ? "is-active" : ""}">#${idx + 1}</span>
           <label class="pc-order-check">
             <input type="checkbox" data-action-cat-toggle="${escHtml(key)}" ${enabled ? "checked" : ""}>
             <span class="pc-order-label-wrap">
               <span class="pc-order-label">${escHtml(meta.label)}</span>
-              <span class="pc-layer-tag">${escHtml(meta.layer)}</span>
+              <span class="pc-layer-tag${isTopPriority ? " is-top-priority" : ""}">${escHtml(meta.layer)}</span>
             </span>
           </label>
           <div class="pc-order-right">
             ${statusChip.text ? `<span class="chip ${statusChip.cls} num">${escHtml(statusChip.text)}</span>` : ""}
+            ${jumpBtnHtml}
             <div class="pc-move-btns">
               <button type="button" class="pc-move-btn" data-action-order-move="up" data-action-order-key="${escHtml(key)}" title="上移顺位" ${idx === 0 ? "disabled" : ""}>▲</button>
               <button type="button" class="pc-move-btn" data-action-order-move="down" data-action-order-key="${escHtml(key)}" title="下移顺位" ${idx === order.length - 1 ? "disabled" : ""}>▼</button>
@@ -5281,7 +5328,7 @@
             <button type="button" class="card-action-btn" data-action="toggle-action-order-panel">${expanded ? "收起" : "展开"}</button>
           </div>
         </div>
-        <p class="card-sub pc-section-hint">仅用于行动展示排序；Mega 超级石自动刷取严格按下方「② 预约置顶队列」#1→#N 顺序执行。</p>
+        <p class="card-sub pc-section-hint">自动化执行时「地下洞窟自动领回/派遣」始终为最高优先级；「闪光领航」紧随其后，可在此停用或调整展示顺位；Mega 超级石刷取严格按下方「② 预约置顶队列」#1→#N 顺序执行。</p>
         ${expanded ? `<div class="pc-order-list">${rowsHtml}</div>` : ""}
       </section>
     `;
@@ -9857,6 +9904,16 @@
           switchTab("settings");
         } else if (action === "goto-underground") {
           switchTab("underground");
+        } else if (action === "goto-shiny-steer") {
+          const shinyNavBtn = typeof document !== "undefined"
+            ? Array.from(document.querySelectorAll("#panel-dex .fnav button")).find((b) => String(b.textContent || "").includes("异色图鉴"))
+            : null;
+          if (shinyNavBtn) {
+            switchTab("dex");
+            shinyNavBtn.click();
+          } else {
+            openPredictView("wild");
+          }
         } else if (action === "ug-plan-run") {
           await runUgPlan();
         } else if (action === "ug-enable-standard") {
@@ -10739,13 +10796,16 @@
     computeReorderedPinnedTargets,
     reorderPinnedTarget,
     movePinnedTarget,
+    renderPrioritySection1Html,
     renderPrioritySection2Html,
+    getGlobalActionStatusChip,
     renderMegaPrngHeroHtml,
     renderMegaPitySection,
     getFreshClockRaw,
     sanitizeGuideRoute,
     buildGuideUrl,
     prefsStorageKey,
+    normalizeActionOrder,
     normalizeUserPrefs,
     normalizeAutoLineupPrefs,
     normalizeQolPrefs,
