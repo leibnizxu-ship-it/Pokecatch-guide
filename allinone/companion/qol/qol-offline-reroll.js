@@ -914,9 +914,11 @@
       run.phase = `观星计算中（${q.foeName}）…`;
       if (!saveAuto()) return;
       if (!(await waitVisibleAndIdle(run))) return;
-      QOL.mutex.touch(MUTEX_OWNER, 180000);
+      QOL.mutex?.release?.(MUTEX_OWNER);
 
       const res = await runOfflineSim(raw, getActiveTargetMs, run.mode);
+      if (!ownsRun(run)) return;
+      if (!(await waitVisibleAndIdle(run))) return;
       if (ownsRun(run) && evaluateAuto(run, res)) {
         await continueAndReload(run);
       }
@@ -924,8 +926,10 @@
       if (sim.running) stopSim(true);
       if (ownsRun(run)) stopAuto("自动刷种子失败：" + String((err && err.message) || err));
     } finally {
-      activeRun = null;
-      QOL.mutex.release(MUTEX_OWNER);
+      if (activeRun === run) {
+        activeRun = null;
+        QOL.mutex?.release?.(MUTEX_OWNER);
+      }
       renderBar();
     }
   }

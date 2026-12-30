@@ -5193,6 +5193,10 @@
     const plan = state.plan;
     const save = state.save;
     if (catKey === "underground") {
+      const disabledSet = new Set(state.userPrefs?.disabledActions || []);
+      if (disabledSet.has("underground")) {
+        return { cls: "", text: "已停用" };
+      }
       const ug = state.ugPlan;
       if (ug && ug.dispatchStatus && ug.dispatchStatus.active) {
         return { cls: "chip-teal", text: "自动派遣中" };
@@ -5209,8 +5213,14 @@
         return { cls: "", text: "已停用" };
       }
       const qol = normalizeQolPrefs(state.qolPrefs);
+      if (qol.globalPause) {
+        return { cls: "", text: "全局暂停" };
+      }
       const t = save?.trainer;
       const account = t?.id ? `${t.id}/${t.since}` : "";
+      if (!save || !account) {
+        return { cls: "", text: "未加载存档" };
+      }
       const ownerMatch = !qol.huntOwner || !account || qol.huntOwner === account;
       const idsCount = ownerMatch && Array.isArray(qol.huntIds) ? qol.huntIds.length : 0;
       const shinyAuto = Boolean(ownerMatch && qol.shinyAuto);
@@ -5226,7 +5236,10 @@
         return { cls: "chip-purple", text: `领航中 · ${idsCount}目标` };
       }
       if (mode !== "pilot") {
-        return { cls: "chip-cobalt", text: modeLabels[mode] || `追捕 · ${mode}` };
+        if (mode === "steps" || mode === "items" || idsCount > 0) {
+          return { cls: "chip-cobalt", text: modeLabels[mode] || `追捕 · ${mode}` };
+        }
+        return { cls: "", text: "待选目标" };
       }
       if (idsCount > 0) {
         return { cls: "chip-gold", text: `已选 ${idsCount} 目标` };
@@ -5291,7 +5304,7 @@
       const meta = catByKey[key];
       if (!meta) return "";
       const enabled = !disabledSet.has(key);
-      const isTopPriority = key === "underground";
+      const isTopPriority = enabled && key === "underground";
       const statusChip = getGlobalActionStatusChip(key, stateForChip, missingMegas);
       const jumpBtnHtml = key === "shiny_steer"
         ? `<button type="button" class="pc-order-jump-btn" data-action="goto-shiny-steer" title="前往路闪与闪光领航面板">领航页</button>`
@@ -5328,7 +5341,7 @@
             <button type="button" class="card-action-btn" data-action="toggle-action-order-panel">${expanded ? "收起" : "展开"}</button>
           </div>
         </div>
-        <p class="card-sub pc-section-hint">自动化执行时「地下洞窟自动领回/派遣」始终为最高优先级；「闪光领航」紧随其后，可在此停用或调整展示顺位；Mega 超级石刷取严格按下方「② 预约置顶队列」#1→#N 顺序执行。</p>
+        <p class="card-sub pc-section-hint">自动化执行时，已启用的「地下洞窟自动领回/派遣」拥有最高优先级；取消勾选可实时停用地下自动化或「闪光领航」并自由调整展示顺位；Mega 超级石刷取严格按下方「② 预约置顶队列」#1→#N 顺序执行。</p>
         ${expanded ? `<div class="pc-order-list">${rowsHtml}</div>` : ""}
       </section>
     `;
@@ -9909,8 +9922,8 @@
             ? Array.from(document.querySelectorAll("#panel-dex .fnav button")).find((b) => String(b.textContent || "").includes("异色图鉴"))
             : null;
           if (shinyNavBtn) {
-            switchTab("dex");
             shinyNavBtn.click();
+            if (state.activeTab !== "dex") switchTab("dex");
           } else {
             openPredictView("wild");
           }
@@ -10621,7 +10634,7 @@
             state.ugPendingConfirm = false;
           }
           renderHeader();
-          if (state.activeTab === "underground") renderActiveTab();
+          if (state.activeTab === "underground" || (state.activeTab === "priority" && !state.isPinDragging)) renderActiveTab();
         }
       });
     }
@@ -10638,7 +10651,13 @@
           }
           if (Object.prototype.hasOwnProperty.call(changes, STORAGE_KEYS.QOL_PREFS)) {
             state.qolPrefs = normalizeQolPrefs(changes[STORAGE_KEYS.QOL_PREFS].newValue);
-            if (state.activeTab === "settings" || state.activeTab === "tools" || state.activeTab === "autofarm" || state.activeTab === "underground") {
+            if (
+              state.activeTab === "settings"
+              || state.activeTab === "tools"
+              || state.activeTab === "autofarm"
+              || state.activeTab === "underground"
+              || (state.activeTab === "priority" && !state.isPinDragging)
+            ) {
               renderActiveTab();
             }
           }
@@ -10663,7 +10682,7 @@
             lastUgSyncAt = Date.now();
             if (state.ugPlan.running) ensureUgRunningWatchdog();
             renderHeader();
-            if (state.activeTab === "underground") renderActiveTab();
+            if (state.activeTab === "underground" || (state.activeTab === "priority" && !state.isPinDragging)) renderActiveTab();
           }
           if (!addonRuntimeRefreshing && keys.some((k) => k.startsWith("pcc.mdAddon.runtime."))) {
             refreshAddonRuntime();

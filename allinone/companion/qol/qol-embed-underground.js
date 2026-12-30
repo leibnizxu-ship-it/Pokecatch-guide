@@ -936,8 +936,19 @@
   let lastRawSave = "";
   let stagingBay = null;
   let stagingAll = false;
+  let embedStagingCount = 0;
   let inlineNotice = null; // { kind, text, until }
   let pendingOrderConfirm = null; // { bay, until }
+
+  function pushEmbedStagingFlag() {
+    embedStagingCount++;
+    root.PCG_EMBED_UG_STAGING = embedStagingCount > 0;
+  }
+
+  function popEmbedStagingFlag() {
+    embedStagingCount = Math.max(0, embedStagingCount - 1);
+    root.PCG_EMBED_UG_STAGING = embedStagingCount > 0;
+  }
 
   function dedupeById(id, keepEl) {
     try {
@@ -1855,147 +1866,151 @@
 
   async function stageSinglePlannedBay(bay) {
     if (stagingBay !== null || stagingAll) return;
+    stagingBay = bay;
+    let lockHeld = false;
     const q = getQol();
     const P = getPCC();
     const steps = P && P.pilotSteps;
     const mtx = root.__PCC_MUTEX__ || (q && q.mutex);
 
-    if (q && typeof q.isPilotBusy === "function" && q.isPilotBusy()) {
-      setNotice("warn", "自动挂机或其他派遣正在执行，请稍后再试。", 7000);
-      return;
-    }
-    if (!P || !steps || typeof steps.actions !== "function") {
-      setNotice("err", "当前页面未就绪 PCC.pilotSteps，无法自动上阵。", 7000);
-      return;
-    }
-
-    const plan = getPlanSnapshot();
-    const slot = plan && plan.valid && Array.isArray(plan.slots)
-      ? plan.slots.find((s) => Number(s.bay) === Number(bay))
-      : null;
-    if (!slot) {
-      setNotice("warn", "规划已失效或找不到该洞方案，请先重新生成规划。", 7000);
-      return;
-    }
-
-    // Check Mega stone status (need_equip / blocked_by_other) FIRST so user gets an immediate clear warning banner
-    const save = readLiveSave();
-    const megaWarnings = collectBayMegaWarnings(plan, bay, save);
-    if (megaWarnings.length > 0) {
-      setNotice(
-        "warn",
-        `⚠ 第 ${bay + 1} 洞需先处理 Mega 石：${megaWarnings.join("；")}。点击上方 Mega 冲突徽章可直达处理。`,
-        8500
-      );
-      return;
-    }
-
-    // Verify every planned member is still available in live roster
-    const roster = P.friends?.map?.(save) || new Map((save?.mons || []).map((m) => [String(m.uid), m]));
-    for (const m of slot.team || []) {
-      const liveMon = roster.get(String(m.uid));
-      if (!liveMon) {
-        setNotice("warn", `队员 ${m.name} 已不在可用列表中，请重新生成规划。`, 7000);
+    try {
+      if (q && typeof q.isPilotBusy === "function" && q.isPilotBusy()) {
+        setNotice("warn", "自动挂机或其他派遣正在执行，请稍后再试。", 7000);
         return;
       }
-      if (Number(liveMon.id) !== Number(m.id)) {
+      if (!P || !steps || typeof steps.actions !== "function") {
+        setNotice("err", "当前页面未就绪 PCC.pilotSteps，无法自动上阵。", 7000);
+        return;
+      }
+
+      const plan = getPlanSnapshot();
+      const slot = plan && plan.valid && Array.isArray(plan.slots)
+        ? plan.slots.find((s) => Number(s.bay) === Number(bay))
+        : null;
+      if (!slot) {
+        setNotice("warn", "规划已失效或找不到该洞方案，请先重新生成规划。", 7000);
+        return;
+      }
+
+      // Check Mega stone status (need_equip / blocked_by_other) FIRST so user gets an immediate clear warning banner
+      const save = readLiveSave();
+      const megaWarnings = collectBayMegaWarnings(plan, bay, save);
+      if (megaWarnings.length > 0) {
         setNotice(
           "warn",
-          `⚠ 第 ${bay + 1} 洞的 ${m.name} 尚未装备对应 Mega 石，请先装备或点击上方冲突徽章前往处理。`,
+          `⚠ 第 ${bay + 1} 洞需先处理 Mega 石：${megaWarnings.join("；")}。点击上方 Mega 冲突徽章可直达处理。`,
           8500
         );
         return;
       }
-    }
 
-    // Safely dismiss read-only offline welcome-back recap modal before checking blocking modals
-    await dismissOfflineRecapSafe();
-    if (!checkAlive()) return;
-    if (hasBlockingModal()) {
-      setNotice("warn", "请先关闭当前游戏弹窗再上阵。", 7000);
-      return;
-    }
-
-    if (mtx && typeof mtx.acquire === "function" && !mtx.acquire(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS)) {
-      let holder = typeof mtx.owner === "function" ? mtx.owner() : "";
-      let acquired = false;
-      if (holder === "shiny-steer" || holder === "hunt-queue" || holder === "offline-reroll") {
-        const up = (P.underPlan = P.underPlan || {});
-        const prevStaging = Boolean(up.staging);
-        if (!prevStaging) up.staging = true;
-        stagingBay = bay;
-        try {
-          const deadline = Date.now() + 1600;
-          while (Date.now() < deadline && checkAlive()) {
-            await new Promise((r) => root.setTimeout(r, 120));
-            if (!checkAlive()) break;
-            if (mtx.acquire(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS)) {
-              acquired = true;
-              break;
-            }
-            holder = typeof mtx.owner === "function" ? mtx.owner() : holder;
-            if (holder && holder !== "shiny-steer" && holder !== "hunt-queue" && holder !== "offline-reroll") break;
-          }
-        } finally {
-          if (!prevStaging && P.underPlan) P.underPlan.staging = false;
-          if (!acquired) stagingBay = null;
+      // Verify every planned member is still available in live roster
+      const roster = P.friends?.map?.(save) || new Map((save?.mons || []).map((m) => [String(m.uid), m]));
+      for (const m of slot.team || []) {
+        const liveMon = roster.get(String(m.uid));
+        if (!liveMon) {
+          setNotice("warn", `队员 ${m.name} 已不在可用列表中，请重新生成规划。`, 7000);
+          return;
+        }
+        if (Number(liveMon.id) !== Number(m.id)) {
+          setNotice(
+            "warn",
+            `⚠ 第 ${bay + 1} 洞的 ${m.name} 尚未装备对应 Mega 石，请先装备或点击上方冲突徽章前往处理。`,
+            8500
+          );
+          return;
         }
       }
-      if (!acquired) {
-        if (!checkAlive()) return;
-        const curHolder = (typeof mtx.owner === "function" ? mtx.owner() : holder) || "其他模块";
-        setNotice("warn", `自动化互斥锁正被「${curHolder}」占用，请稍候。`, 7000);
+
+      // Safely dismiss read-only offline welcome-back recap modal before checking blocking modals
+      await dismissOfflineRecapSafe();
+      if (!checkAlive()) return;
+      if (hasBlockingModal()) {
+        setNotice("warn", "请先关闭当前游戏弹窗再上阵。", 7000);
         return;
       }
-    }
 
-    stagingBay = bay;
-    render(true);
-    const check = () => {
-      if (P.pilot?.state?.active) throw new Error("请先暂停自动挂机再手动上阵。");
-      const cur = readLiveSave();
-      if (!cur) throw new Error("无法读取当前存档。");
-      if (hasBlockingModal()) throw new Error("请先关闭游戏弹窗。");
-      return cur;
-    };
-
-    try {
-      await dismissOfflineRecapSafe();
-      const actions = steps.actions(check, () => {});
-      await actions.underground();
-      // Release planned members from other idle bays if needed
-      const wantIds = (slot.team || []).map((m) => m.uid);
-      const wantSet = new Set(wantIds.map(String));
-      const curSave = check();
-      for (const [k, ids] of Object.entries(curSave.eventTeams || {})) {
-        if (!/^under:\d+$/.test(k)) continue;
-        const otherBay = Number(k.slice(6));
-        if (otherBay === bay || !Array.isArray(ids)) continue;
-        if (ids.some((u) => wantSet.has(String(u)))) {
-          const retained = ids.filter((u) => !wantSet.has(String(u)));
-          mtx?.touch?.(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS);
-          await actions.editBay(otherBay, retained);
+      if (mtx && typeof mtx.acquire === "function") {
+        let acquired = mtx.acquire(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS);
+        if (!acquired) {
+          let holder = typeof mtx.owner === "function" ? mtx.owner() : "";
+          const isGlobalPaused = Boolean(q?.getPrefs?.()?.globalPause);
+          if (!isGlobalPaused && (holder === "shiny-steer" || holder === "hunt-queue" || holder === "offline-reroll")) {
+            pushEmbedStagingFlag();
+            try {
+              const deadline = Date.now() + 1600;
+              while (Date.now() < deadline && checkAlive()) {
+                await new Promise((r) => root.setTimeout(r, 120));
+                if (!checkAlive()) break;
+                if (mtx.acquire(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS)) {
+                  acquired = true;
+                  break;
+                }
+                if (q?.getPrefs?.()?.globalPause) break;
+                holder = typeof mtx.owner === "function" ? mtx.owner() : holder;
+                if (holder && holder !== "shiny-steer" && holder !== "hunt-queue" && holder !== "offline-reroll") break;
+              }
+            } finally {
+              popEmbedStagingFlag();
+            }
+          }
+          if (!acquired) {
+            if (!checkAlive()) return;
+            const curHolder = (typeof mtx.owner === "function" ? mtx.owner() : holder) || "其他模块";
+            setNotice("warn", `自动化互斥锁正被「${curHolder}」占用，请稍候。`, 7000);
+            return;
+          }
         }
+        lockHeld = true;
       }
-      mtx?.touch?.(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS);
-      const wantFrom = Number(slot.from);
-      await actions.stageBay({
-        bay: slot.bay,
-        theme: slot.theme,
-        from: wantFrom,
-        team: slot.team
-      });
-      const verified = verifyStagedBays([{ bay: slot.bay, from: wantFrom, team: slot.team }]);
-      if (!verified.ok) {
-        throw new Error(verified.error);
+
+      render(true);
+      const check = () => {
+        if (P.pilot?.state?.active) throw new Error("请先暂停自动挂机再手动上阵。");
+        const cur = readLiveSave();
+        if (!cur) throw new Error("无法读取当前存档。");
+        if (hasBlockingModal()) throw new Error("请先关闭游戏弹窗。");
+        return cur;
+      };
+
+      try {
+        await dismissOfflineRecapSafe();
+        const actions = steps.actions(check, () => {});
+        await actions.underground();
+        // Release planned members from other idle bays if needed
+        const wantIds = (slot.team || []).map((m) => m.uid);
+        const wantSet = new Set(wantIds.map(String));
+        const curSave = check();
+        for (const [k, ids] of Object.entries(curSave.eventTeams || {})) {
+          if (!/^under:\d+$/.test(k)) continue;
+          const otherBay = Number(k.slice(6));
+          if (otherBay === bay || !Array.isArray(ids)) continue;
+          if (ids.some((u) => wantSet.has(String(u)))) {
+            const retained = ids.filter((u) => !wantSet.has(String(u)));
+            mtx?.touch?.(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS);
+            await actions.editBay(otherBay, retained);
+          }
+        }
+        mtx?.touch?.(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS);
+        const wantFrom = Number(slot.from);
+        await actions.stageBay({
+          bay: slot.bay,
+          theme: slot.theme,
+          from: wantFrom,
+          team: slot.team
+        });
+        const verified = verifyStagedBays([{ bay: slot.bay, from: wantFrom, team: slot.team }]);
+        if (!verified.ok) {
+          throw new Error(verified.error);
+        }
+        scrollAndPulseBay(slot.bay);
+        setNotice("ok", `已完成第 ${slot.bay1} 洞上阵（起点第 ${wantFrom} 层）。`, 5500);
+      } catch (err) {
+        setNotice("err", `第 ${bay + 1} 洞上阵未完成：${String((err && err.message) || err || "未知错误")}`, 8500);
       }
-      scrollAndPulseBay(slot.bay);
-      setNotice("ok", `已完成第 ${slot.bay1} 洞上阵（起点第 ${wantFrom} 层）。`, 5500);
-    } catch (err) {
-      setNotice("err", `第 ${bay + 1} 洞上阵未完成：${String((err && err.message) || err || "未知错误")}`, 8500);
     } finally {
       stagingBay = null;
-      mtx?.release?.(STAGE_MUTEX_OWNER);
+      if (lockHeld) mtx?.release?.(STAGE_MUTEX_OWNER);
       render(true);
     }
   }
@@ -3575,6 +3590,10 @@
       stagingBay = null;
       const mtx = root.__PCC_MUTEX__ || (getQol() && getQol().mutex);
       try { mtx?.release?.(STAGE_MUTEX_OWNER); } catch {}
+    }
+    if (embedStagingCount > 0) {
+      embedStagingCount = 0;
+      root.PCG_EMBED_UG_STAGING = false;
     }
     stagingAll = false;
     unmount({ superseded });

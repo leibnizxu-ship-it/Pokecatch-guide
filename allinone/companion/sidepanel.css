@@ -6486,6 +6486,20 @@ details.compact-details summary {
   }
 }
 
+@media (max-width: 420px) {
+  .pc-order-row {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+  .pc-order-check {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+  .pc-order-right {
+    margin-left: auto;
+  }
+}
+
 /* Fusion views · MIT · Copyright (c) 2026 SeaL773 */
 .f21{color:var(--ink);font-size:13px;line-height:1.55;overflow-wrap:anywhere;min-width:0}
 .f21 strong{display:block;margin-bottom:4px}

@@ -384,26 +384,48 @@
   }
 
   const peekTail81=s=>{const t=state.tail81;return t&&t.key===planner.boardKey(s)?t.rows:undefined;};
+  const isUndergroundDisabledByOrder=s=>Boolean(window.PCG_QOL?.isActionDisabledByOrder?.('underground',s));
+  function canClearNoticeModal(dialog){
+    if(!dialog)return true;
+    if(typeof dialog.matches!=='function'||!dialog.matches('#modal-root .modal.dexcard-modal:not(.mon-modal):not(.up-modal)'))return false;
+    const gem=Boolean(dialog.classList?.contains?.('gf-modal'));
+    if(!(gem?cfg.gemPopup:cfg.capturePopup))return false;
+    const all=dialog.querySelectorAll?dialog.querySelectorAll('.modal-actions button'):[];
+    const yes=all[0];
+    if(all.length!==1||!yes||yes.disabled||yes.isConnected===false||yes.getAttribute?.('aria-disabled')==='true')return false;
+    if(typeof yes.matches==='function'&&!yes.matches('.gold:not(.danger)'))return false;
+    if(typeof yes.getClientRects==='function'&&yes.getClientRects().length===0)return false;
+    if(typeof getComputedStyle==='function'){
+      try{if(getComputedStyle(yes)?.visibility==='hidden')return false;}catch{}
+    }
+    if(dialog.querySelector?.('.rel-btn,.dc-candy,[data-price],.danger,input,select'))return false;
+    return true;
+  }
   function isUndergroundUrgent(s=read()){
     try{
       if(!state.active||P.returnScreen?.interrupted?.()||P.recovery?.suspended?.())return false;
-      if(state.busy&&(state.task==='take'||state.task==='send'||state.task==='planning'))return true;
-      if(!state.busy&&(!live()||(typeof document!=='undefined'&&document.querySelector('#evt-pick.open,.lk-fx,.rc-fx,.capture-fx,.evo-fx'))))return false;
+      if(state.busy)return state.task==='take'||state.task==='send'||state.task==='planning';
       if(!s||!ug||!planner)return false;
+      if(isUndergroundDisabledByOrder(s))return false;
+      if(!live()||(typeof document!=='undefined'&&(document.querySelector('#evt-pick.open,.lk-fx,.rc-fx,.capture-fx,.evo-fx')||document.querySelector('#modal-root .cl-modal,.sleep-fx'))))return false;
+      const m=typeof modal==='function'?modal():null;
+      if(m&&!canClearNoticeModal(m))return false;
       const info=ug.analyze(s,P.now()),q=info.quota;
       const tail=peekTail81(s);
       if(cfg.take&&info.ready&&!P.app?.faults59?.under&&!state.batch&&!tail&&(info.runs||[]).some(x=>x.ready&&x.done))return true;
       if(cfg.send&&info.ready&&!held59('under')&&info.unlocked&&q.left&&!hasCap(q)){
+        const protectedIds=new Set(planner.reserveIds(s));
+        const need=(P.friends?.offers(s)||[]).some(m=>!P.friends.reason(s,m))?2:3;
+        const usableCount=(s.mons||[]).filter(m=>!q.used[m.uid]&&!protectedIds.has(m.uid)).length;
+        if(usableCount<need)return false;
         if(state.batch)return true;
+        if(tail)return !(planner.busy||computing);
         if(planner.busy||computing)return false;
-        if(tail)return true;
         if(planner.groupDecision(s,info)?.wait)return false;
         if(state.wait80&&state.wait80.key===planner.holdKey80(s,state.wait80.plan))return false;
         if(planner.needsBoard(s))return Date.now()-(state.lastVisit||0)>10000;
         if(!planner.freeList(info).length)return Boolean((info.bays||[]).some(x=>!x.run&&!x.next)&&Date.now()-(state.lastVisit||0)>30000);
-        const protectedIds=new Set(planner.reserveIds(s));
-        const need=(P.friends?.offers(s)||[]).some(m=>!P.friends.reason(s,m))?2:3;
-        if((s.mons||[]).filter(m=>!q.used[m.uid]&&!protectedIds.has(m.uid)).length>=need)return true;
+        return true;
       }
       return false;
     }catch{
@@ -446,7 +468,9 @@
       if(!hasJobs()){state.finished=state.finished||'全部任务已关闭';return;}
       const info=ug.analyze(s,P.now()),q=info.quota;
       let waitMsg='',waitingForPlan=false;
-      if(cfg.take && info.ready&&!P.app.faults59?.under){
+      const ugDisabled=isUndergroundDisabledByOrder(s);
+      if(ugDisabled&&(cfg.take||cfg.send))waitMsg='首页优先排程已停用地下自动领回/派遣。';
+      if(!ugDisabled&&cfg.take && info.ready&&!P.app.faults59?.under){
         const done=info.runs.filter(x=>x.ready&&x.done).sort((a,b)=>info.takeOrder.indexOf(a.bay)-info.takeOrder.indexOf(b.bay));
         if(done.length&&!state.batch&&!tail81(s)){
           state.task='take';record(s);
@@ -456,8 +480,8 @@
         }
         waitMsg='等待探险队返回';
       }
-      if(cfg.send&&held59('under'))waitMsg='地下派遣等待复查，详见运行诊断';
-      if(cfg.send&&info.ready&&!held59('under')){
+      if(!ugDisabled&&cfg.send&&held59('under'))waitMsg='地下派遣等待复查，详见运行诊断';
+      if(!ugDisabled&&cfg.send&&info.ready&&!held59('under')){
         const protectedIds=new Set(planner.reserveIds(s));
         const group81=!state.batch&&!tail81(s)&&planner.groupDecision(s,info);
         if(state.wait80&&state.wait80.key!==planner.holdKey80(s,state.wait80.plan))state.wait80=null;

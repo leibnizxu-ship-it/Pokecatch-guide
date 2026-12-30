@@ -660,11 +660,22 @@
     let lockHeld=false;
     try{
       if(mtx){
-        const deadline=Date.now()+1600;
         let acquired=mtx.acquire('stagePlan',120000);
-        while(!acquired&&Date.now()<deadline){
-          await new Promise(done=>root.setTimeout(done,120));
-          acquired=mtx.acquire('stagePlan',120000);
+        if(!acquired&&!root.PCG_QOL?.getPrefs?.()?.globalPause){
+          const preemptable=['shiny-steer','hunt-queue','offline-reroll'];
+          const canWait=()=>{
+            if(root.PCG_QOL?.getPrefs?.()?.globalPause)return false;
+            const holder=mtx.owner?.();
+            return !holder||preemptable.includes(holder);
+          };
+          if(canWait()){
+            const deadline=Date.now()+1600;
+            while(!acquired&&Date.now()<deadline){
+              await new Promise(done=>root.setTimeout(done,120));
+              acquired=mtx.acquire('stagePlan',120000);
+              if(!acquired&&!canWait())break;
+            }
+          }
         }
         if(!acquired)throw Error('当前有其他自动操作正在进行，请稍后再试。');
         lockHeld=true;

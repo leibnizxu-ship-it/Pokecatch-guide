@@ -227,6 +227,7 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
 
   const SAVE_KEY = "gachamon-save-v1";
   const PREFS_STORAGE_KEY = "pcgComp.qolPrefs";
+  const ORDER_PREFS_PREFIX = "pcgComp.prefs.";
   const BACKUPS_STORAGE_KEY = "pcgComp.backups";
   const UI_FONT_FAMILY =
     "'Plus Jakarta Sans','Noto Sans SC','PingFang SC','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif";
@@ -269,6 +270,7 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   function isUndergroundPriorityActive() {
     try {
       if (root.PCC && root.PCC.underPlan && root.PCC.underPlan.staging) return true;
+      if (root.PCG_EMBED_UG_STAGING) return true;
       if (root.PCG_UG_DISPATCH && typeof root.PCG_UG_DISPATCH.isDispatching === "function" && root.PCG_UG_DISPATCH.isDispatching()) {
         return true;
       }
@@ -343,11 +345,12 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
 
     function isHeldByOther(ownerName) {
       if (currentPrefs.globalPause) return true;
+      pruneIfExpired();
       const name = typeof ownerName === "string" ? ownerName.trim() : "";
+      if (name === "pilot" && currentOwner === "pilot") return false;
       const isUg = isUndergroundOwner(name);
       if (!isUg && isUndergroundPriorityActive()) return true;
       if (!isUg && !["shiny-steer", "hunt-queue"].includes(name) && root.PCC?.fusion?.blocked?.()) return true;
-      pruneIfExpired();
       if (!currentOwner) return false;
       return currentOwner !== name;
     }
@@ -409,8 +412,13 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   }
 
   function canAutomate(ownerName) {
+    if (currentPrefs.globalPause) return false;
     const isUg = isUndergroundOwner(ownerName);
-    if (!isUg && isUndergroundPriorityActive()) return false;
+    if (isUg) {
+      if (ownerName && mutex.isHeldByOther(ownerName)) return false;
+      return true;
+    }
+    if (isUndergroundPriorityActive()) return false;
     if (isPilotBusy()) return false;
     if (ownerName && mutex.isHeldByOther(ownerName)) return false;
     return true;
@@ -542,10 +550,73 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     };
   }
 
+  const orderDisabledCache = new Map();
+  const orderPendingLoads = new Set();
+
+  function whoOfSave(s) {
+    return s && s.trainer && s.trainer.id != null && s.trainer.since != null
+      ? String(s.trainer.since) + "-" + String(s.trainer.id)
+      : "default";
+  }
+
+  function ensureOrderDisabledLoaded(w) {
+    if (orderDisabledCache.has(w) || orderPendingLoads.has(w)) return;
+    if (typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local || typeof chrome.storage.local.get !== "function") {
+      return;
+    }
+    const key = ORDER_PREFS_PREFIX + w;
+    orderPendingLoads.add(w);
+    try {
+      chrome.storage.local.get([key], (res) => {
+        orderPendingLoads.delete(w);
+        if (chrome.runtime && chrome.runtime.lastError) return;
+        if (orderDisabledCache.has(w)) return;
+        const arr = res && res[key] && res[key].disabledActions;
+        orderDisabledCache.set(w, new Set(Array.isArray(arr) ? arr : []));
+      });
+    } catch (err) {
+      orderPendingLoads.delete(w);
+    }
+  }
+
+  function isActionDisabledByOrder(catKey, save) {
+    const key = String(catKey || "").trim();
+    if (!key) return false;
+    const s = save || readSave();
+    const w = whoOfSave(s);
+    ensureOrderDisabledLoaded(w);
+    if (orderDisabledCache.has(w)) {
+      return orderDisabledCache.get(w).has(key);
+    }
+    try {
+      const fallback = root.PCC && root.PCC.mdAddon && root.PCC.mdAddon.state &&
+        typeof root.PCC.mdAddon.state.getCfg === "function"
+        ? root.PCC.mdAddon.state.getCfg(s)?.disabledActions
+        : null;
+      if (Array.isArray(fallback)) {
+        return fallback.includes(key);
+      }
+    } catch (err) {
+      // Ignore fallback errors
+    }
+    return false;
+  }
+
   if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
     try {
       chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName !== "local" || !changes || !changes[PREFS_STORAGE_KEY]) return;
+        if (areaName !== "local" || !changes) return;
+        for (const key of Object.keys(changes)) {
+          if (key.startsWith(ORDER_PREFS_PREFIX)) {
+            const w = key.slice(ORDER_PREFS_PREFIX.length);
+            const chg = changes[key];
+            const arr = chg && chg.newValue && Array.isArray(chg.newValue.disabledActions)
+              ? chg.newValue.disabledActions
+              : [];
+            orderDisabledCache.set(w, new Set(arr));
+          }
+        }
+        if (!changes[PREFS_STORAGE_KEY]) return;
         const prev = currentPrefs;
         currentPrefs = normalizePrefs(changes[PREFS_STORAGE_KEY].newValue);
         prefsLoaded = true;
@@ -874,6 +945,7 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     mutex,
     isUndergroundOwner,
     isUndergroundPriorityActive,
+    isActionDisabledByOrder,
     isPilotBusy,
     canAutomate,
     ready: () => readyPromise,
@@ -10711,11 +10783,22 @@ summary:hover{color:var(--text)}
     let lockHeld=false;
     try{
       if(mtx){
-        const deadline=Date.now()+1600;
         let acquired=mtx.acquire('stagePlan',120000);
-        while(!acquired&&Date.now()<deadline){
-          await new Promise(done=>root.setTimeout(done,120));
-          acquired=mtx.acquire('stagePlan',120000);
+        if(!acquired&&!root.PCG_QOL?.getPrefs?.()?.globalPause){
+          const preemptable=['shiny-steer','hunt-queue','offline-reroll'];
+          const canWait=()=>{
+            if(root.PCG_QOL?.getPrefs?.()?.globalPause)return false;
+            const holder=mtx.owner?.();
+            return !holder||preemptable.includes(holder);
+          };
+          if(canWait()){
+            const deadline=Date.now()+1600;
+            while(!acquired&&Date.now()<deadline){
+              await new Promise(done=>root.setTimeout(done,120));
+              acquired=mtx.acquire('stagePlan',120000);
+              if(!acquired&&!canWait())break;
+            }
+          }
         }
         if(!acquired)throw Error('当前有其他自动操作正在进行，请稍后再试。');
         lockHeld=true;
@@ -14062,26 +14145,48 @@ summary:hover{color:var(--text)}
   }
 
   const peekTail81=s=>{const t=state.tail81;return t&&t.key===planner.boardKey(s)?t.rows:undefined;};
+  const isUndergroundDisabledByOrder=s=>Boolean(window.PCG_QOL?.isActionDisabledByOrder?.('underground',s));
+  function canClearNoticeModal(dialog){
+    if(!dialog)return true;
+    if(typeof dialog.matches!=='function'||!dialog.matches('#modal-root .modal.dexcard-modal:not(.mon-modal):not(.up-modal)'))return false;
+    const gem=Boolean(dialog.classList?.contains?.('gf-modal'));
+    if(!(gem?cfg.gemPopup:cfg.capturePopup))return false;
+    const all=dialog.querySelectorAll?dialog.querySelectorAll('.modal-actions button'):[];
+    const yes=all[0];
+    if(all.length!==1||!yes||yes.disabled||yes.isConnected===false||yes.getAttribute?.('aria-disabled')==='true')return false;
+    if(typeof yes.matches==='function'&&!yes.matches('.gold:not(.danger)'))return false;
+    if(typeof yes.getClientRects==='function'&&yes.getClientRects().length===0)return false;
+    if(typeof getComputedStyle==='function'){
+      try{if(getComputedStyle(yes)?.visibility==='hidden')return false;}catch{}
+    }
+    if(dialog.querySelector?.('.rel-btn,.dc-candy,[data-price],.danger,input,select'))return false;
+    return true;
+  }
   function isUndergroundUrgent(s=read()){
     try{
       if(!state.active||P.returnScreen?.interrupted?.()||P.recovery?.suspended?.())return false;
-      if(state.busy&&(state.task==='take'||state.task==='send'||state.task==='planning'))return true;
-      if(!state.busy&&(!live()||(typeof document!=='undefined'&&document.querySelector('#evt-pick.open,.lk-fx,.rc-fx,.capture-fx,.evo-fx'))))return false;
+      if(state.busy)return state.task==='take'||state.task==='send'||state.task==='planning';
       if(!s||!ug||!planner)return false;
+      if(isUndergroundDisabledByOrder(s))return false;
+      if(!live()||(typeof document!=='undefined'&&(document.querySelector('#evt-pick.open,.lk-fx,.rc-fx,.capture-fx,.evo-fx')||document.querySelector('#modal-root .cl-modal,.sleep-fx'))))return false;
+      const m=typeof modal==='function'?modal():null;
+      if(m&&!canClearNoticeModal(m))return false;
       const info=ug.analyze(s,P.now()),q=info.quota;
       const tail=peekTail81(s);
       if(cfg.take&&info.ready&&!P.app?.faults59?.under&&!state.batch&&!tail&&(info.runs||[]).some(x=>x.ready&&x.done))return true;
       if(cfg.send&&info.ready&&!held59('under')&&info.unlocked&&q.left&&!hasCap(q)){
+        const protectedIds=new Set(planner.reserveIds(s));
+        const need=(P.friends?.offers(s)||[]).some(m=>!P.friends.reason(s,m))?2:3;
+        const usableCount=(s.mons||[]).filter(m=>!q.used[m.uid]&&!protectedIds.has(m.uid)).length;
+        if(usableCount<need)return false;
         if(state.batch)return true;
+        if(tail)return !(planner.busy||computing);
         if(planner.busy||computing)return false;
-        if(tail)return true;
         if(planner.groupDecision(s,info)?.wait)return false;
         if(state.wait80&&state.wait80.key===planner.holdKey80(s,state.wait80.plan))return false;
         if(planner.needsBoard(s))return Date.now()-(state.lastVisit||0)>10000;
         if(!planner.freeList(info).length)return Boolean((info.bays||[]).some(x=>!x.run&&!x.next)&&Date.now()-(state.lastVisit||0)>30000);
-        const protectedIds=new Set(planner.reserveIds(s));
-        const need=(P.friends?.offers(s)||[]).some(m=>!P.friends.reason(s,m))?2:3;
-        if((s.mons||[]).filter(m=>!q.used[m.uid]&&!protectedIds.has(m.uid)).length>=need)return true;
+        return true;
       }
       return false;
     }catch{
@@ -14124,7 +14229,9 @@ summary:hover{color:var(--text)}
       if(!hasJobs()){state.finished=state.finished||'全部任务已关闭';return;}
       const info=ug.analyze(s,P.now()),q=info.quota;
       let waitMsg='',waitingForPlan=false;
-      if(cfg.take && info.ready&&!P.app.faults59?.under){
+      const ugDisabled=isUndergroundDisabledByOrder(s);
+      if(ugDisabled&&(cfg.take||cfg.send))waitMsg='首页优先排程已停用地下自动领回/派遣。';
+      if(!ugDisabled&&cfg.take && info.ready&&!P.app.faults59?.under){
         const done=info.runs.filter(x=>x.ready&&x.done).sort((a,b)=>info.takeOrder.indexOf(a.bay)-info.takeOrder.indexOf(b.bay));
         if(done.length&&!state.batch&&!tail81(s)){
           state.task='take';record(s);
@@ -14134,8 +14241,8 @@ summary:hover{color:var(--text)}
         }
         waitMsg='等待探险队返回';
       }
-      if(cfg.send&&held59('under'))waitMsg='地下派遣等待复查，详见运行诊断';
-      if(cfg.send&&info.ready&&!held59('under')){
+      if(!ugDisabled&&cfg.send&&held59('under'))waitMsg='地下派遣等待复查，详见运行诊断';
+      if(!ugDisabled&&cfg.send&&info.ready&&!held59('under')){
         const protectedIds=new Set(planner.reserveIds(s));
         const group81=!state.batch&&!tail81(s)&&planner.groupDecision(s,info);
         if(state.wait80&&state.wait80.key!==planner.holdKey80(s,state.wait80.plan))state.wait80=null;
@@ -45777,9 +45884,11 @@ SOFTWARE.
       run.phase = `观星计算中（${q.foeName}）…`;
       if (!saveAuto()) return;
       if (!(await waitVisibleAndIdle(run))) return;
-      QOL.mutex.touch(MUTEX_OWNER, 180000);
+      QOL.mutex?.release?.(MUTEX_OWNER);
 
       const res = await runOfflineSim(raw, getActiveTargetMs, run.mode);
+      if (!ownsRun(run)) return;
+      if (!(await waitVisibleAndIdle(run))) return;
       if (ownsRun(run) && evaluateAuto(run, res)) {
         await continueAndReload(run);
       }
@@ -45787,8 +45896,10 @@ SOFTWARE.
       if (sim.running) stopSim(true);
       if (ownsRun(run)) stopAuto("自动刷种子失败：" + String((err && err.message) || err));
     } finally {
-      activeRun = null;
-      QOL.mutex.release(MUTEX_OWNER);
+      if (activeRun === run) {
+        activeRun = null;
+        QOL.mutex?.release?.(MUTEX_OWNER);
+      }
       renderBar();
     }
   }
@@ -53329,6 +53440,8 @@ html.sleeping #${PANEL_ID} { display: none !important; }
   const TASTE_STAT_LABELS = { atk: "攻击", def: "防御", spa: "特攻", spd: "特防", spe: "速度" };
 
   let dispatching = false;
+  let preemptWaiters = 0;
+  let dispatchStarting = false;
   let dispatchStatus = {
     active: false,
     mode: "",
@@ -53363,19 +53476,19 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     if (!mtx || typeof mtx.acquire !== "function") return true;
     if (mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS)) return true;
     if (!isPreemptableMutexHolder(mtx)) return false;
-    const prevDispatching = dispatching;
-    dispatching = true;
+    preemptWaiters++;
     try {
       const deadline = Date.now() + PREEMPT_WAIT_MS;
       while (Date.now() < deadline) {
         await new Promise((r) => root.setTimeout(r, PREEMPT_POLL_MS));
         if (mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS)) return true;
+        if (root.PCG_QOL?.getPrefs?.()?.globalPause) break;
         const holder = typeof mtx.owner === "function" ? mtx.owner() : "";
         if (holder && !PREEMPTABLE_MUTEX_OWNERS.has(String(holder))) break;
       }
       return Boolean(mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS));
     } finally {
-      dispatching = prevDispatching;
+      preemptWaiters = Math.max(0, preemptWaiters - 1);
     }
   }
 
@@ -55188,29 +55301,48 @@ html.sleeping #${PANEL_ID} { display: none !important; }
       return { ok: false, error: "当前页面未加载 PCC.pilotSteps，无法自动派遣。" };
     }
 
+    let acquiredHere = false;
     if (!opts.mutexAlreadyAcquired) {
-      assertPilotIdle();
-      if (mtx && typeof mtx.acquire === "function") {
-        const ok = await acquireDispatchMutexWithPreempt(mtx);
-        if (!ok) {
-          const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
-          return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
-        }
+      if (dispatching) {
+        return { ok: false, error: "地下派遣正在进行中，请稍候…" };
       }
-      dispatching = true;
+      try {
+        assertPilotIdle();
+        if (mtx && typeof mtx.acquire === "function") {
+          const ok = await acquireDispatchMutexWithPreempt(mtx);
+          if (!ok) {
+            const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
+            throw new Error(`自动化互斥锁正被「${holder}」占用，请稍后再试。`);
+          }
+          acquiredHere = true;
+        }
+        if (dispatching) {
+          if (acquiredHere && mtx && typeof mtx.release === "function") {
+            mtx.release(MUTEX_OWNER);
+          }
+          return { ok: false, error: "地下派遣正在进行中，请稍候…" };
+        }
+        dispatching = true;
+      } catch (err) {
+        if (acquiredHere && mtx && typeof mtx.release === "function") {
+          mtx.release(MUTEX_OWNER);
+        }
+        const msg = String((err && err.message) || err || "派遣未完成");
+        showToast("派遣未完成", msg, "warn", 9000);
+        setDispatchStatus({
+          active: false,
+          mode,
+          step: 0,
+          total: slotsInput.length,
+          currentBay: null,
+          message: msg,
+          done: true,
+          error: msg,
+          stoppedByReceiptMismatch: false
+        });
+        return { ok: false, error: msg };
+      }
     }
-
-    setDispatchStatus({
-      active: true,
-      mode,
-      step: 0,
-      total: slotsInput.length,
-      currentBay: slotsInput[0] ? slotsInput[0].bay + 1 : null,
-      message: `开始派遣（共 ${slotsInput.length} 队）…`,
-      done: false,
-      error: "",
-      stoppedByReceiptMismatch: false
-    });
 
     const departed = [];
     let currentStatus = "";
@@ -55225,6 +55357,17 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     };
 
     try {
+      setDispatchStatus({
+        active: true,
+        mode,
+        step: 0,
+        total: slotsInput.length,
+        currentBay: slotsInput[0] ? slotsInput[0].bay + 1 : null,
+        message: `开始派遣（共 ${slotsInput.length} 队）…`,
+        done: false,
+        error: "",
+        stoppedByReceiptMismatch: false
+      });
       const actions = steps.actions(check, onStatus);
       if (P.ui && typeof P.ui.setOpen === "function") {
         try { P.ui.setOpen(false); } catch {}
@@ -55561,8 +55704,16 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     const P = getPCC();
     const planner = P && P.planner;
     if (!planner) return { ok: false, error: "当前页面未加载 PCC.planner。" };
-    if (dispatching) return { ok: false, error: "正在执行地下派遣，请等待当前操作完成。" };
+    if (dispatching || dispatchStarting) return { ok: false, error: "地下派遣正在进行中，请稍候…" };
+    dispatchStarting = true;
+    try {
+      return await runHandleDispatch(detail, P, planner);
+    } finally {
+      dispatchStarting = false;
+    }
+  }
 
+  async function runHandleDispatch(detail, P, planner) {
     const payload = (detail && detail.payload && typeof detail.payload === "object") ? detail.payload : (detail || {});
     const mode = String(payload.mode || "stageAndDepart");
     const forceWithoutMega = Boolean(payload.forceWithoutMega);
@@ -55674,6 +55825,7 @@ html.sleeping #${PANEL_ID} { display: none !important; }
         }
       }
 
+      if (dispatching) return { ok: false, error: "地下派遣正在进行中，请稍候…" };
       dispatching = true;
       setDispatchStatus({
         active: true,
@@ -55790,9 +55942,14 @@ html.sleeping #${PANEL_ID} { display: none !important; }
       if (!P.pilotSteps || typeof P.pilotSteps.actions !== "function") {
         return { ok: false, error: "当前页面未加载 PCC.pilotSteps，无法自动派遣。" };
       }
+      if (dispatching) return { ok: false, error: "地下派遣正在进行中，请稍候…" };
       if (!(await acquireDispatchMutexWithPreempt(mtx))) {
-        const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
+        const holder = (mtx && typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
         return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
+      }
+      if (dispatching) {
+        if (mtx && typeof mtx.release === "function") mtx.release(MUTEX_OWNER);
+        return { ok: false, error: "地下派遣正在进行中，请稍候…" };
       }
       dispatching = true;
       setDispatchStatus({
@@ -55841,9 +55998,14 @@ html.sleeping #${PANEL_ID} { display: none !important; }
         targets.push({ uid: c.holderUid, monId: c.holderId, megaKey: c.megaKey });
       }
 
+      if (dispatching) return { ok: false, error: "地下派遣正在进行中，请稍候…" };
       if (!(await acquireDispatchMutexWithPreempt(mtx))) {
-        const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
+        const holder = (mtx && typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
         return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
+      }
+      if (dispatching) {
+        if (mtx && typeof mtx.release === "function") mtx.release(MUTEX_OWNER);
+        return { ok: false, error: "地下派遣正在进行中，请稍候…" };
       }
 
       dispatching = true;
@@ -55976,9 +56138,14 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     if (!P.pilotSteps || typeof P.pilotSteps.actions !== "function") {
       return { ok: false, error: "当前页面未加载 PCC.pilotSteps，无法自动派遣。" };
     }
+    if (dispatching) return { ok: false, error: "地下派遣正在进行中，请稍候…" };
     if (!(await acquireDispatchMutexWithPreempt(mtx))) {
-      const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
+      const holder = (mtx && typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
       return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
+    }
+    if (dispatching) {
+      if (mtx && typeof mtx.release === "function") mtx.release(MUTEX_OWNER);
+      return { ok: false, error: "地下派遣正在进行中，请稍候…" };
     }
 
     const equipList = needEquip.map((c) => ({
@@ -56201,12 +56368,12 @@ html.sleeping #${PANEL_ID} { display: none !important; }
   root.setTimeout(() => {
     lastSaveRaw = readRawSave();
     syncPlanToSw(true);
-    checkDispatchResumeOnBoot();
+    Promise.resolve(checkDispatchResumeOnBoot()).catch(() => {});
   }, 1200);
 
   root.PCG_UG_DISPATCH = Object.freeze({
     __initialized: true,
-    isDispatching: () => Boolean(dispatching || dispatchStatus.active),
+    isDispatching: () => Boolean(dispatching || dispatchStatus.active || preemptWaiters > 0),
     getDispatchStatus: () => Object.assign({}, dispatchStatus),
     buildUgPlanSnapshot,
     buildClaimOrderSnapshot,
@@ -57160,8 +57327,19 @@ html.sleeping #${PANEL_ID} { display: none !important; }
   let lastRawSave = "";
   let stagingBay = null;
   let stagingAll = false;
+  let embedStagingCount = 0;
   let inlineNotice = null; // { kind, text, until }
   let pendingOrderConfirm = null; // { bay, until }
+
+  function pushEmbedStagingFlag() {
+    embedStagingCount++;
+    root.PCG_EMBED_UG_STAGING = embedStagingCount > 0;
+  }
+
+  function popEmbedStagingFlag() {
+    embedStagingCount = Math.max(0, embedStagingCount - 1);
+    root.PCG_EMBED_UG_STAGING = embedStagingCount > 0;
+  }
 
   function dedupeById(id, keepEl) {
     try {
@@ -58079,147 +58257,151 @@ html.sleeping #${PANEL_ID} { display: none !important; }
 
   async function stageSinglePlannedBay(bay) {
     if (stagingBay !== null || stagingAll) return;
+    stagingBay = bay;
+    let lockHeld = false;
     const q = getQol();
     const P = getPCC();
     const steps = P && P.pilotSteps;
     const mtx = root.__PCC_MUTEX__ || (q && q.mutex);
 
-    if (q && typeof q.isPilotBusy === "function" && q.isPilotBusy()) {
-      setNotice("warn", "自动挂机或其他派遣正在执行，请稍后再试。", 7000);
-      return;
-    }
-    if (!P || !steps || typeof steps.actions !== "function") {
-      setNotice("err", "当前页面未就绪 PCC.pilotSteps，无法自动上阵。", 7000);
-      return;
-    }
-
-    const plan = getPlanSnapshot();
-    const slot = plan && plan.valid && Array.isArray(plan.slots)
-      ? plan.slots.find((s) => Number(s.bay) === Number(bay))
-      : null;
-    if (!slot) {
-      setNotice("warn", "规划已失效或找不到该洞方案，请先重新生成规划。", 7000);
-      return;
-    }
-
-    // Check Mega stone status (need_equip / blocked_by_other) FIRST so user gets an immediate clear warning banner
-    const save = readLiveSave();
-    const megaWarnings = collectBayMegaWarnings(plan, bay, save);
-    if (megaWarnings.length > 0) {
-      setNotice(
-        "warn",
-        `⚠ 第 ${bay + 1} 洞需先处理 Mega 石：${megaWarnings.join("；")}。点击上方 Mega 冲突徽章可直达处理。`,
-        8500
-      );
-      return;
-    }
-
-    // Verify every planned member is still available in live roster
-    const roster = P.friends?.map?.(save) || new Map((save?.mons || []).map((m) => [String(m.uid), m]));
-    for (const m of slot.team || []) {
-      const liveMon = roster.get(String(m.uid));
-      if (!liveMon) {
-        setNotice("warn", `队员 ${m.name} 已不在可用列表中，请重新生成规划。`, 7000);
+    try {
+      if (q && typeof q.isPilotBusy === "function" && q.isPilotBusy()) {
+        setNotice("warn", "自动挂机或其他派遣正在执行，请稍后再试。", 7000);
         return;
       }
-      if (Number(liveMon.id) !== Number(m.id)) {
+      if (!P || !steps || typeof steps.actions !== "function") {
+        setNotice("err", "当前页面未就绪 PCC.pilotSteps，无法自动上阵。", 7000);
+        return;
+      }
+
+      const plan = getPlanSnapshot();
+      const slot = plan && plan.valid && Array.isArray(plan.slots)
+        ? plan.slots.find((s) => Number(s.bay) === Number(bay))
+        : null;
+      if (!slot) {
+        setNotice("warn", "规划已失效或找不到该洞方案，请先重新生成规划。", 7000);
+        return;
+      }
+
+      // Check Mega stone status (need_equip / blocked_by_other) FIRST so user gets an immediate clear warning banner
+      const save = readLiveSave();
+      const megaWarnings = collectBayMegaWarnings(plan, bay, save);
+      if (megaWarnings.length > 0) {
         setNotice(
           "warn",
-          `⚠ 第 ${bay + 1} 洞的 ${m.name} 尚未装备对应 Mega 石，请先装备或点击上方冲突徽章前往处理。`,
+          `⚠ 第 ${bay + 1} 洞需先处理 Mega 石：${megaWarnings.join("；")}。点击上方 Mega 冲突徽章可直达处理。`,
           8500
         );
         return;
       }
-    }
 
-    // Safely dismiss read-only offline welcome-back recap modal before checking blocking modals
-    await dismissOfflineRecapSafe();
-    if (!checkAlive()) return;
-    if (hasBlockingModal()) {
-      setNotice("warn", "请先关闭当前游戏弹窗再上阵。", 7000);
-      return;
-    }
-
-    if (mtx && typeof mtx.acquire === "function" && !mtx.acquire(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS)) {
-      let holder = typeof mtx.owner === "function" ? mtx.owner() : "";
-      let acquired = false;
-      if (holder === "shiny-steer" || holder === "hunt-queue" || holder === "offline-reroll") {
-        const up = (P.underPlan = P.underPlan || {});
-        const prevStaging = Boolean(up.staging);
-        if (!prevStaging) up.staging = true;
-        stagingBay = bay;
-        try {
-          const deadline = Date.now() + 1600;
-          while (Date.now() < deadline && checkAlive()) {
-            await new Promise((r) => root.setTimeout(r, 120));
-            if (!checkAlive()) break;
-            if (mtx.acquire(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS)) {
-              acquired = true;
-              break;
-            }
-            holder = typeof mtx.owner === "function" ? mtx.owner() : holder;
-            if (holder && holder !== "shiny-steer" && holder !== "hunt-queue" && holder !== "offline-reroll") break;
-          }
-        } finally {
-          if (!prevStaging && P.underPlan) P.underPlan.staging = false;
-          if (!acquired) stagingBay = null;
+      // Verify every planned member is still available in live roster
+      const roster = P.friends?.map?.(save) || new Map((save?.mons || []).map((m) => [String(m.uid), m]));
+      for (const m of slot.team || []) {
+        const liveMon = roster.get(String(m.uid));
+        if (!liveMon) {
+          setNotice("warn", `队员 ${m.name} 已不在可用列表中，请重新生成规划。`, 7000);
+          return;
+        }
+        if (Number(liveMon.id) !== Number(m.id)) {
+          setNotice(
+            "warn",
+            `⚠ 第 ${bay + 1} 洞的 ${m.name} 尚未装备对应 Mega 石，请先装备或点击上方冲突徽章前往处理。`,
+            8500
+          );
+          return;
         }
       }
-      if (!acquired) {
-        if (!checkAlive()) return;
-        const curHolder = (typeof mtx.owner === "function" ? mtx.owner() : holder) || "其他模块";
-        setNotice("warn", `自动化互斥锁正被「${curHolder}」占用，请稍候。`, 7000);
+
+      // Safely dismiss read-only offline welcome-back recap modal before checking blocking modals
+      await dismissOfflineRecapSafe();
+      if (!checkAlive()) return;
+      if (hasBlockingModal()) {
+        setNotice("warn", "请先关闭当前游戏弹窗再上阵。", 7000);
         return;
       }
-    }
 
-    stagingBay = bay;
-    render(true);
-    const check = () => {
-      if (P.pilot?.state?.active) throw new Error("请先暂停自动挂机再手动上阵。");
-      const cur = readLiveSave();
-      if (!cur) throw new Error("无法读取当前存档。");
-      if (hasBlockingModal()) throw new Error("请先关闭游戏弹窗。");
-      return cur;
-    };
-
-    try {
-      await dismissOfflineRecapSafe();
-      const actions = steps.actions(check, () => {});
-      await actions.underground();
-      // Release planned members from other idle bays if needed
-      const wantIds = (slot.team || []).map((m) => m.uid);
-      const wantSet = new Set(wantIds.map(String));
-      const curSave = check();
-      for (const [k, ids] of Object.entries(curSave.eventTeams || {})) {
-        if (!/^under:\d+$/.test(k)) continue;
-        const otherBay = Number(k.slice(6));
-        if (otherBay === bay || !Array.isArray(ids)) continue;
-        if (ids.some((u) => wantSet.has(String(u)))) {
-          const retained = ids.filter((u) => !wantSet.has(String(u)));
-          mtx?.touch?.(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS);
-          await actions.editBay(otherBay, retained);
+      if (mtx && typeof mtx.acquire === "function") {
+        let acquired = mtx.acquire(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS);
+        if (!acquired) {
+          let holder = typeof mtx.owner === "function" ? mtx.owner() : "";
+          const isGlobalPaused = Boolean(q?.getPrefs?.()?.globalPause);
+          if (!isGlobalPaused && (holder === "shiny-steer" || holder === "hunt-queue" || holder === "offline-reroll")) {
+            pushEmbedStagingFlag();
+            try {
+              const deadline = Date.now() + 1600;
+              while (Date.now() < deadline && checkAlive()) {
+                await new Promise((r) => root.setTimeout(r, 120));
+                if (!checkAlive()) break;
+                if (mtx.acquire(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS)) {
+                  acquired = true;
+                  break;
+                }
+                if (q?.getPrefs?.()?.globalPause) break;
+                holder = typeof mtx.owner === "function" ? mtx.owner() : holder;
+                if (holder && holder !== "shiny-steer" && holder !== "hunt-queue" && holder !== "offline-reroll") break;
+              }
+            } finally {
+              popEmbedStagingFlag();
+            }
+          }
+          if (!acquired) {
+            if (!checkAlive()) return;
+            const curHolder = (typeof mtx.owner === "function" ? mtx.owner() : holder) || "其他模块";
+            setNotice("warn", `自动化互斥锁正被「${curHolder}」占用，请稍候。`, 7000);
+            return;
+          }
         }
+        lockHeld = true;
       }
-      mtx?.touch?.(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS);
-      const wantFrom = Number(slot.from);
-      await actions.stageBay({
-        bay: slot.bay,
-        theme: slot.theme,
-        from: wantFrom,
-        team: slot.team
-      });
-      const verified = verifyStagedBays([{ bay: slot.bay, from: wantFrom, team: slot.team }]);
-      if (!verified.ok) {
-        throw new Error(verified.error);
+
+      render(true);
+      const check = () => {
+        if (P.pilot?.state?.active) throw new Error("请先暂停自动挂机再手动上阵。");
+        const cur = readLiveSave();
+        if (!cur) throw new Error("无法读取当前存档。");
+        if (hasBlockingModal()) throw new Error("请先关闭游戏弹窗。");
+        return cur;
+      };
+
+      try {
+        await dismissOfflineRecapSafe();
+        const actions = steps.actions(check, () => {});
+        await actions.underground();
+        // Release planned members from other idle bays if needed
+        const wantIds = (slot.team || []).map((m) => m.uid);
+        const wantSet = new Set(wantIds.map(String));
+        const curSave = check();
+        for (const [k, ids] of Object.entries(curSave.eventTeams || {})) {
+          if (!/^under:\d+$/.test(k)) continue;
+          const otherBay = Number(k.slice(6));
+          if (otherBay === bay || !Array.isArray(ids)) continue;
+          if (ids.some((u) => wantSet.has(String(u)))) {
+            const retained = ids.filter((u) => !wantSet.has(String(u)));
+            mtx?.touch?.(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS);
+            await actions.editBay(otherBay, retained);
+          }
+        }
+        mtx?.touch?.(STAGE_MUTEX_OWNER, STAGE_MUTEX_TTL_MS);
+        const wantFrom = Number(slot.from);
+        await actions.stageBay({
+          bay: slot.bay,
+          theme: slot.theme,
+          from: wantFrom,
+          team: slot.team
+        });
+        const verified = verifyStagedBays([{ bay: slot.bay, from: wantFrom, team: slot.team }]);
+        if (!verified.ok) {
+          throw new Error(verified.error);
+        }
+        scrollAndPulseBay(slot.bay);
+        setNotice("ok", `已完成第 ${slot.bay1} 洞上阵（起点第 ${wantFrom} 层）。`, 5500);
+      } catch (err) {
+        setNotice("err", `第 ${bay + 1} 洞上阵未完成：${String((err && err.message) || err || "未知错误")}`, 8500);
       }
-      scrollAndPulseBay(slot.bay);
-      setNotice("ok", `已完成第 ${slot.bay1} 洞上阵（起点第 ${wantFrom} 层）。`, 5500);
-    } catch (err) {
-      setNotice("err", `第 ${bay + 1} 洞上阵未完成：${String((err && err.message) || err || "未知错误")}`, 8500);
     } finally {
       stagingBay = null;
-      mtx?.release?.(STAGE_MUTEX_OWNER);
+      if (lockHeld) mtx?.release?.(STAGE_MUTEX_OWNER);
       render(true);
     }
   }
@@ -59799,6 +59981,10 @@ html.sleeping #${PANEL_ID} { display: none !important; }
       stagingBay = null;
       const mtx = root.__PCC_MUTEX__ || (getQol() && getQol().mutex);
       try { mtx?.release?.(STAGE_MUTEX_OWNER); } catch {}
+    }
+    if (embedStagingCount > 0) {
+      embedStagingCount = 0;
+      root.PCG_EMBED_UG_STAGING = false;
     }
     stagingAll = false;
     unmount({ superseded });
@@ -67836,11 +68022,11 @@ SOFTWARE.
  let loadedOwner;
  const whoOf=s=>s?.trainer?.id!=null&&s?.trainer?.since!=null?s.trainer.since+'-'+s.trainer.id:'default';
  const orderDisabledMap=new Map(),orderLoadingSet=new Set();
- const cacheOrderPref=(w,raw)=>{
+ const cacheOrderPref=(w,raw,fromChange=false)=>{
    if(raw&&typeof raw==='object'&&Array.isArray(raw.disabledActions)){
      orderDisabledMap.set(w,raw.disabledActions.includes('shiny_steer'));
    }else{
-     orderDisabledMap.set(w,null);
+     orderDisabledMap.set(w,fromChange?false:null);
    }
  };
  const ensureOrderDisabledLoaded=w=>{
@@ -67851,7 +68037,7 @@ SOFTWARE.
      chrome.storage.local.get([pk],items=>{
        orderLoadingSet.delete(w);
        if(chrome.runtime?.lastError)return;
-       cacheOrderPref(w,items?.[pk]);
+       if(!orderDisabledMap.has(w))cacheOrderPref(w,items?.[pk]);
      });
    }catch{orderLoadingSet.delete(w);}
  };
@@ -67860,7 +68046,7 @@ SOFTWARE.
      if(area!=='local'||!changes)return;
      for(const key of Object.keys(changes)){
        if(!key.startsWith(PREFS_PREFIX))continue;
-       cacheOrderPref(key.slice(PREFS_PREFIX.length),changes[key]?.newValue);
+       cacheOrderPref(key.slice(PREFS_PREFIX.length),changes[key]?.newValue,true);
      }
    });
  }catch{}
@@ -67870,6 +68056,7 @@ SOFTWARE.
    const cached=orderDisabledMap.get(w);
    if(typeof cached==='boolean')return cached;
    try{
+     if(typeof Q.isActionDisabledByOrder==='function')return Boolean(Q.isActionDisabledByOrder('shiny_steer',s));
      return Boolean(P.mdAddon?.state?.getCfg?.(s)?.disabledActions?.includes?.('shiny_steer'));
    }catch{return false;}
  };
@@ -67889,7 +68076,7 @@ SOFTWARE.
      const k=PARK_KEY+'.'+owner,w=whoOf(s),pk=PREFS_PREFIX+w;
      const items=await chrome.storage.local.get([k,pk]);
      hold=items[k];
-     cacheOrderPref(w,items[pk]);
+     if(!orderDisabledMap.has(w))cacheOrderPref(w,items?.[pk]);
      return;
    }
    if(hold?.owner!==owner)hold=null;
@@ -86203,7 +86390,7 @@ SOFTWARE.
 }
 };
 if (r && typeof r === 'object') {
-  try { r.__PCC_US_RUNTIME__ = { version: "2.2.6", tag: "fb345a62234adccb", modules: m }; } catch (_) {}
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.6", tag: "d2a1380b3461e71a", modules: m }; } catch (_) {}
 }
 return m;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))

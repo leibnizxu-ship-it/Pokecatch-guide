@@ -16,6 +16,7 @@
 
   const SAVE_KEY = "gachamon-save-v1";
   const PREFS_STORAGE_KEY = "pcgComp.qolPrefs";
+  const ORDER_PREFS_PREFIX = "pcgComp.prefs.";
   const BACKUPS_STORAGE_KEY = "pcgComp.backups";
   const UI_FONT_FAMILY =
     "'Plus Jakarta Sans','Noto Sans SC','PingFang SC','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif";
@@ -58,6 +59,7 @@
   function isUndergroundPriorityActive() {
     try {
       if (root.PCC && root.PCC.underPlan && root.PCC.underPlan.staging) return true;
+      if (root.PCG_EMBED_UG_STAGING) return true;
       if (root.PCG_UG_DISPATCH && typeof root.PCG_UG_DISPATCH.isDispatching === "function" && root.PCG_UG_DISPATCH.isDispatching()) {
         return true;
       }
@@ -132,11 +134,12 @@
 
     function isHeldByOther(ownerName) {
       if (currentPrefs.globalPause) return true;
+      pruneIfExpired();
       const name = typeof ownerName === "string" ? ownerName.trim() : "";
+      if (name === "pilot" && currentOwner === "pilot") return false;
       const isUg = isUndergroundOwner(name);
       if (!isUg && isUndergroundPriorityActive()) return true;
       if (!isUg && !["shiny-steer", "hunt-queue"].includes(name) && root.PCC?.fusion?.blocked?.()) return true;
-      pruneIfExpired();
       if (!currentOwner) return false;
       return currentOwner !== name;
     }
@@ -198,8 +201,13 @@
   }
 
   function canAutomate(ownerName) {
+    if (currentPrefs.globalPause) return false;
     const isUg = isUndergroundOwner(ownerName);
-    if (!isUg && isUndergroundPriorityActive()) return false;
+    if (isUg) {
+      if (ownerName && mutex.isHeldByOther(ownerName)) return false;
+      return true;
+    }
+    if (isUndergroundPriorityActive()) return false;
     if (isPilotBusy()) return false;
     if (ownerName && mutex.isHeldByOther(ownerName)) return false;
     return true;
@@ -331,10 +339,73 @@
     };
   }
 
+  const orderDisabledCache = new Map();
+  const orderPendingLoads = new Set();
+
+  function whoOfSave(s) {
+    return s && s.trainer && s.trainer.id != null && s.trainer.since != null
+      ? String(s.trainer.since) + "-" + String(s.trainer.id)
+      : "default";
+  }
+
+  function ensureOrderDisabledLoaded(w) {
+    if (orderDisabledCache.has(w) || orderPendingLoads.has(w)) return;
+    if (typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local || typeof chrome.storage.local.get !== "function") {
+      return;
+    }
+    const key = ORDER_PREFS_PREFIX + w;
+    orderPendingLoads.add(w);
+    try {
+      chrome.storage.local.get([key], (res) => {
+        orderPendingLoads.delete(w);
+        if (chrome.runtime && chrome.runtime.lastError) return;
+        if (orderDisabledCache.has(w)) return;
+        const arr = res && res[key] && res[key].disabledActions;
+        orderDisabledCache.set(w, new Set(Array.isArray(arr) ? arr : []));
+      });
+    } catch (err) {
+      orderPendingLoads.delete(w);
+    }
+  }
+
+  function isActionDisabledByOrder(catKey, save) {
+    const key = String(catKey || "").trim();
+    if (!key) return false;
+    const s = save || readSave();
+    const w = whoOfSave(s);
+    ensureOrderDisabledLoaded(w);
+    if (orderDisabledCache.has(w)) {
+      return orderDisabledCache.get(w).has(key);
+    }
+    try {
+      const fallback = root.PCC && root.PCC.mdAddon && root.PCC.mdAddon.state &&
+        typeof root.PCC.mdAddon.state.getCfg === "function"
+        ? root.PCC.mdAddon.state.getCfg(s)?.disabledActions
+        : null;
+      if (Array.isArray(fallback)) {
+        return fallback.includes(key);
+      }
+    } catch (err) {
+      // Ignore fallback errors
+    }
+    return false;
+  }
+
   if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
     try {
       chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName !== "local" || !changes || !changes[PREFS_STORAGE_KEY]) return;
+        if (areaName !== "local" || !changes) return;
+        for (const key of Object.keys(changes)) {
+          if (key.startsWith(ORDER_PREFS_PREFIX)) {
+            const w = key.slice(ORDER_PREFS_PREFIX.length);
+            const chg = changes[key];
+            const arr = chg && chg.newValue && Array.isArray(chg.newValue.disabledActions)
+              ? chg.newValue.disabledActions
+              : [];
+            orderDisabledCache.set(w, new Set(arr));
+          }
+        }
+        if (!changes[PREFS_STORAGE_KEY]) return;
         const prev = currentPrefs;
         currentPrefs = normalizePrefs(changes[PREFS_STORAGE_KEY].newValue);
         prefsLoaded = true;
@@ -663,6 +734,7 @@
     mutex,
     isUndergroundOwner,
     isUndergroundPriorityActive,
+    isActionDisabledByOrder,
     isPilotBusy,
     canAutomate,
     ready: () => readyPromise,

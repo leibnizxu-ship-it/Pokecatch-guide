@@ -27,11 +27,11 @@ SOFTWARE.
  let loadedOwner;
  const whoOf=s=>s?.trainer?.id!=null&&s?.trainer?.since!=null?s.trainer.since+'-'+s.trainer.id:'default';
  const orderDisabledMap=new Map(),orderLoadingSet=new Set();
- const cacheOrderPref=(w,raw)=>{
+ const cacheOrderPref=(w,raw,fromChange=false)=>{
    if(raw&&typeof raw==='object'&&Array.isArray(raw.disabledActions)){
      orderDisabledMap.set(w,raw.disabledActions.includes('shiny_steer'));
    }else{
-     orderDisabledMap.set(w,null);
+     orderDisabledMap.set(w,fromChange?false:null);
    }
  };
  const ensureOrderDisabledLoaded=w=>{
@@ -42,7 +42,7 @@ SOFTWARE.
      chrome.storage.local.get([pk],items=>{
        orderLoadingSet.delete(w);
        if(chrome.runtime?.lastError)return;
-       cacheOrderPref(w,items?.[pk]);
+       if(!orderDisabledMap.has(w))cacheOrderPref(w,items?.[pk]);
      });
    }catch{orderLoadingSet.delete(w);}
  };
@@ -51,7 +51,7 @@ SOFTWARE.
      if(area!=='local'||!changes)return;
      for(const key of Object.keys(changes)){
        if(!key.startsWith(PREFS_PREFIX))continue;
-       cacheOrderPref(key.slice(PREFS_PREFIX.length),changes[key]?.newValue);
+       cacheOrderPref(key.slice(PREFS_PREFIX.length),changes[key]?.newValue,true);
      }
    });
  }catch{}
@@ -61,6 +61,7 @@ SOFTWARE.
    const cached=orderDisabledMap.get(w);
    if(typeof cached==='boolean')return cached;
    try{
+     if(typeof Q.isActionDisabledByOrder==='function')return Boolean(Q.isActionDisabledByOrder('shiny_steer',s));
      return Boolean(P.mdAddon?.state?.getCfg?.(s)?.disabledActions?.includes?.('shiny_steer'));
    }catch{return false;}
  };
@@ -80,7 +81,7 @@ SOFTWARE.
      const k=PARK_KEY+'.'+owner,w=whoOf(s),pk=PREFS_PREFIX+w;
      const items=await chrome.storage.local.get([k,pk]);
      hold=items[k];
-     cacheOrderPref(w,items[pk]);
+     if(!orderDisabledMap.has(w))cacheOrderPref(w,items?.[pk]);
      return;
    }
    if(hold?.owner!==owner)hold=null;
