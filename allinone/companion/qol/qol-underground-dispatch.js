@@ -28,6 +28,9 @@
   const RESUME_TTL_MS = 3 * 60 * 1000;
   const MUTEX_OWNER = "ug-dispatch";
   const MUTEX_TTL_MS = 120000;
+  const PREEMPTABLE_MUTEX_OWNERS = new Set(["shiny-steer", "hunt-queue", "offline-reroll"]);
+  const PREEMPT_WAIT_MS = 1600;
+  const PREEMPT_POLL_MS = 120;
   const TOAST_HOST_ID = "pcg-ug-dispatch-toast";
   const TOAST_STYLE_ID = "pcg-ug-dispatch-toast-style";
   const UI_FONT_FAMILY =
@@ -59,6 +62,8 @@
   const TASTE_STAT_LABELS = { atk: "攻击", def: "防御", spa: "特攻", spd: "特防", spe: "速度" };
 
   let dispatching = false;
+  let preemptWaiters = 0;
+  let dispatchStarting = false;
   let dispatchStatus = {
     active: false,
     mode: "",
@@ -80,6 +85,33 @@
   function setDispatchStatus(patch, syncNow = true) {
     dispatchStatus = Object.assign({}, dispatchStatus, patch || {}, { updatedAt: Date.now() });
     if (syncNow) scheduleSync(true);
+  }
+
+  function isPreemptableMutexHolder(mtx) {
+    if (!mtx || typeof mtx.owner !== "function") return false;
+    if (root.PCG_QOL?.getPrefs?.()?.globalPause) return false;
+    const holder = mtx.owner();
+    return Boolean(holder && PREEMPTABLE_MUTEX_OWNERS.has(String(holder)));
+  }
+
+  async function acquireDispatchMutexWithPreempt(mtx) {
+    if (!mtx || typeof mtx.acquire !== "function") return true;
+    if (mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS)) return true;
+    if (!isPreemptableMutexHolder(mtx)) return false;
+    preemptWaiters++;
+    try {
+      const deadline = Date.now() + PREEMPT_WAIT_MS;
+      while (Date.now() < deadline) {
+        await new Promise((r) => root.setTimeout(r, PREEMPT_POLL_MS));
+        if (mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS)) return true;
+        if (root.PCG_QOL?.getPrefs?.()?.globalPause) break;
+        const holder = typeof mtx.owner === "function" ? mtx.owner() : "";
+        if (holder && !PREEMPTABLE_MUTEX_OWNERS.has(String(holder))) break;
+      }
+      return Boolean(mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS));
+    } finally {
+      preemptWaiters = Math.max(0, preemptWaiters - 1);
+    }
   }
 
   // ===========================================================================
@@ -1499,10 +1531,16 @@
   // ===========================================================================
   // 5. Sequential Staging, Mega Equip & Depart Execution
   // ===========================================================================
-  function assertPilotIdle() {
+  function assertPilotIdle(opts) {
     const P = getPCC();
-    if (P && P.pilot && P.pilot.state && P.pilot.state.active) {
-      throw new Error("请先暂停游戏内自动化，再执行地下一键派遣。");
+    const st = P && P.pilot && P.pilot.state;
+    if (st) {
+      if (opts && opts.requireInactive && st.active) {
+        throw new Error("请先暂停游戏内自动化，再执行地下一键上阵。");
+      }
+      if (st.busy || st.task) {
+        throw new Error("游戏内自动化正在执行操作，请稍候再执行地下一键派遣。");
+      }
     }
     if (P && P.underPlan && P.underPlan.staging) {
       throw new Error("当前正在执行上阵操作，请稍候。");
@@ -1885,29 +1923,48 @@
       return { ok: false, error: "当前页面未加载 PCC.pilotSteps，无法自动派遣。" };
     }
 
+    let acquiredHere = false;
     if (!opts.mutexAlreadyAcquired) {
-      assertPilotIdle();
-      if (mtx && typeof mtx.acquire === "function") {
-        const ok = mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS);
-        if (!ok) {
-          const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
-          return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
-        }
+      if (dispatching) {
+        return { ok: false, error: "地下派遣正在进行中，请稍候…" };
       }
-      dispatching = true;
+      try {
+        assertPilotIdle();
+        if (mtx && typeof mtx.acquire === "function") {
+          const ok = await acquireDispatchMutexWithPreempt(mtx);
+          if (!ok) {
+            const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
+            throw new Error(`自动化互斥锁正被「${holder}」占用，请稍后再试。`);
+          }
+          acquiredHere = true;
+        }
+        if (dispatching) {
+          if (acquiredHere && mtx && typeof mtx.release === "function") {
+            mtx.release(MUTEX_OWNER);
+          }
+          return { ok: false, error: "地下派遣正在进行中，请稍候…" };
+        }
+        dispatching = true;
+      } catch (err) {
+        if (acquiredHere && mtx && typeof mtx.release === "function") {
+          mtx.release(MUTEX_OWNER);
+        }
+        const msg = String((err && err.message) || err || "派遣未完成");
+        showToast("派遣未完成", msg, "warn", 9000);
+        setDispatchStatus({
+          active: false,
+          mode,
+          step: 0,
+          total: slotsInput.length,
+          currentBay: null,
+          message: msg,
+          done: true,
+          error: msg,
+          stoppedByReceiptMismatch: false
+        });
+        return { ok: false, error: msg };
+      }
     }
-
-    setDispatchStatus({
-      active: true,
-      mode,
-      step: 0,
-      total: slotsInput.length,
-      currentBay: slotsInput[0] ? slotsInput[0].bay + 1 : null,
-      message: `开始派遣（共 ${slotsInput.length} 队）…`,
-      done: false,
-      error: "",
-      stoppedByReceiptMismatch: false
-    });
 
     const departed = [];
     let currentStatus = "";
@@ -1922,6 +1979,17 @@
     };
 
     try {
+      setDispatchStatus({
+        active: true,
+        mode,
+        step: 0,
+        total: slotsInput.length,
+        currentBay: slotsInput[0] ? slotsInput[0].bay + 1 : null,
+        message: `开始派遣（共 ${slotsInput.length} 队）…`,
+        done: false,
+        error: "",
+        stoppedByReceiptMismatch: false
+      });
       const actions = steps.actions(check, onStatus);
       if (P.ui && typeof P.ui.setOpen === "function") {
         try { P.ui.setOpen(false); } catch {}
@@ -2258,8 +2326,16 @@
     const P = getPCC();
     const planner = P && P.planner;
     if (!planner) return { ok: false, error: "当前页面未加载 PCC.planner。" };
-    if (dispatching) return { ok: false, error: "正在执行地下派遣，请等待当前操作完成。" };
+    if (dispatching || dispatchStarting) return { ok: false, error: "地下派遣正在进行中，请稍候…" };
+    dispatchStarting = true;
+    try {
+      return await runHandleDispatch(detail, P, planner);
+    } finally {
+      dispatchStarting = false;
+    }
+  }
 
+  async function runHandleDispatch(detail, P, planner) {
     const payload = (detail && detail.payload && typeof detail.payload === "object") ? detail.payload : (detail || {});
     const mode = String(payload.mode || "stageAndDepart");
     const forceWithoutMega = Boolean(payload.forceWithoutMega);
@@ -2273,7 +2349,7 @@
         return { ok: false, error: "当前版本未提供 stagePlan 接口。" };
       }
       try {
-        assertPilotIdle();
+        assertPilotIdle({ requireInactive: true });
       } catch (err) {
         const msg = String((err && err.message) || err);
         setDispatchStatus({
@@ -2283,8 +2359,8 @@
         return { ok: false, error: msg };
       }
       const mtx = root.__PCC_MUTEX__;
-      if (mtx && typeof mtx.isHeldByOther === "function" && mtx.isHeldByOther("stagePlan")) {
-        const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
+      if (mtx && typeof mtx.isHeldByOther === "function" && mtx.isHeldByOther("stagePlan") && !isPreemptableMutexHolder(mtx)) {
+        const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
         const msg = `自动化互斥锁正被「${holder}」占用，请稍后再试。`;
         setDispatchStatus({
           active: false, mode: "stageOnly", step: 0, total: 0, currentBay: null,
@@ -2371,6 +2447,7 @@
         }
       }
 
+      if (dispatching) return { ok: false, error: "地下派遣正在进行中，请稍候…" };
       dispatching = true;
       setDispatchStatus({
         active: true,
@@ -2447,8 +2524,8 @@
     }
 
     const mtx = root.__PCC_MUTEX__;
-    if (mtx && typeof mtx.isHeldByOther === "function" && mtx.isHeldByOther(MUTEX_OWNER)) {
-      const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
+    if (mtx && typeof mtx.isHeldByOther === "function" && mtx.isHeldByOther(MUTEX_OWNER) && !isPreemptableMutexHolder(mtx)) {
+      const holder = (typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
       return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
     }
 
@@ -2487,9 +2564,14 @@
       if (!P.pilotSteps || typeof P.pilotSteps.actions !== "function") {
         return { ok: false, error: "当前页面未加载 PCC.pilotSteps，无法自动派遣。" };
       }
-      if (mtx && typeof mtx.acquire === "function" && !mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS)) {
-        const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
+      if (dispatching) return { ok: false, error: "地下派遣正在进行中，请稍候…" };
+      if (!(await acquireDispatchMutexWithPreempt(mtx))) {
+        const holder = (mtx && typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
         return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
+      }
+      if (dispatching) {
+        if (mtx && typeof mtx.release === "function") mtx.release(MUTEX_OWNER);
+        return { ok: false, error: "地下派遣正在进行中，请稍候…" };
       }
       dispatching = true;
       setDispatchStatus({
@@ -2538,9 +2620,14 @@
         targets.push({ uid: c.holderUid, monId: c.holderId, megaKey: c.megaKey });
       }
 
-      if (mtx && typeof mtx.acquire === "function" && !mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS)) {
-        const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
+      if (dispatching) return { ok: false, error: "地下派遣正在进行中，请稍候…" };
+      if (!(await acquireDispatchMutexWithPreempt(mtx))) {
+        const holder = (mtx && typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
         return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
+      }
+      if (dispatching) {
+        if (mtx && typeof mtx.release === "function") mtx.release(MUTEX_OWNER);
+        return { ok: false, error: "地下派遣正在进行中，请稍候…" };
       }
 
       dispatching = true;
@@ -2673,9 +2760,14 @@
     if (!P.pilotSteps || typeof P.pilotSteps.actions !== "function") {
       return { ok: false, error: "当前页面未加载 PCC.pilotSteps，无法自动派遣。" };
     }
-    if (mtx && typeof mtx.acquire === "function" && !mtx.acquire(MUTEX_OWNER, MUTEX_TTL_MS)) {
-      const holder = typeof mtx.owner === "function" ? mtx.owner() : "其他模块";
+    if (dispatching) return { ok: false, error: "地下派遣正在进行中，请稍候…" };
+    if (!(await acquireDispatchMutexWithPreempt(mtx))) {
+      const holder = (mtx && typeof mtx.owner === "function" ? mtx.owner() : "") || "其他模块";
       return { ok: false, error: `自动化互斥锁正被「${holder}」占用，请稍后再试。` };
+    }
+    if (dispatching) {
+      if (mtx && typeof mtx.release === "function") mtx.release(MUTEX_OWNER);
+      return { ok: false, error: "地下派遣正在进行中，请稍候…" };
     }
 
     const equipList = needEquip.map((c) => ({
@@ -2898,11 +2990,13 @@
   root.setTimeout(() => {
     lastSaveRaw = readRawSave();
     syncPlanToSw(true);
-    checkDispatchResumeOnBoot();
+    Promise.resolve(checkDispatchResumeOnBoot()).catch(() => {});
   }, 1200);
 
   root.PCG_UG_DISPATCH = Object.freeze({
     __initialized: true,
+    isDispatching: () => Boolean(dispatching || dispatchStatus.active || preemptWaiters > 0),
+    getDispatchStatus: () => Object.assign({}, dispatchStatus),
     buildUgPlanSnapshot,
     buildClaimOrderSnapshot,
     detectMegaConflicts,

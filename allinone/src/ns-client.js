@@ -54,12 +54,14 @@ SOFTWARE.
       await chrome.storage.local.set({[key]:{...old,...patch}});
     },
     async exclusive(name,act){
+      if(Q.isUndergroundPriorityActive?.())return;
       if(this.pending||!this.leader||!(this.until>Date.now())||!Q.canAutomate(name)||this.prefs.globalPause||document.hidden)return;
       const owner=this.account,mutex=window.__PCC_MUTEX__;
       if(!owner||!mutex.acquire(name,20000))return;
       this.pending=true;
       try{
         const check=()=>{
+          if(Q.isUndergroundPriorityActive?.()){this.intercept=false;throw Object.assign(new Error('地下洞窟自动派遣优先执行，领航暂让'),{ugPreempted:true});}
           if(this.account!==owner||!this.leader||!(this.until>Date.now())||this.prefs.globalPause||document.hidden||
              mutex.owner()!==name||this.probe().lost||Q.isPilotBusy())throw Error('操作权变化，已暂停');
           mutex.touch(name,20000);
@@ -100,5 +102,5 @@ SOFTWARE.
     if(!F.leader)F.intercept=false;
   },1800,false,true);
   addEventListener('visibilitychange',()=>{if(document.hidden){F.leader=false;F.intercept=false}});
-  F.blocked=()=>!!F.prefs.globalPause||!!(F.intercept&&F.leader&&F.until>Date.now()&&F.prefs.huntOwner===F.account);
+  F.blocked=()=>!!F.prefs.globalPause||(!Q.isUndergroundPriorityActive?.()&&!!(F.intercept&&F.leader&&F.until>Date.now()&&F.prefs.huntOwner===F.account));
 })();

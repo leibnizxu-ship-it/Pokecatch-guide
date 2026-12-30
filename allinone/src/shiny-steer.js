@@ -22,9 +22,49 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 ((P)=>{
- const F=P.fusion, PARK_KEY='pcc.park21',R=P.pilotSteps;
+ const F=P.fusion,Q=F.Q,PARK_KEY='pcc.park21',PREFS_PREFIX='pcgComp.prefs.',R=P.pilotSteps;
  let hold=null,lastMove=0,stamp='',tries=0;
  let loadedOwner;
+ const whoOf=s=>s?.trainer?.id!=null&&s?.trainer?.since!=null?s.trainer.since+'-'+s.trainer.id:'default';
+ const orderDisabledMap=new Map(),orderLoadingSet=new Set();
+ const cacheOrderPref=(w,raw,fromChange=false)=>{
+   if(raw&&typeof raw==='object'&&Array.isArray(raw.disabledActions)){
+     orderDisabledMap.set(w,raw.disabledActions.includes('shiny_steer'));
+   }else{
+     orderDisabledMap.set(w,fromChange?false:null);
+   }
+ };
+ const ensureOrderDisabledLoaded=w=>{
+   if(orderDisabledMap.has(w)||orderLoadingSet.has(w)||!chrome?.storage?.local?.get)return;
+   orderLoadingSet.add(w);
+   const pk=PREFS_PREFIX+w;
+   try{
+     chrome.storage.local.get([pk],items=>{
+       orderLoadingSet.delete(w);
+       if(chrome.runtime?.lastError)return;
+       if(!orderDisabledMap.has(w))cacheOrderPref(w,items?.[pk]);
+     });
+   }catch{orderLoadingSet.delete(w);}
+ };
+ try{
+   chrome?.storage?.onChanged?.addListener((changes,area)=>{
+     if(area!=='local'||!changes)return;
+     for(const key of Object.keys(changes)){
+       if(!key.startsWith(PREFS_PREFIX))continue;
+       cacheOrderPref(key.slice(PREFS_PREFIX.length),changes[key]?.newValue,true);
+     }
+   });
+ }catch{}
+ const isShinySteerDisabledByOrder=s=>{
+   const w=whoOf(s);
+   ensureOrderDisabledLoaded(w);
+   const cached=orderDisabledMap.get(w);
+   if(typeof cached==='boolean')return cached;
+   try{
+     if(typeof Q.isActionDisabledByOrder==='function')return Boolean(Q.isActionDisabledByOrder('shiny_steer',s));
+     return Boolean(P.mdAddon?.state?.getCfg?.(s)?.disabledActions?.includes?.('shiny_steer'));
+   }catch{return false;}
+ };
  const savePark=async value=>{hold=value;await chrome.storage.local.set({[PARK_KEY+'.'+loadedOwner]:value})};
  F.poll(async()=>{
 
@@ -34,10 +74,15 @@ SOFTWARE.
    if(!owner||!a||!F.leader||!(F.until>Date.now())||document.hidden||pref.globalPause||document.body.classList.contains('titled')||F.rerolling?.()){
      F.intercept=false;return;
    }
+   if(Q.isUndergroundPriorityActive?.()){F.intercept=false;F.note='等待地下洞窟自动派遣完成';return;}
+   if(isShinySteerDisabledByOrder(s)){F.intercept=false;F.note='首页优先排程已停用闪光领航';return;}
    if(owner!==loadedOwner){
      loadedOwner=owner;tries=0;stamp='';hold=null;F.intercept=false;
-     const k=PARK_KEY+'.'+owner;
-     hold=(await chrome.storage.local.get(k))[k];return;
+     const k=PARK_KEY+'.'+owner,w=whoOf(s),pk=PREFS_PREFIX+w;
+     const items=await chrome.storage.local.get([k,pk]);
+     hold=items[k];
+     if(!orderDisabledMap.has(w))cacheOrderPref(w,items?.[pk]);
+     return;
    }
    if(hold?.owner!==owner)hold=null;
    if(!enabled&&!custom&&!hold){F.intercept=false;F.note='原版 P0–P4';return}
@@ -46,6 +91,8 @@ SOFTWARE.
    let p;
    try{p=!enabled&&hold?{}:await F.predict('land')}catch(e){F.intercept=false;throw e}
    if(document.hidden||!F.leader||!(F.until>Date.now())||F.account!==owner||F.prefs.globalPause||F.prefs.huntOwner!==owner||F.prefs.huntMode!==mode||F.prefs.shinyAuto!==pref.shinyAuto||F.save?.wildN!==s.wildN||F.save?.adv?.chapter!==a.chapter)return;
+   if(Q.isUndergroundPriorityActive?.()){F.intercept=false;F.note='等待地下洞窟自动派遣完成';return;}
+   if(isShinySteerDisabledByOrder(F.save||s)){F.intercept=false;F.note='首页优先排程已停用闪光领航';return;}
    const success=hold&&((s.wildN>hold.n+1)||((s.wildN>hold.n)&&!a.battle)||!enabled);
    const active=enabled&&!p.far&&p.n!=null;
    if(!active&&!success&&['queue','elite'].includes(mode)&&
@@ -78,14 +125,19 @@ SOFTWARE.
    if(!dest&&!key)return;
    await F.exclusive(active||hold?'shiny-steer':'hunt-queue',async guard=>{
      const check=()=>{
-       guard();if(F.account!==owner||F.prefs.huntOwner!==owner||F.prefs.huntMode!==mode||F.prefs.shinyAuto!==pref.shinyAuto)throw Error('配置已更改');
+       guard();
+       if(isShinySteerDisabledByOrder(F.save)){F.intercept=false;throw Error('首页优先排程已停用闪光领航');}
+       if(F.account!==owner||F.prefs.huntOwner!==owner||F.prefs.huntMode!==mode||F.prefs.shinyAuto!==pref.shinyAuto)throw Error('配置已更改');
      };
      const act=R.actions(check,msg=>{F.note=msg});check();
      if(key&&pref.enhancedBerry&&P.pilot.state.active&&P.pilot.config.snackOn&&P.pilot.config.snackList.includes(key)){
        const st=P.pilot.state,c=P.pilot.config,ok=P.snacks.reason(F.save,c,st,key);
        if(ok.ready&&!st.pending){
          // 领航独立标记任务，扣量和回执仍由 pilot.reserveUse 写入同一份 st。
-         try{await P.snacks.step({s:F.save,c:{...c,snackList:[key]},st,taskState:{},act,read:R.read,check,note:x=>{F.note=x}})}finally{lastMove=Date.now()}
+         let snackPreempted=false;
+         try{await P.snacks.step({s:F.save,c:{...c,snackList:[key]},st,taskState:{},act,read:R.read,check,note:x=>{F.note=x}})}
+         catch(err){if(err?.ugPreempted){snackPreempted=true;F.intercept=false;}throw err;}
+         finally{if(!snackPreempted)lastMove=Date.now()}
          return;
        }
      }
@@ -101,7 +153,7 @@ SOFTWARE.
        return b?.chapter===a.chapter&&live.wildN===s.wildN&&!b.paused&&!b.pending&&!b.zone&&!b.event&&!b.tower;
      };
      const changing=zone!=null||dest.ch!==a.chapter;
-     let moved=false;
+     let moved=false,ugPreempted=false;
      try{
        if(!valid())return;
        if(zone==null&&pref.fastWrite&&!a.league){
@@ -112,9 +164,12 @@ SOFTWARE.
          const target=zone==null?dest:{...dest,kind:dest.kind==='raid'?'raid':'zone',chapter:dest.chapter||'目标战'};
          moved=await act.travel(target,restart,false,valid);
        }
+     }catch(err){
+       if(err?.ugPreempted){ugPreempted=true;F.intercept=false;}
+       throw err;
      }finally{
        // 快写和地图回退合计一次，点击前失败或等待超时也从本轮结束时节流。
-       attempted();
+       if(!ugPreempted)attempted();
        if(moved&&changing){tries=0;stamp=''}
      }
      if(success&&moved){await savePark(null);F.intercept=!!custom}
