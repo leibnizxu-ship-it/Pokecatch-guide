@@ -253,10 +253,10 @@ for (const [label, mode, fallback] of [
 });
 
 for (const [phone, target, expected] of [
-  [true, 'worker', ['worker']],
-  [true, 'iframe', ['worker','iframe']],
-  [true, 'srcdoc', ['worker','iframe','srcdoc']],
-  [true, 'inline', ['worker','iframe','srcdoc','inline']],
+  [true, 'iframe', ['iframe']],
+  [true, 'worker', ['iframe','worker']],
+  [true, 'srcdoc', ['iframe','worker','srcdoc']],
+  [true, 'inline', ['iframe','worker','srcdoc','inline']],
   [false, 'iframe', ['iframe']],
   [false, 'worker', ['iframe','worker']],
   [false, 'srcdoc', ['iframe','worker','srcdoc']]
@@ -290,7 +290,7 @@ for (const [phone, target, expected] of [
   assert.deepEqual(attempts, expected);
   assert.equal(engine.transport,target);
   assert.equal(downloads.length,0);
-  assert.deepEqual(local, !phone && target === 'iframe' ? [] : engineFiles.map(f => 'sandbox/' + f));
+  assert.deepEqual(local, target === 'iframe' ? [] : engineFiles.map(f => 'sandbox/' + f));
   if (target === 'iframe') {
     assert.equal(frames[0].child.targetOrigin,'*');
     assert.match(frames[0].child.src, /engine\.html#[0-9a-f]{32}$/);

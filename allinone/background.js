@@ -201,5 +201,66 @@ if(chrome.tabs?.onUpdated&&sessionStore)chrome.tabs.onUpdated.addListener((id,ch
     await sessionStore.set({[k]:null});
   }).catch(()=>{});
 });
+
+/* ---------- 游戏脚本后台拉取兜底（绕过页面侧网络/CORS 受阻） ---------- */
+const GAME_SCRIPT_PATH_RE = /^\/(?:boot|bundle\/(?:app|lang-zh-Hans)\.[0-9a-f]+)\.js$/;
+function parseAllowedGameScriptUrl(raw) {
+  if (typeof raw !== 'string' || !raw) return null;
+  let u;
+  try { u = new URL(raw); } catch (_) { return null; }
+  if (u.protocol !== 'https:' || u.port || u.username || u.password) return null;
+  if (!isAllowedGameOrigin(u.origin)) return null;
+  if (!GAME_SCRIPT_PATH_RE.test(u.pathname)) return null;
+  return u;
+}
+async function fetchGameScript(msg, sender) {
+  if (chrome.runtime?.id && sender?.id != null && sender.id !== chrome.runtime.id) {
+    return { ok: false, error: '非法来源' };
+  }
+  let senderAllowed = false;
+  try {
+    senderAllowed = !!(sender && sender.tab && isAllowedGameOrigin(new URL(sender.tab.url || '').origin));
+  } catch (_) {
+    senderAllowed = false;
+  }
+  if (!senderAllowed) return { ok: false, error: '非法来源标签页' };
+
+  const u = parseAllowedGameScriptUrl(msg.url);
+  if (!u) return { ok: false, error: '游戏脚本地址无效' };
+
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const opts = {
+    credentials: 'omit',
+    cache: msg.noStore ? 'no-store' : 'force-cache',
+  };
+  if (ctrl) opts.signal = ctrl.signal;
+  const timer = ctrl && typeof setTimeout === 'function' ? setTimeout(() => ctrl.abort(), 20000) : 0;
+  try {
+    const res = await fetch(u.href, opts);
+    if (res.url && !parseAllowedGameScriptUrl(res.url)) {
+      return { ok: false, error: '游戏脚本重定向无效' };
+    }
+    if (!res.ok) return { ok: false, error: 'HTTP ' + res.status };
+    const body = await res.text();
+    const ct = (res.headers && (typeof res.headers.get === 'function'
+      ? res.headers.get('content-type')
+      : (res.headers['content-type'] || res.headers['Content-Type']))) || '';
+    if (/text\/html/i.test(ct) || /^\s*<(!doctype|html)/i.test(body)) {
+      return { ok: false, error: '下载到的不是游戏脚本（返回了网页）' };
+    }
+    return { ok: true, body };
+  } catch (e) {
+    if (e && e.name === 'AbortError') return { ok: false, error: '下载超时' };
+    return { ok: false, error: String(e?.message || e) };
+  } finally {
+    if (timer && typeof clearTimeout === 'function') clearTimeout(timer);
+  }
+}
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || msg.type !== 'pcc-fetch-game') return;
+  fetchGameScript(msg, sender).then(reply, (e) => reply({ ok: false, error: String(e?.message || e) }));
+  return true;
+});
+
 /* 统一扩展后台：侧边栏伴侣 + 全模式自动配队求解器 + 防清档备份 + 好友助战同步 + 分钟级天气/窗口巡检 */
 importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js', 'companion/engine/guide-models.js', 'companion/engine/raid-model.js', 'src/mega-dex-addon/overlay-v06292.js', 'src/mega-dex-addon/planner.js', 'src/mega-dex-addon/watcher.js', 'companion/bg-team-solver.js', 'companion/bg-companion.js');
