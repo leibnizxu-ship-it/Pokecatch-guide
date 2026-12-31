@@ -310,8 +310,11 @@ function eggs(){
   const sdTag=sdMult>1?' · 闪百变 ×'+sdMult.toFixed(2):'';
   for(const [id,base,toneCls] of [['eggNormal',rates.SHINY_RATE,'tone-mid'],['eggShiny',rates.SHINY_PARENT_RATE,'tone-easy']]){
     const prob=base*($('eggBerry').value==='yes'?2:1)*sdMult;
-    const rows=upcoming(roll,'egg',start,prob,+$('count').value);
-    put(id+'Hero',rows.length?'第 '+rows[0][0]+' 枚新蛋 · '+pct(prob):'预测范围内未找到闪光');
+    const rows=upcoming(roll,'egg',start,prob,+$('count').value,{
+      twinRate:sup.twinRate,oneOnly:rates.ONE_ONLY,spiky:rates.SPIKY_PICHU,
+      parents:(p.mons||[]).filter(x=>!x?.sup && x?.mon && !x.mon.noEgg).map(x=>+x.mon.id)
+    });
+    put(id+'Hero',rows.length?'第 '+rows[0][0]+' 次产蛋 · '+pct(prob):'预测范围内未找到闪光');
     put(id+'Note','起始产蛋序号 '+start+waitNote+sdTag+' · 单枚闪光率 '+pct(prob));
     const root=$(id+'Table');
     root.classList.add('v-visual-wrap');
@@ -327,12 +330,12 @@ function eggs(){
       const top=el(card,'div','v-mile-top');
       el(top,'span','v-mile-rank','🥚 第 '+(idx+1)+' 闪');
       el(top,'span','v-mile-k','#'+k);
-      el(card,'div','v-mile-num','第 '+n.toLocaleString()+' 枚');
+      el(card,'div','v-mile-num','第 '+n.toLocaleString()+' 次产蛋');
       const bar=el(card,'div','v-mile-bar');
       const fill=el(bar,'div','v-mile-fill '+toneCls);
       fill.style.width=Math.max(8,Math.round((n/maxN)*100))+'%';
       const gap=idx===0?n:n-rows[idx-1][0];
-      el(card,'div','v-mile-sub',idx===0?'距当前 '+n.toLocaleString()+' 枚':'较上一闪 +'+gap.toLocaleString()+' 枚');
+      el(card,'div','v-mile-sub',idx===0?'距当前 '+n.toLocaleString()+' 次':'较上一闪 +'+gap.toLocaleString()+' 次');
     });
   }
 

@@ -570,8 +570,8 @@
       const subMeta = LINEUP_PREVIEW_WB_SUBMODES.find((w) => w.key === st.lineupPreviewWbMode) || LINEUP_PREVIEW_WB_SUBMODES[0];
       const subMode = subMeta.key;
       const req = subMode === "wb_shield"
-        ? { mode: "wb_shield", bossId: 493 }
-        : { mode: "wb_capture", bossId: 493, tier: Number(subMeta.tier) || 0, reg: "sinnoh" };
+        ? { mode: "wb_shield", disallowArceus: true, bossId: 493 }
+        : { mode: "wb_capture", disallowArceus: true, bossId: 493, tier: Number(subMeta.tier) || 0, reg: "sinnoh" };
       return {
         req,
         mode,

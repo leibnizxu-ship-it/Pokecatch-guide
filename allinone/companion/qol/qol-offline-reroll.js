@@ -830,12 +830,29 @@
     return t[2] >= pat;
   }
 
+  // Keep only the last raw string and the two facts needed by progress renders.
+  let lastBossRaw;
+  let lastBossFacts;
   function isDeterministicBossCatch(rawOrSave, res) {
     if (res && (res.deterministic === true || res.kind === "deterministic" || res.bossN != null)) {
       return true;
     }
-    const s = typeof rawOrSave === "string" ? QOL.parseSaveJson(rawOrSave) : rawOrSave;
-    if (!s || typeof s !== "object") return false;
+    const raw = typeof rawOrSave === "string";
+    let facts;
+    if (raw && rawOrSave === lastBossRaw) {
+      facts = lastBossFacts;
+    } else {
+      facts = bossCatchFacts(raw ? QOL.parseSaveJson(rawOrSave) : rawOrSave);
+      if (raw) {
+        lastBossRaw = rawOrSave;
+        lastBossFacts = facts;
+      }
+    }
+    return facts.boss && (facts.hasCounter || isVersionAtLeast(root.PCC?.data?.build?.version, 0, 6, 40));
+  }
+
+  function bossCatchFacts(s) {
+    if (!s || typeof s !== "object") return { boss: false };
     const z = s.adv && s.adv.zone;
     const raid = s.adv && s.adv.event;
     const isBossBattle = Boolean(
@@ -843,12 +860,10 @@
       z ||
       s.adv?.battle?.kind === "static"
     );
-    if (!isBossBattle) return false;
-    if (Object.prototype.hasOwnProperty.call(s, "bossN") && Number.isFinite(Number(s.bossN))) {
-      return true;
-    }
-    const ver = root.PCC?.data?.build?.version || root.PCC?.app?.version || "";
-    return isVersionAtLeast(ver, 0, 6, 40);
+    return {
+      boss: isBossBattle,
+      hasCounter: Object.prototype.hasOwnProperty.call(s, "bossN") && Number.isFinite(Number(s.bossN))
+    };
   }
 
   async function continueAndReload(run) {

@@ -1738,8 +1738,7 @@
       };
       const allLiveMons = [
         ...(Array.isArray(s.mons) ? s.mons : []),
-        ...(Array.isArray(s.under?.slots) ? s.under.slots.flatMap((sl) => (Array.isArray(sl?.mons) ? sl.mons : [])) : []),
-        ...(Array.isArray(s.pension?.mons) ? s.pension.mons.map((e) => e?.mon).filter(Boolean) : [])
+        ...(Array.isArray(s.under?.slots) ? s.under.slots.flatMap((sl) => (Array.isArray(sl?.mons) ? sl.mons : [])) : [])
       ];
       const liveMonByUid = new Map(allLiveMons.filter((x) => x && x.uid != null).map((x) => [String(x.uid), x]));
       const activeUnderMons = Array.isArray(s.under?.slots)

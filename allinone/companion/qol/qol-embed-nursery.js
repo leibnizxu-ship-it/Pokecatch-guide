@@ -1280,33 +1280,8 @@
     }
 
     const fc = N.forecast(a, FORECAST_COUNT, FORECAST_SCAN);
-    const rNorm0 = N.rateOf(0, 0, sd);
-    const rNorm1 = N.rateOf(0, 1, sd);
-    let normalNextNoBerry = null;
-    let normalNextBerry = null;
-
-    let scanK = startK;
-    for (let i = 0; i < FORECAST_SCAN; i++) {
-      const row = i < fc.rows.length ? fc.rows[i] : null;
-      const roll = row ? row.r0 : root.PCC.rng.roll(s, "egg", scanK, 0);
-      if (!normalNextNoBerry && roll < rNorm0) normalNextNoBerry = { n: i + 1, k: scanK };
-      if (!normalNextBerry && roll < rNorm1) normalNextBerry = { n: i + 1, k: scanK };
-      let step = 1;
-      if (twinRate > 0) {
-        const isTwin = row ? Boolean(row.twin) : root.PCC.rng.roll(s, "two", scanK, 0) * 100 < twinRate;
-        if (isTwin) {
-          const k2 = scanK + 1;
-          const roll2 = row && row.twin ? row.twin.r0 : root.PCC.rng.roll(s, "egg", k2, 0);
-          if (!normalNextNoBerry && roll2 < rNorm0) normalNextNoBerry = { n: i + 1, k: k2 };
-          if (!normalNextBerry && roll2 < rNorm1) normalNextBerry = { n: i + 1, k: k2 };
-          step = 2;
-        }
-      }
-      scanK += step;
-      if (normalNextNoBerry && normalNextBerry) break;
-    }
-
-    forecastCache = { key: cacheKey, fc, normalNextNoBerry, normalNextBerry };
+    // Reuse the same parent, ONE_ONLY and twin decisions beyond the visible rows.
+    forecastCache = { key: cacheKey, fc, normalNextNoBerry: fc.next.normal, normalNextBerry: fc.next.normalBerry };
     return forecastCache;
   }
 

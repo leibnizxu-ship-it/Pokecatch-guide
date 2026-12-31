@@ -3,13 +3,14 @@ const assert = require("node:assert/strict");
 global.POKECATCH_MODEL = require("../model-data.js");
 const engine = require("../sim-engine.js");
 
-test("Underground live v0.6.35 startBonus, wallFrom, wallDeep, and geode4 weights match client", () => {
+test("Underground live v0.6.40 startBonus, wallFrom, wallDeep, and geode4 weights match client", () => {
   assert.deepEqual(engine.UG_START_BONUS, { 50: 1.05, 75: 1.1, 100: 1.15, 150: 1.3 });
   assert.equal(engine.UG_WALL_MS, 30000);
   assert.deepEqual(engine.UG_WALL_FROM, { 25: 28000, 50: 25000, 75: 22000, 100: 18000, 150: 10000 });
   assert.deepEqual(engine.UG_WALL_DEEP, { FROM: 250, MS: 5000 });
   const g4 = engine.UG_LOOT.ITEMS.find((it) => it.id === "geode4");
-  assert.deepEqual(g4.w, [0, 0, 0, 0, 0, 0.1, 0.3]);
+  assert.deepEqual(g4.w, [0, 0, 0, 0, 0, 0.1, 0.3, 0.45]);
+  assert.deepEqual(g4.g, [0, 0, 0, 0, 0, 0.13, 0.38, 0.57]);
 });
 
 test("ugExpectedLoot computes full per-run drops with exact start bonus and chained geode upgrades", () => {
@@ -40,8 +41,7 @@ test("ugExpectedLoot computes full per-run drops with exact start bonus and chai
   assert.ok(loot.items.rareCandy > 0);
   assert.ok(loot.items.expCandyXL > 0);
   assert.ok(loot.items.expCandyBig > 0);
-  assert.ok(loot.items.berry2 > 0);
-  assert.ok(loot.items.starfBerry > 0);
+  for (const key of ["berry", "berry2", "starfBerry"]) assert.equal(loot.items[key], 0);
   assert.ok(loot.fossils > 0);
   assert.ok(loot.plates > 0);
 
@@ -185,8 +185,8 @@ test("v0.6.292 tables sync: Fairy Arceus 49317, 8 roamers, MegaChapters, Genesec
   assert.ok(engine.hasBoss(74481)); // Mega Lucario MegaChapters raid
   assert.equal(engine.zoneInfo(74481).mch, true);
 
-  // Genesect Drive 64904 Elite I knobs fixed from 1x fallback to { hp: 6.42, power: 2.16 }
-  assert.deepEqual(engine.zoneInfo(64904).knobs[1], { hp: 6.42, power: 2.16 });
+  // Genesect Drive 64904 Elite I knobs fixed from 1x fallback to { hp: 11.3373, power: 0.925 }
+  assert.deepEqual(engine.zoneInfo(64904).knobs[1], { hp: 11.3373, power: 0.925 });
 
   // Zen Darmanitan 55501 (SpA 140) has full Unova learnset and selects special Fire STAB over Struggle/Flare Blitz
   const zenPool = engine.buildMovePool(55501, 100, null, false);
@@ -476,7 +476,8 @@ test("optimizeUndergroundBatch enforces zero-UID-overlap, reference preservation
     assert.ok(megaCnt <= 1, `Expected <=1 Mega when allowMultiMega:false, got ${megaCnt}`);
     const built = [];
     for (const sp of sq.squad) {
-      assert.ok(engine.isLegalAddition(built, sp, { elite: true, allowMultiMega: false, allowDupSpecies: false, ignoreTeamApart: true, maxLeg: Infinity }));
+      // Underground allows one normal and one shiny of the same species, with TEAM_APART enforced.
+      assert.ok(engine.isLegalAddition(built, sp, { elite: false, allowMultiMega: false, allowDupSpecies: false, ignoreTeamApart: false, maxLeg: Infinity }));
       built.push(sp);
       strictUids.push(sp.uid);
     }
@@ -706,17 +707,18 @@ test("optimizeUndergroundBatch completes in <500ms on real 90-mon save with zero
   const elapsedMs = performance.now() - t0;
 
   assert.equal(res.squads.length, 4);
-  assert.ok(elapsedMs < 5000, `Expected optimizeUndergroundBatch on 90+ mon save < 5000ms, took ${elapsedMs.toFixed(1)}ms`);
+  assert.ok(elapsedMs < 500, `Expected optimizeUndergroundBatch on 90+ mon save < 500ms, took ${elapsedMs.toFixed(1)}ms`);
   const uids = res.squads.flatMap((s) => s.squad.map((m) => m.uid));
   assert.equal(new Set(uids).size, 12, "Zero duplicate UIDs across all 4 squads");
   assert.equal(new Set(res.squads.map((s) => s.theme)).size, 4, "4 distinct themes by default");
   assert.ok(res.totalLoot.shardEq > 0);
   assert.ok(res.baselineComparison);
 
-  // Regression guard: excluding shadowy+ancient must not regress below all-6-theme performance when all-6 selects those 4 themes
-  const noHard = engine.optimizeUndergroundBatch(specs, {
+  // Compare identical theme sets, including the reversed input order.
+  const hard4 = ["flooded", "volcanic", "crystal", "tunnels"];
+  const noHardOpts = {
     squadCount: 4,
-    allowedThemes: ["flooded", "volcanic", "crystal", "tunnels"],
+    allowedThemes: hard4,
     fromFloor,
     maxWildDex,
     kalosDone: false,
@@ -724,23 +726,27 @@ test("optimizeUndergroundBatch completes in <500ms on real 90-mon save with zero
     remainingPlates: 16,
     objective: "balanced",
     runs: 16
-  });
+  };
+  const noHard = engine.optimizeUndergroundBatch(specs, noHardOpts);
   assert.equal(noHard.squads.length, 4);
   assert.equal(new Set(noHard.squads.flatMap((s) => s.squad.map((m) => m.uid))).size, 12);
   assert.ok(
     noHard.baselineComparison.shardEqDelta >= 0 && noHard.baselineComparison.avgFloorDelta >= 0,
     `Expected noHard joint coordination >= naive baseline, got ${JSON.stringify(noHard.baselineComparison)}`
   );
-  const all6Skipped = new Set(res.skippedThemes.map((s) => s.theme));
-  if (all6Skipped.has("shadowy") && all6Skipped.has("ancient")) {
+  const reversed = engine.optimizeUndergroundBatch(specs, { ...noHardOpts, allowedThemes: [...hard4].reverse() });
+  assert.deepEqual(reversed.baselineComparison.baselineThemes, noHard.baselineComparison.baselineThemes);
+  assert.deepEqual(reversed.squads.map(s => s.theme), noHard.squads.map(s => s.theme));
+  assert.equal(reversed.totalLoot.shardEq, noHard.totalLoot.shardEq);
+  if (res.squads.every(s => hard4.includes(s.theme))) {
     assert.ok(
       noHard.totalLoot.shardEq >= res.totalLoot.shardEq,
-      `Expected noHard shardEq (${noHard.totalLoot.shardEq}) >= all6 (${res.totalLoot.shardEq}) on identical 4 themes`
+      `Expected noHard shardEq (${noHard.totalLoot.shardEq}) >= unrestricted (${res.totalLoot.shardEq}) on identical 4 themes`
     );
   }
 });
 
-test("v0.6.292 tunnels wild pool excludes #137 Porygon at cap>=251 and flooded optimizer discovers [64602, 644, 483] over 74451/73831", () => {
+test("v0.6.40 tunnels excludes #137 at cap>=251 and flooded selects the exact team for each cap and taste", () => {
   // Live v0.6.292 parity: #137 Porygon evolves to #233 Porygon2 once Johto (cap>=251) is unlocked
   assert.equal(engine.ugThemePool("tunnels", { maxWildDex: 151 }).wild.includes(137), true);
   for (const cap of [251, 386, 493, 649, 721]) {
@@ -777,11 +783,11 @@ test("v0.6.292 tunnels wild pool excludes #137 Porygon at cap>=251 and flooded o
   assert.ok(userSim.avgFloor > garchompSim.avgFloor + 15, `Expected [64602,644,483] (${userSim.avgFloor}F) >> [74451,644,483] (${garchompSim.avgFloor}F)`);
   assert.ok(userSim.avgFloor > groudonSim.avgFloor + 5, `Expected [64602,644,483] (${userSim.avgFloor}F) > [73831,64602,483] (${groudonSim.avgFloor}F)`);
 
-  // Optimizer must discover [64602, 644, 483] (and never field 74451 or 73831) across both cap=721 and cap=649
-  for (const [cap, tp] of [[721, 0], [721, 0.2], [649, 0.2]]) {
+  // Electric immunity changes the no-taste optimum at full dex.
+  for (const [cap, tp, expected] of [[721, 0, [644, 48701, 64602]], [721, 0.2, [483, 644, 64602]], [649, 0.2, [483, 644, 64602]]]) {
     const opt = engine.optimizeUndergroundSquad("flooded", makeR5(tp), { fromFloor: 150, runs: 16, maxWildDex: cap });
     const ids = opt.squad.map((m) => m.id).sort((a, b) => a - b);
-    assert.deepEqual(ids, [483, 644, 64602], `Expected flooded opt cap=${cap} t=${tp} to select [483, 644, 64602], got ${JSON.stringify(ids)}`);
+    assert.deepEqual(ids, expected, `flooded cap=${cap} taste=${tp}`);
     assert.ok(!ids.includes(74451) && !ids.includes(73831));
     assert.equal(opt.matchups.length, 3);
     assert.ok(opt.matchups.every((m) => m && m.verdict === "excellent"));

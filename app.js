@@ -5025,15 +5025,15 @@
         if (Number(optBossTierEl.value) !== eliteTier) optBossTierEl.value = String(eliteTier);
       }
       const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V", "★ 异色抓取"];
-      const shinyStatBonus = model.combat?.SHINY_STAT_BONUS ?? model.SHINY_STAT_BONUS ?? 0.1;
+      const shinyStatBonus = window.POKECATCH_SIM_ENGINE?.ELITE_CHROMA_STAT ?? model.ELITE?.CHROMA?.STAT ?? 0.15;
       const eliteMult = Math.pow(1.15, rankTier) * (isChromaTier ? (1 + shinyStatBonus) : 1);
-      // Real Boss stats & HP from live v0.6.40 engine (Capture ✨: enemy rank 5 + shiny +10% all stats * ELITE_CHROMA [hp, power])
+      // Real Boss stats & HP from live v0.6.40 engine (Capture ✨: enemy rank 5 + shiny +15% all stats * ELITE_CHROMA [hp, power])
       const bossStats = calcFullStats(boss.base, 100, isChromaTier, rankTier, true, shinyStatBonus);
       const edisonBoss = EDISON?.bosses?.[boss.id] || null;
       const simZone = window.POKECATCH_SIM_ENGINE?.zoneInfo?.(boss.id) || null;
       const simZoneKn = simZone?.knobs?.[rankTier] || null;
       const chromaTable = window.POKECATCH_SIM_ENGINE?.ELITE_CHROMA || {};
-      const bossChromaAdj = chromaTable[boss.id] || (simZone?.zid && chromaTable[simZone.zid]) || [1, 1];
+      const bossChromaAdj = chromaTable[boss.id] || chromaTable[simZone?.chromaOf] || (simZone?.zid && chromaTable[simZone.zid]) || [1, 1];
       const [chromaHpAdj, chromaPowAdj] = isChromaTier ? bossChromaAdj : [1, 1];
       const exactBossStats = simZoneKn && window.POKECATCH_SIM_ENGINE?.computeStats
         ? window.POKECATCH_SIM_ENGINE.computeStats({
@@ -5041,7 +5041,9 @@
             level: 100,
             rank: rankTier,
             shiny: isChromaTier,
-            shinyBonus: shinyStatBonus,
+            foe: true,
+            chroma: isChromaTier,
+            shinyBonus: isChromaTier ? shinyStatBonus : 0,
             hpMult: 4.5 * simZoneKn.hp * chromaHpAdj
           })
         : null;
@@ -5717,7 +5719,7 @@
         const hasChromaDiscount = bossChromaAdj[0] !== 1 || bossChromaAdj[1] !== 1;
         const adjClause = hasChromaDiscount
           ? `并套用实机 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）`
-          : `且无 <code>ELITE_CHROMA</code> 血量折扣（等效坦度较精英 V 提升约 +21%）`;
+          : `且无 <code>ELITE_CHROMA</code> 血量折扣（等效坦度较精英 V 提升约 +32%）`;
         if (isMegaBoss) {
           bossBottomNotes.push(
             `<p class="region-summary"><strong>超级团体战 · 异色抓取实机机制（v0.6.40）：</strong>周二多首领轮换开放，需先完成普通形态首捕（1%/胜，250 次起保底每次 +0.1%）并解锁精英 V 后开启；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong>，${adjClause}。每胜 1 场以高级球 1% 概率捕获（250 次起触发保底每次 +0.1%，跨周二保留），队伍仍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
@@ -5853,7 +5855,7 @@
                   ? "通关 #386 精英 V 后解锁"
                   : "通关精英 V 后解锁";
             const tipStr = isChromaStep
-              ? `${lbl}（敌 R5 ★ · ${tierMultStr} 全属性+10% · ${stepChromaNote} · 限1传说·限1 Mega · ${stepChromaUnlock} · 每胜 1% 异色捕获）`
+              ? `${lbl}（敌 R5 ★ · ${tierMultStr} 全属性+15% · ${stepChromaNote} · 限1传说·限1 Mega · ${stepChromaUnlock} · 每胜 1% 异色捕获）`
               : `${lbl}（敌 R${idx} · ${tierMultStr} · ${idx === 0 ? "不限传说" : "限1传说"}${isMegaBoss && idx === 1 ? " · 普通首捕同面板" : ""} · ${tierRewardStr}${info?.minTier ? ` · 历史无Mega参考门槛：${info.minTier}` : ""}）`;
             let metaCls = "";
             let metaText = "";
@@ -5877,7 +5879,7 @@
                 metaText = `全图鉴 ${lwr}% · ${Number(liveHit.sim.avgTurns || 0).toFixed(1)}回`;
               } else {
                 metaText = (stepChHp === 1 && stepChPow === 1)
-                  ? "全属性+10% · 点击求解"
+                  ? "全属性+15% · 点击求解"
                   : `血×${stepChHp} 威×${stepChPow} · 点击求解`;
               }
             } else if (steadyRef) {
@@ -6040,8 +6042,8 @@
           const e5ChromaWr = e5OnChromaSim ? Math.round(e5OnChromaSim.winRate || 0) : null;
           const e5ChromaHpLeftPct = e5OnChromaSim ? fmtBossHpLeftPct(e5OnChromaSim.avgBossHpLeft) : null;
           const pressureDesc = isUnadjustedChroma
-            ? `异色首领 +10% 伤害与 +21% 等效血量`
-            : `异色首领全属性 +10% 与系数（血量 ×${chromaHpAdj} / 威力 ×${chromaPowAdj}）`;
+            ? `异色首领 +15% 伤害与 +32% 等效血量`
+            : `异色首领全属性 +15% 与系数（血量 ×${chromaHpAdj} / 威力 ×${chromaPowAdj}）`;
           const farmWindowPhrase = isMegaBoss ? "在周二 24h 窗口内持续挂机" : "持续在线/离线挂机";
           let squadShiftText = "";
           if (curWr === 0) {
@@ -6064,7 +6066,7 @@
             } else {
               const fragile = top6.slice().sort((a, b) => (a.simSurvPct ?? 100) - (b.simSurvPct ?? 100))[0];
               if (fragile && (fragile.simSurvPct ?? 100) < 95) {
-                squadShiftText = `沿用精英 V 阵容即最优；异色首领全属性 +10%，队内承压最高位为 <strong>${esc(fragile.mon.name)}</strong>（存活 ${fragile.simSurvPct}%），优先补其阶位/口味或异色加成。`;
+                squadShiftText = `沿用精英 V 阵容即最优；异色首领全属性 +15%，队内承压最高位为 <strong>${esc(fragile.mon.name)}</strong>（存活 ${fragile.simSurvPct}%），优先补其阶位/口味或异色加成。`;
               } else {
                 squadShiftText = `沿用精英 V 阵容即最优，全员高存活稳刷（均倒 ${Number(sim.avgKOs || 0).toFixed(1)} 只），适合${farmWindowPhrase}冲 1% 异色捕获。`;
               }
@@ -6072,7 +6074,7 @@
           } else {
             const fragile = top6.slice().sort((a, b) => (a.simSurvPct ?? 100) - (b.simSurvPct ?? 100))[0];
             squadShiftText = fragile && (fragile.simSurvPct ?? 100) < 95
-              ? `该形态无独立精英 I–V，异色抓取直接按敌 R5 ★（全属性 +10%）模拟；队内承压最高位为 <strong>${esc(fragile.mon.name)}</strong>（存活 ${fragile.simSurvPct}%），优先补阶位与口味。`
+              ? `该形态无独立精英 I–V，异色抓取直接按敌 R5 ★（全属性 +15%）模拟；队内承压最高位为 <strong>${esc(fragile.mon.name)}</strong>（存活 ${fragile.simSurvPct}%），优先补阶位与口味。`
               : `该形态无独立精英 I–V，当前阵容高存活稳刷（均倒 ${Number(sim.avgKOs || 0).toFixed(1)} 只），适合持续在线/离线挂机冲 1% 异色捕获。`;
           }
           const bannerTitle = isMegaBoss

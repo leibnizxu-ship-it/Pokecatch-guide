@@ -282,3 +282,20 @@ test('viewer/老虎机.html and common.js render visible heading, footer, and em
   assert.match(commonJs,/pokecatch-viewer-action/);
   assert.match(commonJs,/pokecatch-viewer-save-import/);
 });
+
+test('v0.6.40 both viewers count twin rolls as one laying event and skip ONE_ONLY',()=>{
+  for(const dir of ['../viewer','../allinone/companion/viewer']){
+    const core=require(dir+'/assets/core.js');
+    const save={pension:{mons:[{sup:1,mon:{id:132,shiny:true,rank:5}},{sup:1,mon:{id:494}}]}};
+    assert.equal(core.eggPensionSupports(save).dittoMult,1.3);
+    assert.equal(core.eggIsShiny(roll,{id:490,so:0,shiny:true}),true);
+    const twin=core.eggTwinOf({id:25,sd:1.3,so:0,two:{k:12,so:1}});
+    assert.equal(twin.sd,1.3);
+    assert.equal(core.eggIsShiny(roll,twin),true);
+    const draw=(mode,k,slot)=>mode==='two'||slot===2||k===11||k===12 ? 0 : 0.9;
+    const scan=id=>core.upcoming(draw,'egg',10,0.1,2,{twinRate:25,parents:[id]});
+    assert.deepEqual(scan(1),[[1,11],[2,12]]);
+    assert.deepEqual(scan(25),[[2,11],[3,12]]);
+    assert.deepEqual(scan(17201),[[2,11],[3,12]]);
+  }
+});

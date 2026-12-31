@@ -94,21 +94,21 @@
   function gemUsable(key, ownedMons = []) {
     if (typeof key !== "string" || !key.includes(":")) return false;
     const engine = root.POKECATCH_SIM_ENGINE;
+    const gemKeys = id => {
+      const tier = M.tiers[id] ?? M.tiers[baseOf(id)];
+      return (engine?.monInfo?.(id)?.t || []).map(type => type + ":" + tier);
+    };
     if (!usableBaseGems) {
       usableBaseGems = new Set();
       for (let id = 1; id <= 721; id++) {
-        if (id === 493) continue; // v0.6.40: Arceus is tier 4 (Supreme), not tier 3
-        const t = M.tiers[id];
-        if (t == null || t >= 4) continue;
-        const types = engine?.monInfo?.(id)?.t || [];
-        for (const tp of types) usableBaseGems.add(tp + ":" + t);
+        for (const gem of gemKeys(id)) usableBaseGems.add(gem);
       }
     }
     const [tp, rawTier] = key.split(":");
     const tier = +rawTier || 0;
-    if (tier === 4) return true;
     const fuseTop = M.UNDERGROUND?.GEM_FUSE_TOP ?? 2;
-    return usableBaseGems.has(key) || (tier + 1 <= fuseTop && usableBaseGems.has(tp + ":" + (tier + 1)));
+    if (usableBaseGems.has(key) || (tier + 1 <= fuseTop && usableBaseGems.has(tp + ":" + (tier + 1)))) return true;
+    return tier === 3 && ownedMons.some(m => baseOf(m?.id) === 493 && gemKeys(m.id).includes(key));
   }
 
   const CAPTURE_BERRIES = new Set(['razz-berry', 'golden-razz-berry']);
@@ -267,8 +267,8 @@
     for (const entry of save.mktOut || []) if (entry?.mon) pushTrade(entry.mon, "mktOut");
 
     const arceusR5Forms = new Set();
-    for (const { raw } of rawPool) {
-      if (!raw || raw.lent || raw.borrowed) continue;
+    for (const { raw, activityMeta } of rawPool) {
+      if (!raw || raw.lent || raw.borrowed || activityMeta?.activity === "trade") continue;
       const mid = Number(raw.id);
       if ((mid === 493 || (mid >= 49301 && mid <= 49317)) && Math.floor(+raw.rank || 0) >= 5) arceusR5Forms.add(mid);
     }
@@ -287,7 +287,7 @@
         : 0;
       const level = Math.max(1, Math.min(100, Math.floor(+raw.level || 1)));
       const rank = Math.max(0, Math.min(5, Math.floor(+raw.rank || 0)));
-      const isOwnedArceus = !raw.lent && !raw.borrowed && (id === 493 || (id >= 49301 && id <= 49317));
+      const isOwnedArceus = activityMeta?.activity !== "trade" && !raw.lent && !raw.borrowed && (id === 493 || (id >= 49301 && id <= 49317));
       const mon = activityMeta ? { ...raw, ...activityMeta, id, level, rank, shiny: isShiny, shinyBonus } : { ...raw, id, level, rank, shiny: isShiny, shinyBonus };
       if (isOwnedArceus && arceusGodStat > 0) mon.godStat = arceusGodStat;
       const prev = ownedById.get(id);

@@ -2248,10 +2248,10 @@ const eggTier = (st, k) => { const r = st.roll(k); return st.tiers.findIndex((m)
 const eggRateOf = (sp, bx, R = eggRates(), sd = 1) => Math.max(sp ? (+sp === 2 ? R.parent : R.old) : 0, R.base) * (bx ? R.berry : 1) * (+sd || 1);
 const eggFormulaShiny = (st, e) => (Number.isInteger(e.k) ? st.roll(e.k) < eggRateOf(e.sp, e.bx, st.rates, e.sd || 1) : null);
 function eggResult(st, e) {
-    const locked = eggArr(eggPension().SHINY_LOCK).includes(e.id);
-    if (locked) return false;
-    if (Number.isInteger(e.so)) return e.so === 1;
+    const locked = eggArr(eggPension().SHINY_LOCK).includes(+e.id);
+    if (!locked && Number.isInteger(e.so)) return e.so === 1;
     if ('shiny' in e) return !!e.shiny;
+    if (locked) return false;
     if (st.server && Number.isInteger(e.k)) return null;
     return eggFormulaShiny(st, e);
   }
@@ -2287,15 +2287,17 @@ function eggView() {
       }),
       nextEgg: null, later: [], tiers: st.server ? [] : st.tiers.map(() => null),
     };
-    const oneOnly = eggArr(eggPension().ONE_ONLY);
+    const oneOnly = eggArr(eggPension().ONE_ONLY || [17201]);
+    const isTwin = (k, species) => st.twinRate > 0 && !oneOnly.includes(species) &&
+      typeof NS.Game.fixedRoll === 'function' && NS.Game.fixedRoll('two', k) * 100 < st.twinRate;
     const stepEgg = (k, chg, isNext) => {
       const p = eggParentAt(st, k);
       if (!p) return null;
       const species = eggSpeciesOf(st, p.id, k);
       const bx1 = chg > 0 ? 1 : 0;
-      const shiny1 = st.server ? null : eggWillBeShiny(st, k, bx1);
+      const shiny1 = st.server ? null : !eggArr(eggPension().SHINY_LOCK).includes(species) && eggWillBeShiny(st, k, bx1);
       let two = null, nextK = k + 1, nextChg = Math.max(0, chg - bx1);
-      if (st.twinRate > 0 && !oneOnly.includes(species) && typeof NS.Game.fixedRoll === 'function' && NS.Game.fixedRoll('two', k) * 100 < st.twinRate) {
+      if (isTwin(k, species)) {
         const k2 = k + 1, bx2 = nextChg > 0 ? 1 : 0;
         nextK = k + 2;
         nextChg = Math.max(0, nextChg - bx2);
@@ -2325,9 +2327,14 @@ function eggView() {
     }
     if (st.server) return view;
     // The first of each tier, in one pass ahead; counting steps, so even a huge egg number ends
+    let k = st.next;
     for (let i = 0, left = view.tiers.length; left && i < EGG_SEARCH; i++) {
-      const tier = eggTier(st, st.next + i);
-      if (tier >= 0 && tier < view.tiers.length && view.tiers[tier] == null) { view.tiers[tier] = st.next + i; left--; }
+      const species = st.twinRate ? eggSpeciesOf(st, eggParentAt(st, k).id, k) : null;
+      const nextK = k + (isTwin(k, species) ? 2 : 1);
+      for (; k < nextK; k++) {
+        const tier = eggTier(st, k);
+        if (tier >= 0 && view.tiers[tier] == null) { view.tiers[tier] = k; left--; }
+      }
     }
     return view;
   }

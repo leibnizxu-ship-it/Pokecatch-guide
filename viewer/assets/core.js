@@ -14,10 +14,24 @@ function rolls(trainer){
   const prefix=(trainer.since??'')+':'+(trainer.id??'')+'|';
   return (mode,index,draw=0)=>fraction([prefix+mode,index,draw].join('|'));
 }
-function upcoming(roll,mode,start,rate,count){
+function upcoming(roll,mode,start,rate,count,eggs){
   const rows=[];
+  const twinRate=mode==='egg'?eggs?.twinRate||0:0;
+  const parents=eggs?.parents||[];
+  const oneOnly=eggs?.oneOnly||[17201];
+  const spiky=eggs?.spiky||{parents:[25,26],form:17201,rate:0.01};
+  let k=start;
   for(let i=0;i<500000 && rows.length<count;i++){
-    if(roll(mode,start+i)<rate) rows.push([i+1,start+i]);
+    let step=1;
+    if(twinRate>0 && roll('two',k)*100<twinRate){
+      const parent=parents[Math.floor(roll('egg',k,1)*parents.length)];
+      const species=spiky.parents.includes(parent) && roll('egg',k,2)<spiky.rate ? spiky.form : parent;
+      if(!oneOnly.includes(species)) step=2;
+    }
+    for(let j=0;j<step && rows.length<count;j++){
+      if(roll(mode,k+j)<rate) rows.push([i+1,k+j]);
+    }
+    k+=step;
   }
   return rows;
 }
@@ -425,7 +439,7 @@ function eggIsShiny(roll,e,rates={},shinyLock=EGG_SHINY_LOCK){
   if(!e||typeof e!=='object') return false;
   const locked=Array.isArray(shinyLock)&&shinyLock.includes(+e.id);
   if(Number.isInteger(e.so)&&!locked) return e.so===1;
-  if('shiny' in e&&e.shiny!=null) return Boolean(e.shiny);
+  if('shiny' in e) return Boolean(e.shiny);
   if(locked) return false;
   const baseRate=+rates.SHINY_RATE||1/512;
   const parentRate=+rates.SHINY_PARENT_RATE||1/16;

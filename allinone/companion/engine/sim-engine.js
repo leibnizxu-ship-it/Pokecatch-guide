@@ -6743,7 +6743,7 @@
       ? Math.min(4, Math.max(1, lockedBaysAll.length || rawAssigned.length))
       : Math.min(4, Math.max(1, Math.floor(Number(opts?.squadCount ?? 4) || 4)));
 
-    // Parse & normalize allowedThemes (preserve order, deduplicate)
+    // Preserve locked bay order. Free selections use the canonical theme order.
     let allowedThemes;
     if (isBayLocked) {
       const seenT = new Set();
@@ -6756,15 +6756,8 @@
         }
       }
     } else if (Array.isArray(opts?.allowedThemes)) {
-      const seenT = new Set();
-      allowedThemes = [];
-      for (let i = 0; i < opts.allowedThemes.length; i++) {
-        const canon = normalizeUndergroundTheme(opts.allowedThemes[i]);
-        if (canon && !seenT.has(canon)) {
-          seenT.add(canon);
-          allowedThemes.push(canon);
-        }
-      }
+      const selected = new Set(opts.allowedThemes.map(theme => normalizeUndergroundTheme(theme)));
+      allowedThemes = UG_THEMES.filter(theme => selected.has(theme));
     } else {
       allowedThemes = [...UG_THEMES];
     }

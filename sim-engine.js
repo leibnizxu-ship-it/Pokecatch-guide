@@ -302,9 +302,11 @@
   const TYPE_ID_POISON = TYPE_ID.poison;
   const TYPE_ID_STEEL = TYPE_ID.steel;
   const TYPE_ID_ICE = TYPE_ID.ice;
+  const TYPE_ID_ELECTRIC = TYPE_ID.electric;
   const TBIT_FIRE = 1 << TYPE_ID_FIRE;
   const TBIT_POISON_STEEL = (1 << TYPE_ID_POISON) | (1 << TYPE_ID_STEEL);
   const TBIT_ICE = 1 << TYPE_ID_ICE;
+  const TBIT_ELECTRIC = 1 << TYPE_ID_ELECTRIC;
   const STATUS_CODE_MAP = { burn: 1, poison: 2, freeze: 3, sleep: 4, paralysis: 5, confusion: 6, tri: 7 };
   const TRI_STATUSES = ["burn", "paralysis", "freeze"];
   const LV_GAP_LUT = new Float64Array(201);
@@ -509,11 +511,13 @@
       if (status === "burn" && (mask & TBIT_FIRE)) return false;
       if (status === "poison" && (mask & TBIT_POISON_STEEL)) return false;
       if (status === "freeze" && (mask & TBIT_ICE)) return false;
+      if (status === "paralysis" && (mask & TBIT_ELECTRIC)) return false;
     } else {
       const ts = target.types;
       if (status === "burn" && ts.indexOf("fire") >= 0) return false;
       if (status === "poison" && (ts.indexOf("poison") >= 0 || ts.indexOf("steel") >= 0)) return false;
       if (status === "freeze" && ts.indexOf("ice") >= 0) return false;
+      if (status === "paralysis" && ts.indexOf("electric") >= 0) return false;
     }
     if ((status === "sleep" || status === "freeze") && target.lockCd > 0) return false;
     return true;
@@ -3135,6 +3139,7 @@
         if (scode === 1 && (dMask & TBIT_FIRE)) continue;
         if (scode === 2 && (dMask & TBIT_POISON_STEEL)) continue;
         if (scode === 3 && (dMask & TBIT_ICE)) continue;
+        if (scode === 5 && (dMask & TBIT_ELECTRIC)) continue;
         const seff = (useFast && sm.ti >= 0)
           ? (dt1 >= 0 ? TYPE_MAT[sm.ti * TYPE_COUNT + dt0] * TYPE_MAT[sm.ti * TYPE_COUNT + dt1] : TYPE_MAT[sm.ti * TYPE_COUNT + dt0])
           : typeEff(sm.t, def.types);
@@ -6496,7 +6501,7 @@
       ? Math.min(4, Math.max(1, lockedBaysAll.length || rawAssigned.length))
       : Math.min(4, Math.max(1, Math.floor(Number(opts?.squadCount ?? 4) || 4)));
 
-    // Parse & normalize allowedThemes (preserve order, deduplicate)
+    // Preserve locked bay order. Free selections use the canonical theme order.
     let allowedThemes;
     if (isBayLocked) {
       const seenT = new Set();
@@ -6509,15 +6514,8 @@
         }
       }
     } else if (Array.isArray(opts?.allowedThemes)) {
-      const seenT = new Set();
-      allowedThemes = [];
-      for (let i = 0; i < opts.allowedThemes.length; i++) {
-        const canon = normalizeUndergroundTheme(opts.allowedThemes[i]);
-        if (canon && !seenT.has(canon)) {
-          seenT.add(canon);
-          allowedThemes.push(canon);
-        }
-      }
+      const selected = new Set(opts.allowedThemes.map(theme => normalizeUndergroundTheme(theme)));
+      allowedThemes = UG_THEMES.filter(theme => selected.has(theme));
     } else {
       allowedThemes = [...UG_THEMES];
     }

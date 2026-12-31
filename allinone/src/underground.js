@@ -272,7 +272,6 @@
     const byUid = new Map();
     for (const x of arr(s.mons)) if (x?.uid != null) byUid.set(String(x.uid), x);
     for (const x of activeMons) if (x?.uid != null && !byUid.has(String(x.uid))) byUid.set(String(x.uid), x);
-    for (const x of arr(s.pension?.mons)) if (x?.mon?.uid != null && !byUid.has(String(x.mon.uid))) byUid.set(String(x.mon.uid), x.mon);
     const sameKind = (x) => !!x && isArceus(x.id) && !x.shiny === !m.shiny;
     if (Object.keys(q.used || {}).some((uid) => q.used[uid] && sameKind(byUid.get(String(uid))))) return 'day';
     if (activeMons.some(sameKind)) return 'out';

@@ -9,18 +9,18 @@ require("../dex-data.js");
 const regions = global.POKECATCH_DEX_DATA.regions;
 
 test("client snapshot covers all six generations, forms, status and multi-hit metadata", () => {
-  assert.equal(model.build,"4683d5b759");
-  assert.equal(model.version,"0.6.35");
-  assert.equal(model.date,"2026-12-27");
-  assert.match(model.source,/\/bundle\/app\.443c0fff1a\.js$/);
-  assert.ok(model.sha256.startsWith("443c0fff1a"));
+  assert.equal(model.build,"4e68b45bee");
+  assert.equal(model.version,"0.6.40");
+  assert.equal(model.date,"2026-12-31");
+  assert.match(model.source,/\/bundle\/app\.89f6c77a6f\.js$/);
+  assert.ok(model.sha256.startsWith("89f6c77a6f"));
   assert.equal(model.CANDY_RUN.SB_DAY,Infinity);
   assert.equal(model.CANDY_RUN.SB_SLOW,30);
   assert.equal(model.CANDY_RUN.SB_SLOW_EVERY,20);
   assert.deepEqual(model.CANDY_RUN.CURVE,[[1,80],[56,100]]);
   assert.equal(model.TOWER.BOSS_LEVEL,3);
   assert.deepEqual(model.PENSION.SHINY_LOCK,[490]);
-  assert.deepEqual(model.ELITE,{OVER:0.1,FREEZE_MS:900000,LEGENDS:1});
+  assert.deepEqual(model.ELITE,{OVER:0.1,FREEZE_MS:900000,LEGENDS:1,BASE:{hp:2.7,power:1},CHROMA:{ON:true,CATCH:0.01,STAT:0.15}});
   assert.equal(model.MEGA_CHAPTER.POWER,0.6);
   assert.deepEqual(model.MEGA_CHAPTER.PITY,{FROM:30,STEP:0.005,SHINY_FROM:10,SHINY_STEP:0.01});
   assert.deepEqual(model.UNDERGROUND.WALL_DEEP,{FROM:250,MS:5000});
@@ -109,7 +109,8 @@ test("compressed v2 saves restore individual and dex fields", () => {
 
 test("current rarity, mixed type inventory and Supreme restrictions", () => {
   assert.equal(Object.keys(model.tiers).length,771);
-  assert.equal(Object.values(model.tiers).filter(t=>t===4).length,8);
+  assert.equal(Object.values(model.tiers).filter(t=>t===4).length,9);
+  assert.equal(model.tiers[493],4);
   for (const id of [65,94,130,181,208,229,306,125,466,124,226]) assert.equal(model.tiers[id],2);
   for (const id of [302,303]) assert.equal(model.tiers[id],1);
   const cost = guide.budget(130,2,5,{"water:2":4,"flying:2":6,"fire:2":2,"water:1":3});
@@ -194,11 +195,11 @@ test("budget handles special Pikachus, Fairy Arceus and reversed rank range", ()
   assert.deepEqual(sp.types, ["electric"]);
   assert.equal(sp.price, 1000);
 
-  const fairyArceus = guide.budget(49317, 0, 2, { "fairy:3": 1 });
-  assert.equal(fairyArceus.tier, 3);
+  const fairyArceus = guide.budget(49317, 0, 2, { "fairy:4": 1 });
+  assert.equal(fairyArceus.tier, 4);
   assert.deepEqual(fairyArceus.types, ["fairy"]);
   assert.equal(fairyArceus.missing, 2);
-  assert.equal(fairyArceus.price, 2000);
+  assert.equal(fairyArceus.price, null);
 
   const clamped = guide.budget(130, 4, 2, {});
   assert.deepEqual([clamped.need, clamped.missing, clamped.price], [0, 0, 0]);
@@ -590,7 +591,7 @@ test("scoreMonForBoss & optimizeBossSquad reflect Normal Boss Aura advantage and
   assert.ok(!optT5.squad.some((m) => m.uid === "norm_644"), "Elite maxLeg=1 must not include both copies");
 });
 
-test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.35 Chroma stats", () => {
+test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.40 Chroma stats", () => {
   const invalid = engine.simulateBossSquad(71502, 6, [], 10);
   assert.equal(invalid.valid, false);
   assert.equal(invalid.avgBossHpLeft, 1);
@@ -601,14 +602,14 @@ test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.35 Chroma stats
   assert.equal(easySim.winRate, 100);
   assert.equal(easySim.avgBossHpLeft, 0);
 
-  // Exact live v0.6.35 Mega Mewtwo Y (71502) Elite V vs Chroma stats (+10% via combat.SHINY_STAT_BONUS, ELITE_CHROMA [0.8, 0.97])
+  // Exact live v0.6.40 Mega Mewtwo Y (71502) Elite V vs Chroma stats (+15% via ELITE.CHROMA.STAT, ELITE_CHROMA [0.782, 0.916])
   const probe = [{ id: 248, level: 100, rank: 5, shiny: true }];
   const e5Sim = engine.simulateBossSquad(71502, 5, probe, 5);
   const e6Sim = engine.simulateBossSquad(71502, 6, probe, 5);
-  assert.equal(e5Sim.bossHp, 32754);
+  assert.equal(e5Sim.bossHp, 24270);
   assert.equal(e5Sim.bossStats.spe, 573);
-  assert.equal(e6Sim.bossHp, 28836);
-  assert.equal(e6Sim.bossStats.spe, 630);
+  assert.equal(e6Sim.bossHp, 21825);
+  assert.equal(e6Sim.bossStats.spe, 659);
   assert.equal(e6Sim.chroma, true);
   assert.ok(e6Sim.avgBossHpLeft > 0 && e6Sim.avgBossHpLeft <= 1);
   assert.equal(e6Sim.avgBossHpLeft, Math.round(e6Sim.avgBossHpLeft * 1000) / 1000);
@@ -616,21 +617,21 @@ test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.35 Chroma stats
   // Regular Legendaries + Kalos + Genesect Drive (chromaOf: 649) exact ELITE_CHROMA multipliers
   const mewtwoE5 = engine.simulateBossSquad(150, 5, probe, 5);
   const mewtwoC6 = engine.simulateBossSquad(150, 6, probe, 5);
-  assert.equal(mewtwoE5.bossHp, 43672);
-  assert.equal(mewtwoC6.bossHp, 40851); // [0.85, 1] * shiny +10%
-  assert.equal(mewtwoC6.bossStats.spe, 586);
+  assert.equal(mewtwoE5.bossHp, 14110);
+  assert.equal(mewtwoC6.bossHp, 12851); // [0.792, 0.935] * shiny +15%
+  assert.equal(mewtwoC6.bossStats.spe, 612);
 
   const xerneasE5 = engine.simulateBossSquad(716, 5, probe, 5);
   const xerneasC6 = engine.simulateBossSquad(716, 6, probe, 5);
-  assert.equal(xerneasE5.bossHp, 49140);
-  assert.equal(xerneasC6.bossHp, 54000); // Kalos fallback [1, 1] * shiny +10%
+  assert.equal(xerneasE5.bossHp, 16385);
+  assert.equal(xerneasC6.bossHp, 15071); // [0.8, 0.88] * shiny +15%
 
-  // Genesect Drives (64901..64904) inherit chromaOf: 649 => [0.8, 1] matching live v0.6.292 LegendZones.eliteKnobs
+  // Genesect Drives (64901..64904) inherit chromaOf: 649 => [0.807, 0.87] matching live v0.6.40 LegendZones.eliteKnobs
   const g649C6 = engine.simulateBossSquad(649, 6, probe, 5);
   for (const driveId of [64901, 64902, 64903, 64904]) {
-    assert.deepEqual(engine.ELITE_CHROMA[driveId], [0.8, 1]);
+    assert.deepEqual(engine.ELITE_CHROMA[engine.zoneInfo(driveId).chromaOf], [0.807, 0.87]);
     const driveC6 = engine.simulateBossSquad(driveId, 6, probe, 5);
-    assert.equal(driveC6.bossHp, g649C6.bossHp, `Genesect Drive ${driveId} must inherit 649 ELITE_CHROMA [0.8, 1]`);
+    assert.equal(driveC6.bossHp, g649C6.bossHp, `Genesect Drive ${driveId} must inherit 649 ELITE_CHROMA [0.807, 0.87]`);
   }
 });
 
@@ -715,10 +716,87 @@ test("71502 Mega Mewtwo Y 14-mon save repro: Chroma tier 6 never collapses to 0%
     assert.ok(!e6.squad.some((m) => m.id === 609), `sb=${sb}: E6opt must not load fragile Chandelure 609`);
   }
 
-  // Under v0.6.35 ELITE_CHROMA [0.8, 0.97], local search with useStatus=false must still find a high-win-rate Mega squad without fragile Chandelure 609
+  // Under v0.6.40 ELITE_CHROMA [0.782, 0.916], local search with useStatus=false must still find a competitive Mega squad without fragile Chandelure 609
   const specs14 = buildSpecs(0.14, 0.15);
   const e6NoStatus = engine.optimizeBossSquad(71502, 6, specs14, { maxLeg: 1, useStatus: false });
-  assert.ok(e6NoStatus.sim.winRate >= 80, `Local search with useStatus=false must achieve high WR under v0.6.35 (got ${e6NoStatus.sim.winRate}%)`);
+  assert.ok(e6NoStatus.sim.winRate >= 41, `Local search with useStatus=false must match the 41% baseline under v0.6.40 (got ${e6NoStatus.sim.winRate}%)`);
   assert.ok(e6NoStatus.squad.some((m) => m.id === 72481 || m.id === 72821), "Local search must retain a high-WR Mega (72481 or 72821)");
   assert.ok(!e6NoStatus.squad.some((m) => m.id === 609), "Local search must not load fragile Chandelure 609");
+});
+
+test("v0.6.40 Arceus uses Supreme gems in every ranking and has no shard price", () => {
+  require("../data.js");
+  const d = global.POKECATCH_GUIDE_DATA;
+  const groups = [
+    d.generalRankUp.legendary.flatMap(x => x.candidates),
+    d.generalRankUp.byType.flatMap(x => x.legendaryList),
+    d.gemTypeOverview.flatMap(x => x.legendary),
+    d.growthProgression.unifiedPools.legendary
+  ].map(rows => rows.filter(x => x.id === 493 || (x.id >= 49301 && x.id <= 49317)));
+  assert.deepEqual(groups.map(x => x.length), [11, 10, 10, 9]);
+  for (const row of groups.flat()) {
+    assert.equal(row.rarity, 4);
+    assert.equal(row.isSupreme, true);
+    if ("rarityName" in row) assert.equal(row.rarityName, "至尊");
+    assert.doesNotMatch(JSON.stringify(row), /传说宝石/);
+  }
+  for (const row of groups[3]) assert.equal(row.gemTier, 4);
+  const poison = d.generalRankUp.legendary.find(x => x.id === 49307);
+  assert.equal(poison.gemCost15, null);
+  for (const text of [poison.reason, poison.note]) {
+    assert.match(text, /至尊宝石/);
+    assert.doesNotMatch(text, /传说|1000/);
+  }
+  for (const rows of [d.baseStatsList, d.optimizerRoster]) assert.equal(rows.find(x => x.id === 493).tier, "至尊");
+});
+
+test("v0.6.40 both simulators reject paralysis for Electric types in battle and underground", () => {
+  const fs = require("node:fs"), vm = require("node:vm");
+  for (const base of ["../", "../allinone/companion/engine/"]) {
+    const source = fs.readFileSync(require.resolve(base + "sim-engine.js"), "utf8");
+    const ctx = { POKECATCH_MODEL: model };
+    vm.runInNewContext(source.replace("const api = {", "const api = { canGetStatus, ugBuildStsList, TYPE_ID,"), ctx);
+    const sim = ctx.POKECATCH_SIM_ENGINE;
+    const move = { stCode: 5, t: "normal" };
+    for (const type of ["electric", "water"]) {
+      const def = { types: [type], t0: -1 };
+      assert.equal(sim.canGetStatus(def, "paralysis"), type !== "electric");
+      def.typeMask = 1 << sim.TYPE_ID[type];
+      assert.equal(sim.canGetStatus(def, "paralysis"), type !== "electric");
+      assert.equal(sim.canGetStatus(def, "sleep"), true);
+      const list = sim.ugBuildStsList({}, { pool: { sts: [move] } }, def);
+      assert.equal(list?.length || 0, type === "electric" ? 0 : 1);
+    }
+  }
+});
+
+test("v0.6.40 godStat ignores R5 Arceus held by all four trade channels", () => {
+  const vm = require("node:vm"), fs = require("node:fs");
+  const ctx = { POKECATCH_MODEL: model, POKECATCH_SIM_ENGINE: engine };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../allinone/companion/engine/guide-models.js"), "utf8"), ctx);
+  const offer = id => ({mon: {uid: String(id), id, rank: 5}});
+  const save = {mons: [offer(493).mon], tradeIn: offer(49301), tradeOut: offer(49302),
+    worldOuts: [offer(49303)], mktOut: [offer(49304)]};
+  for (const api of [guide, ctx.GuideModels]) {
+    const mons = api.collection(save, regions).mons;
+    assert.equal(mons.length, 5);
+    assert.equal(mons[0].godStat, 0.01);
+    assert.ok(mons.slice(1).every(x => !x.godStat));
+  }
+});
+
+test("v0.6.40 gemUsable follows regional dex keys, fusion and the owned plate rule", () => {
+  const vm = require("node:vm"), fs = require("node:fs");
+  const ctx = { POKECATCH_MODEL: model, POKECATCH_SIM_ENGINE: engine };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../allinone/companion/engine/guide-models.js"), "utf8"), ctx);
+  const types = new Set();
+  for (let id = 1; id <= 721; id++) for (const type of engine.monInfo(id).t) types.add(type);
+  assert.equal(types.size, 18);
+  for (const type of types) {
+    assert.equal(ctx.GuideModels.gemUsable(type + ":4", [{id:49301}]), type === "normal", type);
+  }
+  for (const key of ["normal:4","fire:4","bogus:4","fire:3","bug:3","normal:0"]) {
+    const expected = key === "normal:4" || key === "fire:3" || key === "bug:3" || key === "normal:0";
+    for (const owned of [[], [{id:49301}]]) assert.equal(ctx.GuideModels.gemUsable(key, owned), expected, key);
+  }
 });

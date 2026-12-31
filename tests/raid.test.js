@@ -62,7 +62,7 @@ test("Bloc reproduces the event sequence, KOs and rewards under fixed seeds", ()
   assert.deepEqual(raid.simulateBloc(squad, 143, "atk", 1),
     { step: 8, damage: 914653, rainbow: 3, blocks: 20, survivors: 5 });
   assert.deepEqual(raid.simulateBloc(squad, 321, "spe", 21),
-    { step: 6, damage: 610279, rainbow: 0, blocks: 15, survivors: 0 });
+    { step: 6, damage: 610267, rainbow: 0, blocks: 15, survivors: 0 });
 });
 
 test("Bloc seed supports 2nd daily Kalos run and raid selectors skip busy mons", () => {
@@ -117,23 +117,23 @@ test("Shiny Legendaries & Shiny Mega Legendaries work in World Shield (+10% fixe
   assert.ok(r20.damage > r10.damage && r10.damage > r0.damage, `Expected +20% (${r20.damage}) > +10% (${r10.damage}) > non-shiny (${r0.damage})`);
 });
 
-test("v0.6.35 ELITE_CHROMA includes all 8 Legendary Mega Raids and eliminates +25% Boss HP overestimation", () => {
+test("v0.6.40 ELITE_CHROMA includes all 8 Legendary Mega Raids with exact capture multipliers", () => {
   const expected = {
-    71501: [0.8, 0.965],
-    71502: [0.8, 0.97],
-    73801: [0.8, 0.97],
-    73811: [0.8, 0.98],
-    73821: [0.8, 0.96],
-    73831: [0.8, 0.96],
-    73841: [0.8, 0.96],
-    77191: [0.8, 0.96]
+    71501: [0.785, 0.927],
+    71502: [0.782, 0.916],
+    73801: [0.779, 0.928],
+    73811: [0.786, 0.937],
+    73821: [0.793, 0.91],
+    73831: [0.789, 0.895],
+    73841: [0.78, 0.918],
+    77191: [0.786, 0.892]
   };
   for (const [idStr, adj] of Object.entries(expected)) {
     const id = Number(idStr);
-    assert.deepEqual(engine.ELITE_CHROMA[id], adj, `ELITE_CHROMA[${id}] must match v0.6.35 live values`);
+    assert.deepEqual(engine.ELITE_CHROMA[id], adj, `ELITE_CHROMA[${id}] must match v0.6.40 live values`);
     const simE5 = engine.simulateBossSquad(id, 5, squad.slice(0, 6), 2, { seed: 7 });
     const simC6 = engine.simulateBossSquad(id, 6, squad.slice(0, 6), 2, { seed: 7 });
-    assert.ok(simC6.bossHp < simE5.bossHp, `Mega Raid ${id} Capture ✨ HP (${simC6.bossHp}) must be lower than Elite V (${simE5.bossHp}) due to 0.8x chroma HP discount`);
+    assert.ok(simC6.bossHp < simE5.bossHp, `Mega Raid ${id} Capture ✨ HP (${simC6.bossHp}) must be lower than Elite V (${simE5.bossHp}) due to chroma HP adjustment`);
   }
 });
 

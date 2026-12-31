@@ -23,6 +23,7 @@
   const LEVEL_MONS_DEFAULT = [241, 115, 517, 765];
   const LEVEL_V_DEFAULT = [10, 15, 20, 30, 40, 60, 70];
   const ONE_ONLY_DEFAULT = [17201];
+  const shinyLocked = id => (cfg().shinyLock || cfg().SHINY_LOCK || [490]).includes(+id);
 
   const penLevels = (P) => (Array.isArray(P.levels) && P.levels.length ? P.levels : Array.isArray(P.LEVELS) && P.LEVELS.length ? P.LEVELS : LEVELS_DEFAULT);
   const penPlaceLevel = (P, kind, n) => {
@@ -106,15 +107,17 @@
     if(!s)return {rows:[],message:'等待游戏存档。'};
     if(usesServerEggs())return {rows:[],message:'异色由服务器判定，当前无法预知未来蛋序。'};
     if(!PCC.rng.hasTrainer(s))return {rows:[],message:'存档缺少预测所需的训练家数据。'};
-    const pen=s.pension||{},waiting=waitingGiftEggs(pen).length;
-    const start=nextEggIndex(s,pen)+waiting;
-    const sd=activeSupportMetrics(s,pen).dittoShinyMult||1;
-    const rates=shinyConditions.map(c=>rateOf(c.parent,c.berry,sd));
-    const rows=Array.from({length:12},(_,i)=>{
-      const k=start+i, roll=PCC.rng.roll(s,'egg',k,0);
-      return {k,shiny:rates.map(rate=>roll<rate)};
+    const a = analyze(s, PCC.now());
+    const sd = a.dittoShinyMult;
+    const rates = shinyConditions.map(c => rateOf(c.parent, c.berry, sd));
+    let k = a.nextBreedK;
+    const rows = Array.from({length:12}, () => {
+      const row = a.row(k);
+      k += row.twin ? 2 : 1;
+      const roll = Math.min(row.r0, row.twin?.r0 ?? 1);
+      return {k: row.k, twin: row.twin, shiny: rates.map(rate => roll < rate)};
     });
-    return {rows,waiting,covered:Math.max(0,Math.floor(num(pen.bx,0))),sd};
+    return {rows, waiting: a.waitingEggs, covered: a.bxCount, sd};
   }
 
   function shinyQueueHtml(s,showTitle=true){
@@ -131,7 +134,7 @@
         esc(condition.label)+'</span>').join('');
       return '<li style="display:grid;grid-template-columns:minmax(4.6ch,max-content) minmax(0,1fr);align-items:center;column-gap:8px;'+
         'padding:5px 8px;margin:0;min-height:0;border-radius:7px;background:var(--pcc-eq-row-bg,color-mix(in srgb,currentColor 7%,transparent))">'+
-        '<b style="font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap">#'+row.k+'</b>'+
+        '<b style="font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap">#'+row.k+(row.twin?' + #'+row.twin.k:'')+'</b>'+
         (tags?'<span style="display:flex;flex-wrap:wrap;gap:4px 5px">'+tags+'</span>':
           '<span style="font-size:12.5px;color:var(--pcc-eq-muted,inherit);opacity:.78">普通</span>')+'</li>';
     }).join('');
@@ -733,9 +736,11 @@
   }
 
   function singleEggShiny(s, egg) {
-    if (!egg || +egg.id === 490) return false;
-    if (Number.isInteger(egg.so)) return egg.so === 1;
+    if (!egg) return false;
+    const locked = shinyLocked(egg.id);
+    if (!locked && Number.isInteger(egg.so)) return egg.so === 1;
     if ('shiny' in egg) return !!egg.shiny;
+    if (locked) return false;
     if (PCC.data.solo && PCC.rng.hasTrainer(s) && Number.isInteger(egg.k))
       return PCC.rng.roll(s, 'egg', egg.k, 0) < rateOf(egg.sp, egg.bx, egg.sd);
     return null;
@@ -827,11 +832,11 @@
           k: Number.isInteger(egg.two.k) ? egg.two.k : null,
           bx: !!egg.two.bx,
           shiny: twinShiny,
-          rate: +egg.id === 490 ? 0 : rateOf(egg.sp, egg.two.bx, sd),
+          rate: shinyLocked(egg.id) ? 0 : rateOf(egg.sp, egg.two.bx, sd),
         } : null;
         return {
           egg, uid: String(egg.uid), slot: i + 1, k: Number.isInteger(egg.k) ? egg.k : null, id, name: dex.name(id), parentId: egg.pa?.id, weather: D.forms.weather.includes(egg.id),
-          shiny, firstShiny, rate: +egg.id === 490 ? 0 : rateOf(egg.sp, egg.bx, sd), hatchAt, bx: !!egg.bx, sp: egg.sp ? +egg.sp : 0, sd, hl, two,
+          shiny, firstShiny, rate: shinyLocked(egg.id) ? 0 : rateOf(egg.sp, egg.bx, sd), hatchAt, bx: !!egg.bx, sp: egg.sp ? +egg.sp : 0, sd, hl, two,
           dup: shiny == null ? null : eggDup(s, W, { ...egg, id }, shiny),
         };
       });
@@ -896,8 +901,9 @@
     const special=P.spiky;
     if(special&&eggId===special.egg&&special.parents.includes(parent?.mon.id)&&
        PCC.rng.roll(s,'egg',k,2)<special.rate)eggId=special.form;
-    const natural = +eggId!==490 && r0 < rateOf(sp, 0, sd);
-    const berry = +eggId!==490 && r0 < rateOf(sp, 1, sd);
+    const locked = shinyLocked(eggId);
+    const natural = !locked && r0 < rateOf(sp, 0, sd);
+    const berry = !locked && r0 < rateOf(sp, 1, sd);
     const oneOnly = P.oneOnly || P.ONE_ONLY || ONE_ONLY_DEFAULT;
     const twinRate = a.twinRate || 0;
     const isTwin = twinRate > 0 && !(eggId != null && oneOnly.includes(+eggId)) && (PCC.rng.roll(s, 'two', k, 0) * 100 < twinRate);
@@ -905,8 +911,8 @@
     if (isTwin) {
       const k2 = k + 1;
       const r02 = PCC.rng.roll(s, 'egg', k2, 0);
-      const nat2 = +eggId !== 490 && r02 < rateOf(sp, 0, sd);
-      const ber2 = +eggId !== 490 && r02 < rateOf(sp, 1, sd);
+      const nat2 = !locked && r02 < rateOf(sp, 0, sd);
+      const ber2 = !locked && r02 < rateOf(sp, 1, sd);
       twin = {
         k: k2, r0: r02,
         natural: nat2, berry: ber2, berryOnly: !nat2 && ber2,
@@ -950,7 +956,7 @@
       row.charged = row.natural || (row.covered && row.berryOnly) || Boolean(row.twin && row.twin.charged);
       rows.push(row);
     }
-    const next = { natural: null, berryOnly: null, shinyParent: null, shinyParentBerry: null };
+    const next = { natural: null, berryOnly: null, shinyParent: null, shinyParentBerry: null, normal: null, normalBerry: null };
     const limit = Math.max(count, scan || 20000);
     let scanK = a.nextBreedK ?? a.nextK;
     let scanBx = a.bxCount || 0;
@@ -968,13 +974,19 @@
           next.berryOnly = { n: i + 1, k: (!cov1 && row.berryOnly) ? row.k : row.twin.k };
         }
       }
+      if (!next.normal && (row.ifNormal[0] || row.twin?.ifNormal[0])) {
+        next.normal = { n: i + 1, k: row.ifNormal[0] ? row.k : row.twin.k };
+      }
+      if (!next.normalBerry && (row.ifNormal[1] || row.twin?.ifNormal[1])) {
+        next.normalBerry = { n: i + 1, k: row.ifNormal[1] ? row.k : row.twin.k };
+      }
       if (!next.shinyParent && (row.ifShiny[0] || row.twin?.ifShiny[0])) {
         next.shinyParent = { n: i + 1, k: row.ifShiny[0] ? row.k : row.twin.k };
       }
       if (!next.shinyParentBerry && (row.ifShiny[1] || row.twin?.ifShiny[1])) {
         next.shinyParentBerry = { n: i + 1, k: row.ifShiny[1] ? row.k : row.twin.k };
       }
-      if ((!a.layers.length || (next.natural && next.berryOnly)) && next.shinyParent && next.shinyParentBerry) break;
+      if ((!a.layers.length || (next.natural && next.berryOnly)) && next.normal && next.normalBerry && next.shinyParent && next.shinyParentBerry) break;
     }
     return { rows, next };
   }
@@ -990,19 +1002,25 @@
     const sd = a.dittoShinyMult || 1;
     const rates = { plain: rateOf(0, 0, sd), berry: rateOf(0, 1, sd), sp: rateOf(2, 0, sd), spBerry: rateOf(2, 1, sd) };
     const first = { plain: null, berry: null, sp: null, spBerry: null };
-    for (let i = 0; i < limit; i++) {
-      const r0 = PCC.rng.roll(s, 'egg', (a.nextBreedK??a.nextK) + i, 0);
-      for (const key of Object.keys(first)) if (first[key] == null && r0 < rates[key]) first[key] = i + 1;
-      if (first.plain != null && first.sp != null) break;
-    }
-    // 现在的住客：往后每一颗选中谁、是不是异色（不喂靛莓果）
     const now = {};
-    if (a.layers.length) {
-      const want = new Set(a.layers.map((r) => eggSpecies(W, r.mon.id)));
-      for (let i = 0; i < limit && Object.keys(now).length < want.size; i++) {
-        const row = a.row((a.nextBreedK??a.nextK) + i);
-        if (row.natural && row.eggId != null && !now[row.eggId]) now[row.eggId] = i + 1;
+    const want = new Set(a.layers.map(r => eggSpecies(W, r.mon.id)));
+    const berryIndex = {};
+    let k = a.nextBreedK ?? a.nextK;
+    for (let i = 0; i < limit; i++) {
+      const row = a.row(k);
+      for (const key of Object.keys(first)) {
+        if (first[key] != null) continue;
+        const hit = row.r0 < rates[key] ? row : row.twin?.r0 < rates[key] ? row.twin : null;
+        if (!hit) continue;
+        first[key] = i + 1;
+        berryIndex[key] = hit.k - (a.nextBreedK ?? a.nextK) + 1;
       }
+      if ((row.natural || row.twin?.natural) && row.eggId != null && !now[row.eggId]) {
+        now[row.eggId] = i + 1;
+        want.delete(row.eggId);
+      }
+      if (!want.size && first.plain != null && first.sp != null) break;
+      k += row.twin ? 2 : 1;
     }
     // 手上的（队伍、电脑、培育屋、地下通道）按蛋的种类归在一起；有 ≥2 只百变怪时百变怪也能生蛋
     const owned = W.ownedMons();
@@ -1024,9 +1042,9 @@
     const list = [...groups.values()].map((g) => {
       const opts = [];
       if (first.plain != null) opts.push({ how: 'plain', n: first.plain });
-      if (first.berry != null && (berries > 0||first.berry<=a.bxCount)) opts.push({ how: 'berry', n: first.berry });
+      if (first.berry != null && (berries > 0||berryIndex.berry<=a.bxCount)) opts.push({ how: 'berry', n: first.berry });
       if (g.shinyParent && first.sp != null) opts.push({ how: 'sp', n: first.sp });
-      if (g.shinyParent && first.spBerry != null && (berries > 0||first.spBerry<=a.bxCount)) opts.push({ how: 'spBerry', n: first.spBerry });
+      if (g.shinyParent && first.spBerry != null && (berries > 0||berryIndex.spBerry<=a.bxCount)) opts.push({ how: 'spBerry', n: first.spBerry });
       opts.sort((x, y) => x.n - y.n);
       const best = opts[0] || null;
       const dup = eggDup(s, W, { id: g.egg, reg: g.reg }, true);
@@ -1054,8 +1072,8 @@
    * opt：{ shiny, speed, collect, kind, overflow, spare } */
   function plan(a, opt) {
     if (!a.ready) return { act: 'idle', note: a.why || '读不到培育屋数据' };
-    // 1. 自动喂靛莓果：有百变怪、有能生蛋的住客且当前未生效时，抢在收蛋/催蛋前喂一颗
-    if (opt.shiny && a.hasDitto && a.layers.length && a.shinyBerry > 0 && !a.bx) {
+    // 1. 自动喂靛莓果：有百变怪且当前未生效时，抢在收蛋/催蛋前喂一颗
+    if (opt.shiny && a.hasDitto && a.shinyBerry > 0 && !a.bx) {
       return { act: 'shiny', note: '给百变怪喂靛莓果' };
     }
     // 2. 收蛋（跳过因服务端冷却/断网暂时退避的蛋）

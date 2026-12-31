@@ -340,6 +340,7 @@
           ...(sv.of ? { of: sv.of } : {}),
           ...(sv.myth ? { myth: 1 } : {}),
         }])) : null,
+        shinyLock: P.SHINY_LOCK || [490], oneOnly: P.ONE_ONLY || [17201],
         noEgg: P.NO_EGG || [], questEgg: P.QUEST_EGG || [],
         noEggForms:P.NO_EGG_FORMS||[], spiky:P.SPIKY_PICHU||null, nurse:ns.Mega?.NURSE||0, nurseQuota:ns.Mega?.NURSE_EGGS||0,
       },
