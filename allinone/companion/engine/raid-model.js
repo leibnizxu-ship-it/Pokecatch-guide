@@ -89,6 +89,34 @@
         (mon.id === 64602 && other.id === 643) || (mon.id === 643 && other.id === 64602)));
   }
 
+  const isArceus = id => {
+    const n = Number(id);
+    return n === 493 || (n >= 49301 && n <= 49317);
+  };
+  const resolveBossType = bossType => {
+    if (!bossType) return null;
+    if (typeof bossType === "string") return bossType.trim().toLowerCase() || null;
+    if (typeof bossType === "object") {
+      if (bossType.two === false) return null;
+      const t = bossType.type || bossType.bossType;
+      return typeof t === "string" ? (t.trim().toLowerCase() || null) : null;
+    }
+    return null;
+  };
+  const ALL_TYPES = ["normal", "fire", "water", "grass", "electric", "ice", "fighting", "poison", "ground", "flying", "psychic", "bug", "rock", "ghost", "dragon", "dark", "steel", "fairy"];
+  const strongTypes = bossType => {
+    const bt = resolveBossType(bossType);
+    return bt ? ALL_TYPES.filter(t => typeEff(t, [bt]) > 1) : [];
+  };
+  const typeMul = (mon, bossType) => {
+    const bt = resolveBossType(bossType);
+    if (!bt || !mon) return 1;
+    const types = resolveMonInfo(mon.id)?.t;
+    if (!Array.isArray(types)) return 1;
+    const bonus = world.TYPE_BONUS ?? 1.5;
+    return types.some(t => typeEff(t, [bt]) > 1) ? bonus : 1;
+  };
+
   // Shield power deliberately excludes tastes and the regional shiny dex (fixed +10% for any shiny incl. Shiny Legendaries).
   function shieldPower(mon) {
     const base = mon && resolveMonInfo(mon.id)?.b;
@@ -100,23 +128,30 @@
   }
 
   const seconds = power => power ? Math.max(world.MIN_S, Math.min(world.MAX_S, world.RUN_S * (power / world.REF) ** world.RUN_EXP)) : 0;
-  function shieldAttack(team, boost = 1) {
+  function shieldAttack(team, boost = 1, bossType = null) {
     const powers = team.map(shieldPower);
+    const muls = team.map(mon => typeMul(mon, bossType));
     const power = powers.reduce((sum, value) => sum + value, 0);
     const duration = seconds(power);
-    const damage = roll => powers.reduce((sum, p) => sum + Math.round(p * world.DPS * duration * roll * boost), 0);
+    const damage = roll => powers.reduce((sum, p, i) => sum + Math.round(p * world.DPS * duration * roll * boost * muls[i]), 0);
     return { team, powers, power, duration, damage: damage(1), low: damage(1 - world.SPREAD), high: damage(1 + world.SPREAD) };
   }
 
-  function shieldPlan(roster, boost = 1, waveCount = world.PER_DAY) {
+  function shieldPlan(roster, boost = 1, waveCount = world.PER_DAY, bossType = null) {
+    let effWaveCount = waveCount;
+    let effBossType = bossType;
+    if (effBossType == null && (typeof waveCount === "string" || (waveCount && typeof waveCount === "object"))) {
+      effBossType = waveCount;
+      effWaveCount = world.PER_DAY;
+    }
     const used = new Set();
     const sorted = roster.filter(mon => {
-      if (!mon || mon.activity) return false;
+      if (!mon || mon.activity || isArceus(mon.id)) return false;
       if (mon.uid != null && used.has(mon.uid)) return false;
       used.add(mon.uid);
       return Boolean(resolveMonInfo(mon.id));
-    }).sort((a, b) => shieldPower(b) - shieldPower(a));
-    const groupCount = Math.max(1, Math.min(world.PER_DAY, Math.floor(Number(waveCount) || world.PER_DAY)));
+    }).sort((a, b) => (shieldPower(b) * typeMul(b, effBossType) - shieldPower(a) * typeMul(a, effBossType)) || (shieldPower(b) - shieldPower(a)));
+    const groupCount = Math.max(1, Math.min(world.PER_DAY, Math.floor(Number(effWaveCount) || world.PER_DAY)));
     const groups = Array.from({ length: groupCount }, () => []);
     const usedPhys = new Set();
     for (const mon of sorted) {
@@ -131,8 +166,9 @@
     }
     // Trade members between teams around the 80 s cap. A local improvement
     // preserves every individual and never lowers the unrounded total.
-    const value = p => p * seconds(p);
-    const powers = groups.map(team => shieldAttack(team).power);
+    const value = (rawP, effP) => effP * seconds(rawP);
+    const rawPowers = groups.map(team => team.reduce((s, m) => s + shieldPower(m), 0));
+    const effPowers = groups.map(team => team.reduce((s, m) => s + shieldPower(m) * typeMul(m, effBossType), 0));
     for (let pass = 0; pass < groupCount * world.TEAM; pass++) {
       let swap = null;
       let best = 1e-6;
@@ -140,22 +176,27 @@
         for (let b = a + 1; b < groups.length; b++) {
           const lhs = groups[a], rhs = groups[b];
           for (const [i, x] of lhs.entries()) for (const [j, y] of rhs.entries()) {
-            const delta = shieldPower(y) - shieldPower(x);
-            const gain = value(powers[a] + delta) + value(powers[b] - delta) - value(powers[a]) - value(powers[b]);
+            const px = shieldPower(x), py = shieldPower(y);
+            const ex = px * typeMul(x, effBossType), ey = py * typeMul(y, effBossType);
+            const dRaw = py - px, dEff = ey - ex;
+            const gain = value(rawPowers[a] + dRaw, effPowers[a] + dEff) + value(rawPowers[b] - dRaw, effPowers[b] - dEff)
+              - value(rawPowers[a], effPowers[a]) - value(rawPowers[b], effPowers[b]);
             if (gain > best && fits(lhs.filter(m => m !== x), y) && fits(rhs.filter(m => m !== y), x)) {
               best = gain;
-              swap = { a, b, i, j, delta };
+              swap = { a, b, i, j, dRaw, dEff };
             }
           }
         }
       }
       if (!swap) break;
-      const { a, b, i, j, delta } = swap;
+      const { a, b, i, j, dRaw, dEff } = swap;
       [groups[a][i], groups[b][j]] = [groups[b][j], groups[a][i]];
-      powers[a] += delta;
-      powers[b] -= delta;
+      rawPowers[a] += dRaw;
+      rawPowers[b] -= dRaw;
+      effPowers[a] += dEff;
+      effPowers[b] -= dEff;
     }
-    return groups.filter(team => team.length).map(team => shieldAttack(team, boost));
+    return groups.filter(team => team.length).map(team => shieldAttack(team, boost, effBossType));
   }
 
   // Bloc boss rotation and staircase. Each tuple encodes level, rank, regular
@@ -634,6 +675,9 @@
 
   const api = {
     fits,
+    isArceus,
+    strongTypes,
+    typeMul,
     shieldPower,
     shieldAttack,
     shieldPlan,

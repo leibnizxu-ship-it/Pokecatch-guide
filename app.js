@@ -282,7 +282,7 @@
   const CAVE_HEADER_CHROME = {
     kicker: "Underground Expedition",
     title: "地下洞窟探险与实机层数预测",
-    pills: `<span class="ed-pill is-accent"><strong>实机 v0.6.35</strong> · 1–4 并发槽 · 每队 3 人限 <strong>1 Mega</strong></span>
+    pills: `<span class="ed-pill is-accent"><strong>实机 v0.6.40</strong> · 1–4 并发槽 · 每队 3 人限 <strong>1 Mega</strong></span>
               <span class="ed-pill">不限传说 · 同种支持 <strong>1 普通 + 1 异色</strong>同队</span>
               <span class="ed-pill is-teal">实况槽位续配 · 跨主题联排 · 🔬 自选层数预测</span>`
   };
@@ -1238,11 +1238,17 @@
       underNext,
       underActiveSlots: underActiveSlots || [],
       pensionMons: pensionMons || [],
+      pensionGuests: (Array.isArray(saveObj.pension?.mons) ? saveObj.pension.mons : []).filter((x) => x && !x.sup && x.mon).map((x) => x.mon),
+      pensionSupports: (Array.isArray(saveObj.pension?.mons) ? saveObj.pension.mons : []).filter((x) => x && x.sup && x.mon).map((x) => x.mon),
+      pensionLevel: 1 + [60, 800, 2500, 6000, 13000, 25000, 44000].filter((p) => (Number(saveObj.pension?.pts) || 0) >= p).length,
+      pensionEggCap: Math.min(4, Math.max(Number(saveObj.pension?.open?.eggs) || 1, 1 + [800, 13000, 44000].filter((p) => (Number(saveObj.pension?.pts) || 0) >= p).length, Array.isArray(saveObj.pension?.eggs) ? saveObj.pension.eggs.length : 0)),
       pensionEggs: Array.isArray(saveObj.pension?.eggs) ? saveObj.pension.eggs : [],
       pensionBx: Math.max(0, Math.trunc(Number(saveObj.pension?.bx) || 0)),
       pendingTrades: [saveObj.tradeOut, ...(Array.isArray(saveObj.worldOuts) ? saveObj.worldOuts : [])].filter(Boolean),
       eliteMap: saveObj.elite && typeof saveObj.elite === "object" ? saveObj.elite : {},
       wbPlayedDay: typeof saveObj.wb?.day === "string" ? saveObj.wb.day : null,
+      wbPhase2: Boolean(saveObj.wb?.two),
+      arceusEliteTier: Math.max(0, Math.trunc(Number(saveObj.elite?.[493]?.t) || 0)),
       towerWeekBest: Math.max(0, Math.trunc(Number(saveObj.tower?.week?.floor || saveObj.tower?.run?.floor || 0))),
       lv100Count,
       badgesCount: Object.keys(saveObj.badgeShine || {}).length,
@@ -1652,13 +1658,28 @@
       ? `周二限时 24h 开放 · 最高异色团本保底 ${maxPity}/150`
       : `各区 150 次保底独立计算 · 距刷新 ${paris.resetText}`;
 
-    // 5) Nursery & Eggs
-    const penCnt = (importedSave.pensionMons || []).length;
+    // 5) Nursery & Eggs (v0.6.40: guests vs supports + Nursery Lv)
+    const penGuests = importedSave.pensionGuests || [];
+    const penSupports = importedSave.pensionSupports || [];
+    const penCnt = penGuests.length + penSupports.length || (importedSave.pensionMons || []).length;
     const eggCnt = (importedSave.pensionEggs || []).length;
+    const eggCap = importedSave.pensionEggCap || 4;
     const bxCnt = Number(importedSave.pensionBx) || 0;
-    const penTone = eggCnt >= 4 ? "is-warn" : (penCnt > 0 ? "is-ready" : "");
-    const penVal = `寄养 ${penCnt} 只 · 待孵蛋 ${eggCnt} / 4`;
-    const penSub = bxCnt > 0 ? `已预喂蛋闪果 ×${bxCnt} · 产糖与孵蛋离线持续推进` : `可去「蛋闪预测」查看下一枚闪光蛋距离`;
+    const penLv = importedSave.pensionLevel || 1;
+    const shinyDittoSup = penSupports.find((m) => Number(m?.id) === 132 && m?.shiny);
+    const hasVictiniSup = penSupports.some((m) => Number(m?.id) === 494);
+    const sdMultTable = [1.03, 1.05, 1.08, 1.12, 1.18, 1.25, 1.3];
+    const shinyDittoMult = shinyDittoSup
+      ? sdMultTable[Math.min(6, Math.max(0, Math.min(5, Number(shinyDittoSup.rank) || 0)) + (hasVictiniSup ? 1 : 0))]
+      : 1;
+    const penTone = eggCnt >= eggCap ? "is-warn" : (penCnt > 0 ? "is-ready" : "");
+    const penVal = `Lv.${penLv} · 客位 ${penGuests.length} · 支援 ${penSupports.length} · 蛋 ${eggCnt}/${eggCap}`;
+    const penSubParts = [];
+    if (shinyDittoMult > 1) penSubParts.push(`闪百变 ×${shinyDittoMult.toFixed(2)}`);
+    if (bxCnt > 0) penSubParts.push(`蛋闪果 ×${bxCnt}`);
+    const penSub = penSubParts.length
+      ? `${penSubParts.join(" · ")} · 产糖与孵蛋离线持续推进`
+      : `可去「蛋闪预测」查看下一枚闪光蛋距离`;
 
     // 6) Online Trades & World Boss / Tower
     const trades = importedSave.pendingTrades || [];
@@ -1676,7 +1697,11 @@
           ? `挂单 ${trades.length} 笔进行中`
           : `暂无交易挂单`;
     const wbCnt = (importedSave.wbUsed || []).length;
-    const tradeSub = `世界首领已出战 ${wbCnt} 只 · 对战塔最高 ${Number(importedSave.towerBest) || 0}F`;
+    const arcTier = Number(importedSave.arceusEliteTier) || 0;
+    const wbTag = importedSave.wbPhase2 || arcTier > 0
+      ? `阿尔宙斯二阶段 · 精英 ${arcTier}/5`
+      : `世界首领已出战 ${wbCnt} 只`;
+    const tradeSub = `${wbTag} · 对战塔最高 ${Number(importedSave.towerBest) || 0}F`;
 
     cockpitEl.hidden = false;
     cockpitEl.innerHTML = `
@@ -1864,18 +1889,27 @@
               </div>
             </div>`;
         }).join("");
+        const penGuests = importedSave.pensionGuests || [];
+        const penSupports = importedSave.pensionSupports || [];
+        const hasSplit = penGuests.length > 0 || penSupports.length > 0;
         const penHtml = penMons.length
           ? `
             <div class="save-activity-row">
               <div class="save-activity-head">
-                <span class="tag tag-purple">🥚 培育屋寄养（${penMons.length} 只）</span>
-                <span class="save-activity-meta">已计入仓库与配队</span>
+                <span class="tag tag-purple">🥚 培育屋（${hasSplit ? `客位 ${penGuests.length} · 支援 ${penSupports.length}` : `${penMons.length} 只`}）</span>
+                <span class="save-activity-meta">Lv.${importedSave.pensionLevel || 1} · 已计入仓库与配队</span>
               </div>
               <div class="save-team-grid">
-                ${penMons.map((m) => `
+                ${(hasSplit
+                  ? [
+                      ...penGuests.map((m) => ({ m, sup: false })),
+                      ...penSupports.map((m) => ({ m, sup: true }))
+                    ]
+                  : penMons.map((m) => ({ m, sup: false }))
+                ).map(({ m, sup }) => `
                   <div class="poke-chip is-away">
                     <button type="button" class="pk-name-link" data-qdex-id="${m.id}">${esc(getMonName(m.id))}${m.shiny ? " ★闪" : ""}</button>
-                    <span class="tag tag-cobalt">Lv.${m.level}${m.rank ? ` R${m.rank}` : ""}</span>
+                    <span class="tag tag-cobalt">Lv.${m.level}${m.rank ? ` R${m.rank}` : ""}${sup ? " · 支援" : ""}</span>
                   </div>`).join("")}
               </div>
             </div>`
@@ -3401,7 +3435,8 @@
       const form = megaRoster.find(m => m.id === Number(id));
       if (form) return { ...pm, t:form.types, s:form.base, b:form.base.reduce((a,b)=>a+b,0),
         m:form.moves.map(([type,,power,name,key]) => [name,type,power,window.POKECATCH_SIM_ENGINE.monInfo(form.id).m.find(pair => pair[1] === key)?.[0]]) };
-      const c = ["regular","uncommon","rare","legendary","supreme"][model.tiers[id] ?? model.tiers[baseSpeciesId(id)]];
+      const isArceusId = baseSpeciesId(id) === 493;
+      const c = isArceusId ? "supreme" : ["regular","uncommon","rare","legendary","supreme"][model.tiers[id] ?? model.tiers[baseSpeciesId(id)]];
       return c && id < 90000 ? {...pm,c} : pm;
     }
     const md = window.POKECATCH_EDISON_DATA?.monDex?.[id];
@@ -3410,7 +3445,7 @@
     const stats = md?.b || poolM?.base || simInfo?.b || null;
     const types = md?.t || poolM?.types || simInfo?.t || [];
     const tr = stats ? getTasteRec(stats) : null;
-    const tierIdx = model.tiers?.[id] ?? model.tiers?.[baseSpeciesId(id)];
+    const tierIdx = baseSpeciesId(id) === 493 ? 4 : (model.tiers?.[id] ?? model.tiers?.[baseSpeciesId(id)]);
     const rarFromTier = ["regular", "uncommon", "rare", "legendary", "supreme"][tierIdx];
     const simMoves = !poolM?.moves && simInfo ? buildSimMoves(id, 100) : null;
     const repMoves = poolM?.moves || simMoves || [];
@@ -3420,7 +3455,7 @@
       t: types,
       s: stats,
       b: stats ? stats.reduce((a, c) => a + c, 0) : 0,
-      c: simInfo?.l ? "legendary" : (rarFromTier || md?.r || (poolM?.tier === "传说" ? "legendary" : "regular")),
+      c: rarFromTier === "supreme" ? "supreme" : (simInfo?.l ? "legendary" : (rarFromTier || md?.r || (poolM?.tier === "传说" ? "legendary" : "regular"))),
       m: repMoves.slice(0, 2).map((mv) => [mv[3], mv[0], mv[2], 0]),
       tr: tr ? ["主力", tr.primary, tr.secondary, tr.shortPrimary === "辣" ? "涩（特攻 -20%）" : "辣（物攻 -20%）"] : null
     };
@@ -4424,7 +4459,7 @@
     return { dmg: base * stab * eff * lvMult * nightMult * 0.925, eff, stab };
   }
 
-  // v0.6.35 实机核心规则常量（与 model-data.js 对齐，统一驱动全站 UI 与计算逻辑）
+  // v0.6.40 实机核心规则常量（与 model-data.js 对齐，统一驱动全站 UI 与计算逻辑）
   const GAME_RULES_V61 = {
     UNDERGROUND_DAILY_RUNS: 10, // 基础 8 + 槽位加赠 [1,1,0] = 10 趟/天
     UNDERGROUND_SLOTS: 4,
@@ -4514,7 +4549,7 @@
     }
   }
 
-  // 跨模块通用底层规则：实机 v0.6.35 合法配队校验、区域链接分组与统一成本公式
+  // 跨模块通用底层规则：实机 v0.6.40 合法配队校验、区域链接分组与统一成本公式
   function groupOfReg(reg) {
     return reg === "kanto2" ? "johto" : (reg || "");
   }
@@ -4992,7 +5027,7 @@
       const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V", "★ 异色抓取"];
       const shinyStatBonus = model.combat?.SHINY_STAT_BONUS ?? model.SHINY_STAT_BONUS ?? 0.1;
       const eliteMult = Math.pow(1.15, rankTier) * (isChromaTier ? (1 + shinyStatBonus) : 1);
-      // Real Boss stats & HP from live v0.6.35 engine (Capture ✨: enemy rank 5 + shiny +10% all stats * ELITE_CHROMA [hp, power])
+      // Real Boss stats & HP from live v0.6.40 engine (Capture ✨: enemy rank 5 + shiny +10% all stats * ELITE_CHROMA [hp, power])
       const bossStats = calcFullStats(boss.base, 100, isChromaTier, rankTier, true, shinyStatBonus);
       const edisonBoss = EDISON?.bosses?.[boss.id] || null;
       const simZone = window.POKECATCH_SIM_ENGINE?.zoneInfo?.(boss.id) || null;
@@ -5035,7 +5070,7 @@
         return (100 - ((pow - p0) / (p1 - p0)) * (100 - aMin)) / 100;
       }
 
-      // v0.6.35: bosses do not ban player from bringing the same species
+      // v0.6.40: bosses do not ban player from bringing the same species
       const bossGenReg = { 1: "kanto", 2: "johto", 3: "hoenn", 4: "sinnoh", 5: "unova", 6: "kalos" }[boss.gen || 1] || null;
       const bossLinkTo = poolMode === "save" ? importedSave?.link?.to : null;
       const legalCandidates = bossLinkTo && bossGenReg
@@ -5685,19 +5720,19 @@
           : `且无 <code>ELITE_CHROMA</code> 血量折扣（等效坦度较精英 V 提升约 +21%）`;
         if (isMegaBoss) {
           bossBottomNotes.push(
-            `<p class="region-summary"><strong>超级团体战 · 异色抓取实机机制（v0.6.35）：</strong>需先完成普通形态首捕（同精英 I 面板，1%/胜）并通关精英 I–V 后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong>（综合面板 ×2.21），${adjClause}。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜），队伍仍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+            `<p class="region-summary"><strong>超级团体战 · 异色抓取实机机制（v0.6.40）：</strong>周二多首领轮换开放，需先完成普通形态首捕（1%/胜，250 次起保底每次 +0.1%）并解锁精英 V 后开启；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong>，${adjClause}。每胜 1 场以高级球 1% 概率捕获（250 次起触发保底每次 +0.1%，跨周二保留），队伍仍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
           );
         } else if (isGenesectDrive) {
           bossBottomNotes.push(
-            `<p class="region-summary"><strong>盖诺赛克特卡带 · 异色抓取实机机制（v0.6.35）：</strong>需先捕获异色盖诺赛克特（#649）并完成对应卡带任务后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong> 并继承本体 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+            `<p class="region-summary"><strong>盖诺赛克特卡带 · 异色抓取实机机制（v0.6.40）：</strong>需先捕获异色盖诺赛克特（#649）并完成对应卡带任务后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong> 并继承本体 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
           );
         } else if (isDeoxysForm) {
           bossBottomNotes.push(
-            `<p class="region-summary"><strong>代欧奇希斯形态 · 异色抓取实机机制（v0.6.35）：</strong>通关代欧奇希斯（#386）精英 V 后解锁全 4 形态异色抓取；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong> 并套用该形态 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+            `<p class="region-summary"><strong>代欧奇希斯形态 · 异色抓取实机机制（v0.6.40）：</strong>通关代欧奇希斯（#386）精英 V 后解锁全 4 形态异色抓取；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong> 并套用该形态 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
           );
         } else {
           bossBottomNotes.push(
-            `<p class="region-summary"><strong>神兽区域 · 异色抓取实机机制（v0.6.35）：</strong>通关该神兽精英 V 后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+10%</strong>（综合面板 ×2.21），${adjClause}。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+            `<p class="region-summary"><strong>神兽区域 · 异色抓取实机机制（v0.6.40）：</strong>解锁该神兽精英 V 后开启；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong>，${adjClause}。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
           );
         }
       }
@@ -6983,9 +7018,9 @@
               <div class="cave-ctrl-row">
                 <span class="cave-ctrl-label">并发主题规则</span>
                 <div class="cave-ctrl-group">
-                  <button type="button" class="cave-ctrl-btn ${!caveBatchAllowDupThemes ? "is-active" : ""}" data-cave-dup-themes="0">每队不同主题（v0.6.35 实机）</button>
+                  <button type="button" class="cave-ctrl-btn ${!caveBatchAllowDupThemes ? "is-active" : ""}" data-cave-dup-themes="0">每队不同主题（v0.6.40 实机）</button>
                   <button type="button" class="cave-ctrl-btn ${caveBatchAllowDupThemes ? "is-active" : ""}" data-cave-dup-themes="1">允许同主题多队（理论/多波）</button>
-                  <span class="cave-ctrl-hint">${caveBatchAllowDupThemes ? "允许多个队伍重复进入最高收益主题，适合规划多波次或理论上限" : "实机 v0.6.35 同步槽位强制不同主题，全局联合求解避免队伍内卷"}</span>
+                  <span class="cave-ctrl-hint">${caveBatchAllowDupThemes ? "允许多个队伍重复进入最高收益主题，适合规划多波次或理论上限" : "实机 v0.6.40 同步槽位强制不同主题，全局联合求解避免队伍内卷"}</span>
                 </div>
               </div>
             </div>`;
@@ -7166,7 +7201,7 @@
                   <input type="checkbox" data-cave-custom-cmp-opt="1" ${caveCustomCompareOpt ? "checked" : ""} />
                   <span>同种子对照【${esc(cThemeShort)}】最优推荐队</span>
                 </label>
-                <span class="cave-ctrl-hint">v0.6.35 实机战斗引擎 · 换宠/调练度即实时预测，点按钮可手动重算</span>
+                <span class="cave-ctrl-hint">v0.6.40 实机战斗引擎 · 换宠/调练度即实时预测，点按钮可手动重算</span>
               </div>
             </div>`;
         }
@@ -7205,7 +7240,7 @@
       }
       const sumObj = UG_SUM?.withLegend || null;
       const caveBottomNotes = [
-        `<p class="region-summary">实机 v0.6.35 地下规则：12 大洞窟主题 · 最多 4 并发槽位（默认严格不同主题），每日 8/9/10/10 趟（巴黎 0 点重置）；每队 3 只独立个体（<strong>单队限 1 只 Mega</strong>、不限传说、非单形态物种允许 <strong>1 普通 + 1 异色</strong>同队，黑白冰互斥与 12 单形态唯一规则生效），每场战斗自动按克制切换最优人选，每 10 层营地满血后遇 2× 守卫。晶洞/宝石/碎片/Mega石掉落与主题无关，仅阿尔宙斯石板受主题属性 ×4 加权；起步倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30（墙时 30s→10s，250F+ 5s），叠加 ×1.2 掉落倍率。</p>`
+        `<p class="region-summary">实机 v0.6.40 地下规则：12 大洞窟主题 · 最多 4 并发槽位（默认严格不同主题），每日 8/9/10/10 趟（巴黎 0 点重置）；每队 3 只独立个体（<strong>单队限 1 只 Mega</strong>、不限传说、非单形态物种允许 <strong>1 普通 + 1 异色</strong>同队，黑白冰互斥与 12 单形态唯一规则生效），每场战斗自动按克制切换最优人选，每 10 层营地满血后遇 2× 守卫。晶洞/宝石/碎片/Mega石掉落与主题无关，仅阿尔宙斯石板受主题属性 ×4 加权；起步倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30（墙时 30s→10s，250F+ 5s），叠加 ×1.2 掉落倍率。</p>`
       ];
       if (ugExtraParts.length) {
         caveBottomNotes.push(`<p class="region-summary">${esc(ugExtraParts.join(" ｜ "))}</p>`);
@@ -7412,8 +7447,8 @@
         const titleText = isExact
           ? `${titleBadge}${esc(labelPrefix)}${isBatchView ? "合并" : ""}确定带回（直读存档 slot.res）`
           : (isBatchView
-            ? `${esc(labelPrefix)}合并预计带回（实机 v0.6.35 掉落模型）`
-            : `${esc(labelPrefix)}单趟预计带回（实机 v0.6.35 掉落模型）`);
+            ? `${esc(labelPrefix)}合并预计带回（实机 v0.6.40 掉落模型）`
+            : `${esc(labelPrefix)}单趟预计带回（实机 v0.6.40 掉落模型）`);
         const totalShardLabel = isExact
           ? (isBatchView ? "整批确定总碎片等值" : "本趟确定总碎片等值")
           : (isBatchView ? "整批总碎片等值" : "单趟总碎片等值");
@@ -7595,7 +7630,7 @@
             optCaveLootEl.innerHTML = "";
           }
           optBestTeamEl.innerHTML = `<div class="cave-live-empty">
-            <div>请至少在上方选择 1 只宝可梦，即可调用 v0.6.35 实机引擎预测精确到达层数、关键层达标概率、翻车杀手榜与预计带回掉落。</div>
+            <div>请至少在上方选择 1 只宝可梦，即可调用 v0.6.40 实机引擎预测精确到达层数、关键层达标概率、翻车杀手榜与预计带回掉落。</div>
             <div class="cave-live-empty-actions">
               <button type="button" class="btn btn-primary" data-cave-custom-quick="optimal">📥 载入【${esc(cThemeShort)}】最优队</button>
               <button type="button" class="btn btn-secondary" data-cave-custom-quick="flooded_dragons">🐉 水淹三龙示例(焰白+捷克+帝牙)</button>
@@ -9961,6 +9996,7 @@
           </div>`;
         setOptBottomNotes(
           `<p class="region-summary">破盾后限时 24 小时。格斗招式克制一般系，幽灵系可免疫一般招式，但要防其他属性的攻击。模拟胜率与捕获概率分开计算。</p>` +
+          `<p class="region-summary"><strong>v0.6.40 二阶段 &amp; 阿尔宙斯精英 I–V：</strong>首捕后触发二阶段 3 条隐藏属性护盾（克制属性破盾 ×1.5，阿尔宙斯禁入破盾与首领战）；破盾后延长 24h 并开放阿尔宙斯精英 I–V（每周 3 系轮换、战中变系换场，I–IV 自选对应系至尊宝石，V 开启 1% 异色阿尔宙斯三选一）。</p>` +
           `<p class="region-summary">${saveMode ? "从存档中筛选可用队员，按实际练度试算。" : `全图鉴 Lv.100 R${capRank} 全异色（含闪光神兽 & Mega · 地区闪光图鉴满加成 +20%），主攻口味 ×${tasteMult.toFixed(1)}。展开明细表比较不同练度。`}结果为本地抽样估计。</p>`
         );
         optBestTeamEl.innerHTML = squad.map((m, i) => {
@@ -12396,7 +12432,7 @@
                   <button type="button" class="btn-secondary p2d-jump-btn" data-bench-jump="world:shield_r5">护盾 18 人队 ↗</button>
                 </div>
                 <div class="p2d-mon-grid">${shieldItems.map((it) => renderBenchMon(it.name, it.metric)).join("")}</div>
-                <div class="p2d-bench-stat">护盾阶段每天 3 队共 18 宠轮番破盾，优先拉满高单宠输出核心。</div>
+                <div class="p2d-bench-stat">护盾阶段每天 3 队共 18 宠轮番破盾，优先拉满高单宠输出核心。${eb.worldBoss?.phase2Elite ? ` ${esc(eb.worldBoss.phase2Elite)}` : ""}</div>
               </article>
               <article class="p2d-bench-card">
                 <div class="p2d-bench-card-head">
@@ -12854,7 +12890,7 @@
         </table>
       </div>
 
-      <div class="subhead">全 50 只 Mega 种族值与 42 颗 Mega 石获取路线（v0.6.35 实机规则 · 同步存档实时显示双石与保底）</div>
+      <div class="subhead">全 50 只 Mega 种族值与 42 颗 Mega 石获取路线（v0.6.40 实机规则 · 同步存档实时显示双石与保底）</div>
       <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin-bottom:10px;">
         <div style="display:flex; flex-wrap:wrap; gap:6px;">
           ${cats.map((c) => `<button type="button" class="tab-btn ${activeMegaCat === c.key ? "is-active" : ""}" data-mega-cat="${c.key}" style="padding:4px 10px; font-size:12px;">${esc(c.label)}</button>`).join("")}

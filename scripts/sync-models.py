@@ -7,7 +7,12 @@ site = 'https://pokecatch-online.app/'
 root = Path(__file__).resolve().parents[1]
 def read(name, url):
     if len(sys.argv) > 1:
-        return (Path(sys.argv[1]) / name).read_bytes()
+        arg = Path(sys.argv[1])
+        base = arg.parent if arg.is_file() else arg
+        for cand in (base / name, base / Path(url).name):
+            if cand.is_file():
+                return cand.read_bytes()
+        raise FileNotFoundError(f'Missing {name} or {Path(url).name} in {base}')
     return check_output(['curl','--fail','--silent','--show-error','--max-time','45',url])
 
 boot = read('boot.js', site+'boot.js').decode()
@@ -54,22 +59,102 @@ def extract_braced(text, marker, open_ch='{', close_ch='}'):
         i += 1
     raise ValueError(f'Unclosed {open_ch}{close_ch} for {marker}')
 
+def _normalize_nums(obj):
+    if isinstance(obj, float) and obj.is_integer():
+        return int(obj)
+    if isinstance(obj, list):
+        return [_normalize_nums(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _normalize_nums(v) for k, v in obj.items()}
+    return obj
+
+def js_literal(text):
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in ('"', "'"):
+            quote = ch
+            j = i + 1
+            buf = ['"']
+            while j < n:
+                c = text[j]
+                if c == '\\' and j + 1 < n:
+                    nxt = text[j + 1]
+                    buf.append('"' if nxt == '"' else ('\'' if nxt == "'" else '\\' + nxt))
+                    j += 2
+                    continue
+                if c == quote:
+                    j += 1
+                    break
+                if c == '"':
+                    buf.append('\\"')
+                else:
+                    buf.append(c)
+                j += 1
+            buf.append('"')
+            out.append(''.join(buf))
+            i = j
+            continue
+        if ch == '!' and i + 1 < n and text[i + 1] in ('0', '1') and (i + 2 == n or text[i + 2] in ',}] \t\r\n'):
+            out.append('true' if text[i + 1] == '0' else 'false')
+            i += 2
+            continue
+        if ch == '.' and (i == 0 or text[i - 1] in ':,[ \t\r\n-'):
+            out.append('0.')
+            i += 1
+            continue
+        if ch in '{,':
+            out.append(ch)
+            i += 1
+            while i < n and text[i] in ' \t\r\n':
+                i += 1
+            m = re.match(r'([A-Za-z0-9_$-]+):', text[i:])
+            if m and not text[i:].startswith(('true:', 'false:', 'null:')):
+                out.append('"' + m.group(1) + '":')
+                i += len(m.group(0))
+            continue
+        out.append(ch)
+        i += 1
+    return _normalize_nums(json.loads(''.join(out)))
+
 def object_literal(text):
-    return json.loads(re.sub(r'([{,])([\w-]+):', r'\1"\2":', text))
+    return js_literal(text)
 
 def numeric_object(body):
-    return object_literal(re.sub(r'([:,\[])\.', r'\g<1>0.', body))
+    return js_literal(body)
+
+def scalar_config(name):
+    m = re.search(r'(?:^|[,{])' + re.escape(name) + r':([.\deE+-]+(?:/[.\deE+-]+)?)(?=[,}]|$)', config)
+    if not m:
+        raise ValueError(f'Missing scalar config: {name}')
+    val = m.group(1)
+    if val.startswith('.'):
+        val = '0' + val
+    parts = val.split('/')
+    if len(parts) > 1 and float(parts[1]) == 0:
+        return float('inf')
+    num = float(parts[0]) / (float(parts[1]) if len(parts) > 1 else 1)
+    return int(num) if num.is_integer() else num
 
 groups = {
     'combat': 'CAPTURE_BONUS CAPTURE_MAX LEGENDARY_CAPTURE_RATE SHINY_RATE SHINY_STAT_BONUS LEVEL_GAP CRIT_CHANCE CRIT_MULT HP_BOOST HP_LEVEL_MAX HP_LEVEL_SCALE OFFLINE_XP_MULT OFFLINE_ITEM_RATE BUFF_MIN BUFF_STACK',
-    'SHINY_DEX': 'MAX STEPS', 'PENSION': 'EGG_MIN HATCH_MIN SHINY_RATE SHINY_PARENT_RATE SHINY_BERRY_MULT SHINY_LOCK',
-    'ROAMING': 'CATCH MIN_LEVEL STAY_MIN', 'TOWER': 'LEVEL_START LEVEL_STEP LEVEL_MAX SIZE BP_FLOOR BP_BOSS BOSS_EVERY BOSS_LEVEL OVER_PT',
-    'TASTES': 'MAX CAP LIKE0 DIS0', 'CANDY_RUN': 'TEAM RANK_FROM RANK_EVERY OVER_AFTER CAMP SB_N SB_AT SB_EVERY SB_SLOW SB_SLOW_EVERY SB_DAY CURVE',
-    'LEGEND_ZONE': 'COUNTER RAGE WILD', 'ELITE': 'OVER FREEZE_MS LEGENDS', 'MEGA_CHAPTER': 'GEM SHINY POWER HP EVENT PITY',
+    'SHINY_DEX': 'MAX STEPS',
+    'PENSION': 'EGG_MIN HATCH_MIN SHINY_RATE SHINY_PARENT_RATE SHINY_BERRY_MULT SHINY_LOCK SHINY_CANDY_MULT DUPLICATE_CANDIES POINTS SUPPORT',
+    'ROAMING': 'CATCH MIN_LEVEL STAY_MIN',
+    'TOWER': 'LEVEL_START LEVEL_STEP LEVEL_MAX SIZE BP_FLOOR BP_BOSS BOSS_EVERY BOSS_LEVEL OVER_PT SHINY',
+    'TASTES': 'MAX CAP LIKE0 DIS0',
+    'CANDY_RUN': 'TEAM RANK_FROM RANK_EVERY OVER_AFTER CAMP SB_N SB_AT SB_EVERY SB_SLOW SB_SLOW_EVERY SB_DAY CURVE',
+    'LEGEND_ZONE': 'COUNTER RAGE WILD',
+    'ELITE': 'OVER FREEZE_MS LEGENDS BASE CHROMA',
+    'MEGA_CHAPTER': 'GEM SHINY POWER HP EVENT PITY',
+    'MEGA_RAID': 'PITY',
     'UNDERGROUND': 'TEAM PER_DAY PER_BOUGHT SLOT_BUY FLOORS LOOT_MULT LV0 STEP OVER CAMP GUARD_EVERY GUARD_MULT FLOOR_EXTRA DEEP_FROM DEEP_OVER DEEP2_FROM DEEP2_OVER FOE_RANKS EXTRA_FIGHTS WALL_MS WALL_SLOW WALL_FROM WALL_DEEP START_FLOORS START_BONUS GEODE_UP RANK_MAX RANK_STAT GEM_PRICE GEM_FUSE GEM_FUSE_MEGA GEM_FUSE_TOP OFFER_HOURS',
     'BLOC_BOSS': 'TEAM RIPOSTE_S HIT_S SPECIAL_S SPECIAL_X BOSS_S SPREAD_X LIKE BST HP_K TEAM_K BOSS_K',
-    'WORLDBOSS': 'TEAM SHIELD_DAYS CAPTURE_H PER_DAY RUN_S REF RUN_EXP MIN_S MAX_S DPS SPREAD CATCH',
-    'RAID': 'MINE ALLIES CATCH PITY CATCH_LEVEL WEATHER_BOOST', 'ONLINE_TRADE': 'LEVEL HOURS FEE QUEST SHINY_FEE',
+    'WORLDBOSS': 'TEAM SHIELD_DAYS CAPTURE_H PER_DAY RUN_S REF RUN_EXP MIN_S MAX_S DPS SPREAD TYPE_BONUS CATCH',
+    'RAID': 'MINE ALLIES CATCH PITY CATCH_LEVEL WEATHER_BOOST',
+    'ONLINE_TRADE': 'LEVEL HOURS FEE QUEST SHINY_FEE',
     'HORDE': 'CHANCE SIZE HP RIPOSTE', 'SOULS': 'rate need', 'CELLS': 'rate need',
     'LEAGUE_TRAINERS': 'money moneyWon reward', 'GYM_TRAINERS': 'damage',
     'MARKET': 'TAX BUYS SHINY_BUYS', 'EVENT': 'ANNOUNCE_MIN OPEN_MIN',
@@ -80,9 +165,9 @@ for group, names in groups.items():
     for name in names.split():
         val = re.search(r'(?:^|[,{])'+name+r':(\[[\de.,\[\]]+\]|\{[^{}]+\}|[\de./]+)(?=[,}]|$)', chunk)[1]
         if val.startswith('['):
-            number = json.loads(re.sub(r'([:,\[])\.', r'\g<1>0.', val))
+            number = js_literal(val)
         elif val.startswith('{'):
-            number = numeric_object(val)
+            number = js_literal(val)
         else:
             parts = val.split('/')
             if len(parts)>1 and float(parts[1]) == 0:
@@ -92,12 +177,25 @@ for group, names in groups.items():
                 if number.is_integer():
                     number = int(number)
         data[group][name] = number
+pen_raw = extract_braced(config, ',PENSION:{')
+data['PENSION']['LEVELS'] = js_literal(extract_braced(pen_raw, 'LEVELS:[', '[', ']'))
+data['PENSION']['SUPPORTS'] = js_literal(extract_braced(pen_raw, 'SUPPORTS:{'))
 ug_raw = extract_braced(config, ',UNDERGROUND:{')
 ug_themes = numeric_object(extract_braced(ug_raw, 'THEMES:[', '[', ']'))
 data['UNDERGROUND']['THEMES'] = [{'key': t['key'], 'types': t['types']} for t in ug_themes]
 data['UNDERGROUND']['MEGA_STONES'] = numeric_object(extract_braced(ug_raw, 'MEGA_STONES:{'))
+data['UNDERGROUND']['LOOT'] = js_literal(extract_braced(ug_raw, 'LOOT:{'))
 if len(data['UNDERGROUND']['THEMES']) < 12:
     raise ValueError(f"Check UNDERGROUND themes: {len(data['UNDERGROUND']['THEMES'])}")
+data['ARCEUS_FORM_STAT'] = scalar_config('ARCEUS_FORM_STAT')
+data['ARCEUS_ALL_STAT'] = scalar_config('ARCEUS_ALL_STAT')
+data['BASE_STATS'] = js_literal(extract_braced(config, ',BASE_STATS:{'))
+data['MOVE_DATA'] = js_literal(extract_braced(config, ',MOVE_DATA:{'))
+data['POWER_IF'] = js_literal(extract_braced(config, ',POWER_IF:{'))
+data['POWER_HP'] = js_literal(extract_braced(config, ',POWER_HP:{'))
+data['POWER_HP_MEAN'] = scalar_config('POWER_HP_MEAN')
+data['MOVE_POWER_OVERRIDES'] = js_literal(extract_braced(config, ',MOVE_POWER_OVERRIDES:{'))
+data['SIGNATURE_POWER'] = js_literal(extract_braced(config, ',SIGNATURE_POWER:{'))
 data['casinoBets'] = [int(x) for x in re.findall(r'bet:(\d+)',config.split('CASINOS:[')[1].split('ONLINE_TRADE:')[0])]
 data['berries'] = {name:float(value) for name,value in re.findall(r'"([a-z-]+-berry)":\{[^{}]+?mult:([.0-9]+)',config.split('BUFF_BERRIES:{')[1].split('UNDERGROUND:{')[0])}
 dex = s.split('.POKEDEX=[',1)[1].split('.EVOLUTIONS=',1)[0]
@@ -152,12 +250,15 @@ if len(data['effects']) < 70 or len(data['multi']) < 20:
 # Rates and tiers are derived from the best habitat weight, lineage and stat totals.
 from functools import lru_cache
 
-def get_stats(row):
+def get_stats(row, dex_id=None):
     values = re.search(r'stats:\{hp:(\d+),atk:(\d+),def:(\d+),spa:(\d+),spd:(\d+),spe:(\d+)\}', row)
-    return sum(map(int, values.groups()))
+    d = dict(zip(('hp','atk','def','spa','spd','spe'), map(int, values.groups())))
+    if dex_id is not None and str(dex_id) in data['BASE_STATS']:
+        d.update(data['BASE_STATS'][str(dex_id)])
+    return sum(d.values())
 
 rows = dex.split('{id:')[1:]
-stats = {i:get_stats(row) for i,row in enumerate(rows,1)}
+stats = {i:get_stats(row, i) for i,row in enumerate(rows,1)}
 capture = {i:int(re.search(r'captureRate:(\d+)', row)[1]) for i,row in enumerate(rows,1)}
 mega = {}
 data["megaStats"] = {}
@@ -210,6 +311,8 @@ for i in stats:
 
 @lru_cache(None)
 def tier(i):
+    if i == 493:
+        return 4
     if i in data['legend']:
         return 3
     if i in data['baby']:

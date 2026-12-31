@@ -259,6 +259,31 @@
     };
   }
 
+  function isArceus(id) {
+    const n = +id;
+    return n === 493 || (n >= 49301 && n <= 49317);
+  }
+
+  /* Underground.godRest：同色阿尔宙斯（493 / 49301..49317）每日仅可出发一次，且不可同时在途 */
+  function godRest(s, m, now = PCC.now()) {
+    if (!s || !m || !isArceus(m.id)) return null;
+    const q = quota(s, now);
+    const activeMons = arr(s.under?.slots).flatMap((slot) => arr(slot?.mons));
+    const byUid = new Map();
+    for (const x of arr(s.mons)) if (x?.uid != null) byUid.set(String(x.uid), x);
+    for (const x of activeMons) if (x?.uid != null && !byUid.has(String(x.uid))) byUid.set(String(x.uid), x);
+    for (const x of arr(s.pension?.mons)) if (x?.mon?.uid != null && !byUid.has(String(x.mon.uid))) byUid.set(String(x.mon.uid), x.mon);
+    const sameKind = (x) => !!x && isArceus(x.id) && !x.shiny === !m.shiny;
+    if (Object.keys(q.used || {}).some((uid) => q.used[uid] && sameKind(byUid.get(String(uid))))) return 'day';
+    if (activeMons.some(sameKind)) return 'out';
+    return null;
+  }
+
+  /* v0.6.40：未选择属性形态的异色阿尔宙斯（mon.wbt）不可升阶 */
+  function rankBlockedReason(m) {
+    return m && m.wbt ? '请先选择属性形态' : '';
+  }
+
   // Recheck live availability independently of the simulation's copied save.
   function memberReason(s,m,now=PCC.now()) {
     if(!s||!m?.uid)return '队员不存在';
@@ -267,6 +292,8 @@
     if(m.lent)return PCC.friends?.reason(s,m)||'';
     if(!arr(s.mons).some(x=>x.uid===m.uid))return '队员不在电脑中';
     if(arr(s.candy?.run?.mons).some(x=>x.src===m.uid))return '正在糖果工厂中';
+    const rest = godRest(s, m, now);
+    if(rest)return rest==='day'?'同色阿尔宙斯今日已出发':'同色阿尔宙斯仍在探险中';
     return '';
   }
 
@@ -386,7 +413,7 @@
     const U = cfg(), W = PCC.world(s), q = quota(s, now);
     const skip = new Set(exclude || []);
     const mult = (m) => Math.pow(U.rankStat, Math.min(U.rankMax, Math.max(0, Math.floor(num(m.rank, 0))))) * (m.shiny ? 1.1 : 1);
-    const pool = arr(s.mons).filter((m) => m && m.uid && dex.has(m.id) && !q.used[m.uid] && !skip.has(m.uid));
+    const pool = arr(s.mons).filter((m) => m && m.uid && dex.has(m.id) && !q.used[m.uid] && !skip.has(m.uid) && !godRest(s, m, now));
     return U.themes.map((theme) => {
       const scored = pool.map((m) => {
         const types = dex.types(m.id);
@@ -412,6 +439,9 @@
       return { theme: theme.key, team };
     });
   }
+
+  /* v0.6.40：守卫掉落使用专属权重 x.g（不存在时回退 x.w） */
+  const lootWeightOf = (x, b, isGuard) => ((isGuard && x.g) ? x.g[b] : x.w[b]) || 0;
 
   /* 按游戏 Underground.pe() + Da() 解析计算从第 from 层打到第 to 层的精确期望掉落（零方差）。 */
   function familyIds(id) {
@@ -472,12 +502,12 @@
     let money = 0, shards = 0, fossils = 0, plates = 0, itemsTotal = 0;
     const GTC = gemTierCount(), geodes = Array(GTC).fill(0), items = {};
     const addRoll = (b, isGuard, rolls) => {
-      const active = pool.filter((x) => (x.w[b] || 0) > 0 && (!isGuard || x.guard));
-      const sumW = active.reduce((a, x) => a + (x.w[b] || 0), 0);
+      const active = pool.filter((x) => lootWeightOf(x, b, isGuard) > 0 && (!isGuard || x.guard));
+      const sumW = active.reduce((a, x) => a + lootWeightOf(x, b, isGuard), 0);
       if (!(sumW > 0)) return;
       const gMult = isGuard ? (L.guardMult || 3) : 1;
       for (const x of active) {
-        const p = rolls * (x.w[b] / sumW);
+        const p = rolls * (lootWeightOf(x, b, isGuard) / sumW);
         if (x.kind === 'money') money += p * (L.money[b] || 0) * gMult;
         else if (x.kind === 'shards') shards += p * (L.shards[b] || 0) * gMult;
         else if (x.kind === 'geode' && x.tier >= 0 && x.tier < GTC) geodes[x.tier] += p;
@@ -625,9 +655,9 @@
       return Math.floor(t) + (fa() < t % 1 ? 1 : 0);
     };
     const rollOne = (b, isGuard, fa, floor) => {
-      const active = pool.filter((x) => (x.w[b] || 0) > 0 && (!isGuard || x.guard));
+      const active = pool.filter((x) => lootWeightOf(x, b, isGuard) > 0 && (!isGuard || x.guard));
       if (!active.length) return;
-      const picked = pickW(active, (x) => x.w[b], fa);
+      const picked = pickW(active, (x) => lootWeightOf(x, b, isGuard), fa);
       const gMult = isGuard ? (L.guardMult || 3) : 1;
       if (picked.kind === 'money') {
         sum.money += (L.money[b] || 0) * gMult;
@@ -669,7 +699,7 @@
         const pType = pickW(platesLeft, (p) => (theme.types.indexOf(p) >= 0 ? plateTheme : 1), fa);
         platesLeft.splice(platesLeft.indexOf(pType), 1);
         const geoAct = active.filter((x) => x.kind === 'geode');
-        const gt = geoAct.length ? pickW(geoAct, (x) => x.w[b], fa).tier : 0;
+        const gt = geoAct.length ? pickW(geoAct, (x) => lootWeightOf(x, b, isGuard), fa).tier : 0;
         if(opts?.highOnly82)return; // 石板的备用晶洞档位不计作直接掉落。
         const entry = { floor, guard: isGuard, k: 'plate', type: pType, name: (PCC.data.plateNames && PCC.data.plateNames[pType]) || pType, t: gt };
         sum.plates.push(entry);
@@ -899,7 +929,7 @@
 
   PCC.underground = {
     analyze, analyzeRun, geodes, gemKinds, geodeAt, quota, quickTeams, lootSum, band, validFloors, unlocked, slotId, fossilBase,
-    expectedLoot, geodeShardVals, memberReason,
+    expectedLoot, geodeShardVals, memberReason, isArceus, godRest, rankBlockedReason,
     nextRunIndex, pendingCounters, exactLoot, prizeMap82, exactPlan, nextMatrix, nextRadar, setLivePools,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

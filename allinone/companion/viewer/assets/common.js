@@ -287,12 +287,32 @@ function wild(){
 
 function eggs(){
   const p=save.pension||{}, existing=p.eggs||[], rates=POKECATCH_MODEL.PENSION;
-  const start=(p.laid??((+save.stats?.hatched||0)+existing.length))+(Array.isArray(p.wait)?p.wait:[]).filter(e=>e?.id!=null&&[].concat(e.id).length&&[].concat(e.id).every(id=>[175,172,173,174,236,238,239,240,447,490,null,636].includes(+id))).length;
+  const gifts=Array.isArray(p.wait)?p.wait.length:0;
+  const start=typeof eggNextIndex==='function'?eggNextIndex(save):((p.laid??((+save.stats?.hatched||0)+existing.length))+gifts);
+  const waitNote=gifts>0?'（已跳过 '+gifts+' 枚待入位赠蛋）':'';
+  const sup=typeof eggPensionSupports==='function'?eggPensionSupports(save):{ditto:null,dittoShiny:false,dittoRank:0,dittoEffRank:0,dittoMult:1,hatchMon:null,hatchRank:0,hatchEffRank:0,twinRate:0,hatchMin:270,hasLift:false};
+  const dittoSel=$('eggDitto')?.value||'auto';
+  const sdMult=dittoSel==='auto'?sup.dittoMult:(Number(dittoSel)||1);
+  const supParts=[];
+  if(sup.dittoShiny){
+    supParts.push('存档支援：闪光百变怪 R'+sup.dittoRank+(sup.hasLift?' + 比克提尼':'')+'（×'+sup.dittoMult.toFixed(2)+'）');
+  }else if(sup.ditto){
+    supParts.push('存档支援：普通百变怪（×1.00）');
+  }else{
+    supParts.push('存档支援：未检测到支援位百变怪（×1.00）');
+  }
+  if(dittoSel!=='auto') supParts.push('预览覆盖：×'+sdMult.toFixed(2));
+  if(sup.hatchMon){
+    supParts.push('孵化支援：'+name(sup.hatchMon.id)+' R'+sup.hatchRank+(sup.hasLift?'+1':'')+'（'+sup.hatchMin+' 分钟 · 双胞胎 '+sup.twinRate+'%，触发消耗 2 序号与最多 2 颗蛋闪果）');
+  }
+  put('eggSupportNote',supParts.join(' · '));
+
+  const sdTag=sdMult>1?' · 闪百变 ×'+sdMult.toFixed(2):'';
   for(const [id,base,toneCls] of [['eggNormal',rates.SHINY_RATE,'tone-mid'],['eggShiny',rates.SHINY_PARENT_RATE,'tone-easy']]){
-    const prob=base*($('eggBerry').value==='yes'?2:1);
+    const prob=base*($('eggBerry').value==='yes'?2:1)*sdMult;
     const rows=upcoming(roll,'egg',start,prob,+$('count').value);
     put(id+'Hero',rows.length?'第 '+rows[0][0]+' 枚新蛋 · '+pct(prob):'预测范围内未找到闪光');
-    put(id+'Note','起始产蛋序号 '+start+' · 单枚闪光率 '+pct(prob));
+    put(id+'Note','起始产蛋序号 '+start+waitNote+sdTag+' · 单枚闪光率 '+pct(prob));
     const root=$(id+'Table');
     root.classList.add('v-visual-wrap');
     root.replaceChildren();
@@ -319,36 +339,57 @@ function eggs(){
   const queuedRoot=$('eggQueuedTable');
   const bxCharges=Math.max(0,Math.floor(+p.bx||0));
   const bxNote=bxCharges>0?' · 培育屋已预喂蛋闪果 ×'+bxCharges:'';
+  const lockList=Array.isArray(rates.SHINY_LOCK)?rates.SHINY_LOCK:(typeof EGG_SHINY_LOCK!=='undefined'?EGG_SHINY_LOCK:[490]);
   queuedRoot.classList.add('v-visual-wrap');
   queuedRoot.replaceChildren();
   if(!existing.length){
-    put('eggStoredNote','当前存档中暂无待孵化的蛋'+bxNote);
+    put('eggStoredNote','当前存档中暂无待孵化的蛋'+waitNote+bxNote);
     el(queuedRoot,'div','v-empty','暂无已有蛋');
     return;
   }
   const grid=el(queuedRoot,'div','v-egg-grid');
-  let shinyTotal=0;
-  existing.forEach((e,i)=>{
-    const rate=(e.sp?(+e.sp===2?rates.SHINY_PARENT_RATE:.1):rates.SHINY_RATE)*(e.bx?2:1);
-    const value=Number.isInteger(e.k)?roll('egg',e.k):fraction(String(e.uid??e.laidAt));
-    const isShiny=+e.id!==490 && (Number.isInteger(e.so)?e.so===1:Boolean(e.shiny??(value<rate)));
+  let shinyTotal=0, eggTotal=0, twinCount=0;
+  const renderEggCard=(item,label)=>{
+    eggTotal++;
+    const isLocked=lockList.includes(+item.id);
+    const isShiny=typeof eggIsShiny==='function'?eggIsShiny(roll,item,rates,lockList):Boolean(item.shiny);
     if(isShiny) shinyTotal++;
-    const monName=e.id?name(e.id):'未知物种';
+    const monName=item.id?name(item.id):'未知物种';
     const card=el(grid,'div','v-egg-card'+(isShiny?' is-shiny':''));
     const top=el(card,'div','v-egg-top');
-    el(top,'span','v-egg-idx','蛋 #'+(i+1));
-    el(top,'span',isShiny?'v-egg-badge-shiny':'v-egg-badge-norm',isShiny?'✦ 闪光':'普通');
+    el(top,'span','v-egg-idx',label);
+    el(top,'span',isShiny?'v-egg-badge-shiny':'v-egg-badge-norm',isShiny?'✦ 闪光':(isLocked?'锁闪':'普通'));
     const sprWrap=el(card,'div','v-egg-spr');
-    if(e.id){
-      sprWrap.append(makeSpriteImg(e.id,monName,isShiny,52));
+    if(item.id){
+      sprWrap.append(makeSpriteImg(item.id,monName,isShiny,52));
     }else{
       const fb=el(sprWrap,'span','v-spr-fallback','🥚');
       fb.style.width='52px';fb.style.height='52px';
     }
     el(card,'div','v-egg-name',monName);
-    el(card,'div','v-egg-sub',Number.isInteger(e.k)?'序号 #'+e.k:(e.id?'#'+e.id:'待孵化'));
+    const subParts=[];
+    if(Number.isInteger(item.k)) subParts.push('序号 #'+item.k);
+    else if(item.id) subParts.push('#'+item.id);
+    else subParts.push('待孵化');
+    if(item.bx) subParts.push('蛋闪果');
+    if(Number(item.sd)>1) subParts.push('闪百变 ×'+Number(item.sd).toFixed(2));
+    if(Number(item.hl)>0) subParts.push('Lv.'+Math.floor(Number(item.hl)));
+    if(isLocked&&!item.shiny) subParts.push('锁闪');
+    else if(Number.isInteger(item.so)) subParts.push('已结算');
+    el(card,'div','v-egg-sub',subParts.join(' · '));
+  };
+  existing.forEach((e,i)=>{
+    const twin=typeof eggTwinOf==='function'?eggTwinOf(e):null;
+    if(twin){
+      twinCount++;
+      renderEggCard(e,'蛋 #'+(i+1)+' · 双胞胎 1/2');
+      renderEggCard(twin,'蛋 #'+(i+1)+' · 双胞胎 2/2');
+    }else{
+      renderEggCard(e,'蛋 #'+(i+1));
+    }
   });
-  put('eggStoredNote','共 '+existing.length+' 枚已有蛋 · 预计闪光 '+shinyTotal+' 枚'+bxNote);
+  const countText=twinCount>0?'共 '+existing.length+' 个巢位（含双胞胎共 '+eggTotal+' 枚蛋）':'共 '+existing.length+' 枚已有蛋';
+  put('eggStoredNote',countText+' · 预计闪光 '+shinyTotal+' 枚'+waitNote+bxNote);
 }
 const slotState={mult:50,budget:'wallet',spins:500,zoomFrom:1,zoomTo:500,trace:null,wired:false};
 function fmtWan(n){

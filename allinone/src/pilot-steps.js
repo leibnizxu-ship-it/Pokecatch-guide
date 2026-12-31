@@ -538,36 +538,34 @@
      if(done)await click(done,'确认地下通道奖励',{modal:true});
    }
    async function settleFood(){
-     // 连续加速时游戏会合并果实动画。动画结束前名单已更新，电脑格子却可能仍是旧状态。
-     if(!lastFood&&!q('#pen-scene .pension-food'))return;
-     status('等待游戏结算喂果动画');
-     await wait(()=>!q('#pen-scene .pension-food'),'树果演出未结束，保留当前住客。',55000);
-     await sleep(1250);check();lastFood=0;
+     if(!lastFood)return;
+     await sleep(250);check();lastFood=0;
    }
    async function penChange(job,valid){
-     const uid=String(job.uid),housing=()=>P.rotation.residents(read());
+     const uid=String(job.uid),housing=()=>P.rotation.guests(read()),allInPen=()=>P.rotation.residents(read());
      const isHome=()=>housing().some(m=>String(m.uid)===uid);
+     const swapSel='#pen-grid .picked,#pen-res .pen-guest.swap,#pen-sup .pen-guest.swap';
      await screen('pension');
      await settleFood();
      // 游戏的寄放名单和电脑格子是分开刷新的，收完一批蛋时，空栏可能仍处于「与住客互换」状态。
      const stale=()=>q('#pen-grid.pen-full')&&housing().length<P.nursery.analyze(read(),P.now()).slotsOpen;
-     if(stale()||q('#pen-grid .picked,#pen-res button.swap')){
+     if(stale()||q(swapSel)){
        if(!valid())return false;
        await screen('team');await screen('pension');
      }
-     if(q('#pen-grid .picked,#pen-res button.swap')){
+     if(q(swapSel)){
        const reset=select('#pen-tabs [data-pen-tab="egg"]');
        if(reset)await click(reset,'退出培育屋互换选择');
      }
      const tab=select('#pen-tabs [data-pen-tab="res"]:not(.on)');
      if(tab)await click(tab,'查看寄放栏位');
-     const located=()=>select('#pen-res button.pen-res[data-uid="'+id(uid)+'"]');
+     const located=()=>select('#pen-res .pen-guest[data-uid="'+id(uid)+'"]');
      if(!valid())return false;
-     if(q('#pen-grid .picked,#pen-res button.swap'))stop('请先结束培育屋的互换选择。');
+     if(q(swapSel))stop('请先结束培育屋的互换选择。');
      if(job.kind==='out'){
        const m=housing().find(x=>String(x.uid)===uid);
-       if(!m||uid===job.keeper||P.rotation.ditto(m)&&housing().filter(P.rotation.ditto).length<=1)return false;
-       const first=await click(located(),'领回 '+P.dex.name(m.id),{refind:located,before:()=>valid()&&!q('#pen-grid .picked,#pen-res button.swap')});
+       if(!m||uid===job.keeper||P.rotation.ditto(m)&&allInPen().filter(P.rotation.ditto).length<=1)return false;
+       const first=await click(located(),'领回 '+P.dex.name(m.id),{refind:located,before:()=>valid()&&!q(swapSel)});
        if(!first)return false;
        if(!isHome())return true;
        await wait(()=>!isHome()||modal(),'没有确认是否已回到电脑。');
@@ -598,16 +596,26 @@
            await sleep(750);check();await screen('team');await screen('pension');
            if(!valid())return false;
          }
-         if(stale()||get()?.dataset.out||q('#pen-grid .picked,#pen-res button.swap'))stop('培育屋电脑显示与空位不一致，未进行寄放。');
-         const ok=await click(get(),'寄放 '+P.dex.name(m.id),{refind:get,before:()=>valid()&&!stale()&&!get()?.dataset.out&&!q('#pen-res button.swap')});
+         if(stale()||get()?.dataset.out||q(swapSel))stop('培育屋电脑显示与空位不一致，未进行寄放。');
+         const ok=await click(get(),'寄放 '+P.dex.name(m.id),{refind:get,before:()=>valid()&&!stale()&&!get()?.dataset.out&&!q(swapSel)});
          if(!ok)return false;
+         // v0.6.40：支援候选物种点击后会进入「选择放入位置」模式，需点击住客栏位的 button[data-put="res"]
+         if(!isHome()){
+           const findPutRes=()=>select('#pen-res button[data-put="res"],#pen-mini button[data-put="res"],#screen-pension button[data-put="res"]');
+           const deadline=Date.now()+900;
+           while(Date.now()<deadline&&!isHome()&&!findPutRes()){await sleep(90);check();}
+           if(!isHome()&&findPutRes()){
+             const placed=await click(findPutRes(),'放入住客栏位 · '+P.dex.name(m.id),{refind:findPutRes,before:()=>valid()&&!isHome()&&!!findPutRes()});
+             if(!placed)return false;
+           }
+         }
          await wait(isHome,'游戏尚未确认寄放 '+P.dex.name(m.id)+'。');
        }finally{
          const el=q('#pen-pc input[type="search"]');
          if(el&&el.value!==prev&&!modal())field(el,prev);
        }
      }
-     if(!housing().some(x=>String(x.uid)===job.keeper)&&job.uid!==job.keeper&&job.want?.includes(job.keeper)&&job.kind!=='out')
+     if(!allInPen().some(x=>String(x.uid)===job.keeper)&&job.uid!==job.keeper&&job.want?.includes(job.keeper)&&job.kind!=='out')
        stop('百变怪状态变化，请检查寄放栏。');
      return true;
    }
@@ -620,7 +628,7 @@
      if(!(lifetime>0&&limit>=lifetime))return false;
      const first=read(),before=Number(first?.items?.[key]||0);
      const side=first?.link?.side,prior=first?.buffs?.[kind],until=+prior?.until||0;
-     const busy=()=>modal()||q('#evt-pick.open,.lk-fx,.rc-fx,.capture-fx,.evo-fx,.pension-food');
+     const busy=()=>modal()||q('#evt-pick.open,.lk-fx,.rc-fx,.capture-fx,.evo-fx');
      const ready=()=>{
        check();
        const s=read(),cur=s?.buffs?.[kind],now=P.now();
@@ -676,7 +684,7 @@
        await settleFood();
        const find=()=>read()?.pension?.eggs?.find(e=>String(e.uid)===String(x));
        if(!find()||find().hatchAt>P.now())return false;
-       const card=()=>select('#pen-eggs .pen-egg.ready:not(.hatching)[data-egg="'+id(x)+'"]');
+       const card=()=>select('#pen-eggs .pen-nest.ready:not(.hatching)[data-egg="'+id(x)+'"]');
        const el=await wait(card,'游戏尚未显示成熟蛋。');
        if(!await click(el,'孵化已成熟的蛋',{refind:card,before:allowed}))return false;
        await wait(()=>!find(),'孵化未获确认，等待网络或手动确认。',18000);
@@ -687,7 +695,7 @@
      }else{
        const before=+read()?.items?.[x]||0;
        if(before<=0)return false;
-       const el=()=>select(kind==='myrte'?'#screen-pension button[data-myrte]':'#pen-berries button[data-berry="'+id(x)+'"]');
+       const el=()=>select(kind==='myrte'?'#pen-berries button[data-berry="belue-berry"]':'#pen-berries button[data-berry="'+id(x)+'"]');
        if(!await click(el(),'使用一颗'+P.dex.itemName(x),{refind:el,before:allowed,commit:()=>P.pilot.reserveUse('fruit',x,before)}))return false;
        if(kind==='speed')lastFood=Date.now();
        await wait(()=>(+read()?.items?.[x]||0)<before,'没有确认使用果实。');

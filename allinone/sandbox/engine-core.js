@@ -331,6 +331,15 @@
         slots: P.SLOTS, incubator: P.INCUBATOR, eggMin: P.EGG_MIN, hatchMin: P.HATCH_MIN, eggLevel: P.EGG_LEVEL,
         shinyRate: P.SHINY_RATE, parentRate: P.SHINY_PARENT_RATE, parentRateOld: P.SHINY_PARENT_RATE_OLD,
         shinyBerry: P.SHINY_BERRY, berryMult: P.SHINY_BERRY_MULT, berryMax: P.SHINY_BERRY_MAX || 1,
+        shinyCandyMult: P.SHINY_CANDY_MULT || 0, duplicateCandies: P.DUPLICATE_CANDIES || 0,
+        support: P.SUPPORT || 0, levels: P.LEVELS || [], points: P.POINTS || null,
+        supports: P.SUPPORTS ? Object.fromEntries(Object.entries(P.SUPPORTS).map(([k, sv]) => [k, {
+          mons: sv.mons || [],
+          ...(sv.v != null ? { v: sv.v } : {}),
+          ...(sv.two ? { two: sv.two } : {}),
+          ...(sv.of ? { of: sv.of } : {}),
+          ...(sv.myth ? { myth: 1 } : {}),
+        }])) : null,
         noEgg: P.NO_EGG || [], questEgg: P.QUEST_EGG || [],
         noEggForms:P.NO_EGG_FORMS||[], spiky:P.SPIKY_PICHU||null, nurse:ns.Mega?.NURSE||0, nurseQuota:ns.Mega?.NURSE_EGGS||0,
       },
@@ -350,7 +359,8 @@
         loot: {
           money: loot.MONEY || [], fight: loot.FIGHT || [], shards: loot.SHARDS || [], guardShards: loot.GUARD_SHARDS || [],
           guardMult: loot.GUARD_MULT || 3, wallRolls: loot.WALL_ROLLS || 2, guardRolls: loot.GUARD_ROLLS || 2, plateTheme: loot.PLATE_THEME || 4,
-          items: (loot.ITEMS || []).map((x) => ({ id: x.id, kind: x.kind, guard: !!x.guard, tier: x.tier == null ? null : x.tier, of: x.of || null, w: x.w })),
+          past: loot.PAST || [],
+          items: (loot.ITEMS || []).map((x) => ({ id: x.id, kind: x.kind, guard: !!x.guard, tier: x.tier == null ? null : x.tier, of: x.of || null, w: x.w, g: x.g || null })),
           itemRegs: (() => {
             const out = {}, evos = Object.values(ns.EVOLUTIONS || {}).reduce((a, l) => a.concat(l || []), []);
             const ids = new Set();
@@ -551,12 +561,18 @@
     function adviseCopy(themeKey, exclude, prefer, pool) {
       need();
       const skip = new Set(exclude || []);
+      const skipGod = new Set();
+      for (const uid of skip) {
+        const xm = G.getMon(uid);
+        if (xm && G.isArceus?.(xm.id)) skipGod.add(xm.shiny ? '1' : '0');
+      }
+      const godBlocked = (m) => !!(m && !m.lent && G.isArceus?.(m.id) && skipGod.has(m.shiny ? '1' : '0'));
       const guards = UG.guardsOf(themeKey), wild = wildSample(themeKey);
       const blocked = { used: 0, away: 0, picked: 0 };
       let cands = [];
       for (const m of G.allMons()) {
-        if (skip.has(m.uid)) { blocked.picked++; continue; }
-        if (UG.why(m)) { if (UG.today().used[m.uid]) blocked.used++; else blocked.away++; continue; }
+        if (skip.has(m.uid) || godBlocked(m)) { blocked.picked++; continue; }
+        if (UG.why(m)) { if (UG.today().used[m.uid] || UG.godRest?.(m) === 'day') blocked.used++; else blocked.away++; continue; }
         const sc = monScoreFor(themeKey, guards, wild, m);
         cands.push({ m, v: sc.v, gv: sc.gv, g: sc.g, w: sc.w, p: sc.p });
       }
@@ -567,7 +583,7 @@
       const pref=[];
       for(const uid of prefer||[]){
         const m=G.getMon(uid);
-        if(!m||skip.has(uid)||UG.why(m)||pref.some(x=>x.uid===uid||G.beingOf(x)===G.beingOf(m)||G.teamApart(m,x)))continue;
+        if(!m||skip.has(uid)||godBlocked(m)||UG.why(m)||pref.some(x=>x.uid===uid||G.beingOf(x)===G.beingOf(m)||G.teamApart(m,x)))continue;
         pref.push(m);
         if(pref.length===U.TEAM)break;
       }
@@ -711,12 +727,13 @@
       let money = 0, items = 0, shards = 0, fossils = 0, candy = 0;
       const GTC = geodeTierCount(), geodes = Array(GTC).fill(0);
       const addRoll = (b, isGuard, rolls) => {
-        const active = pool.filter((x) => (x.w[b] || 0) > 0 && (!isGuard || x.guard) && (x.tier !== 4 || ns.Mega?.open?.()));
-        const sumW = active.reduce((a, x) => a + (x.w[b] || 0), 0);
+        const wOf = (x) => ((isGuard && x.g) ? x.g[b] : x.w[b]) || 0;
+        const active = pool.filter((x) => wOf(x) > 0 && (!isGuard || x.guard) && (x.tier !== 4 || ns.Mega?.open?.()));
+        const sumW = active.reduce((a, x) => a + wOf(x), 0);
         if (!(sumW > 0)) return;
         const gMult = isGuard ? (L.GUARD_MULT || 3) : 1;
         for (const x of active) {
-          const p = rolls * (x.w[b] / sumW);
+          const p = rolls * (wOf(x) / sumW);
           if (x.kind === 'money') money += p * (L.MONEY[b] || 0) * gMult;
           else if (x.kind === 'shards') shards += p * (L.SHARDS[b] || 0) * gMult;
           else if (x.kind === 'geode' && x.tier >= 0 && x.tier < GTC) geodes[x.tier] += p;
@@ -780,6 +797,7 @@
       if(mons.length!==U.TEAM||mons.some(x=>!x)||new Set(mons.map(x=>x.uid)).size!==U.TEAM)
         throw Error('请选满三名不同的可用队员。');
       if(mons.filter(m=>m.lent).length>1)throw Error('每队最多使用一只好友助战。');
+      if(mons.filter(m=>G.isArceus?.(m.id)).length>1)throw Error('每队最多使用一只阿尔宙斯。');
       if(new Set(mons.map(m=>G.beingOf(m))).size!==U.TEAM||mons.some((x,i)=>mons.slice(0,i).some(y=>G.teamApart(x,y))))
         throw Error('请检查同种个体和互斥队员，每队只能有一只 Mega。');
     }
@@ -1612,7 +1630,14 @@
       const limitDay=Number.isSafeInteger(a.tripCap)&&a.tripCap>0?Math.min(perDay,a.tripCap):perDay;
       const remaining=Math.min(left,Math.max(0,limitDay-sent));
       if(!remaining)return bad('已达到自动派遣的每日上限。');
-      const ownCount=pool.filter(m=>!m.lent).length;
+      const godGroups=new Map(),godByUid=new Map();
+      for(const m of pool)if(!m.lent&&G.isArceus?.(m.id)){
+        const gk=m.shiny?'1':'0';
+        if(!godGroups.has(gk))godGroups.set(gk,[]);
+        const grp=godGroups.get(gk);
+        grp.push(m.uid);godByUid.set(m.uid,grp);
+      }
+      const ownCount=pool.filter(m=>!m.lent).length-[...godGroups.values()].reduce((n,g)=>n+Math.max(0,g.length-1),0);
       // A friend can rotate their three offers after lending. Count earlier loans and
       // reservations together without discarding alternative forms from the search.
       const usedToday=G.S.fl?.day===day?Object.keys(G.S.fl.used||{}).filter(uid=>G.S.fl.used[uid]):[];
@@ -1625,6 +1650,8 @@
       }
       function unavailable(uid,ids){
         if(ids.has(uid))return true;
+        const ggrp=godByUid.get(uid);
+        if(ggrp&&ggrp.some(id=>ids.has(id)))return true;
         const group=byUid.get(uid);
         return !!group&&group.uids.reduce((n,id)=>n+Number(ids.has(id)),0)>=group.left;
       }
@@ -3973,7 +4000,13 @@
         const egg = pen.eggs[0];
         if (!egg) return null;
         const rate = G.eggRate(egg);
-        return { k: egg.k, id: egg.id, sp: egg.sp ? +egg.sp : 0, bx: egg.bx ? 1 : 0, rate, shiny: G.fixedRoll('egg', egg.k) < rate };
+        const twoRate = egg.two ? G.eggRate({ ...egg, ...egg.two, sd: egg.sd }) : null;
+        return {
+          k: egg.k, id: egg.id, sp: egg.sp ? +egg.sp : 0, bx: egg.bx ? 1 : 0, sd: egg.sd || 1,
+          ...(egg.hl ? { hl: egg.hl } : {}),
+          ...(egg.two ? { two: { k: egg.two.k, bx: egg.two.bx ? 1 : 0, rate: twoRate, shiny: Number.isInteger(egg.two.k) ? G.fixedRoll('egg', egg.two.k) < twoRate : null } } : {}),
+          rate, shiny: G.fixedRoll('egg', egg.k) < rate,
+        };
       }, snap);
     }
 
@@ -3990,7 +4023,12 @@
           const rate = G.eggRate(e);
           const shiny = 'shiny' in e ? !!e.shiny : (Number.isInteger(e.k) ? G.fixedRoll('egg', e.k) < rate : null);
           const hatch = dryHatch(e.uid, snap);
-          return { uid: e.uid, rate, shiny, dup: hatch.ok ? hatch.duplicate : null };
+          const twoRate = e.two ? G.eggRate({ ...e, ...e.two, sd: e.sd }) : null;
+          const two = e.two ? {
+            k: e.two.k, bx: e.two.bx ? 1 : 0, rate: twoRate,
+            shiny: Number.isInteger(e.two.k) ? G.fixedRoll('egg', e.two.k) < twoRate : null,
+          } : null;
+          return { uid: e.uid, sd: e.sd || 1, rate, shiny, ...(two ? { two } : {}), dup: hatch.ok ? hatch.duplicate : null };
         } catch (err) { return { uid: e.uid, error: String(err && err.message || err) }; }
       });
       try { out.nextEgg = S.trainer ? [dryLay(false, snap), dryLay(true, snap)] : null; } catch (err) { out.nextEgg = null; }
@@ -4183,7 +4221,12 @@
         } else if (def && def.wb) {
           rate = typeof C.WORLDBOSS?.CATCH === 'number' ? C.WORLDBOSS.CATCH : 0.01;
           mult = 0;
-        } else if (isMega || zone.chroma >= 1) {
+        } else if (isMega) {
+          rate = typeof ns.MegaRaid?.odds === 'function'
+            ? ns.MegaRaid.odds(zone.id, zone.chroma >= 1)
+            : (typeof C.ELITE?.CHROMA?.CATCH === 'number' ? C.ELITE.CHROMA.CATCH : 0.01);
+          mult = 0;
+        } else if (zone.chroma >= 1) {
           rate = typeof C.ELITE?.CHROMA?.CATCH === 'number' ? C.ELITE.CHROMA.CATCH : 0.01;
           mult = 0;
         } else {

@@ -582,15 +582,28 @@ window.FusionUI=(()=>{
   async function eggs(p){
     const {egg,tower}=await api('eggs');
     if(egg){
-      const c=card(p,'蛋闪 · 待入位赠蛋 '+egg.gifts);
+      const titleExtra=(egg.sd>1?' · 百变×'+egg.sd:'')+(egg.twinRate>0?' · 双蛋'+egg.twinRate+'%':'');
+      const c=card(p,'蛋闪 · 待入位赠蛋 '+egg.gifts+titleExtra);
       if(egg.noParent)row(c,'尚未安排亲代');
       row(c,'已孵 '+egg.hatched+' · 各档首枚 '+egg.tiers.map(x=>x??'—').join(' / '));
       for(const x of [...egg.incubator,egg.nextEgg,...egg.later].filter(Boolean)){
         const sid=x.species||x.id;
-        monRow(c,sid,'#'+(x.k??'赠')+(x.pct!=null?' · '+x.pct+'%':''),{
-          shiny:!!x.shiny,
-          badge:x.shiny==null?'未知':x.shiny?'✦ 异色':'普通',
-          badgeCls:x.shiny?'gold':'',
+        const twoShiny=x.two&&(x.two.shiny===true);
+        const anyShiny=x.shiny===true||twoShiny;
+        const parts=['#'+(x.k??'赠')+(x.two&&x.two.k!=null?'+#'+x.two.k:'')];
+        if(x.pct!=null)parts.push(x.pct+'%');
+        if(x.sd>1)parts.push('×'+x.sd);
+        if(x.two)parts.push('×2双蛋'+(twoShiny?'✦':''));
+        if(x.hl>0)parts.push('Lv'+x.hl);
+        const badgeParts=[];
+        if(x.shiny==null&&!twoShiny)badgeParts.push('未知');
+        else badgeParts.push(anyShiny?'✦ 异色':'普通');
+        if(x.two)badgeParts.push('×2');
+        if(x.sd>1)badgeParts.push('×'+x.sd);
+        monRow(c,sid,parts.join(' · '),{
+          shiny:anyShiny,
+          badge:badgeParts.join(' '),
+          badgeCls:anyShiny?'gold':'',
           hideAdd:true
         });
       }

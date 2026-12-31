@@ -269,4 +269,55 @@ function tradeBase(offer){
   return {ready:t.ready,no:Boolean(t.no)};
 }
 
-if(typeof module!=='undefined') module.exports={fraction,rolls,candy,threshold,slots,upcoming,slotPlan,slotTrace,slotBestByBudget,SLOT_MULTS,SLOT_EV,SLOT_COIN_VAL,worldTradeMood,worldTradeSpeed,tradeTickRoll,resolveWorldTrade};
+// v0.6.40 Eggs: SHINY_LOCK (Manaphy #490), pen.wait gift egg offset, egg.so server outcome, Shiny Ditto sd multiplier & Chansey-line twin eggs
+const EGG_SHINY_LOCK=[490];
+const SHINY_DITTO_MULT=[1.03,1.05,1.08,1.12,1.18,1.25,1.3];
+const HATCH_SUPPORT_IDS=[113,440,242];
+const HATCH_TWIN_RATES=[5,7,10,13,16,20,25];
+const HATCH_MIN_TABLE=[265,260,250,240,230,210,210];
+function eggNextIndex(save){
+  const p=save?.pension||{};
+  const existing=Array.isArray(p.eggs)?p.eggs:[];
+  const gifts=Array.isArray(p.wait)?p.wait.length:0;
+  const base=Number.isSafeInteger(p.laid)&&p.laid>=0?p.laid:Math.max(0,Math.floor(+save?.stats?.hatched||0))+existing.length;
+  return base+gifts;
+}
+function eggTwinOf(e){
+  if(!e||typeof e!=='object'||!e.two||typeof e.two!=='object') return null;
+  const {two,so,sg,sig,bx,shiny,...base}=e;
+  return {...base,...two};
+}
+function eggPensionSupports(save){
+  const mons=Array.isArray(save?.pension?.mons)?save.pension.mons:[];
+  const supports=mons.filter(x=>x&&x.sup&&x.mon);
+  const hasLift=supports.some(x=>+x.mon.id===494);
+  const clampRank=m=>Math.max(0,Math.min(5,Math.floor(+m?.rank||0)));
+  const ditto=supports.find(x=>+x.mon.id===132)?.mon||null;
+  const dittoShiny=Boolean(ditto?.shiny);
+  const dittoRank=ditto?clampRank(ditto):0;
+  const dittoEffRank=dittoShiny?Math.min(6,dittoRank+(hasLift?1:0)):0;
+  const dittoMult=dittoShiny?SHINY_DITTO_MULT[dittoEffRank]:1;
+  const hatchMon=supports.find(x=>HATCH_SUPPORT_IDS.includes(+x.mon.id))?.mon||null;
+  const hatchRank=hatchMon?clampRank(hatchMon):0;
+  const hatchEffRank=hatchMon?Math.min(6,hatchRank+(hasLift?1:0)):0;
+  const twinRate=hatchMon?HATCH_TWIN_RATES[hatchEffRank]:0;
+  const hatchMin=hatchMon?HATCH_MIN_TABLE[hatchEffRank]:270;
+  return {ditto,dittoShiny,dittoRank,dittoEffRank,dittoMult,hatchMon,hatchRank,hatchEffRank,twinRate,hatchMin,hasLift};
+}
+function eggIsShiny(roll,e,rates={},shinyLock=EGG_SHINY_LOCK){
+  if(!e||typeof e!=='object') return false;
+  const locked=Array.isArray(shinyLock)&&shinyLock.includes(+e.id);
+  if(Number.isInteger(e.so)&&!locked) return e.so===1;
+  if('shiny' in e&&e.shiny!=null) return Boolean(e.shiny);
+  if(locked) return false;
+  const baseRate=+rates.SHINY_RATE||1/512;
+  const parentRate=+rates.SHINY_PARENT_RATE||1/16;
+  const oldParentRate=+rates.SHINY_PARENT_RATE_OLD||.1;
+  const berryMult=+rates.SHINY_BERRY_MULT||2;
+  const sd=Number(e.sd)>0?Number(e.sd):1;
+  const rate=Math.max(e.sp?(+e.sp===2?parentRate:oldParentRate):0,baseRate)*(e.bx?berryMult:1)*sd;
+  const value=Number.isInteger(e.k)?roll('egg',e.k):fraction(String(e.uid??e.laidAt));
+  return value<rate;
+}
+
+if(typeof module!=='undefined') module.exports={fraction,rolls,candy,threshold,slots,upcoming,slotPlan,slotTrace,slotBestByBudget,SLOT_MULTS,SLOT_EV,SLOT_COIN_VAL,worldTradeMood,worldTradeSpeed,tradeTickRoll,resolveWorldTrade,EGG_SHINY_LOCK,SHINY_DITTO_MULT,HATCH_SUPPORT_IDS,HATCH_TWIN_RATES,HATCH_MIN_TABLE,eggNextIndex,eggTwinOf,eggPensionSupports,eggIsShiny};
