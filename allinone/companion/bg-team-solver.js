@@ -1013,6 +1013,15 @@
     return false;
   }
 
+  function arceusBanned(opts) {
+    return opts.disallowArceus || opts.mode === "wb_capture" || opts.mode === "wb_shield";
+  }
+
+  function isArceus(id) {
+    const n = Number(id);
+    return n === 493 || (n >= 49301 && n <= 49317);
+  }
+
   /**
    * Strict Pre-Solve Eligibility & UID-Preservation Pipeline
    * Filters BEFORE any (id, shiny) deduplication so a free duplicate's exact UID is never shadowed by a busy copy.
@@ -1076,6 +1085,7 @@
 
       const id = Number(m.id);
       if (!Number.isInteger(id) || !sim.monInfo(id)) continue;
+      if (arceusBanned(opts) && isArceus(id)) continue;
 
       if (linkTo) {
         const monReg = groupOfReg(m.reg);
@@ -1561,6 +1571,7 @@
     for (let i = 0; i < (specs || []).length && valid.length < limit; i++) {
       const sp = specs[i];
       if (!sp || (sp.uid == null && sp.sourceUid == null)) continue;
+      if (arceusBanned(opts) && isArceus(sp.id)) continue;
       const physUid = physUidOf(sp);
       if (!physUid) continue;
       if (seenPhysUid.has(physUid)) continue;
@@ -1744,7 +1755,11 @@
 
   // The picker and optimizer must use the same target and difficulty.
   function resolveBossBattle(mode, req, { model, sim }) {
-    const bossId = mode === "wb_capture" ? 493 : Number(req.bossId);
+    const requestedId = Number(req.bossId);
+    const worldForm = Number.isInteger(requestedId) && requestedId >= 49300 && requestedId <= 49317;
+    const targetId = mode === "wb_capture" && !worldForm ? 493 : requestedId;
+    // The normal plate alias has no separate dex entry in the live tables.
+    const bossId = mode === "wb_capture" && targetId === 49300 && !sim.monInfo(targetId) ? 493 : targetId;
     if (!Number.isInteger(bossId) || !sim.monInfo(bossId)) {
       return { ok: false, mode, error: `无效的首领编号: ${req.bossId}` };
     }
@@ -1797,10 +1812,11 @@
       maxLeg = 6;
       tierLabel = "章节天气 Mega";
     } else if (effectiveMode === "wb_capture") {
-      tier = 0;
-      elite = false;
-      maxLeg = 6;
-      tierLabel = "世界首领捕获";
+      const rawTier = Number(req.rawTier != null ? req.rawTier : (req.tier ?? req.eliteTier)) || 0;
+      tier = rawTier >= 6 ? 6 : rawTier >= 1 ? Math.min(5, Math.floor(rawTier)) : 0;
+      elite = tier > 0;
+      maxLeg = elite ? (model.ELITE?.LEGENDS ?? 1) : 6;
+      tierLabel = tier === 6 ? "★ 异色捕获" : elite ? "精英 " + ROMAN[tier] : "世界首领捕获";
     } else if (effectiveMode === "event") {
       tier = 0;
       elite = false;
@@ -1820,7 +1836,10 @@
       tierLabel = tier === 0 ? "普通捕获" : tier === 6 ? "★ 异色捕获" : `精英 ${ROMAN[tier]}`;
     }
 
-    return { bossId, effectiveMode, tier, elite, maxLeg, tierLabel, zone };
+    const catchRatePct = tier === 6 ? 1
+      : effectiveMode === "wb_capture" && tier === 0 ? Number(((model.WORLDBOSS?.CATCH ?? 0.01) * 100).toFixed(2))
+      : null;
+    return { bossId, targetId, effectiveMode, tier, elite, maxLeg, tierLabel, zone, catchRatePct };
   }
 
   function solveBossMode(mode, prepared, req, deps, ctx) {
@@ -1836,6 +1855,7 @@
     const targetReg = resolveBossTargetReg(effectiveMode, bossId, req, model, sim);
 
     const specs = buildEligibleSpecs(prepared, {
+      disallowArceus: req.disallowArceus,
       mode: effectiveMode,
       model,
       sim,
@@ -1868,6 +1888,8 @@
 
       const rawSquad = res?.squad || [];
       const validSquad = validateTeamLegality(rawSquad, {
+        mode: effectiveMode,
+        disallowArceus: req.disallowArceus,
         sim,
         inBox: prepared.inBox,
         lockedSet,
@@ -1938,11 +1960,7 @@
     const avgHpPct = Number((Number(sm.avgHpPct) || 0).toFixed(1));
     const dmgPcts = Array.isArray(sm.dmgPcts) ? sm.dmgPcts : [];
     const bossName = getMonDisplayName(bossId, model, sim, overlay);
-    const catchRatePct = effectiveMode === "wb_capture"
-      ? Number(((model.WORLDBOSS?.CATCH ?? 0.01) * 100).toFixed(2))
-      : tier === 6
-        ? 1
-        : null;
+    const { catchRatePct } = battle;
     const catchNote = catchRatePct != null ? ` (${catchRatePct}% 捕获率)` : "";
     const summary =
       winRate > 0
@@ -1961,7 +1979,7 @@
       summary,
       statusBanDiff: banDiff.items,
       meta: {
-        bossId,
+        bossId: battle.targetId,
         bossName,
         tier,
         tierLabel,
@@ -2059,6 +2077,7 @@
     }
 
     const specs = buildEligibleSpecs(prepared, {
+      disallowArceus: req.disallowArceus,
       mode: "candy",
       model,
       sim,
@@ -2280,6 +2299,7 @@
     }
 
     const validSquad = validateTeamLegality(bestTeam, {
+      disallowArceus: req.disallowArceus,
       sim,
       inBox: prepared.inBox,
       lockedSet,
@@ -2409,6 +2429,7 @@
         : null;
 
     const availMons = buildEligibleSpecs(prepared, {
+      disallowArceus: req.disallowArceus,
       mode: "bloc",
       model,
       sim,
@@ -2427,6 +2448,7 @@
 
     const team = raid.selectBlocTeam(availMons, bossIds, linkTo, taste);
     const validSquad = validateTeamLegality(team, {
+      disallowArceus: req.disallowArceus,
       sim,
       inBox: prepared.inBox,
       lockedSet,
@@ -2540,6 +2562,7 @@
     // Multi-team mode: preserve ALL eligible distinct-UID instances (no id:shiny dedup).
     // Stale wb.used across Paris 18:00 boundary is reset automatically via wbUsedStale.
     const availMons = buildEligibleSpecs(prepared, {
+      disallowArceus: req.disallowArceus,
       mode: "wb_shield",
       model,
       sim,
@@ -2582,6 +2605,8 @@
     for (let wi = 0; wi < rawGroups.length; wi++) {
       const rawTeam = Array.isArray(rawGroups[wi]?.team) ? rawGroups[wi].team : [];
       const validWave = validateTeamLegality(rawTeam, {
+        mode: "wb_shield",
+        disallowArceus: req.disallowArceus,
         sim,
         inBox: prepared.inBox,
         lockedSet,
@@ -2878,6 +2903,7 @@
     const maxLeg = isFete ? 2 : (model.RAID?.LEGENDS ?? 1);
 
     const ownSpecs = buildEligibleSpecs(prepared, {
+      disallowArceus: req.disallowArceus,
       mode,
       model,
       sim,
@@ -3038,6 +3064,7 @@
     }
 
     const validSquad = validateTeamLegality(bestTeam.map((x) => x.spec), {
+      disallowArceus: req.disallowArceus,
       sim,
       inBox: prepared.inBox,
       lockedSet,
@@ -3134,6 +3161,7 @@
     const maxLeg = isElite ? (model.ELITE?.LEGENDS ?? 1) : 6;
 
     const specs = buildEligibleSpecs(prepared, {
+      disallowArceus: req.disallowArceus,
       mode: "league",
       model,
       sim,
@@ -3161,6 +3189,7 @@
 
     const rawSquad = res?.squad || [];
     const validSquad = validateTeamLegality(rawSquad, {
+      disallowArceus: req.disallowArceus,
       sim,
       inBox: prepared.inBox,
       lockedSet,
@@ -3414,6 +3443,7 @@
 
     // Multi-team mode: keep ALL eligible distinct-UID instances, then sort & cap top 90
     const allEligible = buildEligibleSpecs(prepared, {
+      disallowArceus: req.disallowArceus,
       mode: "underground",
       model,
       sim,
@@ -3507,6 +3537,7 @@
 
     const rawSquad = res?.squad || [];
     const validSquad = validateTeamLegality(rawSquad, {
+      disallowArceus: req.disallowArceus,
       sim,
       inBox: prepared.inBox,
       lockedSet,
@@ -3743,6 +3774,7 @@
       outdoorHourSlot,
       req.bossShiny == null ? "" : (req.bossShiny ? 1 : 0),
       req.bypassLink ? 1 : 0,
+      req.disallowArceus ? 1 : 0,
       req.includeFriends === false ? 0 : 1,
       req.maxFriends ?? "",
       req.splitRaid ? 1 : 0,
@@ -3970,6 +4002,9 @@
     const offers = mode === "underground" ? normalizeFriendLendOffers(req.friends ?? save._pccFriends,
       save, parisDay, deps) : [];
     const { specs, rawMatched, borrowedCount, lentCount, busyCount } = buildSpecsForTeamUids(prepared, teamUids, deps, offers);
+    if (arceusBanned({mode, disallowArceus: req.disallowArceus}) && specs.some(sp => isArceus(sp.id))) {
+      return fail("该模式禁止阿尔宙斯上阵");
+    }
     if (mode === "underground" && borrowedCount > 1) return fail("每队最多使用一只好友助战");
     const borrowSuffix = borrowedCount > 0 ? ` · 含 ${borrowedCount} 只借入` : "";
     const busySuffix = busyCount > 0 ? ` · 含 ${busyCount} 只探险/忙碌中` : "";
@@ -4062,13 +4097,9 @@
             seedOffset: 100003
           })
         );
-        const catchRatePct = effectiveMode === "wb_capture"
-          ? Number(((model.WORLDBOSS?.CATCH ?? 0.01) * 100).toFixed(2))
-          : tier === 6
-            ? 1
-            : null;
+        const { catchRatePct } = battle;
         return battleEstimate(result, `${bossName} · ${tierLabel}`, {
-          bossId,
+          bossId: battle.targetId,
           tier,
           weather: resolvedWeather,
           bossShiny: Boolean(bossShiny),

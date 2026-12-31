@@ -931,8 +931,16 @@
     if (!s) return noSave();
     const a = PCC.nursery.analyze(s, now);
     if (!a.ready) return empty(a.why);
-    let h = '<div class="card"><div class="title"><span>住客</span><span class="sp"></span>' + (a.hasDitto ? tag('有百变怪', 'ok') : tag('没有百变怪', 'bad')) + '</div>' +
-      monCards(a.residents.map((r) => [{ id: r.mon.id, shiny: r.shiny, level: r.mon.level }, { sub: r.eggMaker ? '百变怪（配对）' : r.lays ? (r.ditto ? '百变怪 · ' : '') + '第 ' + (a.layers.indexOf(r) + 1) + ' 位' : '<span class="warnc">' + esc(r.why || '不能生蛋') + '</span>' }]), 'mini', '培育屋是空的');
+    const lvTag = a.penLevel && a.penLevel.lv > 0 ? tag('Lv.' + a.penLevel.lv, 'gold') : '';
+    const sdTag = a.dittoShinyMult > 1 ? ' ' + tag('✦百变 ×' + a.dittoShinyMult, 'gold') : '';
+    const twinTag = a.twinRate > 0 ? ' ' + tag('双蛋 ' + a.twinRate + '%', '') : '';
+    const hlTag = a.hatchLevel > 0 ? ' ' + tag('孵Lv' + a.hatchLevel, '') : '';
+    let h = '<div class="card"><div class="title"><span>支援</span> <small>' + (a.supports || []).length + '/' + (a.supportOpen || 1) + '</small><span class="sp"></span>' +
+      lvTag + ' ' + (a.hasDitto ? tag('有百变怪', 'ok') : tag('没有百变怪', 'bad')) + '</div>' +
+      monCards((a.supports || []).map((r) => [{ id: r.mon.id, shiny: r.shiny, level: r.mon.level, rank: Math.floor(r.mon.rank || 0) }, { sub: r.eggMaker ? (r.shiny && a.dittoShinyMult > 1 ? '百变怪 · 闪率 ×' + a.dittoShinyMult : '百变怪（配对）') : (r.lifted ? '支援（比克提尼+1阶）' : '支援') }]), 'mini', '暂无支援宝可梦') +
+      (sdTag || twinTag || hlTag ? '<div class="meta" style="margin-top:4px">' + sdTag + twinTag + hlTag + '</div>' : '') + '</div>';
+    h += '<div class="card"><div class="title"><span>住客</span> <small>' + a.residents.length + '/' + a.slotsOpen + '</small></div>' +
+      monCards(a.residents.map((r) => [{ id: r.mon.id, shiny: r.shiny, level: r.mon.level }, { sub: r.lays ? (r.ditto ? '百变怪 · ' : '') + '第 ' + (a.layers.indexOf(r) + 1) + ' 位' : '<span class="warnc">' + esc(r.why || '不能生蛋') + '</span>' }]), 'mini', '暂无住客');
     if (a.breeding) {
       const pct = Math.round(100 * a.progress / a.goal);
       h += '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="meta">' +
@@ -947,8 +955,14 @@
     }
     if (!a.eggs.length) h += '<div class="card"><span class="dim">没有蛋。</span></div>';
     else {
-      h += '<ul class="rows">' + a.eggs.map((e) => '<li class="' + (e.shiny ? 'hit' : '') + '"><span class="n">' + e.slot + ' 号</span><span class="m">' + esc(e.name)+(e.weather?'（形态待孵化）':'')+' <small>'+(e.k!=null?'#'+e.k:'')+(e.parentId?' · '+esc(dex.name(e.parentId)):'')+'</small>'+ 
-        (!a.serverEggs && e.shiny ? ' ✨<b>异色</b>' : e.shiny===false&&!a.serverEggs?' · 普通':'') + ' <small>' + (e.ready ? '可以孵化' : '还有 ' + eta(e.hatchAt, false, '可以孵化')) + '</small></span></li>').join('') + '</ul>';
+      h += '<ul class="rows">' + a.eggs.map((e) => {
+        const kTxt = e.k != null ? ('#' + e.k + (e.two && e.two.k != null ? ' + #' + e.two.k : '')) : '';
+        const badges = (e.two ? ' ' + tag('×2 双蛋' + (e.two.shiny ? ' ✨' : ''), e.two.shiny ? 'ok' : 'gold') : '') +
+          (e.sd > 1 ? ' ' + tag('×' + e.sd, 'gold') : '') +
+          (e.hl > 0 ? ' ' + tag('Lv' + e.hl, '') : '');
+        return '<li class="' + (e.shiny ? 'hit' : '') + '"><span class="n">' + e.slot + ' 号</span><span class="m">' + esc(e.name)+(e.weather?'（形态待孵化）':'')+' <small>'+kTxt+(e.parentId?' · '+esc(dex.name(e.parentId)):'')+'</small>'+
+          (!a.serverEggs && e.shiny ? ' ✨<b>异色</b>' : e.shiny===false&&!a.serverEggs?' · 普通':'') + badges + ' <small>' + (e.ready ? '可以孵化' : '还有 ' + eta(e.hatchAt, false, '可以孵化')) + '</small></span></li>';
+      }).join('') + '</ul>';
       if (a.serverEggs) h += '<div class="meta" style="margin:4px 2px 0">已绑定账号：蛋的异色结果由服务器在孵化时决定。</div>';
     }
 

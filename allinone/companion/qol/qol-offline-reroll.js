@@ -814,6 +814,58 @@
     return Boolean(run.on);
   }
 
+  const BOSS_CATCH_DETERMINISTIC_HINT =
+    "提示：v0.6.40 起首领投球判定走固定序列 S.bossN（bosscatch），不受 lastTick 刷新影响；重刷仅改变战斗随机种子。";
+
+  function parseVersionTuple(v) {
+    const m = String(v || "").match(/(\d+)\.(\d+)\.(\d+)/);
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+  }
+
+  function isVersionAtLeast(v, maj, min, pat) {
+    const t = parseVersionTuple(v);
+    if (!t) return false;
+    if (t[0] !== maj) return t[0] > maj;
+    if (t[1] !== min) return t[1] > min;
+    return t[2] >= pat;
+  }
+
+  // Keep only the last raw string and the two facts needed by progress renders.
+  let lastBossRaw;
+  let lastBossFacts;
+  function isDeterministicBossCatch(rawOrSave, res) {
+    if (res && (res.deterministic === true || res.kind === "deterministic" || res.bossN != null)) {
+      return true;
+    }
+    const raw = typeof rawOrSave === "string";
+    let facts;
+    if (raw && rawOrSave === lastBossRaw) {
+      facts = lastBossFacts;
+    } else {
+      facts = bossCatchFacts(raw ? QOL.parseSaveJson(rawOrSave) : rawOrSave);
+      if (raw) {
+        lastBossRaw = rawOrSave;
+        lastBossFacts = facts;
+      }
+    }
+    return facts.boss && (facts.hasCounter || isVersionAtLeast(root.PCC?.data?.build?.version, 0, 6, 40));
+  }
+
+  function bossCatchFacts(s) {
+    if (!s || typeof s !== "object") return { boss: false };
+    const z = s.adv && s.adv.zone;
+    const raid = s.adv && s.adv.event;
+    const isBossBattle = Boolean(
+      (raid && raid.raid && !raid.fete && raid.date !== "fete15") ||
+      z ||
+      s.adv?.battle?.kind === "static"
+    );
+    return {
+      boss: isBossBattle,
+      hasCounter: Object.prototype.hasOwnProperty.call(s, "bossN") && Number.isFinite(Number(s.bossN))
+    };
+  }
+
   async function continueAndReload(run) {
     if (!(await waitVisibleAndIdle(run))) return;
     if (isAutoStaleInStorage(run)) {
@@ -910,6 +962,7 @@
         return;
       }
 
+      run.deterministicBossCatch = isDeterministicBossCatch(raw);
       run.targetMs = clampTargetMsValue(run.targetMs) || 30 * 60000;
       run.phase = `观星计算中（${q.foeName}）…`;
       if (!saveAuto()) return;
@@ -947,7 +1000,8 @@
     if (QOL.isPilotBusy() || QOL.isUndergroundPriorityActive?.()) {
       return { ok: false, error: "pilot_busy" };
     }
-    const q = quickZone(QOL.readRawSave());
+    const rawSave = QOL.readRawSave();
+    const q = quickZone(rawSave);
     if (!canRunZone(q)) {
       return { ok: false, error: "invalid_zone", message: "请先进入传说区或开始每日团队战" };
     }
@@ -964,6 +1018,7 @@
       Number.isFinite(minVal) && minVal > 0
         ? Math.max(60000, Math.min(MAX_MS, Math.round(minVal * 60000)))
         : 30 * 60000;
+    const deterministicBossCatch = isDeterministicBossCatch(rawSave);
     const id = root.crypto?.randomUUID ? root.crypto.randomUUID() : "run-" + Date.now();
     auto = {
       id,
@@ -971,6 +1026,7 @@
       on: true,
       mode: mode || (q.isRaid ? "raid" : q.isMega ? "mega" : "legend"),
       targetMs,
+      deterministicBossCatch,
       count: 0,
       errorCount: 0,
       phase: "初始化…",
@@ -981,7 +1037,12 @@
     barCollapsed = readCollapsedPref();
     if (saveAuto()) {
       runAuto(auto, false);
-      return { ok: true, state: getState() };
+      return {
+        ok: true,
+        deterministicBossCatch,
+        ...(deterministicBossCatch ? { hint: BOSS_CATCH_DETERMINISTIC_HINT } : {}),
+        state: getState()
+      };
     }
     return { ok: false, error: "storage_failed" };
   }
@@ -1133,10 +1194,13 @@
     const cur = latest && !isDismissedAuto(latest) ? latest : auto && !isDismissedAuto(auto) ? auto : null;
     const clampedTargetMs = cur && cur.targetMs ? clampTargetMsValue(cur.targetMs) : 0;
     const targetMs = clampedTargetMs > 0 ? clampedTargetMs : 30 * 60000;
+    const deterministicBossCatch = Boolean(cur?.deterministicBossCatch) || isDeterministicBossCatch(QOL.readRawSave());
     return {
       running: Boolean(cur?.on && cur.tab === tabId),
       runningOtherTab: Boolean(cur?.on && cur.tab !== tabId),
       simRunning: Boolean(sim.running),
+      deterministicBossCatch,
+      deterministicNotice: deterministicBossCatch ? BOSS_CATCH_DETERMINISTIC_HINT : "",
       count: Number(cur?.count) || 0,
       maxRounds: MAX_ROUNDS,
       targetMs,
@@ -1199,7 +1263,16 @@
     if (!res) {
       return { ok: false, kind: "cancelled", cancelled: true, message: "预测已取消" };
     }
-    return Object.assign({ ok: res.kind !== "error" && res.kind !== "unsupported", zone: q }, res);
+    const deterministicBossCatch = isDeterministicBossCatch(raw, res);
+    return Object.assign(
+      {
+        ok: res.kind !== "error" && res.kind !== "unsupported",
+        zone: q,
+        deterministicBossCatch,
+        ...(deterministicBossCatch ? { deterministicNotice: BOSS_CATCH_DETERMINISTIC_HINT } : {})
+      },
+      res
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -1667,20 +1740,23 @@
     let showProg = false;
     let showStop = false;
 
+    const isDetBoss = Boolean(auto?.deterministicBossCatch) || isDeterministicBossCatch(QOL.readRawSave());
     if (isRunningHere) {
       const pctLabel = sim.running ? ` · ${Math.round(pct)}%` : "";
       pillStr = `🔄 刷种 ${auto.count || 0}/${MAX_ROUNDS}${pctLabel}`;
       titleStr = "离线自动刷种子";
       badgesHtml =
         `<span class="badge">${auto.count || 0}/${MAX_ROUNDS}</span>` +
-        `<span class="badge">目标 ≤ ${QOL.escHtml(fmtDur(auto.targetMs))}</span>`;
+        `<span class="badge">目标 ≤ ${QOL.escHtml(fmtDur(auto.targetMs))}</span>` +
+        (isDetBoss ? `<span class="badge is-warn" title="${QOL.escHtml(BOSS_CATCH_DETERMINISTIC_HINT)}">bossN 固定捕获</span>` : "");
       const bestTxt = auto.best ? ` · 最快 ${fmtDur(auto.best.elapsed)} (${fmtClock(auto.best.at)})` : "";
       const lastCutoffTxt = auto.last?.kind === "overTarget" ? " · 上轮超阈已提前重刷" : "";
+      const detHintTxt = isDetBoss ? ` · ${BOSS_CATCH_DETERMINISTIC_HINT}` : "";
       if (sim.running && sim.progress && sim.progress.max > 0) {
         const simTxt = `已推演 ${fmtSimMin(sim.progress.elapsed)}/${fmtSimMin(sim.progress.max)} 分 (${Math.round(pct)}%) · 超阈自动重刷`;
-        subStr = `${auto.phase || "运行中…"} · ${simTxt}${lastCutoffTxt}${bestTxt}`;
+        subStr = `${auto.phase || "运行中…"} · ${simTxt}${lastCutoffTxt}${bestTxt}${detHintTxt}`;
       } else {
-        subStr = `${auto.phase || "运行中…"}${lastCutoffTxt}${bestTxt}`;
+        subStr = `${auto.phase || "运行中…"}${lastCutoffTxt}${bestTxt}${detHintTxt}`;
       }
       showProg = Boolean(sim.running);
       showStop = true;

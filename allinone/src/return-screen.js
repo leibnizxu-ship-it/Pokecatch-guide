@@ -77,7 +77,7 @@
    if(ownAction?(pilot().active||!P.eliteApply?.busy||P.pilot.config.returnScreen===false):(!enabled()||get()!==job||P.eliteApply?.busy||pilot().pending))return false;
    if(getScreen()!==job.expected||navigator.onLine===false||P.recovery?.suspended()||
       modal()||document.body.classList.contains('launching')||
-      q('#evt-pick.open,.lk-fx,.rc-fx,.capture-fx,.evo-fx,.sleep-fx,.pension-food,#pen-grid .picked,#pen-res button.swap'))return false;
+      q('#evt-pick.open,.lk-fx,.rc-fx,.capture-fx,.evo-fx,.sleep-fx,#pen-grid .picked,#pen-res .pen-guest.swap,#pen-sup .pen-guest.swap'))return false;
    const s=read(),a=s?.adv;
    if(!a||a.zone||a.tower||a.league||a.event)return false;
    // 冒险页在后台收到的赠礼不占用当前界面。只恢复已记录的游戏标签，不触碰赠礼选项。

@@ -15,11 +15,85 @@
   const waitingGiftEggs=pen=>arr(pen.wait).filter(entry=>entry?.id!=null&&[].concat(entry.id).length&&
     [].concat(entry.id).every(id=>PCC.data.giftEggIds?.includes(+id)??dex.has(+id)));
 
-  /* Game.eggRate：一颗蛋的异色概率（sp：亲本是否异色；bx：是否喂过靛莓果） */
-  function rateOf(sp, bx) {
+  const LEVELS_DEFAULT = [[60,'slots'],[800,'eggs'],[2500,'support'],[6000,'slots'],[13000,'eggs'],[25000,'slots'],[44000,'eggs']];
+  const DITTO_SD_DEFAULT = [1.03, 1.05, 1.08, 1.12, 1.18, 1.25, 1.3];
+  const HATCH_MONS_DEFAULT = [113, 440, 242];
+  const HATCH_TWIN_DEFAULT = [5, 7, 10, 13, 16, 20, 25];
+  const LIFT_MONS_DEFAULT = [494];
+  const LEVEL_MONS_DEFAULT = [241, 115, 517, 765];
+  const LEVEL_V_DEFAULT = [10, 15, 20, 30, 40, 60, 70];
+  const ONE_ONLY_DEFAULT = [17201];
+  const shinyLocked = id => (cfg().shinyLock || cfg().SHINY_LOCK || [490]).includes(+id);
+
+  const penLevels = (P) => (Array.isArray(P.levels) && P.levels.length ? P.levels : Array.isArray(P.LEVELS) && P.LEVELS.length ? P.LEVELS : LEVELS_DEFAULT);
+  const penPlaceLevel = (P, kind, n) => {
+    if (n < 2) return 1;
+    const levels = penLevels(P);
+    let c = 1;
+    const idx = levels.findIndex((x) => x[1] === kind && ++c === n);
+    return idx >= 0 ? idx + 2 : levels.length + 1;
+  };
+  function computePenPoints(s, pen, P) {
+    const pastPts = num(P.points?.past ?? P.POINTS?.past, 500);
+    let pts = Number.isFinite(pen.pts) ? pen.pts : num(s?.stats?.hatched, 0) * pastPts;
+    const levels = penLevels(P);
+    if (pen.open && typeof pen.open === 'object') {
+      for (const [k, v] of Object.entries(pen.open)) {
+        const lv = penPlaceLevel(P, k, num(v, 1));
+        const req = levels[lv - 2]?.[0] || 0;
+        if (req > pts) pts = req;
+      }
+    }
+    return Math.max(0, pts);
+  }
+  function computePenLevel(s, pen, P) {
+    const levels = penLevels(P);
+    const pts = computePenPoints(s, pen, P);
+    const lv = 1 + levels.filter(([req]) => pts >= req).length;
+    return { lv, pts, from: levels[lv - 2]?.[0] || 0, next: levels[lv - 1]?.[0] ?? null };
+  }
+  function computePenOpen(pen, pts, kind, count, maxCap, P) {
+    const byPts = 1 + penLevels(P).filter(([req, k]) => k === kind && pts >= req).length;
+    return Math.min(maxCap, Math.max(num(pen.open?.[kind], 1), byPts, count, 1));
+  }
+  function supportRankOf(supEntries, mon, P) {
+    if (!mon) return 0;
+    const base = Math.max(0, Math.min(5, Math.floor(num(mon.rank, 0))));
+    const liftMons = P.supports?.lift?.mons || P.SUPPORTS?.lift?.mons || LIFT_MONS_DEFAULT;
+    const hasLift = supEntries.some((x) => x.mon.uid === mon.uid) &&
+      supEntries.some((x) => x.mon.uid !== mon.uid && liftMons.includes(dex.baseOf(x.mon.id)));
+    return base + (hasLift ? 1 : 0);
+  }
+  function activeSupportMetrics(s, pen) {
+    const P = cfg(), D = PCC.data;
+    const penMons = arr(pen?.mons).filter((x) => x && x.mon);
+    const supEntries = penMons.filter((x) => !!x.sup);
+    const guestEntries = penMons.filter((x) => !x.sup);
+    const firstDitto = (supEntries.find((x) => x.mon.id === D.ditto) || {}).mon || null;
+    const dittoVals = P.supports?.eggs?.v || P.SUPPORTS?.eggs?.v || DITTO_SD_DEFAULT;
+    const dittoShinyMult = firstDitto && firstDitto.shiny
+      ? (dittoVals[Math.min(dittoVals.length - 1, supportRankOf(supEntries, firstDitto, P))] || 1)
+      : 1;
+    const hatchMons = P.supports?.hatch?.mons || P.SUPPORTS?.hatch?.mons || HATCH_MONS_DEFAULT;
+    const hatchEntry = supEntries.find((x) => hatchMons.includes(dex.baseOf(x.mon.id))) || null;
+    const twinVals = P.supports?.hatch?.two || P.SUPPORTS?.hatch?.two || HATCH_TWIN_DEFAULT;
+    const twinRate = hatchEntry
+      ? (twinVals[Math.min(twinVals.length - 1, supportRankOf(supEntries, hatchEntry.mon, P))] || 0)
+      : 0;
+    const levelMons = P.supports?.level?.mons || P.SUPPORTS?.level?.mons || LEVEL_MONS_DEFAULT;
+    const levelEntry = supEntries.find((x) => levelMons.includes(dex.baseOf(x.mon.id))) || null;
+    const levelVals = P.supports?.level?.v || P.SUPPORTS?.level?.v || LEVEL_V_DEFAULT;
+    const hatchLevel = levelEntry
+      ? (levelVals[Math.min(levelVals.length - 1, supportRankOf(supEntries, levelEntry.mon, P))] || 0)
+      : 0;
+    return { penMons, supEntries, guestEntries, firstDitto, dittoShinyMult, twinRate, hatchLevel };
+  }
+
+  /* Game.eggRate：一颗蛋的异色概率（sp：亲本是否异色；bx：是否喂过靛莓果；sd：异色百变怪援助倍率） */
+  function rateOf(sp, bx, sd = 1) {
     const P = cfg();
     const parent = sp ? (+sp === 2 ? P.parentRate : P.parentRateOld) : 0;
-    return (parent ? Math.max(parent, P.shinyRate) : P.shinyRate) * (bx ? P.berryMult : 1);
+    return (parent ? Math.max(parent, P.shinyRate) : P.shinyRate) * (bx ? P.berryMult : 1) * (sd || 1);
   }
 
   const shinyConditions=[
@@ -33,14 +107,17 @@
     if(!s)return {rows:[],message:'等待游戏存档。'};
     if(usesServerEggs())return {rows:[],message:'异色由服务器判定，当前无法预知未来蛋序。'};
     if(!PCC.rng.hasTrainer(s))return {rows:[],message:'存档缺少预测所需的训练家数据。'};
-    const pen=s.pension||{},waiting=waitingGiftEggs(pen).length;
-    const start=nextEggIndex(s,pen)+waiting;
-    const rates=shinyConditions.map(c=>rateOf(c.parent,c.berry));
-    const rows=Array.from({length:12},(_,i)=>{
-      const k=start+i, roll=PCC.rng.roll(s,'egg',k,0);
-      return {k,shiny:rates.map(rate=>roll<rate)};
+    const a = analyze(s, PCC.now());
+    const sd = a.dittoShinyMult;
+    const rates = shinyConditions.map(c => rateOf(c.parent, c.berry, sd));
+    let k = a.nextBreedK;
+    const rows = Array.from({length:12}, () => {
+      const row = a.row(k);
+      k += row.twin ? 2 : 1;
+      const roll = Math.min(row.r0, row.twin?.r0 ?? 1);
+      return {k: row.k, twin: row.twin, shiny: rates.map(rate => roll < rate)};
     });
-    return {rows,waiting,covered:Math.max(0,Math.floor(num(pen.bx,0)))};
+    return {rows, waiting: a.waitingEggs, covered: a.bxCount, sd};
   }
 
   function shinyQueueHtml(s,showTitle=true){
@@ -57,12 +134,13 @@
         esc(condition.label)+'</span>').join('');
       return '<li style="display:grid;grid-template-columns:minmax(4.6ch,max-content) minmax(0,1fr);align-items:center;column-gap:8px;'+
         'padding:5px 8px;margin:0;min-height:0;border-radius:7px;background:var(--pcc-eq-row-bg,color-mix(in srgb,currentColor 7%,transparent))">'+
-        '<b style="font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap">#'+row.k+'</b>'+
+        '<b style="font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap">#'+row.k+(row.twin?' + #'+row.twin.k:'')+'</b>'+
         (tags?'<span style="display:flex;flex-wrap:wrap;gap:4px 5px">'+tags+'</span>':
           '<span style="font-size:12.5px;color:var(--pcc-eq-muted,inherit);opacity:.78">普通</span>')+'</li>';
     }).join('');
     return frame+head+'<ol style="list-style:none;display:grid;gap:4px;padding:0;margin:0 0 8px">'+rows+'</ol>'+
       '<div class="meta" style="font-size:12.5px;line-height:1.45;color:var(--pcc-eq-muted,inherit);opacity:.88">已覆盖靛莓加成的蛋无需再喂。'+
+      (queue.sd>1?' 异色百变怪加成 ×'+queue.sd+'。':'')+
       (queue.covered?' 当前已覆盖接下来 '+queue.covered+' 颗。':'')+
       (queue.waiting?' 已略过 '+queue.waiting+' 颗待入位的赠送蛋。':'')+'</div></div>';
   }
@@ -616,7 +694,7 @@
     if(!nurse||!s||!W?.regionDone('kalos')||dex.baseOf(mon.id)!==nurse)return false;
     const same=s.mega?.[mon.shiny?'s':'g']?.audinite;
     if((+same?.[0]||0)+(+same?.[1]||0)>0)return false;
-    return arr(s.pension?.mons).some(x=>x.mon&&x.mon!==mon&&x.mon.uid!==mon.uid&&x.mon.id!==PCC.data.ditto);
+    return arr(s.pension?.mons).some(x=>!x.sup&&x.mon&&x.mon!==mon&&x.mon.uid!==mon.uid&&x.mon.id!==PCC.data.ditto);
   }
 
   /* Game.noEgg / Game.canLay：这只住客能不能生蛋（isMaker：是否为培育屋里第一只百变怪） */
@@ -657,14 +735,37 @@
     return W.famHead(parentId);
   }
 
-  /* 当前孵化器里一颗蛋是否异色（优先沿用已经结算的结果，单机版按本地蛋序号判定） */
-  function eggShiny(s, egg) {
-    if (+egg.id===490) return false;
-    if (Number.isInteger(egg.so)) return egg.so === 1;
+  function singleEggShiny(s, egg) {
+    if (!egg) return false;
+    const locked = shinyLocked(egg.id);
+    if (!locked && Number.isInteger(egg.so)) return egg.so === 1;
     if ('shiny' in egg) return !!egg.shiny;
-    if(PCC.data.solo&&PCC.rng.hasTrainer(s)&&Number.isInteger(egg.k))
-      return PCC.rng.roll(s,'egg',egg.k,0)<rateOf(egg.sp,egg.bx);
+    if (locked) return false;
+    if (PCC.data.solo && PCC.rng.hasTrainer(s) && Number.isInteger(egg.k))
+      return PCC.rng.roll(s, 'egg', egg.k, 0) < rateOf(egg.sp, egg.bx, egg.sd);
     return null;
+  }
+
+  function twinEggView(egg) {
+    if (!egg || !egg.two || typeof egg.two !== 'object') return null;
+    const out = Object.assign({}, egg, { two: null, so: undefined, sg: undefined, sig: undefined, bx: egg.two.bx, k: egg.two.k, uid: egg.two.uid });
+    if ('so' in egg.two) out.so = egg.two.so;
+    if ('shiny' in egg.two) out.shiny = egg.two.shiny;
+    else delete out.shiny;
+    return out;
+  }
+
+  /* 当前孵化器里一颗蛋（含双胞胎副蛋）是否异色（优先沿用已经结算的结果，单机版按本地蛋序号判定） */
+  function eggShiny(s, egg) {
+    const first = singleEggShiny(s, egg);
+    const twinObj = twinEggView(egg);
+    if (twinObj) {
+      const second = singleEggShiny(s, twinObj);
+      if (first === true || second === true) return true;
+      if (first === false && second === false) return false;
+      return null;
+    }
+    return first;
   }
 
   /* 孵出来会不会被当成重复换成经验。null = 说不准（飘浮泡泡的形态取决于孵化时的天气）。 */
@@ -694,28 +795,49 @@
     const pen = s.pension || { mons: [], eggs: [] };
     let st = staticCache.base;
     if (!st || staticCache.s !== s || staticCache.data !== D || staticCache.cloud !== serverEggs) {
-      const penMons = arr(pen.mons).filter((x) => x && x.mon);
-      const firstDitto = (penMons.find((x) => x.mon.id === D.ditto) || {}).mon || null;
-      const residents = penMons.map((x, i) => {
+      const supInfo = activeSupportMetrics(s, pen);
+      const { supEntries, guestEntries, firstDitto, dittoShinyMult, twinRate, hatchLevel } = supInfo;
+      const residents = guestEntries.map((x, i) => ({
+        mon: x.mon, pos: i + 1, name: dex.name(x.mon.id), shiny: !!x.mon.shiny, ditto: x.mon.id === D.ditto,
+        eggMaker: false, lays: canLay(x.mon, s, W, false), why: whyNot(x.mon, s, W, false),
+      }));
+      const supports = supEntries.map((x, i) => {
         const isMaker = !!firstDitto && x.mon === firstDitto;
+        const effRank = supportRankOf(supEntries, x.mon, P);
+        const baseRank = Math.max(0, Math.min(5, Math.floor(num(x.mon.rank, 0))));
         return {
           mon: x.mon, pos: i + 1, name: dex.name(x.mon.id), shiny: !!x.mon.shiny, ditto: x.mon.id === D.ditto,
-          eggMaker: isMaker, lays: canLay(x.mon, s, W, isMaker), why: whyNot(x.mon, s, W, isMaker),
+          eggMaker: isMaker, rank: effRank, lifted: effRank > baseRank,
         };
       });
       const hasDitto = !!firstDitto;
       const layers = residents.filter((r) => r.lays);
       const eggList = arr(pen.eggs);
-      // Game.penOpen
-      const capacity = Math.min(P.incubator, Math.max(num(pen.open && pen.open.eggs, 1), eggList.length, 1));
-      const slotsOpen = Math.min(P.slots, Math.max(num(pen.open && pen.open.slots, 1), residents.length, 1));
+      // Game.penLevel & Game.penOpen
+      const penLevel = computePenLevel(s, pen, P);
+      const supMax = num(P.support ?? P.SUPPORT, 2);
+      const capacity = computePenOpen(pen, penLevel.pts, 'eggs', eggList.length, P.incubator, P);
+      const slotsOpen = computePenOpen(pen, penLevel.pts, 'slots', residents.length, P.slots, P);
+      const supportOpen = computePenOpen(pen, penLevel.pts, 'support', supports.length, supMax, P);
       const baseEggs = eggList.map((egg, i) => {
-        const shiny = eggShiny(s, egg),id=hatchId(s,egg);
+        const firstShiny = singleEggShiny(s, egg);
+        const twinObj = twinEggView(egg);
+        const twinShiny = twinObj ? singleEggShiny(s, twinObj) : null;
+        const shiny = eggShiny(s, egg), id = hatchId(s, egg);
         const hatchAt = num(egg.hatchAt, 0);
+        const sd = egg.sd ? +egg.sd : 1;
+        const hl = egg.hl ? Math.max(0, Math.floor(+egg.hl)) : 0;
+        const two = twinObj ? {
+          uid: String(egg.two.uid ?? ''),
+          k: Number.isInteger(egg.two.k) ? egg.two.k : null,
+          bx: !!egg.two.bx,
+          shiny: twinShiny,
+          rate: shinyLocked(egg.id) ? 0 : rateOf(egg.sp, egg.two.bx, sd),
+        } : null;
         return {
-          egg, uid: String(egg.uid), slot: i + 1, k: Number.isInteger(egg.k) ? egg.k : null, id, name: dex.name(id), parentId:egg.pa?.id, weather:D.forms.weather.includes(egg.id),
-          shiny, rate: +egg.id===490 ? 0 : rateOf(egg.sp, egg.bx), hatchAt, bx: !!egg.bx, sp: egg.sp ? +egg.sp : 0,
-          dup: shiny == null ? null : eggDup(s, W, {...egg,id}, shiny),
+          egg, uid: String(egg.uid), slot: i + 1, k: Number.isInteger(egg.k) ? egg.k : null, id, name: dex.name(id), parentId: egg.pa?.id, weather: D.forms.weather.includes(egg.id),
+          shiny, firstShiny, rate: shinyLocked(egg.id) ? 0 : rateOf(egg.sp, egg.bx, sd), hatchAt, bx: !!egg.bx, sp: egg.sp ? +egg.sp : 0, sd, hl, two,
+          dup: shiny == null ? null : eggDup(s, W, { ...egg, id }, shiny),
         };
       });
       const full = baseEggs.length >= capacity;
@@ -734,11 +856,13 @@
         return {id,k,shiny:eggShiny(s,{id,k})};
       });
       st = {
-        hasDitto, residents, layers, baseEggs, capacity, slotsOpen, full, goal, breeding, nextK, berries,
+        hasDitto, residents, guests: residents, supports, layers, baseEggs, capacity, slotsOpen, supportOpen,
+        dittoShinyMult, twinRate, hatchLevel, penLevel,
+        full, goal, breeding, nextK, berries,
         bx: bxCount > 0, bxCount, bxMax: P.berryMax || 1, waitingEggs, gifts, nextBreedK:nextK+waitingEggs, serverEggs,
         shinyBerry: Math.max(0, Math.floor(num(items[P.shinyBerry], 0))),
         canPredict: !serverEggs&&PCC.rng.hasTrainer(s),
-        why: !hasDitto ? '培育屋里没有百变怪' : !layers.length ? '没有能生蛋的住客' : '',
+        why: !hasDitto ? '支援位里没有百变怪' : !layers.length ? '没有能生蛋的住客' : '',
       };
       staticCache = { s, data: D, cloud: serverEggs, base: st };
     }
@@ -750,8 +874,10 @@
     if (st.breeding) progress = Math.min(st.goal, progress + Math.max(0, now - tick));
     const remaining = st.breeding ? Math.max(0, st.goal - progress) : null;
     const out = {
-      ready: true, hasDitto: st.hasDitto, residents: st.residents, layers: st.layers, eggs, capacity: st.capacity,
-      slotsOpen: st.slotsOpen, full: st.full, breeding: st.breeding, goal: st.goal, progress, remaining,
+      ready: true, hasDitto: st.hasDitto, residents: st.residents, guests: st.guests, supports: st.supports, layers: st.layers,
+      eggs, capacity: st.capacity, slotsOpen: st.slotsOpen, supportOpen: st.supportOpen,
+      dittoShinyMult: st.dittoShinyMult, twinRate: st.twinRate, hatchLevel: st.hatchLevel, penLevel: st.penLevel,
+      full: st.full, breeding: st.breeding, goal: st.goal, progress, remaining,
       layAt: st.breeding && !st.full ? now + remaining : null, readyAt: st.breeding ? now + remaining : null,
       nextK: st.nextK, bx: st.bx, bxCount: st.bxCount, bxMax: st.bxMax, waitingEggs: st.waitingEggs,gifts:st.gifts,nextBreedK:st.nextBreedK,
       serverEggs: st.serverEggs, berries: st.berries, shinyBerry: st.shinyBerry, canPredict: st.canPredict, why: st.why,
@@ -761,9 +887,10 @@
     return out;
   }
 
-  /* 第 k 颗蛋的预测。产蛋时游戏掷两次骰：sub 1 选亲本，sub 0 决定异色。 */
+  /* 第 k 颗蛋的预测。产蛋时游戏掷两次骰：sub 1 选亲本，sub 0 决定异色；若存在吉利蛋系援助，再用 two 判定是否双胞胎。 */
   function forecastRow(s, W, a, k) {
     const P = cfg();
+    const sd = a.dittoShinyMult || 1;
     const r0 = PCC.rng.roll(s, 'egg', k, 0);
     const r1 = PCC.rng.roll(s, 'egg', k, 1);
     const n = a.layers.length;
@@ -774,69 +901,126 @@
     const special=P.spiky;
     if(special&&eggId===special.egg&&special.parents.includes(parent?.mon.id)&&
        PCC.rng.roll(s,'egg',k,2)<special.rate)eggId=special.form;
-    const natural = +eggId!==490 && r0 < rateOf(sp, 0);
-    const berry = +eggId!==490 && r0 < rateOf(sp, 1);
+    const locked = shinyLocked(eggId);
+    const natural = !locked && r0 < rateOf(sp, 0, sd);
+    const berry = !locked && r0 < rateOf(sp, 1, sd);
+    const oneOnly = P.oneOnly || P.ONE_ONLY || ONE_ONLY_DEFAULT;
+    const twinRate = a.twinRate || 0;
+    const isTwin = twinRate > 0 && !(eggId != null && oneOnly.includes(+eggId)) && (PCC.rng.roll(s, 'two', k, 0) * 100 < twinRate);
+    let twin = null;
+    if (isTwin) {
+      const k2 = k + 1;
+      const r02 = PCC.rng.roll(s, 'egg', k2, 0);
+      const nat2 = !locked && r02 < rateOf(sp, 0, sd);
+      const ber2 = !locked && r02 < rateOf(sp, 1, sd);
+      twin = {
+        k: k2, r0: r02,
+        natural: nat2, berry: ber2, berryOnly: !nat2 && ber2,
+        ifNormal: [r02 < rateOf(0, 0, sd), r02 < rateOf(0, 1, sd)],
+        ifShiny: [r02 < rateOf(2, 0, sd), r02 < rateOf(2, 1, sd)],
+      };
+    }
+    const maxLayers = Math.max(1, P.slots || 4);
     return {
-      k, r0, r1, pick, parent, sp,
+      k, r0, r1, pick, parent, sp, sd,
       eggId,
       natural, berry, berryOnly: !natural && berry,
+      twin,
       // 假设换成另一种亲本时的结果，用来安排阵容
-      ifNormal: [r0 < rateOf(0, 0), r0 < rateOf(0, 1)],
-      ifShiny: [r0 < rateOf(2, 0), r0 < rateOf(2, 1)],
-      // 住客数量变化时会选中第几位
-      pickFor: [1, 2, 3].filter((x) => x <= Math.max(1, P.slots - 1)).map((x) => Math.floor(r1 * x) + 1),
+      ifNormal: [r0 < rateOf(0, 0, sd), r0 < rateOf(0, 1, sd)],
+      ifShiny: [r0 < rateOf(2, 0, sd), r0 < rateOf(2, 1, sd)],
+      // 住客数量变化时会选中第几位（v0.6.40 百变怪移至支援位，住客最多 P.slots = 4 位）
+      pickFor: [1, 2, 3, 4].filter((x) => x <= maxLayers).map((x) => Math.floor(r1 * x) + 1),
     };
   }
 
-  /* 未来 count 颗蛋，外加往后找到的最近命中。 */
+  /* 未来 count 颗蛋（按产蛋事件计，双胞胎一次消耗 2 个 k 与 2 层靛莓覆盖），外加往后找到的最近命中。 */
   function forecast(a, count, scan) {
     if (!a.ready || !a.canPredict) return { rows: [], next: {} };
     const rows = [];
+    let curK = a.nextBreedK ?? a.nextK;
+    let bxRem = a.bxCount || 0;
     for (let i = 0; i < count; i++) {
-      const row = a.row((a.nextBreedK??a.nextK) + i);
+      const row = a.row(curK);
       row.n = i + 1;
-      row.covered=i<a.bxCount;
-      row.charged=row.natural||row.covered&&row.berryOnly;
+      row.covered = bxRem > 0;
+      if (bxRem > 0) bxRem--;
+      if (row.twin) {
+        row.twin.covered = bxRem > 0;
+        if (bxRem > 0) bxRem--;
+        row.twin.charged = row.twin.natural || (row.twin.covered && row.twin.berryOnly);
+        curK += 2;
+      } else {
+        curK += 1;
+      }
+      row.charged = row.natural || (row.covered && row.berryOnly) || Boolean(row.twin && row.twin.charged);
       rows.push(row);
     }
-    const next = { natural: null, berryOnly: null, shinyParent: null, shinyParentBerry: null };
+    const next = { natural: null, berryOnly: null, shinyParent: null, shinyParentBerry: null, normal: null, normalBerry: null };
     const limit = Math.max(count, scan || 20000);
+    let scanK = a.nextBreedK ?? a.nextK;
+    let scanBx = a.bxCount || 0;
     for (let i = 0; i < limit; i++) {
-      const row = i < rows.length ? rows[i] : a.row((a.nextBreedK??a.nextK) + i);
+      const row = i < rows.length ? rows[i] : a.row(scanK);
+      const cov1 = scanBx > 0;
+      if (scanBx > 0) scanBx--;
+      const cov2 = row.twin ? (scanBx > 0) : false;
+      if (row.twin && scanBx > 0) scanBx--;
+      scanK += row.twin ? 2 : 1;
+
       if (a.layers.length) {
-        if (!next.natural && row.natural) next.natural = { n: i + 1, k: row.k };
-        if (!next.berryOnly && i>=a.bxCount && row.berryOnly) next.berryOnly = { n: i + 1, k: row.k };
+        if (!next.natural && (row.natural || row.twin?.natural)) next.natural = { n: i + 1, k: row.natural ? row.k : row.twin.k };
+        if (!next.berryOnly && ((!cov1 && row.berryOnly) || (row.twin && !cov2 && row.twin.berryOnly))) {
+          next.berryOnly = { n: i + 1, k: (!cov1 && row.berryOnly) ? row.k : row.twin.k };
+        }
       }
-      if (!next.shinyParent && row.ifShiny[0]) next.shinyParent = { n: i + 1, k: row.k };
-      if (!next.shinyParentBerry && row.ifShiny[1]) next.shinyParentBerry = { n: i + 1, k: row.k };
-      if ((!a.layers.length || (next.natural && next.berryOnly)) && next.shinyParent && next.shinyParentBerry) break;
+      if (!next.normal && (row.ifNormal[0] || row.twin?.ifNormal[0])) {
+        next.normal = { n: i + 1, k: row.ifNormal[0] ? row.k : row.twin.k };
+      }
+      if (!next.normalBerry && (row.ifNormal[1] || row.twin?.ifNormal[1])) {
+        next.normalBerry = { n: i + 1, k: row.ifNormal[1] ? row.k : row.twin.k };
+      }
+      if (!next.shinyParent && (row.ifShiny[0] || row.twin?.ifShiny[0])) {
+        next.shinyParent = { n: i + 1, k: row.ifShiny[0] ? row.k : row.twin.k };
+      }
+      if (!next.shinyParentBerry && (row.ifShiny[1] || row.twin?.ifShiny[1])) {
+        next.shinyParentBerry = { n: i + 1, k: row.ifShiny[1] ? row.k : row.twin.k };
+      }
+      if ((!a.layers.length || (next.natural && next.berryOnly)) && next.normal && next.normalBerry && next.shinyParent && next.shinyParentBerry) break;
     }
     return { rows, next };
   }
 
   /* 每一种能下蛋的宝可梦（你手上有的）在培育屋里最早第几颗蛋是异色。
-   * 游戏的规则：第 k 颗蛋异不异色只看 roll(k, 0) 有没有小于这颗蛋的异色率，而异色率只看「选中的亲本是不是异色」和「百变怪有没有吃靛莓果」，
+   * 游戏的规则：第 k 颗蛋异不异色只看 roll(k, 0) 有没有小于这颗蛋的异色率，而异色率只看「选中的亲本是不是异色」、「百变怪有没有吃靛莓果」和「异色百变怪援助倍率」，
    * 和种类无关（Game.eggRate 里的地区异色率是常数）。所以只放一只能生蛋的 + 百变怪时，每一种最早的普通异色蛋都是同一颗；
    * 不同的是：手上有没有它家族的异色亲本、背包里有没有靛莓果、孵出来会不会因为已经有异色而换成经验、现在的住客下它排第几颗。
    * 别处来的蛋（路上捡的燃烧虫的蛋等）也占一个序号，会让之后的蛋往后挪一颗。 */
   function bySpecies(s, a, scan) {
     if (!a.ready || !a.canPredict) return null;
     const P = cfg(), W = PCC.world(s), limit = scan || 30000;
-    const rates = { plain: rateOf(0, 0), berry: rateOf(0, 1), sp: rateOf(2, 0), spBerry: rateOf(2, 1) };
+    const sd = a.dittoShinyMult || 1;
+    const rates = { plain: rateOf(0, 0, sd), berry: rateOf(0, 1, sd), sp: rateOf(2, 0, sd), spBerry: rateOf(2, 1, sd) };
     const first = { plain: null, berry: null, sp: null, spBerry: null };
-    for (let i = 0; i < limit; i++) {
-      const r0 = PCC.rng.roll(s, 'egg', (a.nextBreedK??a.nextK) + i, 0);
-      for (const key of Object.keys(first)) if (first[key] == null && r0 < rates[key]) first[key] = i + 1;
-      if (first.plain != null && first.sp != null) break;
-    }
-    // 现在的住客：往后每一颗选中谁、是不是异色（不喂靛莓果）
     const now = {};
-    if (a.layers.length) {
-      const want = new Set(a.layers.map((r) => eggSpecies(W, r.mon.id)));
-      for (let i = 0; i < limit && Object.keys(now).length < want.size; i++) {
-        const row = a.row((a.nextBreedK??a.nextK) + i);
-        if (row.natural && row.eggId != null && !now[row.eggId]) now[row.eggId] = i + 1;
+    const want = new Set(a.layers.map(r => eggSpecies(W, r.mon.id)));
+    const berryIndex = {};
+    let k = a.nextBreedK ?? a.nextK;
+    for (let i = 0; i < limit; i++) {
+      const row = a.row(k);
+      for (const key of Object.keys(first)) {
+        if (first[key] != null) continue;
+        const hit = row.r0 < rates[key] ? row : row.twin?.r0 < rates[key] ? row.twin : null;
+        if (!hit) continue;
+        first[key] = i + 1;
+        berryIndex[key] = hit.k - (a.nextBreedK ?? a.nextK) + 1;
       }
+      if ((row.natural || row.twin?.natural) && row.eggId != null && !now[row.eggId]) {
+        now[row.eggId] = i + 1;
+        want.delete(row.eggId);
+      }
+      if (!want.size && first.plain != null && first.sp != null) break;
+      k += row.twin ? 2 : 1;
     }
     // 手上的（队伍、电脑、培育屋、地下通道）按蛋的种类归在一起；有 ≥2 只百变怪时百变怪也能生蛋
     const owned = W.ownedMons();
@@ -858,9 +1042,9 @@
     const list = [...groups.values()].map((g) => {
       const opts = [];
       if (first.plain != null) opts.push({ how: 'plain', n: first.plain });
-      if (first.berry != null && (berries > 0||first.berry<=a.bxCount)) opts.push({ how: 'berry', n: first.berry });
+      if (first.berry != null && (berries > 0||berryIndex.berry<=a.bxCount)) opts.push({ how: 'berry', n: first.berry });
       if (g.shinyParent && first.sp != null) opts.push({ how: 'sp', n: first.sp });
-      if (g.shinyParent && first.spBerry != null && (berries > 0||first.spBerry<=a.bxCount)) opts.push({ how: 'spBerry', n: first.spBerry });
+      if (g.shinyParent && first.spBerry != null && (berries > 0||berryIndex.spBerry<=a.bxCount)) opts.push({ how: 'spBerry', n: first.spBerry });
       opts.sort((x, y) => x.n - y.n);
       const best = opts[0] || null;
       const dup = eggDup(s, W, { id: g.egg, reg: g.reg }, true);
@@ -888,8 +1072,8 @@
    * opt：{ shiny, speed, collect, kind, overflow, spare } */
   function plan(a, opt) {
     if (!a.ready) return { act: 'idle', note: a.why || '读不到培育屋数据' };
-    // 1. 自动喂靛莓果：有百变怪、有能生蛋的住客且当前未生效时，抢在收蛋/催蛋前喂一颗
-    if (opt.shiny && a.hasDitto && a.layers.length && a.shinyBerry > 0 && !a.bx) {
+    // 1. 自动喂靛莓果：有百变怪且当前未生效时，抢在收蛋/催蛋前喂一颗
+    if (opt.shiny && a.hasDitto && a.shinyBerry > 0 && !a.bx) {
       return { act: 'shiny', note: '给百变怪喂靛莓果' };
     }
     // 2. 收蛋（跳过因服务端冷却/断网暂时退避的蛋）

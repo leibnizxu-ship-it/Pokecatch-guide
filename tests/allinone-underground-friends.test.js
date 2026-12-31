@@ -902,3 +902,269 @@ test('GM worker uses stored UG switch for a preview request with no explicit fri
     assert.equal(borrowed(r).length,Number(useFriends));
   }
 });
+
+test('v0.6.40 world boss keeps each plate, Elite I–V and Chroma in solve and evaluation', () => {
+  const s = save(1);
+  const labels = ['世界首领捕获','精英 I','精英 II','精英 III','精英 IV','精英 V','★ 异色捕获'];
+  for (const bossId of [493, ...Array.from({length:18}, (_,i) => 49300+i), 999]) {
+    const rawTier = bossId === 493 ? 0 : bossId % 7;
+    const req = {mode:'wb_capture', bossId, tier:0, rawTier, now};
+    const result = solve(s, req);
+    assert.equal(result.meta.elite, rawTier > 0);
+    assert.equal(result.meta.tierLabel, labels[rawTier]);
+    const ev = solver.evaluateBattleTeam(JSON.stringify(s), {...req, teamUids:result.uids});
+    assert.equal(ev.ok,true,ev.error);
+    for (const {meta} of [result, ev]) {
+      assert.equal(meta.bossId,bossId === 999 ? 493 : bossId);
+      assert.equal(meta.tier,rawTier);
+      assert.equal(meta.catchRatePct,rawTier === 0 || rawTier === 6 ? 1 : undefined);
+    }
+    assert.equal(ev.headline.includes('捕获率'),rawTier === 0 || rawTier === 6);
+  }
+});
+
+test('v0.6.40 previews, validation and evaluation ban all Arceus without excludeUids', () => {
+  const s = save(1);
+  const gods = [493,...Array.from({length:17},(_,i)=>49301+i)].map(id => ({uid:'a'+id,id,rank:5,level:100}));
+  s.mons.push(...gods);
+  for (const opts of [{mode:'wb_shield'}, {mode:'wb_capture',tier:0}, {mode:'wb_capture',tier:5},
+                      {mode:'wb_capture',tier:6}, {mode:'legend',bossId:144,disallowArceus:true}]) {
+    const req = {bossId:493, ...opts, now};
+    assert.deepEqual(plain(solve(s,req).uids), ['m1']);
+    assert.deepEqual(plain(solver.validateTeamLegality(s.mons,opts)).map(x=>x.id), [1]);
+    assert.equal(solver.evaluateBattleTeam(JSON.stringify(s), {...req,teamUids:['a49317']}).ok,false);
+  }
+  const only = JSON.stringify({...s,mons:gods});
+  const req = {mode:'legend',bossId:144,now};
+  assert.equal(solver.solveBattleTeam(only,req).ok,true);
+  assert.equal(solver.solveBattleTeam(only,{...req,disallowArceus:true}).ok,false);
+});
+
+test('v0.6.40 godRest checks the box and active bays, excluding pension residents', () => {
+  const s=save(), god={id:49301,uid:'a'}, target={id:493};
+  const ug=content(s).PCC.underground;
+  s.pension={mons:[{mon:god}]};
+  s.under.used={a:true};
+  assert.equal(ug.godRest(s,target,now),null);
+  s.mons.push(god);
+  assert.equal(ug.godRest(s,target,now),'day');
+  s.mons.pop();
+  s.under.used={};
+  s.under.slots=[{mons:[god]}];
+  assert.equal(ug.godRest(s,target,now),'out');
+  assert.equal(ug.godRest(s,{...target,shiny:true},now),null);
+});
+
+test('v0.6.40 world capture detects DOM, active zone, current edition and second phase', () => {
+  const w=browser(), s=save(), doc=element();
+  run(w,'companion/auto-lineup.js');
+  const auto=w.__PCG_AUTO_LINEUP__;
+  s.mons.push({id:493,uid:'a'}, {id:49317,uid:'b'});
+  let tier;
+  doc.querySelector=sel => sel.includes('[data-wbz-elite]') && tier ? {dataset:{wbzElite:tier}} :
+    sel==='.wb-capv' ? {querySelectorAll:()=>[{dataset:{id:'49317'}}]} : null;
+  const detail=()=>auto.identifyDetailPanelContext({dataset:{wbzTeam:''}},doc,s);
+  for (tier=1;tier<=6;tier++) assert.equal(detail().tier,tier);
+  tier=null;
+  assert.equal(detail().bossId,49317);
+  assert.equal(detail().disallowArceus,true);
+  assert.deepEqual(plain(detail().excludeUids),['a','b']);
+  s.wb={ed:3};
+  s.elite={493:{ed:2,t:5,cx:{won:1}}};
+  assert.equal(detail().tier,0);
+  s.wb.s2={ed:3};
+  assert.equal(detail().tier,1);
+  for (const [state,expected] of [[{t:3},4],[{t:5,r:{t:2}},3],[{t:5},6],[{t:5,cx:{uid:'done',ed:3}},0],
+                                [{cx:{tries:1}},6],[{cxf:{49317:{won:1}}},6]]) {
+    s.elite[493]={ed:3,...state};
+    assert.equal(detail().tier,expected,JSON.stringify(state));
+  }
+  delete s.wb.s2;
+  s.elite[493]={mc:{tries:2}};
+  assert.equal(detail().tier,0);
+  s.adv.zone={id:493,elite:4};
+  assert.equal(detail().tier,4);
+  s.adv.zone.chroma=true;
+  assert.equal(detail().tier,6);
+  s.adv.zone={id:493};
+  s.elite[493]={t:5};
+  assert.equal(detail().tier,0);
+});
+
+test('v0.6.40 Mega selection discards stale click tier and prefers the active boss', () => {
+  const w=browser(), s=save(), {dom}=picker(w,'');
+  vm.runInContext(read('companion/auto-lineup.js').replace('  boot();',
+    '  root.capture = onDocumentClickCapture; root.clickState = () => lastClick;'),w);
+  const click = id => w.capture({target:{closest:sel=>sel==='[data-mr-see]' ? {dataset:{mrSee:id}} : null}});
+  click('71501');
+  click('71502');
+  assert.equal(w.clickState().mrTeam,'71502');
+  assert.equal(w.clickState().mrTier,null);
+  const query=dom.querySelector;
+  query('#evt-pick-head').querySelector=()=>null;
+  let active='73841', button='71501';
+  dom.querySelector=sel=>sel==='.screen.active' ? {id:'screen-raid'} :
+    sel==='#raid-root .rh-pn[data-pn]' ? {dataset:{pn:'mega'}} :
+    sel.includes('aria-selected') && active ? {dataset:{mrSee:active}} :
+    sel==='#mega-root [data-mr-team]' && button ? {dataset:{mrTeam:button,mrTier:'5'}} : query(sel);
+  const identify=()=>w.__PCG_AUTO_LINEUP__.identifyContext(dom,s);
+  assert.equal(identify().bossId,73841);
+  assert.equal(identify().tier,1);
+  active=null;
+  assert.equal(identify().bossId,71501);
+  button=null;
+  assert.equal(identify().bossId,71502);
+});
+
+test('v0.6.40 offline boss detection caches only identical save strings and ignores the add-on version', () => {
+  const w=browser();
+  let count=0;
+  w.PCC={app:{version:'2.2.7'}};
+  w.QOL={parseSaveJson(raw){count++;return JSON.parse(raw);}};
+  const src=read('companion/qol/qol-offline-reroll.js');
+  vm.runInContext('const root=globalThis;'+src.slice(src.indexOf('  function parseVersionTuple'),src.indexOf('  async function continueAndReload')),w);
+  const raw=JSON.stringify({adv:{zone:{id:493}}});
+  const check=w.isDeterministicBossCatch;
+  assert.equal(check(raw),false);
+  assert.equal(check(raw),false);
+  assert.equal(count,1);
+  w.PCC.data={build:{version:'0.6.40'}};
+  assert.equal(check(raw),true);
+  assert.equal(check('{"adv":{}}'),false);
+  assert.equal(count,2);
+  assert.equal(check(null,{bossN:0}),true);
+  assert.equal(check({adv:{zone:{}},bossN:0}),true);
+});
+
+function nurseryFixture() {
+  const w=content();
+  w.localStorage.removeItem('pokecatch-cloud-user');
+  w.PCC.data.solo=true;
+  run(w,'src/nursery.js');
+  return w;
+}
+
+test('v0.6.40 nursery levels, legacy points, support rank lift and berry feeding', () => {
+  const w=nurseryFixture(), N=w.PCC.nursery;
+  const levels=[0,60,800,2500,6000,13000,25000,44000];
+  const caps=[[1,1,1],[2,1,1],[2,2,1],[2,2,2],[3,2,2],[3,3,2],[4,3,2],[4,4,2]];
+  for (const [i,pts] of levels.entries()) {
+    const a=N.analyze({pension:{pts}},now);
+    assert.deepEqual([a.penLevel.lv,a.penLevel.from,a.penLevel.next],[i+1,pts,levels[i+1]??null]);
+    assert.deepEqual([a.slotsOpen,a.capacity,a.supportOpen],caps[i]);
+  }
+  assert.equal(N.analyze({stats:{hatched:5}},now).penLevel.lv,4);
+  assert.equal(N.analyze({pension:{open:{eggs:4}}},now).penLevel.lv,8);
+  const ditto={id:132,uid:'d',shiny:true};
+  assert.equal(N.analyze({pension:{mons:[{mon:ditto}]}},now).hasDitto,false);
+  for (const [rank,mult] of [1.03,1.05,1.08,1.12,1.18,1.25,1.30].entries()) {
+    const mons=[{sup:1,mon:{...ditto,rank:Math.min(rank,5)}}];
+    if (rank===6) mons.push({sup:1,mon:{id:494,uid:'victini'}});
+    const a=N.analyze({pension:{mons},items:{'belue-berry':1}},now);
+    assert.equal(a.dittoShinyMult,mult);
+    assert.equal(N.plan(a,{shiny:true}).act,'shiny');
+  }
+});
+
+test('v0.6.40 SHINY_LOCK respects fixed shinies, so, stored sd and twin outcomes', () => {
+  const w=nurseryFixture(), N=w.PCC.nursery, s=save();
+  assert.deepEqual(plain(w.PCC.data.pension.shinyLock),[490]);
+  assert.deepEqual(plain(w.PCC.data.pension.oneOnly),[17201]);
+  w.PCC.rng.roll=()=>0.0024;
+  for (const [egg,expected] of [[{id:490,so:1},false],[{id:490,so:0,shiny:true},true],
+    [{id:25,so:0,shiny:true},false],[{id:25,k:1},false],[{id:25,k:1,sd:1.3},true],
+    [{id:25,so:0,two:{so:1}},true]]) assert.equal(N.eggShiny(s,egg),expected);
+});
+
+test('v0.6.40 nursery queue and species count twin events and respect ONE_ONLY past the embedded preview', () => {
+  const w=nurseryFixture(), N=w.PCC.nursery;
+  const make = id => ({...save(),travel:{to:['johto']},pension:{laid:10,bx:2,mons:[{mon:{id,uid:'parent'}},
+    {sup:1,mon:{id:132,uid:'d'}},{sup:1,mon:{id:113,uid:'h',rank:5}}]}});
+  const s=make(1);
+  w.PCC.rng.roll=(_,mode,k,sub)=>mode==='two' ? 0 : sub ? 0.5 : k===12 ? 0 : 0.8;
+  const a=N.analyze(s,now), fc=N.forecast(a,3,3);
+  assert.equal(fc.rows[0].twin.covered,true);
+  assert.equal(fc.rows[1].covered,false);
+  assert.deepEqual(plain(fc.rows.map(row=>row.k)),[10,12,14]);
+  assert.deepEqual(plain(N.shinyQueue(s).rows.map(row=>row.k)),Array.from({length:12},(_,i)=>10+2*i));
+  const by=N.bySpecies(s,a,5);
+  assert.equal(by.first.plain,2);
+  assert.equal(by.list.find(x=>x.egg===1).now,2);
+  w.PCC.rng.roll=(_,mode,k,sub)=>mode==='two'||sub===2 ? 0 : k===23 && !sub ? 0 : 0.5;
+  const pikachu=make(25), state=N.analyze(pikachu,now);
+  assert.equal(state.row(10).eggId,17201);
+  assert.equal(state.row(10).twin,null);
+  assert.equal(N.shinyQueue(pikachu).rows[1].k,11);
+  const src=read('companion/qol/qol-embed-nursery.js');
+  vm.runInContext('const root=globalThis,FORECAST_COUNT=12,FORECAST_SCAN=20; let forecastCache={};'+
+    src.slice(src.indexOf('  function getForecastData'),src.indexOf('  function classifyFutureRow')),w);
+  assert.deepEqual(plain(w.getForecastData(pikachu,state).normalNextNoBerry),{n:14,k:23});
+});
+
+test('v0.6.40 sandbox egg tiers scan by laying event and preserve fixed locked outcomes', () => {
+  const src=read('sandbox/battle-port-adapter.js');
+  const Game={S:{pension:{laid:10,mons:[{mon:{id:1}}],eggs:[{id:490,shiny:true,so:0},{id:25,shiny:true,so:0}]}},
+    sandbox:(_,fn)=>fn(),canLay:()=>true,penSupports:()=>[{mon:{id:113}}],supportKey:()=>'hatch',twinRate:()=>25,
+    fixedRoll(mode,k,slot) {
+      if (mode==='two') return 0;
+      return slot ? 0 : ({10:0.8,11:0.8,12:0.001,14:0.003,16:0.02,18:0.09}[k]??0.8);
+    }};
+  const ctx={NS:{Game,CONFIG:{PENSION:{SHINY_LOCK:[490],ONE_ONLY:[17201]}}},serverRolls:()=>false,gameNow:()=>now};
+  vm.runInNewContext(src.slice(src.indexOf('const EGG_SEARCH'),src.indexOf('function towerEggPool'))
+    .replace('const EGG_SEARCH = 30000;', 'const EGG_SEARCH = 5;'),ctx);
+  const view=ctx.eggView();
+  assert.deepEqual(plain(view.incubator.map(e=>e.shiny)),[true,false]);
+  assert.equal(view.nextEgg.two.k,11);
+  assert.equal(view.later[0].k,12);
+  assert.deepEqual(plain(view.tiers),[12,14,16,18]);
+  Game.S.pension.mons[0].mon.id=17201;
+  assert.equal(ctx.eggView().later[0].k,11);
+});
+
+test('v0.6.40 actual sidebar requests apply the Elite legend cap and change the battle', () => {
+  const w=browser(), s=save(0);
+  vm.runInContext(read('companion/sidepanel.js').replace('global.PcgSidePanel = Object.freeze({',
+    'global.PcgSidePanel = Object.freeze({buildLineupPreviewRequest,'), w);
+  s.mons=[150,483,248,445,149,376,94,130,49317].map(id=>({id,uid:'m'+id,level:100,rank:5,shiny:true,reg:'kanto'}));
+  const preview=sub=>{
+    const {req}=w.PcgSidePanel.buildLineupPreviewRequest({lineupPreviewWbMode:sub},'wb');
+    assert.equal(req.disallowArceus,true);
+    assert.equal(req.excludeUids,undefined);
+    const result=solve(s,req);
+    assert.ok(!result.uids.includes('m49317'));
+    assert.ok(result.slots.every(x=>x.id!==49317));
+    return result;
+  };
+  preview('wb_shield');
+  const normal=preview('wb_capture'), elite=preview('wb_elite_1'), shiny=preview('wb_elite_6');
+  const legends=r=>r.slots.filter(x=>sim.monInfo(x.id).l).length;
+  assert.equal(legends(normal),2);
+  assert.equal(legends(elite),1);
+  assert.equal(legends(shiny),1);
+  assert.ok(normal.meta.winRate>elite.meta.winRate);
+  assert.ok(elite.meta.winRate>shiny.meta.winRate);
+  assert.match(normal.summary,/1% 捕获率/);
+  assert.doesNotMatch(elite.summary,/捕获率/);
+});
+
+test('v0.6.40 auto-lineup filters Arceus from stale responses including shield waves', async () => {
+  const s=save(1);
+  s.mons.push({id:49317,uid:'god'});
+  const w=browser(s);
+  let sent;
+  w.chrome={runtime:{id:'test',sendMessage({req},cb){
+    sent=req;
+    const team={uids:['god','m1','other'],slots:[{uid:'god',id:49317},{uid:'m1',id:1},{uid:'other',id:493}]};
+    cb({ok:true,mode:req.mode,...team,meta:req.mode==='wb_shield'?{waves:[team]}:{}});
+  }}};
+  vm.runInContext(read('companion/auto-lineup.js').replace('  boot();','  root.requestTeam = requestBattleSolution;'),w);
+  for (const mode of ['wb_capture','wb_shield']) {
+    const result=await w.requestTeam({mode,excludeUids:['busy']});
+    assert.equal(sent.disallowArceus,true);
+    assert.deepEqual(plain(sent.excludeUids),['busy','god']);
+    for (const team of [result,...(result.meta.waves||[])]) {
+      assert.deepEqual(plain(team.uids),['m1']);
+      assert.deepEqual(plain(team.slots.map(x=>x.id)),[1]);
+    }
+  }
+});

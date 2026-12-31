@@ -1074,6 +1074,8 @@
           const fb = Number(m.friendBonus || 0);
           if (fb > maxFriendBonus) maxFriendBonus = fb;
 
+          const liveMon = save && Array.isArray(save.mons) ? save.mons.find((x) => x && String(x.uid) === uidStr) : null;
+          const hasWbt = Boolean((liveMon && liveMon.wbt) || m.wbt);
           return {
             uid: uidStr,
             id: idNum,
@@ -1081,6 +1083,8 @@
             level: Math.floor(+m.level || 1),
             shiny: Boolean(m.shiny),
             rank: Math.floor(+m.rank || 0),
+            wbt: hasWbt,
+            canRankUp: !hasWbt,
             lent: m.lent ? { name: String(m.lent.name || ""), from: String(m.lent.from || "") } : null,
             friendBonus: round2(fb),
             tastePct: taste.tastePct,
@@ -1728,6 +1732,30 @@
           .map((c) => [String(c.uid), c])
       );
 
+      const isArceusId = (id) => {
+        const n = Number(id);
+        return n === 493 || (n >= 49301 && n <= 49317);
+      };
+      const allLiveMons = [
+        ...(Array.isArray(s.mons) ? s.mons : []),
+        ...(Array.isArray(s.under?.slots) ? s.under.slots.flatMap((sl) => (Array.isArray(sl?.mons) ? sl.mons : [])) : [])
+      ];
+      const liveMonByUid = new Map(allLiveMons.filter((x) => x && x.uid != null).map((x) => [String(x.uid), x]));
+      const activeUnderMons = Array.isArray(s.under?.slots)
+        ? s.under.slots.flatMap((sl) => (Array.isArray(sl?.mons) ? sl.mons : []))
+        : [];
+      const checkGodRest = (mon) => {
+        if (!mon || !isArceusId(mon.id)) return null;
+        if (P && P.underground && typeof P.underground.godRest === "function") {
+          return P.underground.godRest(s, mon);
+        }
+        const sameKind = (x) => Boolean(x && isArceusId(x.id) && !x.shiny === !mon.shiny);
+        if (q && q.used && Object.keys(q.used).some((u) => q.used[u] && sameKind(liveMonByUid.get(String(u))))) return "day";
+        if (activeUnderMons.some(sameKind)) return "out";
+        return null;
+      };
+
+      let arceusInTeam = 0;
       for (const target of teamList) {
         const uidStr = resolveTeamEntryUid(target);
         const expectedSpecies = resolveTeamEntrySpecies(target);
@@ -1750,6 +1778,16 @@
         if (q && q.used && q.used[m.uid]) throw new Error(`队员 ${dexName(m.id)} 今日已出发过。`);
         if (activeUnderUids.has(uidStr)) throw new Error(`队员 ${dexName(m.id)} 已在其他活跃洞窟探险中。`);
         if (candyUids.has(uidStr)) throw new Error(`队员 ${dexName(m.id)} 正在糖果工厂中，无法出发。`);
+        if (isArceusId(m.id)) {
+          arceusInTeam++;
+          if (arceusInTeam > 1) throw new Error("单支队伍只能编入一只阿尔宙斯，请重新生成规划。");
+          if (!m.lent) {
+            const rest = checkGodRest(m);
+            if (rest) {
+              throw new Error(rest === "day" ? "同色阿尔宙斯今日已出发过（每日限一次）。" : "同色阿尔宙斯仍在其他洞窟探险中。");
+            }
+          }
+        }
         if (P && P.planner && typeof P.planner.kept === "function" && P.planner.kept(s, m.uid)) {
           throw new Error(`队员 ${dexName(m.id)} 处于保留主力名单中，无法出发。`);
         }
@@ -2028,6 +2066,27 @@
             to: item.to,
             shiny: Boolean(item.shiny)
           });
+        }
+      }
+
+      const multiBayArceusSeen = new Set();
+      for (const sl of slotsInput) {
+        let inBayArceus = 0;
+        for (const m of Array.isArray(sl?.team) ? sl.team : []) {
+          const mid = Number(m?.id || m?.speciesId || 0);
+          if (mid === 493 || (mid >= 49301 && mid <= 49317)) {
+            inBayArceus++;
+            if (inBayArceus > 1) {
+              throw new Error(`第 ${(Number(sl.bay) || 0) + 1} 洞包含多只阿尔宙斯（单队限一只），请重新生成规划。`);
+            }
+            if (!m.lent) {
+              const ak = m.shiny ? "s" : "g";
+              if (multiBayArceusSeen.has(ak)) {
+                throw new Error("多洞方案中重复编入了同色阿尔宙斯（每日仅可出发一次），请重新生成规划。");
+              }
+              multiBayArceusSeen.add(ak);
+            }
+          }
         }
       }
 

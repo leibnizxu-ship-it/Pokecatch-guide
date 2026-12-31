@@ -1216,6 +1216,63 @@
     return prefs;
   }
 
+  function isArceusSpeciesId(id) {
+    const n = Number(id);
+    return n === 493 || (n >= 49301 && n <= 49317);
+  }
+
+  function collectArceusUids(liveSave) {
+    if (!liveSave || !Array.isArray(liveSave.mons)) return [];
+    const out = [];
+    for (let i = 0; i < liveSave.mons.length; i++) {
+      const m = liveSave.mons[i];
+      if (m && m.uid != null && isArceusSpeciesId(m.id)) {
+        out.push(String(m.uid));
+      }
+    }
+    return out;
+  }
+
+  function detectWbCaptureStage(doc, liveSave, headImgId) {
+    let rawTier = 0;
+    const wbzEliteBtn = doc && typeof doc.querySelector === "function"
+      ? doc.querySelector("#wb-root [data-wbz-elite], [data-wbz-elite]")
+      : null;
+    if (wbzEliteBtn && wbzEliteBtn.dataset && wbzEliteBtn.dataset.wbzElite != null && wbzEliteBtn.dataset.wbzElite !== "") {
+      const n = Number(wbzEliteBtn.dataset.wbzElite);
+      if (Number.isFinite(n) && n >= 1 && n <= 6) rawTier = Math.floor(n);
+    }
+    let bossId = isArceusSpeciesId(headImgId) ? Number(headImgId) : null;
+    if (!bossId && doc && typeof doc.querySelector === "function") {
+      const wbRoot = doc.querySelector("#wb-root .wb-capv") || doc.querySelector(".wb-capv") || doc.querySelector("#wb-root");
+      const foundId = extractImgBossId(wbRoot, (id) => isArceusSpeciesId(id));
+      if (foundId) bossId = foundId;
+    }
+    if (!bossId && liveSave && liveSave.adv && liveSave.adv.zone && isArceusSpeciesId(liveSave.adv.zone.foe)) {
+      bossId = Number(liveSave.adv.zone.foe);
+    }
+    const zone = liveSave?.adv?.zone;
+    const active = isArceusSpeciesId(zone?.id);
+    bossId ||= active ? Number(zone.id) : 493;
+    if (!rawTier && active) {
+      rawTier = zone.chroma ? 6 : Math.max(0, Math.min(5, Math.floor(Number(zone.elite) || 0)));
+    } else if (!rawTier) {
+      const wb = liveSave?.wb;
+      const e493 = liveSave?.elite?.[493];
+      const edition = wb?.s2?.ed ?? wb?.ed;
+      const current = record => record && (edition == null || record.ed == null || record.ed === edition);
+      const progress = current(e493) ? e493 : null;
+      const cleared = Math.floor(Number(progress?.r?.t ?? progress?.t) || 0);
+      const cx = progress?.cxf?.[bossId] ?? progress?.cx;
+      const chroma = current(cx) && (cx.tries || cx.won || cx.uid);
+      if (chroma && cx.uid) rawTier = 0;
+      else if (cleared >= 5 || chroma) rawTier = 6;
+      else if (cleared > 0) rawTier = cleared + 1;
+      else if (wb?.s2 || (progress?.ed != null && progress.ed === edition && !progress.mc)) rawTier = 1;
+    }
+    return { bossId, tier: rawTier, rawTier };
+  }
+
   // =========================================================================
   // 2. Dual-Signal Language-Independent Battle Identification (All 13+1 Modes)
   // =========================================================================
@@ -1230,6 +1287,13 @@
       ev.target.closest("#" + PILL_HOST_ID) ||
       ev.target.closest("#" + WINRATE_HOST_ID)
     ) return;
+    const mrSeeHit = ev.target.closest("[data-mr-see]");
+    if (mrSeeHit) {
+      lastClick = { ts: Date.now(), mrTeam: mrSeeHit.dataset.mrSee || null, mrTier: null };
+      detailHandledSig = null;
+      scheduleDetailScan();
+      return;
+    }
     const nonCombatHit = ev.target.closest(NON_COMBAT_TRIGGER_SELECTOR);
     if (nonCombatHit) {
       lastClick = { ts: Date.now(), nonCombat: true };
@@ -1583,7 +1647,10 @@
       const pctTxt = Number.isInteger(rawPct) ? String(rawPct) : rawPct.toFixed(1).replace(/\.0$/, "");
       return ` (${pctTxt}% 捕获率)`;
     }
-    if (mode === "wb_capture") return " (1% 捕获率)";
+    if (mode === "wb_capture") {
+      const t = Number(ctx && ctx.tier != null ? ctx.tier : meta && meta.tier);
+      return t >= 1 && t <= 5 ? "" : " (1% 捕获率)";
+    }
     if (mode === "megaraid" && Number(ctx && ctx.tier != null ? ctx.tier : meta && meta.tier) === 6) {
       return " (1% 捕获率)";
     }
@@ -1777,23 +1844,28 @@
         teamIndex,
         attacksLeft,
         boost: detectWbBoost(doc, liveSave),
+        disallowArceus: true,
+        excludeUids: dedupeStrings(collectArceusUids(liveSave)),
         lockedUids
       });
     }
 
-    // 3. World Boss — Arceus Capture Phase (#screen-raid.active + .rh-pn[data-pn="wb"] + .wb-capv + img[data-id="493"])
+    // 3. World Boss — Arceus Capture / Phase 2 Elite I-V / Stage 6 Shiny (#screen-raid.active + .rh-pn[data-pn="wb"])
     if (
       activeScreen === "screen-raid" &&
       raidPn === "wb" &&
-      (Boolean(doc.querySelector("#wb-root .wb-capv, .wb-capv")) || headImgId === 493 || Boolean(recent && recent.wbzTeam))
+      (Boolean(doc.querySelector("#wb-root .wb-capv, .wb-capv, #wb-root [data-wbz-elite]")) || isArceusSpeciesId(headImgId) || Boolean(recent && recent.wbzTeam))
     ) {
+      const wbStage = detectWbCaptureStage(doc, liveSave, headImgId);
       return makeContext({
         mode: "wb_capture",
+        disallowArceus: true,
+        excludeUids: dedupeStrings(collectArceusUids(liveSave)),
         key: "zone:493",
         size: 6,
-        bossId: 493,
-        tier: 0,
-        rawTier: 0,
+        bossId: wbStage.bossId,
+        tier: wbStage.tier,
+        rawTier: wbStage.rawTier,
         reg: "sinnoh",
         lockedUids
       });
@@ -1881,23 +1953,27 @@
       });
     }
 
-    // 6. Tuesday MegaRaid (.rh-pn[data-pn="mega"] + img[data-id] + [data-mr-team][data-mr-tier])
+    // 6. Tuesday MegaRaid (.rh-pn[data-pn="mega"] + img[data-id] + [data-mr-team][data-mr-tier] + multi-boss [data-mr-see])
     if (activeScreen === "screen-raid" && raidPn === "mega") {
+      const mrSeeActive = doc.querySelector('#mega-root [data-mr-see][aria-selected="true"]');
+      const activeSeeId = mrSeeActive && mrSeeActive.dataset && mrSeeActive.dataset.mrSee ? Number(mrSeeActive.dataset.mrSee) : null;
       const mrBtnMatch = headImgId
         ? doc.querySelector('#mega-root [data-mr-team="' + cssEscape(headImgId) + '"]')
-        : null;
+        : activeSeeId
+          ? doc.querySelector('#mega-root [data-mr-team="' + cssEscape(activeSeeId) + '"]')
+          : null;
       const mrBtnAny = mrBtnMatch || doc.querySelector("#mega-root [data-mr-team]");
       const bossId =
         headImgId ||
-        (recent && recent.mrTeam ? Number(recent.mrTeam) : null) ||
-        (mrBtnAny && mrBtnAny.dataset && mrBtnAny.dataset.mrTeam ? Number(mrBtnAny.dataset.mrTeam) : null);
+        (Number.isFinite(activeSeeId) && activeSeeId > 0 ? activeSeeId : null) ||
+        Number(mrBtnAny?.dataset?.mrTeam) || Number(recent?.mrTeam) || null;
 
       let rawTier = null;
       if (recent && recent.mrTier != null && (!recent.mrTeam || !bossId || Number(recent.mrTeam) === Number(bossId))) {
         const t = Number(recent.mrTier);
         if (Number.isFinite(t) && t > 0) rawTier = t;
       }
-      if (rawTier == null && mrBtnAny && mrBtnAny.dataset && mrBtnAny.dataset.mrTier != null) {
+      if (rawTier == null && Number(mrBtnAny?.dataset?.mrTeam) === bossId && mrBtnAny?.dataset?.mrTier != null) {
         const t = Number(mrBtnAny.dataset.mrTier);
         if (Number.isFinite(t) && t > 0) rawTier = t;
       }
@@ -2251,7 +2327,8 @@
     const wrTransition = formatWinRateTransition(meta);
     const catchHint = resolveCatchRateHint(mode, ctx, meta);
     const ciLowNote = formatCiLowNote(meta);
-    const bossShinyTag = meta.bossShiny === true ? "✦闪光Boss(+10%)" : "";
+    const bossShinyPct = Number(meta.tier) >= 6 ? "+15%" : "+10%";
+    const bossShinyTag = meta.bossShiny === true ? `✦闪光Boss(${bossShinyPct})` : "";
 
     if (mode === "candy" && meta.avgFloor != null && Number.isFinite(Number(meta.avgFloor))) {
       const candyParts = [`预计均 ${formatCleanNum(meta.avgFloor)}F`];
@@ -2402,6 +2479,12 @@
       allowUnequipMega: isExpUnmegaEnabled(),
       noCache
     });
+    const worldBoss = ctx.mode === "wb_shield" || ctx.mode === "wb_capture";
+    const wbArceusUids = worldBoss ? collectArceusUids(liveSave) : [];
+    if (worldBoss) {
+      solveReq.disallowArceus = true;
+      solveReq.excludeUids = dedupeStrings([...(Array.isArray(solveReq.excludeUids) ? solveReq.excludeUids : []), ...wbArceusUids]);
+    }
     if (ctx.mode === "underground") {
       solveReq.considerFriends = ctx.considerFriends ?? root.PCC?.planner?.getConfig?.().considerFriends ?? false;
       if (root.PCC?.friends) solveReq.friends = solveReq.considerFriends ? root.PCC.friends.list(liveSave) : [];
@@ -2432,7 +2515,31 @@
       };
     }
 
-    const uids = dedupeStrings(Array.isArray(res.uids) ? res.uids : []);
+    let recommendation = res;
+    if (worldBoss) {
+      // Shield wave switches read meta.waves directly, so filter each team too.
+      const blocked = new Set(wbArceusUids);
+      const waves = Array.isArray(res.meta?.waves) ? res.meta.waves : [];
+      for (const team of [res, ...waves]) {
+        for (const slot of team.slots || []) {
+          if (!isArceusSpeciesId(slot?.id)) continue;
+          if (slot.uid != null) blocked.add(String(slot.uid));
+          if (slot.sourceUid != null) blocked.add(String(slot.sourceUid));
+        }
+      }
+      const filterTeam = team => ({
+        ...team,
+        uids: dedupeStrings(team.uids || []).filter(uid => !blocked.has(String(uid))),
+        slots: team.slots?.filter(slot => slot && !isArceusSpeciesId(slot.id) &&
+          !blocked.has(String(slot.uid)) && !blocked.has(String(slot.sourceUid)))
+      });
+      recommendation = filterTeam(res);
+      if (waves.length) {
+        const filtered = waves.map(filterTeam).filter(team => team.uids.length);
+        recommendation.meta = { ...res.meta, waves: filtered, remainingWaves: filtered.length };
+      }
+    }
+    const uids = dedupeStrings(Array.isArray(recommendation.uids) ? recommendation.uids : []);
     if (!uids.length) {
       return {
         ok: false,
@@ -2440,7 +2547,7 @@
       };
     }
 
-    return Object.assign({}, res, {
+    return Object.assign({}, recommendation, {
       ok: true,
       source: res.source || "sw-solver",
       uids
@@ -4067,7 +4174,8 @@
         parts.push(`<span${ciTitleAttr}>模拟胜率 <b>${escHtml(formatCleanNum(meta.winRate))}%</b>${escHtml(catchHint)}${ciHtml}</span>`);
       }
       if (meta.bossShiny === true) {
-        parts.push('<span class="tag-shiny-boss" title="闪光首领全属性 +10%">✦闪光Boss(+10%)</span>');
+        const bossShinyPct = Number(meta.tier) >= 6 ? "+15%" : "+10%";
+        parts.push(`<span class="tag-shiny-boss" title="闪光首领全属性 ${bossShinyPct}">✦闪光Boss(${bossShinyPct})</span>`);
       }
       if (meta.avgHpPct != null && Number.isFinite(Number(meta.avgHpPct))) {
         parts.push(`<span>均剩 HP <b>${Math.round(Number(meta.avgHpPct))}%</b></span>`);
@@ -5130,7 +5238,9 @@
           headline += evalCatchHint;
         }
         if (evalMeta && evalMeta.bossShiny === true && !detail.includes("闪光Boss") && !detail.includes("✦闪光")) {
-          detail = detail ? `${detail} · ✦闪光Boss(+10%)` : "✦闪光Boss(+10%)";
+          const bossShinyPct = Number(evalMeta.tier ?? curCtx.tier) >= 6 ? "+15%" : "+10%";
+          const shinyTag = `✦闪光Boss(${bossShinyPct})`;
+          detail = detail ? `${detail} · ${shinyTag}` : shinyTag;
         }
         renderWinRateFloat({
           tone: res.tone || "idle",
@@ -5434,19 +5544,24 @@
         reg: "sinnoh",
         teamIndex,
         attacksLeft,
-        boost: detectWbBoost(doc, liveSave)
+        boost: detectWbBoost(doc, liveSave),
+        disallowArceus: true,
+        excludeUids: dedupeStrings(collectArceusUids(liveSave))
       });
     }
 
-    // 7. World Boss — Arceus Capture ([data-wbz-team])
+    // 7. World Boss — Arceus Capture / Phase 2 Elite I-V / Stage 6 Shiny ([data-wbz-team])
     if (d.wbzTeam != null || (typeof triggerEl.hasAttribute === "function" && triggerEl.hasAttribute("data-wbz-team"))) {
+      const wbStage = detectWbCaptureStage(doc, liveSave, null);
       return makeContext({
         mode: "wb_capture",
+        disallowArceus: true,
+        excludeUids: dedupeStrings(collectArceusUids(liveSave)),
         key: "zone:493",
         size: 6,
-        bossId: 493,
-        tier: 0,
-        rawTier: 0,
+        bossId: wbStage.bossId,
+        tier: wbStage.tier,
+        rawTier: wbStage.rawTier,
         reg: "sinnoh"
       });
     }
@@ -6522,7 +6637,7 @@
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ["class", "hidden"]
+        attributeFilter: ["class", "hidden", "data-mr-team", "data-mr-tier", "data-wbz-elite", "aria-selected"]
       });
     } catch (err) {
       // Ignore

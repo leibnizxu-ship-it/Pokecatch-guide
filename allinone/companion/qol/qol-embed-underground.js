@@ -1442,6 +1442,18 @@
     return `<span class="${cls}" title="${escHtml(tooltip)}"><img class="loot-img" src="${escHtml(src)}" alt="" loading="lazy"><b class="loot-cnt num">×${escHtml(countText)}</b>${isShinyFossil ? '<i class="loot-star" aria-hidden="true">★</i>' : ""}</span>`;
   }
 
+  const LEGACY_UG_BERRIES = new Set([
+    "starf-berry", "golden-razz-berry", "enigma-berry", "lansat-berry",
+    "pinap-berry", "nanab-berry", "bluk-berry", "cheri-berry"
+  ]);
+  const UG_BAND8_FLOOR = 250;
+
+  function renderBand8Chip(floorNum) {
+    const f = Number(floorNum);
+    if (!Number.isFinite(f) || f < UG_BAND8_FLOOR) return "";
+    return `<span class="chip is-purple num" title="已达 F250+ 第 8 奖励档（至尊晶洞权重 0.45 / 守卫 0.57）">F250+ 8档</span>`;
+  }
+
   function renderLiveRewardWall(info) {
     if (!info.hasRes) {
       return `<div class="empty-note">等待完整探险掉落数据…</div>`;
@@ -1479,11 +1491,14 @@
       tiles.push(renderIconTile(iconStem, String(f.count), tip, "", f.hasShiny));
     }
 
-    // 5. All concrete rawItems
+    // 5. All concrete rawItems (v0.6.40 removed berries from UG loot; only render legacy berries if actually in this in-flight run)
     for (const it of info.sortedRawItems) {
+      if (!(it.count > 0)) continue;
+      const isLegacyBerry = LEGACY_UG_BERRIES.has(it.id);
       const nameCn = UG_ITEM_NAME_ZH[it.id] || it.id;
       const tone = it.id === "rare-candy" ? "is-candy" : "";
-      tiles.push(renderIconTile(it.id, String(it.count), `${nameCn} ×${it.count}`, tone, false));
+      const tip = isLegacyBerry ? `${nameCn} ×${it.count}（旧版在途掉落）` : `${nameCn} ×${it.count}`;
+      tiles.push(renderIconTile(it.id, String(it.count), tip, tone, false));
     }
 
     return tiles.length > 0
@@ -2582,6 +2597,7 @@
               <span class="bay-badge num">洞 #${info.bay1}</span>
               ${statusChip}
               <span class="chip is-${escHtml(info.themeTone)}">${escHtml(info.themeLabel)}</span>
+              ${renderBand8Chip(info.effectiveFloor)}
               ${hasShiny ? `<span class="chip is-gold" title="领回时含异色化石">✨ 异色化石</span>` : ""}
               ${isFirstOrder ? `<span class="chip is-gold">先领 #1</span>` : ""}
             </div>
@@ -2936,6 +2952,7 @@
                 <span class="bay-badge num">洞 ${bay1Num}</span>
                 <span class="chip is-${escHtml(themeMeta.tone)}">${escHtml(sl.themeName || themeMeta.label)}</span>
                 <span class="chip is-gold num">${sl.from}F起</span>
+                ${renderBand8Chip(primaryFloors)}
               </div>
               <span class="floor-pill num"${floorTitle ? ` title="${escHtml(floorTitle)}"` : ""}>${escHtml([floorTxt, durTxt].filter(Boolean).join(" · ") || "—")}</span>
             </div>

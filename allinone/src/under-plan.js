@@ -222,8 +222,9 @@
     const hand=d.ids.map(k=>map.get(String(k))).filter(Boolean);
     const dis=active?' disabled':'';
     const globalQuery=ui.query('ugAlternative'+hand.length)||'',filter=globalQuery.trim().toLowerCase();
-    const list=(hand.length===3?[]:[...(s.mons||[]),...(PCC.friends?.offers(s)||[])]).filter(x=>!q.used[x.uid]&&!PCC.friends?.reason(s,x)&&!d.ids.includes(String(x.uid))&&
+    const list=(hand.length===3?[]:[...(s.mons||[]),...(PCC.friends?.offers(s)||[])]).filter(x=>!q.used[x.uid]&&!PCC.friends?.reason(s,x)&&!PCC.underground?.godRest?.(s,x)&&!d.ids.includes(String(x.uid))&&
       (!x.lent||!hand.some(m=>m.lent))&&
+      (!(PCC.underground?.isArceus?.(x.id))||!hand.some(m=>PCC.underground?.isArceus?.(m.id)))&&
       (!filter||[dex.name(x.id),dex.no(x.id),String(dex.num(x.id)),...dex.types(x.id).map(dex.typeName)].join(' ').toLowerCase().includes(filter)))
       .sort((a,b)=>(b.rank||0)-(a.rank||0)||b.level-a.level||a.id-b.id);
     const action=(k,t,id='',extra='')=>'<button class="btn small" type="button" data-act="duel-'+k+'" data-id="'+esc(id)+'"'+extra+'>'+esc(t)+'</button>';
@@ -372,7 +373,7 @@
     const busy=new Set((s?.candy?.run?.mons||[]).map(x=>String(x.src)));
     return JSON.stringify(ids.map(uid=>{
       const m=map.get(String(uid));
-      return m?[uid,m.id,m.rank||0,m.level,!!m.shiny,m.sb??null,m.taste,m.ban,busy.has(String(uid)),PCC.underground.memberReason(s,m)]:[uid,null];
+      return m?[uid,m.id,m.rank||0,m.level,!!m.shiny,!!m.wbt,m.sb??null,m.taste,m.ban,busy.has(String(uid)),PCC.underground.memberReason(s,m)]:[uid,null];
     }));
   }
   const boardKey=s=>JSON.stringify([s?.trainer?.since,s?.trainer?.id,s?.adv?.unlocked,PCC.data.regions.filter(r=>r.dex&&PCC.world(s).regionDone(r.key)).map(r=>r.key),s?.link?.side,s?.under?.n,s?.under?.next,st.reserve?s?.team:null,s?.under?.extra,
@@ -404,19 +405,30 @@
     return o.timeRule.mode==='adjust'&&v.from===sl.from&&v.originalScore===sorted[0].rawScore&&
       v.score===pick.rawScore&&v.score>=v.originalScore*.97&&v.saved>=1800000&&pick.passRate>=.8&&v.originalMs>=o.timeRule.hours*3600000;
   }
+  const isArceusMon=id=>{const n=+id;return n===493||(n>=49301&&n<=49317);};
+  const canPromptRankUp=m=>!!m&&!m.wbt;
   function planIssue(o,s){
     if(!s||!o?.ok)return '没有有效方案';
     const members=PCC.friends?.map(s)||new Map((s.mons||[]).map(m=>[String(m.uid),m]));
-    const assigned=new Set(),byFriend=new Map();
+    const assigned=new Set(),byFriend=new Map(),arceusShinyUsed=new Set();
     if(s.fl?.day===PCC.parisDay(PCC.now()))for(const [uid,used] of Object.entries(s.fl.used||{})){
       if(!used||!uid.startsWith('f:'))continue;
       const from=uid.split(':')[1];
       byFriend.set(from,(byFriend.get(from)||0)+1);
     }
     for(const row of [...o.slots,...(o.forecast||[])]){
-      let hasLoan=false;
+      let hasLoan=false,arceusInTeam=0;
       for(const target of row.team){
         const m=members.get(String(target.uid));
+        if(m&&isArceusMon(m.id)){
+          arceusInTeam++;
+          if(arceusInTeam>1)return '单支队伍不能同时编入多只阿尔宙斯，请重新生成规划';
+          if(!m.lent){
+            const ak=m.shiny?'s':'g';
+            if(arceusShinyUsed.has(ak))return '同色阿尔宙斯每日仅可出发一次（跨洞冲突），请重新生成规划';
+            arceusShinyUsed.add(ak);
+          }
+        }
         if(!m?.lent)continue;
         if(hasLoan||assigned.has(m.uid))return '好友助战重复分配，请重新生成规划';
         assigned.add(m.uid);hasLoan=true;
@@ -436,15 +448,24 @@
   const validPlan=(o,s)=>!!s&&!!o?.ok&&!planIssue(o,s)&&o.boardKey===boardKey(s)&&memberStamp(s,o.checkedIds)===o.partyStamp&&o.slots.every(sl=>startMatches(o,sl)&&sl.loadout77===loadout77(s,sl));
   let orderTracker=null, staging=false;
   PCC.underPlan=PCC.underPlan||{staging:false};
+  PCC.underPlan.canPromptRankUp=canPromptRankUp;
   if(PCC.underground&&!PCC.underground.memberReason){
     const list=PCC.util.arr;
     PCC.underground.memberReason=function(s,m,now=PCC.now()){
       if(!s||!m?.uid)return '队员不存在';
-      if(PCC.underground.quota(s,now).used[m.uid])return '今日已出发';
+      const q=PCC.underground.quota(s,now);
+      if(q.used[m.uid])return '今日已出发';
       if(list(s.under?.slots).some(slot=>list(slot.team).includes(m.uid)||list(slot.mons).some(x=>x?.uid===m.uid)))return '仍在探险中';
       if(m.lent)return PCC.friends?.reason(s,m)||'';
       if(!list(s.mons).some(x=>x.uid===m.uid))return '队员不在电脑中';
       if(list(s.candy?.run?.mons).some(x=>x.src===m.uid))return '正在糖果工厂中';
+      if(isArceusMon(m.id)){
+        const activeMons=list(s.under?.slots).flatMap(slot=>list(slot?.mons));
+        const byUid=new Map([...list(s.mons),...activeMons].filter(x=>x?.uid!=null).map(x=>[String(x.uid),x]));
+        const sameKind=x=>!!x&&isArceusMon(x.id)&&!x.shiny===!m.shiny;
+        if(Object.keys(q.used||{}).some(uid=>q.used[uid]&&sameKind(byUid.get(String(uid)))))return '同色阿尔宙斯今日已出发';
+        if(activeMons.some(sameKind))return '同色阿尔宙斯仍在探险中';
+      }
       return '';
     };
   }
@@ -1362,12 +1383,13 @@
           throw Error('洞位或队员条件已变化，请重新规划。');
         }
       }
+      const godRestUids = (snap?.mons || []).filter((m) => m && m.uid != null && PCC.underground.godRest?.(snap, m, PCC.now())).map((m) => m.uid);
       const out = await engine.call('underPlan', {
         allFriendRanks:!!PCC.fusion?.prefs.ugAllRanks,prizeMap82,carry82,continue81:!!remaining81,cadence81:st.cadence81,considerFriends,
         pool:fl.workers(),
         skipConfirm80:!!st.skipConfirm80,
         runs: st.runs || 0,
-        except:[...new Set([...reserveIds(snap),...Object.keys(usedToday).filter(uid=>usedToday[uid])])],
+        except:[...new Set([...reserveIds(snap),...Object.keys(usedToday).filter(uid=>usedToday[uid]),...godRestUids])],
         bays: bays.map((b) => ({ bay: b.bay, theme: b.theme })),
         goal: st.goal,reserveMode:st.reserveMode,tripCap:dayLimit(snap),
         pricing: st.goal==='balanced'?'balanced':'custom',

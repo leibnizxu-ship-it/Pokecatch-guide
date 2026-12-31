@@ -67,9 +67,11 @@
 
   const tierName = ["普通","罕见","稀有","传说","至尊"];
   function budget(id, from, to, gems = {}) {
-    const tier = id >= 90000 ? 3 : (M.tiers[id] ?? M.tiers[baseOf(id)]);
+    const base = baseOf(id);
+    // v0.6.40: Arceus (#493 & plate forms 49301..49317) uses Supreme (tier 4) gems, price: null.
+    const tier = base === 493 ? 4 : (id >= 90000 ? 3 : (M.tiers[id] ?? M.tiers[base]));
     const engine = root.POKECATCH_SIM_ENGINE;
-    const rawTypes = engine.monInfo(id)?.t || M.specials?.[id]?.t || (id === 49317 ? ["fairy"] : engine.monInfo(baseOf(id))?.t || []);
+    const rawTypes = engine.monInfo(id)?.t || M.specials?.[id]?.t || (id === 49317 ? ["fairy"] : engine.monInfo(base)?.t || []);
     const types = [...new Set(rawTypes)];
     const have = types.reduce((n,t)=>n + Math.max(0,Number(gems[t+":"+tier]) || 0),0);
     const need = to > from ? (to*(to+1) - from*(from+1))/2 : 0;
@@ -77,8 +79,9 @@
     return {tier,types,have,need,missing,price:tier===4 ? null : missing*M.UNDERGROUND.GEM_PRICE[tier]};
   }
 
-  // Underground v0.6.332 gem recycling (GEM_SHARDS: [5,10,20,50]; tier 4 Supreme returns 0)
+  // Underground v0.6.40 gem recycling (GEM_SHARDS: [5,10,20,50]; tier 4 Supreme returns 0)
   // and Coin Pusher / Underground gem usability check matching live Underground.gemUsable.
+  // v0.6.40: Arceus (#493*) is now tier 4 (Supreme) and no longer injected into T3 gemPool.
   function gemShards(keyOrTier) {
     const tier = typeof keyOrTier === "string" && keyOrTier.includes(":")
       ? (+keyOrTier.split(":")[1] || 0)
@@ -91,28 +94,21 @@
   function gemUsable(key, ownedMons = []) {
     if (typeof key !== "string" || !key.includes(":")) return false;
     const engine = root.POKECATCH_SIM_ENGINE;
+    const gemKeys = id => {
+      const tier = M.tiers[id] ?? M.tiers[baseOf(id)];
+      return (engine?.monInfo?.(id)?.t || []).map(type => type + ":" + tier);
+    };
     if (!usableBaseGems) {
       usableBaseGems = new Set();
       for (let id = 1; id <= 721; id++) {
-        const t = M.tiers[id];
-        if (t == null || t >= 4) continue;
-        const types = engine?.monInfo?.(id)?.t || [];
-        for (const tp of types) usableBaseGems.add(tp + ":" + t);
+        for (const gem of gemKeys(id)) usableBaseGems.add(gem);
       }
     }
     const [tp, rawTier] = key.split(":");
     const tier = +rawTier || 0;
     const fuseTop = M.UNDERGROUND?.GEM_FUSE_TOP ?? 2;
     if (usableBaseGems.has(key) || (tier + 1 <= fuseTop && usableBaseGems.has(tp + ":" + (tier + 1)))) return true;
-    if (tier === 3 && Array.isArray(ownedMons)) {
-      return ownedMons.some(m => {
-        const mid = Number(m?.id);
-        if (!Number.isInteger(mid) || baseOf(mid) !== 493) return false;
-        const types = mid === 49317 ? ["fairy"] : (engine?.monInfo?.(mid)?.t || []);
-        return types.includes(tp);
-      });
-    }
-    return false;
+    return tier === 3 && ownedMons.some(m => baseOf(m?.id) === 493 && gemKeys(m.id).includes(key));
   }
 
   const CAPTURE_BERRIES = new Set(['razz-berry', 'golden-razz-berry']);
@@ -122,7 +118,7 @@
     const rate = Math.min(M.combat.CAPTURE_MAX, M.capture[n]*M.combat.CAPTURE_BONUS/255);
     return rate*(CAPTURE_BERRIES.has(berry) ? (M.berries[berry] || 1) : 1);
   }
-  // Normal non-shiny non-WB non-Mega LegendZone capture rate with v0.6.332 LEGEND_PITY ({FROM:250, STEP:0.001}).
+  // Normal non-shiny non-WB non-Mega LegendZone capture rate with LEGEND_PITY ({FROM:250, STEP:0.001}).
   function legendCapture(tries = 0, berry) {
     const pity = M.LEGEND_PITY || { FROM: 250, STEP: 0.001 };
     const base = (M.combat.LEGENDARY_CAPTURE_RATE ?? 3) / 255;
@@ -131,6 +127,17 @@
     const berryMult = CAPTURE_BERRIES.has(berry) ? (M.berries[berry] || 1) : 1;
     const rate = Math.min(M.combat.CAPTURE_MAX * berryMult, (base + bonus) * berryMult);
     return { base, pity: bonus, berryMult, rate, from: pity.FROM, step: pity.STEP };
+  }
+  // v0.6.40 Tuesday Legendary MegaRaid capture odds (normal & chroma): 1% base + 0.1%/try from try 250.
+  function megaRaidCapture(tries = 0) {
+    const base = M.ELITE?.CHROMA?.CATCH ?? 0.01;
+    const pity = M.MEGA_RAID?.PITY || { FROM: 250, STEP: 0.001 };
+    const n = Math.max(0, Math.floor(Number(tries) || 0));
+    const bonus = Math.max(0, n - pity.FROM + 1) * pity.STEP;
+    return { base, pity: bonus, rate: Math.min(1, base + bonus), from: pity.FROM, step: pity.STEP };
+  }
+  function megaRaidOdds(tries = 0) {
+    return megaRaidCapture(tries).rate;
   }
 
   function collection(save, regions) {
@@ -259,6 +266,15 @@
     if (save.tradeIn?.mon) pushTrade(save.tradeIn.mon, "tradeIn");
     for (const entry of save.mktOut || []) if (entry?.mon) pushTrade(entry.mon, "mktOut");
 
+    const arceusR5Forms = new Set();
+    for (const { raw, activityMeta } of rawPool) {
+      if (!raw || raw.lent || raw.borrowed || activityMeta?.activity === "trade") continue;
+      const mid = Number(raw.id);
+      if ((mid === 493 || (mid >= 49301 && mid <= 49317)) && Math.floor(+raw.rank || 0) >= 5) arceusR5Forms.add(mid);
+    }
+    const arceusR5Count = arceusR5Forms.size;
+    const arceusGodStat = arceusR5Count >= 18 ? (M.ARCEUS_ALL_STAT ?? 0.2) : arceusR5Count * (M.ARCEUS_FORM_STAT ?? 0.01);
+
     const mons = rawPool.map(({ raw, activityMeta }) => {
       const id = Number(raw.id), base = baseOf(id);
       const isShiny = Boolean(raw.shiny) && canBeShiny(id);
@@ -271,7 +287,9 @@
         : 0;
       const level = Math.max(1, Math.min(100, Math.floor(+raw.level || 1)));
       const rank = Math.max(0, Math.min(5, Math.floor(+raw.rank || 0)));
+      const isOwnedArceus = activityMeta?.activity !== "trade" && !raw.lent && !raw.borrowed && (id === 493 || (id >= 49301 && id <= 49317));
       const mon = activityMeta ? { ...raw, ...activityMeta, id, level, rank, shiny: isShiny, shinyBonus } : { ...raw, id, level, rank, shiny: isShiny, shinyBonus };
+      if (isOwnedArceus && arceusGodStat > 0) mon.godStat = arceusGodStat;
       const prev = ownedById.get(id);
       // Rank copies by effective level, keeping every field from one individual.
       const score = (level + 2.5) * (1 + shinyBonus) * M.UNDERGROUND.RANK_STAT ** rank;
@@ -489,7 +507,7 @@
       }
       case 'egg':
         return ['至少一次异色 '+(100*(1-(1-M.PENSION.SHINY_RATE)**n)).toFixed(2)+'%',
-          '按普通亲代计算。换成异色亲代（不含百变怪）后为 '+(100*(1-(1-M.PENSION.SHINY_PARENT_RATE)**n)).toFixed(2)+'%。靛莓果可再将单次概率翻倍。'];
+          '按普通亲代计算。换成异色亲代（不含百变怪）后为 '+(100*(1-(1-M.PENSION.SHINY_PARENT_RATE)**n)).toFixed(2)+'%。靛莓果可再将单次概率翻倍；支援位放入异色百变怪可叠加 ×1.03–×1.30 异色率加成，吉利蛋一家支援提供 5%–25% 双胞胎蛋概率。'];
       case 'mega': {
         const mc = M.MEGA_CHAPTER, pity = mc.PITY || { FROM: 30, STEP: 0.005, SHINY_FROM: 10, SHINY_STEP: 0.01 };
         let miss = 1;
@@ -499,7 +517,15 @@
         }
         const pct = miss <= 0 ? '100' : (100 * (1 - miss)).toFixed(2);
         return ['至少一次掉石 ' + pct + '%',
-          '按章节天气 Mega 团本计算：基础 '+(mc.GEM*100).toFixed(0)+'%，第 '+pity.FROM+' 胜起每场递增 +'+(pity.STEP*100).toFixed(1)+'% 保底（普通石到手后闪光石自第 '+(pity.SHINY_FROM ?? 10)+' 胜起 +'+((pity.SHINY_STEP ?? 0.01)*100).toFixed(0)+'%）。雨天/雪天章节团本也可随自然雨/雪天气触发，雾莲果可将该小时团本延长至 2 小时。传说 Mega 团本另计，巴黎时间周二开放，持有本体后挑战，首领以服务器为准。'];
+          '按章节天气 Mega 团本计算：基础 '+(mc.GEM*100).toFixed(0)+'%，第 '+pity.FROM+' 胜起每场递增 +'+(pity.STEP*100).toFixed(1)+'% 保底（普通石到手后闪光石自第 '+(pity.SHINY_FROM ?? 10)+' 胜起 +'+((pity.SHINY_STEP ?? 0.01)*100).toFixed(0)+'%）。雨天/雪天章节团本也可随自然雨/雪天气触发，雾莲果可将该小时团本延长至 2 小时。传说 Mega 团本另计（巴黎时间周二开放，持有本体后挑战）：捕获基础 1%，第 250 战起每战 +0.1% 保底（跨周二保留）。'];
+      }
+      case 'megaraid': {
+        let miss = 1;
+        for (let k = 0; k < n && miss > 0; k++) miss *= 1 - megaRaidOdds(k);
+        const pct = miss <= 0 ? '100' : (100 * (1 - miss)).toFixed(2);
+        const mp = M.MEGA_RAID?.PITY || { FROM: 250, STEP: 0.001 };
+        return ['累计捕获率 ' + pct + '%',
+          '按周二传说 Mega 团本（普通/异色）计算：基础 1%，第 ' + mp.FROM + ' 战起每战递增 +' + (mp.STEP * 100).toFixed(1) + '% 保底（跨周二保留）。'];
       }
       case 'legend': {
         let miss = 1;
@@ -547,7 +573,7 @@
     });
   }
 
-  // Live v0.6.332 rule projections: wild Mega drops (incl. houndoominite inside:true & Horde x5 rolls),
+  // Live v0.6.40 rule projections: wild Mega drops (incl. houndoominite inside:true & Horde x5 rolls),
   // MegaChapters (rain/snow natural roll + 2h Rowap Berry extension), LegendZones.eliteReplay, and WORLD_TRADE shiny pacing.
   const WILD_MEGA_DROPS = [
     { gem: "venusaurite", fam: [1, 2, 3], rate: 0.01, at: ["kanto:Forêt de Jade"] },
@@ -606,7 +632,7 @@
   }
 
   root.GuideModels = {
-    megaRoster, unpack, tierName, budget, gemShards, gemUsable, capture, legendCapture,
+    megaRoster, unpack, tierName, budget, gemShards, gemUsable, capture, legendCapture, megaRaidCapture, megaRaidOdds,
     collection, damage, acquisition, forecast, modeNote, candyFloor, candyStats,
     megaDropInfo, megaChapterInfo, eliteReplayAllowed, worldTradeShinyConfig
   };

@@ -240,11 +240,11 @@
 
   const AUTO_LINEUP_MODES = Object.freeze([
     { key: "legend", label: "神兽传说", desc: "精英 I–V / ★ 异色抓取" },
-    { key: "megaraid", label: "周二超级传说团本", desc: "8 只传说 Mega" },
+    { key: "megaraid", label: "周二超级传说团本", desc: "4 组多首领 · 8 只传说 Mega" },
     { key: "megachapter", label: "章节天气 Mega 团本", desc: "10 场单人团本" },
     { key: "candy", label: "糖果塔", desc: "6 人队" },
     { key: "bloc", label: "方块首领", desc: "10 人队" },
-    { key: "wb", label: "世界首领", desc: "护盾 + 阿尔宙斯捕获" },
+    { key: "wb", label: "世界首领", desc: "护盾 + 阿尔宙斯捕获 / 精英 I–V" },
     { key: "shiny_raid", label: "异色 / 庆典团本", desc: "双人合作团本" },
     { key: "league", label: "精英联盟", desc: "6 地区天王/冠军" },
     { key: "underground", label: "地下洞窟手动槽位", desc: "3 人探险队" }
@@ -293,9 +293,22 @@
     71, 450, 306, 604, 473, 297, 214, 279
   ]);
 
+  const MEGA_RAID_WEEKLY_ROSTERS = Object.freeze([
+    Object.freeze([71501, 71502]),
+    Object.freeze([77191]),
+    Object.freeze([73801, 73811]),
+    Object.freeze([73821, 73831, 73841])
+  ]);
+
   const LINEUP_PREVIEW_WB_SUBMODES = Object.freeze([
-    { key: "wb_capture", label: "阿尔宙斯捕获 (#493)" },
-    { key: "wb_shield", label: "世界首领破盾" }
+    { key: "wb_capture", label: "阿尔宙斯捕获 (#493)", tier: 0 },
+    { key: "wb_shield", label: "世界首领破盾（禁阿尔宙斯）", tier: 0 },
+    { key: "wb_elite_1", label: "阿尔宙斯 · 精英 I", tier: 1 },
+    { key: "wb_elite_2", label: "阿尔宙斯 · 精英 II", tier: 2 },
+    { key: "wb_elite_3", label: "阿尔宙斯 · 精英 III", tier: 3 },
+    { key: "wb_elite_4", label: "阿尔宙斯 · 精英 IV", tier: 4 },
+    { key: "wb_elite_5", label: "阿尔宙斯 · 精英 V", tier: 5 },
+    { key: "wb_elite_6", label: "阿尔宙斯 · ★ 异色捕获", tier: 6 }
   ]);
 
   const LINEUP_PREVIEW_FALLBACK_LEGENDS = Object.freeze([
@@ -316,7 +329,19 @@
     72001
   ]);
 
-  function getLineupPreviewBossOptions(mode) {
+  function summarizePensionSave(save) {
+    const p = save && save.pension && typeof save.pension === "object" ? save.pension : null;
+    if (!p) return null;
+    const raw = Array.isArray(p.mons) ? p.mons : [];
+    const guests = raw.filter((x) => x && !x.sup && x.mon);
+    const supports = raw.filter((x) => x && x.sup && x.mon);
+    const pts = Number(p.pts) || 0;
+    const level = 1 + [60, 800, 2500, 6000, 13000, 25000, 44000].filter((t) => pts >= t).length;
+    const eggs = Array.isArray(p.eggs) ? p.eggs.length : 0;
+    return { guests, supports, level, eggs, pts };
+  }
+
+  function getLineupPreviewBossOptions(mode, save) {
     const Overlay = global.MegaDexOverlay;
     const spName = (id) => (Overlay && typeof Overlay.speciesName === "function" ? Overlay.speciesName(id) : `#${id}`);
     const spReg = (id) => {
@@ -342,14 +367,24 @@
         : [
             { megaId: 71501, name: "超级超梦X" },
             { megaId: 71502, name: "超级超梦Y" },
+            { megaId: 77191, name: "超级蒂安希" },
             { megaId: 73801, name: "超级拉帝亚斯" },
             { megaId: 73811, name: "超级拉帝欧斯" },
             { megaId: 73821, name: "原始盖欧卡" },
             { megaId: 73831, name: "原始固拉多" },
-            { megaId: 73841, name: "超级烈空坐" },
-            { megaId: 77191, name: "超级蒂安希" }
+            { megaId: 73841, name: "超级烈空坐" }
           ];
-      return list.map((m) => ({ id: Number(m.megaId), label: m.name || `#${m.megaId}`, reg: "kalos" }));
+      const byId = new Map(list.map((m) => [Number(m.megaId), m]));
+      const orderedIds = MEGA_RAID_WEEKLY_ROSTERS.flat();
+      const extraIds = list.map((m) => Number(m.megaId)).filter((id) => !orderedIds.includes(id));
+      const activePick = Number(save && save.megaRaid && save.megaRaid.pick) || 0;
+      return [...orderedIds, ...extraIds].map((id) => {
+        const m = byId.get(id);
+        const rosterIdx = MEGA_RAID_WEEKLY_ROSTERS.findIndex((grp) => grp.includes(id));
+        const grpTag = rosterIdx >= 0 ? `第${rosterIdx + 1}组 · ` : "";
+        const pickTag = activePick && activePick === id ? " [当前]" : "";
+        return { id, label: `${grpTag}${(m && m.name) || spName(id)}${pickTag}`, reg: "kalos", roster: rosterIdx + 1 };
+      });
     }
 
     if (mode === "megachapter") {
@@ -454,12 +489,12 @@
     }
 
     if (mode === "megaraid") {
-      const opts = getLineupPreviewBossOptions("megaraid");
-      const rawBoss = Number(st.lineupPreviewMegaRaidId);
+      const opts = getLineupPreviewBossOptions("megaraid", st.save);
+      const rawBoss = Number(st.lineupPreviewMegaRaidId) || Number(st.save && st.save.megaRaid && st.save.megaRaid.pick);
       const hit = opts.find((o) => o.id === rawBoss) || opts[0];
       const bossId = hit ? hit.id : 71501;
       const rawTier = Number.isFinite(Number(st.lineupPreviewTier)) ? Math.floor(Number(st.lineupPreviewTier)) : 5;
-      const tierNum = Math.max(1, Math.min(6, rawTier));
+      const tierNum = Math.max(0, Math.min(6, rawTier));
       const tierMeta = LINEUP_PREVIEW_TIERS.find((t) => t.value === tierNum) || LINEUP_PREVIEW_TIERS[5];
       return {
         req: { mode: "megaraid", bossId, tier: tierNum, reg: "kalos" },
@@ -532,11 +567,11 @@
     }
 
     if (mode === "wb") {
-      const subMode = st.lineupPreviewWbMode === "wb_shield" ? "wb_shield" : "wb_capture";
-      const subMeta = LINEUP_PREVIEW_WB_SUBMODES.find((w) => w.key === subMode) || LINEUP_PREVIEW_WB_SUBMODES[0];
+      const subMeta = LINEUP_PREVIEW_WB_SUBMODES.find((w) => w.key === st.lineupPreviewWbMode) || LINEUP_PREVIEW_WB_SUBMODES[0];
+      const subMode = subMeta.key;
       const req = subMode === "wb_shield"
-        ? { mode: "wb_shield", bossId: 493 }
-        : { mode: "wb_capture", bossId: 493, tier: 0, reg: "sinnoh" };
+        ? { mode: "wb_shield", disallowArceus: true, bossId: 493 }
+        : { mode: "wb_capture", disallowArceus: true, bossId: 493, tier: Number(subMeta.tier) || 0, reg: "sinnoh" };
       return {
         req,
         mode,
@@ -2098,9 +2133,9 @@
     // Context-specific target controls so PCG_SOLVE_BATTLE_TEAM receives real bossId / theme / reg / tier
     const targetControls = [];
     if (previewMode === "legend" || previewMode === "megaraid" || previewMode === "megachapter" || previewMode === "shiny_raid" || previewMode === "bloc") {
-      const bossOpts = getLineupPreviewBossOptions(previewMode);
+      const bossOpts = getLineupPreviewBossOptions(previewMode, state.save);
       const curBossVal = previewMode === "megaraid"
-        ? Number(state.lineupPreviewMegaRaidId) || (bossOpts[0] && bossOpts[0].id) || 71501
+        ? Number(state.lineupPreviewMegaRaidId) || Number(state.save && state.save.megaRaid && state.save.megaRaid.pick) || (bossOpts[0] && bossOpts[0].id) || 71501
         : previewMode === "megachapter"
           ? Number(state.lineupPreviewMegaChapterId) || (bossOpts[0] && bossOpts[0].id) || 70801
           : previewMode === "shiny_raid"
@@ -2124,7 +2159,7 @@
     }
     if (previewMode === "legend" || previewMode === "megaraid" || previewMode === "league") {
       const allowedTiers = previewMode === "megaraid"
-        ? LINEUP_PREVIEW_TIERS.filter((t) => t.value >= 1 && t.value <= 6)
+        ? LINEUP_PREVIEW_TIERS.filter((t) => t.value >= 0 && t.value <= 6)
         : previewMode === "league"
           ? LINEUP_PREVIEW_TIERS.filter((t) => t.value >= 0 && t.value <= 5).map((t) => (t.value === 0 ? { value: 0, label: "普通联盟" } : t))
           : LINEUP_PREVIEW_TIERS;
@@ -2145,7 +2180,9 @@
       `);
     }
     if (previewMode === "wb") {
-      const curWb = state.lineupPreviewWbMode === "wb_shield" ? "wb_shield" : "wb_capture";
+      const curWb = LINEUP_PREVIEW_WB_SUBMODES.some((w) => w.key === state.lineupPreviewWbMode)
+        ? state.lineupPreviewWbMode
+        : "wb_capture";
       targetControls.push(`
         <select id="lineupPreviewWbMode" class="qol-select" aria-label="选择世界首领子模式" style="flex:1;min-width:150px;">
           ${LINEUP_PREVIEW_WB_SUBMODES.map((w) => `<option value="${escHtml(w.key)}" ${curWb === w.key ? "selected" : ""}>${escHtml(w.label)}</option>`).join("")}
@@ -4535,7 +4572,7 @@
       ? `<span class="chip chip-gold">手动模拟：${escHtml(overrideMeta.icon)} ${escHtml(overrideMeta.label)}</span>
          <button type="button" class="card-action-btn" data-action="clear-weather-override">恢复自动</button>`
       : (world.isDeterministic
-          ? `<span class="chip chip-teal">自动演算 (v0.6.292)</span>`
+          ? `<span class="chip chip-teal">自动演算 (v0.6.40)</span>`
           : `<span class="chip">离线模式</span>`);
 
     const wxChips = [];
@@ -6749,10 +6786,10 @@
     const alertState = state.alertState;
     const firedCount = alertState && alertState.firedMap ? Object.keys(alertState.firedMap).length : 0;
     const lastChecked = alertState && alertState.lastCheckedAt ? formatRelTime(alertState.lastCheckedAt, state.now) : "尚未检测";
-    const meta = global.MegaDexOverlay ? global.MegaDexOverlay.META : { version: "0.6.292", bundle: "app.34dfb8a4eb.js" };
+    const meta = global.MegaDexOverlay ? global.MegaDexOverlay.META : { version: "0.6.40", bundle: "app.89f6c77a6f.js" };
     const curWeather = state.manualContext?.weather || "";
     const weatherOptions = [
-      { v: "", l: "自动演算 (v0.6.292)" },
+      { v: "", l: "自动演算 (v0.6.40)" },
       { v: "sun", l: "模拟：烈日 (sun)" },
       { v: "rain", l: "模拟：雨天 (rain)" },
       { v: "storm", l: "模拟：雷暴 (storm)" },
@@ -6872,13 +6909,22 @@
             ${live && live.saveRaw ? `<button type="button" class="btn btn-sm" data-action="copy-save-json">复制 JSON</button>` : ""}
             ${live ? `<button type="button" class="btn btn-sm btn-danger" data-action="clear-save">清除缓存</button>` : ""}
           </div>
-          ${live ? `
+          ${live ? (() => {
+            const penSum = summarizePensionSave(state.save);
+            const arcTier = Math.max(0, Math.trunc(Number(state.save?.elite?.[493]?.t) || 0));
+            const wbTwo = Boolean(state.save?.wb?.two);
+            const mrPick = Number(state.save?.megaRaid?.pick) || 0;
+            return `
             <div class="chip-row mt-8">
               <span class="chip">${escHtml(live.host || live.origin || "本地")}</span>
               <span class="chip">${escHtml(live.who || "default")}</span>
               <span class="chip num">战斗 ${escHtml(state.save?.stats?.battles ?? 0)}</span>
+              ${penSum ? `<span class="chip num">培育 Lv.${penSum.level} · 客位 ${penSum.guests.length} · 支援 ${penSum.supports.length}</span>` : ""}
+              ${(wbTwo || arcTier > 0) ? `<span class="chip chip-gold num">阿尔宙斯精英 ${arcTier}/5</span>` : ""}
+              ${mrPick ? `<span class="chip chip-cobalt num">周二目标 #${mrPick}</span>` : ""}
             </div>
-          ` : ""}
+          `;
+          })() : ""}
         </div>
 
         <div class="card">
@@ -7239,6 +7285,9 @@
       return;
     }
     state.save = unpacked;
+    if (Number(unpacked?.megaRaid?.pick) > 0) {
+      state.lineupPreviewMegaRaidId = Number(unpacked.megaRaid.pick);
+    }
     const ctx = {};
     const freshClockRaw = getFreshClockRaw(state.live, state.now);
     if (freshClockRaw != null) ctx.clockRaw = freshClockRaw;
@@ -9970,7 +10019,7 @@
           renderActiveTab();
         } else if (action === "clear-weather-override") {
           await saveManualWeather("");
-          showToast("已恢复 v0.6.292 自动天气演算");
+          showToast("已恢复 v0.6.40 自动天气演算");
         } else if (action === "toggle-show-ignored") {
           state.showIgnored = !state.showIgnored;
           renderActiveTab();
@@ -10091,7 +10140,7 @@
         } else if (t.id === "lineupPreviewTheme") {
           state.lineupPreviewTheme = t.value || "flooded";
         } else if (t.id === "lineupPreviewWbMode") {
-          state.lineupPreviewWbMode = t.value === "wb_shield" ? "wb_shield" : "wb_capture";
+          state.lineupPreviewWbMode = LINEUP_PREVIEW_WB_SUBMODES.some((w) => w.key === t.value) ? t.value : "wb_capture";
         } else if (t.id === "ugGoalSelect") {
           await updateUgPlanConfig({ goal: t.value || "legend" });
         } else if (t.id === "ugPrecisionSelect") {

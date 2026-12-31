@@ -457,12 +457,37 @@
     }
     if (hasZoneClear && !lg.some((x) => x.id === res.legendZone.id)) {
       const zAt = Number.isFinite(+res.legendZone.at) ? +res.legendZone.at : 0;
+      const isShinyZone = !!res.legendZone.shiny;
       hitItems.push({
-        kind: "legend",
-        text: "◆ 传说区域通关 " + res.legendZone.name + " · 离线 " + Math.floor(zAt / 60000) + " 分（" + fmtClock(tick + zAt) + "）",
+        kind: isShinyZone ? "shiny-legend" : "legend",
+        text:
+          (isShinyZone ? "★ 异色传说区域通关 " : "◆ 传说区域通关 ") +
+          res.legendZone.name +
+          " · 离线 " +
+          Math.floor(zAt / 60000) +
+          " 分（" +
+          fmtClock(tick + zAt) +
+          "）",
         sub: "离线结算判定通关；已拥有的重复神兽会自动转为对应糖果。"
       });
       considerFirst({ at: zAt, id: res.legendZone.id, name: res.legendZone.name });
+    }
+    if (res.legendZone && res.legendZone.full) {
+      hitItems.push({
+        kind: "rare",
+        text: "◆ 章节超级石已集齐 " + res.legendZone.name + "（普通与异色石均已获得，自动退出）"
+      });
+    } else if (res.legendZone && res.legendZone.shut && !hasZoneClear) {
+      secondaryItems.push({
+        kind: "warn",
+        text: "⚠ 传说/世界首领区域已关闭 · " + res.legendZone.name
+      });
+    }
+    if (res.door) {
+      secondaryItems.push({
+        kind: "zone",
+        text: "🔓 离线触发谜题开门 · " + String(res.door)
+      });
     }
 
     for (let gi = 0; gi < gems.length && gi < 3; gi++) {
@@ -546,12 +571,12 @@
       });
     }
 
-    if (res.pension && (res.pension.candies > 0 || res.pension.eggs > 0)) {
+    if (res.pension && (res.pension.candies > 0 || res.pension.eggs > 0 || (res.pension.supports && res.pension.supports.length))) {
       const p = res.pension;
       const parts = [];
       if (p.candies > 0) parts.push("+" + Number(p.candies).toLocaleString("en-US") + " 颗糖果");
       if (p.eggs > 0) {
-        let eggTxt = "产蛋 " + p.eggs + " 枚";
+        let eggTxt = "产蛋 " + p.eggs + " 枚" + (p.twinEggs > 0 ? "（含双胞胎 +" + p.twinEggs + "）" : "");
         if (p.shinyEggs > 0) {
           eggTxt += "（★ 含异色蛋 " + p.shinyEggs + " 枚" + (p.eggNames && p.eggNames.length ? "：" + p.eggNames.join("、") : "") + "）";
         } else if (p.eggNames && p.eggNames.length) {
@@ -559,13 +584,16 @@
         }
         parts.push(eggTxt);
       }
+      if (p.supports && p.supports.length) {
+        parts.push("支援产出：" + p.supports.join("、"));
+      }
       secondaryItems.push({
         kind: p.shinyEggs > 0 ? "shiny" : "meta",
         text: "培育屋（8h 预估）· " + parts.join(" · "),
         sub:
           p.shinyEggs > 0
-            ? "按离线时长固定序列产糖产蛋，★ 异色蛋挂满重进即可领取。"
-            : "按离线时长固定序列推进产糖与产蛋。"
+            ? "按离线时长固定序列产糖产蛋（含闪百变倍率、双胞胎与支援产出），★ 异色蛋挂满重进即可领取。"
+            : "按离线时长固定序列推进产糖、产蛋与支援产出。"
       });
     }
 
@@ -573,6 +601,13 @@
       const shownZones = Math.min(res.zones.length, 2);
       for (let zi2 = 0; zi2 < shownZones; zi2++) {
         const z2 = res.zones[zi2];
+        const pityParts = [];
+        if (z2.mega && Number.isFinite(+z2.odds) && +z2.odds > 0) {
+          pityParts.push("捕获率 " + (+z2.odds * 100).toFixed(1) + "%");
+        }
+        if (z2.mega && Number.isFinite(+z2.chromaOdds) && +z2.chromaOdds > 0 && +z2.chromaOdds !== +z2.odds) {
+          pityParts.push("异色 " + (+z2.chromaOdds * 100).toFixed(1) + "%");
+        }
         const zoneItem = {
           kind: "zone",
           text:
@@ -581,11 +616,12 @@
             "（" +
             (z2.can ? "当前可打" : "暂未开放") +
             (z2.tries ? " · 第 " + z2.tries + " 次尝试" : "") +
+            (pityParts.length ? " · " + pityParts.join("/") : "") +
             "）"
         };
         if (zi2 === shownZones - 1) {
           zoneItem.sub =
-            "普通/异色抓取与超级团本支持离线推进；神兽精英 I–V 需在线手动挑战（离线 ≤15 分钟冻结，超 15 分钟自动退出）。";
+            "普通/异色抓取与超级团本支持离线推进（周二超级团本 250 次起触发保底，每次 +0.1%）；神兽精英 I–V 需在线手动挑战（离线 ≤15 分钟冻结，超 15 分钟自动退出）。";
         }
         secondaryItems.push(zoneItem);
       }
@@ -1590,6 +1626,7 @@
       let zones = [];
       try {
         const LZ = A.LegendZones;
+        const MR = A.MegaRaid;
         const zs = (LZ && LZ.ZONES) || [];
         for (let zi = 0; zi < zs.length; zi++) {
           const z0 = zs[zi];
@@ -1602,13 +1639,24 @@
             att = +((S.elite && S.elite[z0.id] && S.elite[z0.id].t) || 0);
           } catch (_) {}
           if (!canE && !att) continue;
+          let odds = null;
+          let chromaOdds = null;
+          if (z0.mega && MR && typeof MR.odds === "function") {
+            try {
+              odds = MR.odds(z0.id, false);
+              chromaOdds = MR.odds(z0.id, true);
+            } catch (_) {}
+          }
           zones.push({
             id: z0.id,
             name: monName(w, z0.id),
             zone: tr(w, String(z0.zone || "")),
             reg: String(z0.region || ""),
             can: canE,
-            tries: att
+            tries: att,
+            mega: !!z0.mega,
+            odds,
+            chromaOdds
           });
         }
         zones.sort((x, y) => (y.can ? 1 : 0) - (x.can ? 1 : 0) || y.tries - x.tries);
@@ -1751,6 +1799,8 @@
       let pension = null;
       try {
         if (typeof G.pensionTick === "function") {
+          const C = A.CONFIG || {};
+          const shinyLock = Array.isArray(C.PENSION && C.PENSION.SHINY_LOCK) ? C.PENSION.SHINY_LOCK : [490];
           const penEvs = G.pensionTick() || [];
           const candies = penEvs
             .filter((x) => x && x.type === "candy")
@@ -1759,21 +1809,76 @@
             .filter((x) => x && x.type === "egg")
             .map((x) => x.egg)
             .filter(Boolean);
+          const checkEggShiny = (item) => {
+            if (!item || typeof item !== "object") return false;
+            const locked = shinyLock.includes(+item.id);
+            if ("shiny" in item && item.shiny != null) return !!item.shiny;
+            if (locked) return false;
+            if (typeof G.eggRate === "function" && typeof G.fixedRoll === "function" && Number.isInteger(item.k)) {
+              return G.fixedRoll("egg", item.k) < G.eggRate(item);
+            }
+            return false;
+          };
+          let totalEggs = 0;
+          let twinEggs = 0;
           let shinyEggs = 0;
           const eggNames = [];
           for (let ei = 0; ei < laidEggs.length; ei++) {
             const eg = laidEggs[ei];
-            let egShiny = false;
-            if ("shiny" in eg) {
-              egShiny = !!eg.shiny;
-            } else if (typeof G.eggRate === "function" && typeof G.fixedRoll === "function" && Number.isInteger(eg.k)) {
-              egShiny = G.fixedRoll("egg", eg.k) < G.eggRate(eg);
-            }
+            totalEggs++;
+            const egShiny = checkEggShiny(eg);
             if (egShiny) shinyEggs++;
             if (eg.id) eggNames.push(monName(w, eg.id) + (egShiny ? "闪" : ""));
+            if (eg.two && typeof eg.two === "object") {
+              totalEggs++;
+              twinEggs++;
+              const { two, so, sg, sig, bx, shiny, ...baseEg } = eg;
+              const twEg = { ...baseEg, ...two, sd: eg.sd };
+              const twShiny = checkEggShiny(twEg);
+              if (twShiny) shinyEggs++;
+              const twId = twEg.id || eg.id;
+              if (twId) eggNames.push(monName(w, twId) + (twShiny ? "闪" : "") + "(双)");
+            }
           }
-          if (candies > 0 || laidEggs.length > 0) {
-            pension = { candies, eggs: laidEggs.length, shinyEggs, eggNames };
+          const supBerries = {};
+          const supFed = {};
+          const supSweets = {};
+          const supGeodes = {};
+          let supMoney = 0;
+          for (let pei = 0; pei < penEvs.length; pei++) {
+            const ev0 = penEvs[pei];
+            if (!ev0 || typeof ev0 !== "object") continue;
+            if (ev0.type === "berry" && ev0.key) {
+              supBerries[ev0.key] = (supBerries[ev0.key] || 0) + (+ev0.n || 1);
+            } else if (ev0.type === "fed" && ev0.key) {
+              supFed[ev0.key] = (supFed[ev0.key] || 0) + (+ev0.n || 1);
+            } else if (ev0.type === "money" && +ev0.n > 0) {
+              supMoney += +ev0.n;
+            } else if (ev0.type === "sweet" && ev0.key) {
+              supSweets[ev0.key] = (supSweets[ev0.key] || 0) + (+ev0.n || 1);
+            } else if (ev0.type === "geode" && Number.isInteger(ev0.t)) {
+              supGeodes[ev0.t] = (supGeodes[ev0.t] || 0) + (+ev0.n || 1);
+            }
+          }
+          const supports = [];
+          const geodeTierNames = ["普通晶洞", "稀有晶洞", "史诗晶洞", "传说晶洞", "至尊晶洞"];
+          for (const [bk, bn] of Object.entries(supBerries)) {
+            supports.push("采果 " + itemName(w, bk) + "×" + bn);
+          }
+          for (const [fk, fn] of Object.entries(supFed)) {
+            supports.push("自动喂 " + itemName(w, fk) + "×" + fn);
+          }
+          for (const [sk, sn] of Object.entries(supSweets)) {
+            supports.push(itemName(w, sk) + "×" + sn);
+          }
+          for (const [gt, gn] of Object.entries(supGeodes)) {
+            supports.push((geodeTierNames[+gt] || ("T" + gt + "晶洞")) + "×" + gn);
+          }
+          if (supMoney > 0) {
+            supports.push("+" + Math.round(supMoney).toLocaleString("en-US") + "₽");
+          }
+          if (candies > 0 || totalEggs > 0 || supports.length > 0) {
+            pension = { candies, eggs: totalEggs, twinEggs, shinyEggs, eggNames, supports };
           }
         }
       } catch (_) {
@@ -1797,7 +1902,11 @@
           zone: adv.sum.legend.zone,
           name: monName(w, adv.sum.legend.id),
           caught: !!adv.sum.legend.caught,
+          shiny: !!adv.sum.legend.shiny,
           mch: !!adv.sum.legend.mch,
+          full: !!adv.sum.legend.full,
+          shut: !!adv.sum.legend.shut,
+          week: !!adv.sum.legend.week,
           over: !!adv.sum.legend.over,
           at: caughtAt != null ? caughtAt : elapsed
         };
@@ -1849,6 +1958,7 @@
         firstFullAt,
         raid,
         legendZone,
+        door: adv.sum.door || null,
         tower,
         pension,
         zones,

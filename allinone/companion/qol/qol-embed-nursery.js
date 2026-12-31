@@ -1270,38 +1270,32 @@
       return { fc: { rows: [], next: {} }, normalNextNoBerry: null, normalNextBerry: null };
     }
     const startK = a.nextBreedK != null ? a.nextBreedK : a.nextK;
+    const sd = a.dittoShinyMult || 1;
+    const twinRate = a.twinRate || 0;
     const tKey = `${s?.trainer?.since ?? ""}:${s?.trainer?.id ?? ""}`;
     const layersSig = a.layers.map((r) => `${r.mon.id}:${r.shiny ? 1 : 0}`).join(",");
-    const cacheKey = `${tKey}|${startK}|${a.bxCount}|${layersSig}|${a.serverEggs ? 1 : 0}`;
+    const cacheKey = `${tKey}|${startK}|${a.bxCount}|${sd}|${twinRate}|${layersSig}|${a.serverEggs ? 1 : 0}`;
     if (forecastCache.key === cacheKey && forecastCache.fc) {
       return forecastCache;
     }
 
     const fc = N.forecast(a, FORECAST_COUNT, FORECAST_SCAN);
-    const rNorm0 = N.rateOf(0, 0);
-    const rNorm1 = N.rateOf(0, 1);
-    let normalNextNoBerry = null;
-    let normalNextBerry = null;
-
-    for (let i = 0; i < FORECAST_SCAN; i++) {
-      const k = startK + i;
-      const roll = i < fc.rows.length ? fc.rows[i].r0 : root.PCC.rng.roll(s, "egg", k, 0);
-      if (!normalNextNoBerry && roll < rNorm0) normalNextNoBerry = { n: i + 1, k };
-      if (!normalNextBerry && roll < rNorm1) normalNextBerry = { n: i + 1, k };
-      if (normalNextNoBerry && normalNextBerry) break;
-    }
-
-    forecastCache = { key: cacheKey, fc, normalNextNoBerry, normalNextBerry };
+    // Reuse the same parent, ONE_ONLY and twin decisions beyond the visible rows.
+    forecastCache = { key: cacheKey, fc, normalNextNoBerry: fc.next.normal, normalNextBerry: fc.next.normalBerry };
     return forecastCache;
   }
 
   // Classify each future egg row for Section C badge & visual state
   function classifyFutureRow(row, hasLayers, previewBerry) {
-    const effectiveBerry = previewBerry || row.covered;
+    const effectiveBerry = previewBerry || row.covered || Boolean(row.twin && row.twin.covered);
     const pickedShiny = row.sp === 2;
+    const ifNormal0 = row.ifNormal[0] || Boolean(row.twin && row.twin.ifNormal[0]);
+    const ifNormal1 = row.ifNormal[1] || Boolean(row.twin && row.twin.ifNormal[1]);
+    const ifShiny0 = row.ifShiny[0] || Boolean(row.twin && row.twin.ifShiny[0]);
+    const ifShiny1 = row.ifShiny[1] || Boolean(row.twin && row.twin.ifShiny[1]);
 
-    // Guaranteed shiny regardless of parent & berry (r0 < rateOf(0, 0))
-    if (row.ifNormal[0]) {
+    // Guaranteed shiny regardless of parent & berry (r0 < rateOf(0, 0, sd))
+    if (ifNormal0) {
       return {
         label: "✦ 自然闪",
         badgeCls: "t-nat",
@@ -1311,9 +1305,9 @@
       };
     }
 
-    // Normal parent + berry shiny (rateOf(0,0) <= r0 < rateOf(0,1))
-    // Also shiny for shiny parent without berry since rateOf(0,1) < rateOf(2,0)
-    if (row.ifNormal[1]) {
+    // Normal parent + berry shiny (rateOf(0,0,sd) <= r0 < rateOf(0,1,sd))
+    // Also shiny for shiny parent without berry since rateOf(0,1,sd) < rateOf(2,0,sd)
+    if (ifNormal1) {
       if (hasLayers && pickedShiny) {
         return {
           label: "✦ 闪亲必闪",
@@ -1334,8 +1328,8 @@
       };
     }
 
-    // Shiny parent without berry (rateOf(0,1) <= r0 < rateOf(2,0))
-    if (row.ifShiny[0]) {
+    // Shiny parent without berry (rateOf(0,1,sd) <= r0 < rateOf(2,0,sd))
+    if (ifShiny0) {
       if (hasLayers && pickedShiny) {
         return {
           label: "✦ 闪亲必闪",
@@ -1356,8 +1350,8 @@
       };
     }
 
-    // Shiny parent + berry (rateOf(2,0) <= r0 < rateOf(2,1))
-    if (row.ifShiny[1]) {
+    // Shiny parent + berry (rateOf(2,0,sd) <= r0 < rateOf(2,1,sd))
+    if (ifShiny1) {
       const currentHit = hasLayers && pickedShiny && effectiveBerry;
       return {
         label: "🫐 闪亲+靛莓",
@@ -1389,11 +1383,15 @@
     const eggsSig = a.eggs
       .map((e) => {
         const sh = e.shiny == null && !a.serverEggs ? root.PCC.nursery.eggShiny(s, e.egg) : e.shiny;
-        return `${e.uid}:${e.id}:${e.k ?? ""}:${sh === true ? 1 : sh === false ? 0 : "?"}:${e.ready ? 1 : 0}:${e.bx ? 1 : 0}:${e.sp}:${e.dup === true ? 1 : 0}:${e.weather ? 1 : 0}:${e.parentId ?? ""}`;
+        const tw = e.two ? `${e.two.k ?? ""}:${e.two.bx ? 1 : 0}:${e.two.shiny === true ? 1 : e.two.shiny === false ? 0 : "?"}` : "";
+        return `${e.uid}:${e.id}:${e.k ?? ""}:${sh === true ? 1 : sh === false ? 0 : "?"}:${e.ready ? 1 : 0}:${e.bx ? 1 : 0}:${e.sp}:${e.sd || 1}:${e.hl || 0}:${tw}:${e.dup === true ? 1 : 0}:${e.weather ? 1 : 0}:${e.parentId ?? ""}`;
       })
       .join(";");
     const resSig = a.residents
       .map((r) => `${r.mon.uid}:${r.mon.id}:${r.shiny ? 1 : 0}:${r.eggMaker ? 1 : 0}:${r.lays ? 1 : 0}:${r.why || ""}`)
+      .join(";");
+    const supSig = (a.supports || [])
+      .map((r) => `${r.mon.uid}:${r.mon.id}:${r.shiny ? 1 : 0}:${r.rank || 0}`)
       .join(";");
     const giftsSig = (a.gifts || []).map((g) => `${g.k}:${g.id}:${g.shiny ? 1 : 0}`).join(",");
     return [
@@ -1404,6 +1402,12 @@
       a.canPredict ? 1 : 0,
       a.hasDitto ? 1 : 0,
       a.capacity,
+      a.slotsOpen,
+      a.supportOpen || 0,
+      a.penLevel ? `${a.penLevel.lv}:${a.penLevel.pts}` : "",
+      a.dittoShinyMult || 1,
+      a.twinRate || 0,
+      a.hatchLevel || 0,
       a.full ? 1 : 0,
       a.breeding ? 1 : 0,
       a.bxCount,
@@ -1414,6 +1418,7 @@
       a.waitingEggs,
       eggsSig,
       resSig,
+      supSig,
       giftsSig,
       a.why || ""
     ].join("|");
@@ -1429,7 +1434,22 @@
         return sh === true;
       }).length;
 
+      if (a.penLevel && a.penLevel.lv > 0) {
+        const lvTip = a.penLevel.next != null
+          ? `培育屋 Lv.${a.penLevel.lv}（${a.penLevel.pts} / ${a.penLevel.next} 分）`
+          : `培育屋 Lv.${a.penLevel.lv}（已满级 · ${a.penLevel.pts} 分）`;
+        pillsHtml += `<span class="pn-pill" title="${esc(lvTip)}">Lv.${a.penLevel.lv}</span>`;
+      }
       pillsHtml += `<span class="pn-pill">孵蛋箱 ${a.eggs.length}/${a.capacity}${a.waitingEggs ? ` (+${a.waitingEggs})` : ""}</span>`;
+      if (a.dittoShinyMult > 1) {
+        pillsHtml += `<span class="pn-pill is-gold" title="异色百变怪援助提升闪蛋概率">✦百变 ×${a.dittoShinyMult}</span>`;
+      }
+      if (a.twinRate > 0) {
+        pillsHtml += `<span class="pn-pill is-berry" title="吉利蛋系援助触发双胞胎蛋概率">×2双蛋 ${a.twinRate}%</span>`;
+      }
+      if (a.hatchLevel > 0) {
+        pillsHtml += `<span class="pn-pill" title="援助提升新蛋孵化等级">孵Lv${a.hatchLevel}</span>`;
+      }
       if (shinyEggs > 0) {
         pillsHtml += `<span class="pn-pill is-gold">✦ 含 ${shinyEggs} 颗闪蛋</span>`;
       }
@@ -1490,7 +1510,9 @@
           : isCloud
             ? `<span class="pn-egg-badge is-cloud">服务器判定</span>`
             : `<span class="pn-egg-badge is-normal">普通</span>`;
-        const idxLabel = e.k != null ? `#${e.k}` : `槽 #${e.slot}`;
+        const idxLabel = e.k != null
+          ? (e.two && e.two.k != null ? `#${e.k}+#${e.two.k}` : `#${e.k}`)
+          : `槽 #${e.slot}`;
         const spr = spriteUrl(e.id, isShiny);
         const sprHtml = spr
           ? `<img class="pn-spr" src="${esc(spr)}" alt="${esc(e.name)}" draggable="false">`
@@ -1501,6 +1523,14 @@
         if (e.weather) metaParts.push("形态待孵化");
 
         const chips = [];
+        if (e.two) {
+          const twinTip = e.two.shiny === true
+            ? `双胞胎副蛋 #${e.two.k ?? "?"} 为异色！`
+            : `双胞胎蛋（孵化后同巢再孵 #${e.two.k ?? "?"}）`;
+          chips.push(`<span class="pn-chip${e.two.shiny === true ? " is-dup" : " is-bx"}" title="${esc(twinTip)}">×2${e.two.shiny === true ? " ✦" : ""}</span>`);
+        }
+        if (e.sd > 1) chips.push(`<span class="pn-chip is-dup" title="产蛋时受异色百变怪 ×${e.sd} 加成">百变×${e.sd}</span>`);
+        if (e.hl > 0) chips.push(`<span class="pn-chip" title="援助提高孵化等级">Lv${e.hl}</span>`);
         if (e.dup === true) chips.push(`<span class="pn-chip is-dup" title="已有同款，孵化后转为经验">重复→经验</span>`);
         if (e.bx) chips.push(`<span class="pn-chip is-bx" title="产蛋时受靛莓果 ×2 加成">🫐 靛莓</span>`);
         if (e.sp) chips.push(`<span class="pn-chip" title="由异色亲本产下">✦ 闪亲</span>`);
@@ -1550,6 +1580,7 @@
     const N = root.PCC.nursery;
     const berryKey = (root.PCC.data && root.PCC.data.pension && root.PCC.data.pension.shinyBerry) || "belue-berry";
     const berryImg = itemSpriteUrl(berryKey);
+    const sd = a.dittoShinyMult || 1;
 
     let mileHtml = "";
     if (a.serverEggs || !a.canPredict) {
@@ -1560,8 +1591,8 @@
     } else {
       const shinyHit = berryPreview ? fcData.fc.next.shinyParentBerry : fcData.fc.next.shinyParent;
       const normalHit = berryPreview ? fcData.normalNextBerry : fcData.normalNextNoBerry;
-      const shinyRate = N.rateOf(2, berryPreview ? 1 : 0);
-      const normalRate = N.rateOf(0, berryPreview ? 1 : 0);
+      const shinyRate = N.rateOf(2, berryPreview ? 1 : 0, sd);
+      const normalRate = N.rateOf(0, berryPreview ? 1 : 0, sd);
 
       const etaFor = (n) => {
         if (!a.breeding || !a.goal || !n) return "";
@@ -1574,7 +1605,8 @@
         const main = hit
           ? `<span class="pn-kpi-num">第 ${hit.n.toLocaleString("en-US")} 颗</span><span class="pn-kpi-k">#${hit.k}</span>`
           : `<span class="pn-kpi-num">&gt;${FORECAST_SCAN.toLocaleString("en-US")} 颗</span>`;
-        const sub = `闪率 ${fmtRate(rate)}${hit ? etaFor(hit.n) : ""}`;
+        const sdLabel = sd > 1 ? ` · 百变×${sd}` : "";
+        const sub = `闪率 ${fmtRate(rate)}${sdLabel}${hit ? etaFor(hit.n) : ""}`;
         return `<div class="pn-kpi${isShinyKpi ? " is-shiny-parent" : ""}">` +
           `<div class="pn-kpi-label"><span>${title}</span><span>${berryPreview ? "🫐 含靛莓×2" : "不吃靛莓"}</span></div>` +
           `<div class="pn-kpi-main">${main}</div>` +
@@ -1593,10 +1625,10 @@
       `<i class="pn-pip${i < a.bxCount ? " is-on" : ""}"></i>`
     ).join("");
 
-    const canFeed = a.hasDitto && a.layers.length > 0 && a.shinyBerry > 0 && a.bxCount < a.bxMax;
+    // v0.6.40: ml() allows feeding Belue berry whenever Ditto is in Support and bxCount < bxMax
+    const canFeed = a.hasDitto && a.shinyBerry > 0 && a.bxCount < a.bxMax;
     let feedTip = "点击向游戏内培育屋喂 1 颗靛莓果";
-    if (!a.hasDitto) feedTip = "培育屋里需要先放入百变怪";
-    else if (!a.layers.length) feedTip = "培育屋里没有可产蛋的住客";
+    if (!a.hasDitto) feedTip = "培育屋支援位里需要先放入百变怪";
     else if (a.shinyBerry <= 0) feedTip = "背包里没有靛莓果";
     else if (a.bxCount >= a.bxMax) feedTip = `靛莓覆盖已达上限 (${a.bxCount}/${a.bxMax})`;
 
@@ -1614,14 +1646,27 @@
       `</div>` +
     `</div>`;
 
-    // Residents quick-locate strip + clear search button
+    // Supports & Residents quick-locate strip + clear search button
     let resHtml = "";
-    if (a.residents.length || searchVal) {
+    const sups = a.supports || [];
+    if (a.residents.length || sups.length || searchVal) {
+      const supChips = sups.map((r) => {
+        const spr = spriteUrl(r.mon.id, r.shiny);
+        const roleTag = r.eggMaker ? (r.shiny && sd > 1 ? `援·×${sd}` : "援·配对") : "支援";
+        const cls = r.shiny ? " is-shiny" : "";
+        const tip = `${r.name}（支援位${r.lifted ? " · 比克提尼+1阶" : ""}）· 点击在下方电脑搜索同类`;
+        return `<button type="button" class="pn-res-chip${cls}" data-act="search-species" data-name="${esc(r.name)}" title="${esc(tip)}">` +
+          (spr ? `<img src="${esc(spr)}" alt="" draggable="false">` : "") +
+          (r.shiny ? `<span class="pn-res-star">✦</span>` : "") +
+          `<span>${esc(r.name)}</span>` +
+          `<span class="pn-res-tag">${esc(roleTag)}</span>` +
+        `</button>`;
+      }).join("");
       const chips = a.residents.map((r) => {
         const spr = spriteUrl(r.mon.id, r.shiny);
         const layerIdx = r.lays ? a.layers.indexOf(r) + 1 : 0;
-        const roleTag = r.eggMaker ? "配对" : r.lays ? `#${layerIdx}` : (r.why ? "不可产蛋" : "");
-        const cls = (r.shiny ? " is-shiny" : "") + (!r.eggMaker && !r.lays ? " is-blocked" : "");
+        const roleTag = r.lays ? `#${layerIdx}` : (r.why ? "不可产蛋" : "");
+        const cls = (r.shiny ? " is-shiny" : "") + (!r.lays ? " is-blocked" : "");
         const tip = r.why
           ? `${r.name}（${r.why}）· 点击在下方电脑搜索同类`
           : `${r.name} · 点击在下方电脑搜索同类`;
@@ -1638,8 +1683,8 @@
         : "";
 
       resHtml = `<div class="pn-res-bar">` +
-        `<span class="pn-res-label">住客速查:</span>` +
-        (chips || `<span class="pn-sec-sub">培育屋暂无住客</span>`) +
+        `<span class="pn-res-label">住客/支援:</span>` +
+        (supChips + chips || `<span class="pn-sec-sub">培育屋暂无成员</span>`) +
         clearBtn +
       `</div>`;
     }
@@ -1671,16 +1716,19 @@
         ? ` data-act="search-species" data-name="${esc(spName)}"`
         : "";
       const cellCls = [info.cellCls, spName ? "is-clickable" : ""].filter(Boolean).join(" ");
-      const fullTip = `#${row.k}（未来第 ${row.n} 颗）` +
+      const kLabel = row.twin ? `#${row.k}+#${row.twin.k}` : `#${row.k}`;
+      const twinNote = row.twin ? ` · 双胞胎 ×2（消耗 #${row.k} 与 #${row.twin.k}）` : "";
+      const fullTip = `${kLabel}（未来第 ${row.n} 批）` +
         (spName ? ` · 预计 ${spName}` : "") +
+        twinNote +
         (row.covered ? " · 已覆盖靛莓" : "") +
         ` · ${info.tip}` +
         (spName ? "（点击搜索此物种）" : "");
 
       return `<div class="pn-q-cell${cellCls ? " " + cellCls : ""}"${clickableAttr} title="${esc(fullTip)}">` +
         `<div class="pn-q-top">` +
-          `<span>#${row.k}</span>` +
-          (row.covered ? `<span class="pn-q-cov">✓已覆果</span>` : `<span>+${row.n}</span>`) +
+          `<span>${esc(kLabel)}</span>` +
+          (row.twin ? `<span class="pn-q-cov">×2</span>` : row.covered ? `<span class="pn-q-cov">✓已覆果</span>` : `<span>+${row.n}</span>`) +
         `</div>` +
         sprHtml +
         `<div class="pn-q-sp">${esc(spName || "待选亲本")}</div>` +
@@ -1690,7 +1738,7 @@
 
     const modeHint = hasLayers
       ? `按当前住客预测品种 · 点卡片可在电脑速查`
-      : `放入百变怪与可产蛋住客后可预测具体品种`;
+      : `在支援位放入百变怪与住客后可预测具体品种`;
 
     return `<section class="pn-sec">` +
       `<div class="pn-sec-head">` +
@@ -1784,8 +1832,10 @@
   }
 
   function flashNativeEgg(uid) {
-    const sel = `#pen-eggs .pen-egg[data-egg="${cssEsc(uid)}"]`;
-    const target = doc.querySelector(sel);
+    const escUid = cssEsc(uid);
+    const target =
+      doc.querySelector(`#pen-eggs .pen-nest[data-egg="${escUid}"]`) ||
+      doc.querySelector(`#pen-eggs .pen-egg[data-egg="${escUid}"]`);
     if (!target) {
       showToast("未在孵化器列表中找到该蛋");
       return;
@@ -1806,10 +1856,10 @@
 
   function ensurePenTab(tabKey, callback) {
     const tabBtn = doc.querySelector(`#pen-tabs [data-pen-tab="${tabKey}"]`);
-    const penTop = doc.querySelector("#screen-pension .pen-top");
+    const penCards = doc.querySelector("#screen-pension .pen-cards") || doc.querySelector("#screen-pension .pen-top");
     const alreadyOn = tabBtn
       ? tabBtn.classList.contains("on")
-      : Boolean(penTop && penTop.getAttribute("data-tab") === tabKey);
+      : Boolean(penCards && penCards.getAttribute("data-tab") === tabKey);
     if (tabBtn && !alreadyOn) {
       tabBtn.click();
       root.requestAnimationFrame(() =>
@@ -1844,8 +1894,10 @@
     }
     ensurePenTab("egg", () => {
       if (isPilotBusy() || isMutexBlocked() || hasOpenModal()) return;
-      const sel = `#pen-eggs .pen-egg.ready:not(.hatching)[data-egg="${cssEsc(uid)}"]`;
-      const eggBtn = doc.querySelector(sel);
+      const escUid = cssEsc(uid);
+      const eggBtn =
+        doc.querySelector(`#pen-eggs .pen-nest.ready:not(.hatching)[data-egg="${escUid}"]`) ||
+        doc.querySelector(`#pen-eggs .pen-egg.ready:not(.hatching)[data-egg="${escUid}"]`);
       if (!eggBtn || !eggBtn.isConnected || eggBtn.disabled) {
         showToast("这颗蛋暂不可点击孵化");
         return;
@@ -1899,12 +1951,13 @@
     }
     const s = readSave();
     const a = s && root.PCC && root.PCC.nursery ? root.PCC.nursery.analyze(s, nowMs()) : null;
-    if (!a || !a.ready || !a.hasDitto || !a.layers.length || a.shinyBerry <= 0 || a.bxCount >= a.bxMax) {
+    if (!a || !a.ready || !a.hasDitto || a.shinyBerry <= 0 || a.bxCount >= a.bxMax) {
       showToast("当前不满足喂靛莓果条件");
       render(true);
       return;
     }
     const nativeBtn =
+      doc.querySelector('#pen-berries button[data-berry="belue-berry"]') ||
       doc.querySelector("#pen-berries [data-myrte]") ||
       doc.querySelector("#screen-pension button[data-myrte]");
     if (!nativeBtn || !nativeBtn.isConnected || nativeBtn.disabled || nativeBtn.getAttribute("aria-disabled") === "true") {
