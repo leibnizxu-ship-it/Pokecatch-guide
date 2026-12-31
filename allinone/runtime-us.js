@@ -204,6 +204,67 @@ if(chrome.tabs?.onUpdated&&sessionStore)chrome.tabs.onUpdated.addListener((id,ch
     await sessionStore.set({[k]:null});
   }).catch(()=>{});
 });
+
+/* ---------- 游戏脚本后台拉取兜底（绕过页面侧网络/CORS 受阻） ---------- */
+const GAME_SCRIPT_PATH_RE = /^\/(?:boot|bundle\/(?:app|lang-zh-Hans)\.[0-9a-f]+)\.js$/;
+function parseAllowedGameScriptUrl(raw) {
+  if (typeof raw !== 'string' || !raw) return null;
+  let u;
+  try { u = new URL(raw); } catch (_) { return null; }
+  if (u.protocol !== 'https:' || u.port || u.username || u.password) return null;
+  if (!isAllowedGameOrigin(u.origin)) return null;
+  if (!GAME_SCRIPT_PATH_RE.test(u.pathname)) return null;
+  return u;
+}
+async function fetchGameScript(msg, sender) {
+  if (chrome.runtime?.id && sender?.id != null && sender.id !== chrome.runtime.id) {
+    return { ok: false, error: '非法来源' };
+  }
+  let senderAllowed = false;
+  try {
+    senderAllowed = !!(sender && sender.tab && isAllowedGameOrigin(new URL(sender.tab.url || '').origin));
+  } catch (_) {
+    senderAllowed = false;
+  }
+  if (!senderAllowed) return { ok: false, error: '非法来源标签页' };
+
+  const u = parseAllowedGameScriptUrl(msg.url);
+  if (!u) return { ok: false, error: '游戏脚本地址无效' };
+
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const opts = {
+    credentials: 'omit',
+    cache: msg.noStore ? 'no-store' : 'force-cache',
+  };
+  if (ctrl) opts.signal = ctrl.signal;
+  const timer = ctrl && typeof setTimeout === 'function' ? setTimeout(() => ctrl.abort(), 20000) : 0;
+  try {
+    const res = await fetch(u.href, opts);
+    if (res.url && !parseAllowedGameScriptUrl(res.url)) {
+      return { ok: false, error: '游戏脚本重定向无效' };
+    }
+    if (!res.ok) return { ok: false, error: 'HTTP ' + res.status };
+    const body = await res.text();
+    const ct = (res.headers && (typeof res.headers.get === 'function'
+      ? res.headers.get('content-type')
+      : (res.headers['content-type'] || res.headers['Content-Type']))) || '';
+    if (/text\/html/i.test(ct) || /^\s*<(!doctype|html)/i.test(body)) {
+      return { ok: false, error: '下载到的不是游戏脚本（返回了网页）' };
+    }
+    return { ok: true, body };
+  } catch (e) {
+    if (e && e.name === 'AbortError') return { ok: false, error: '下载超时' };
+    return { ok: false, error: String(e?.message || e) };
+  } finally {
+    if (timer && typeof clearTimeout === 'function') clearTimeout(timer);
+  }
+}
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || msg.type !== 'pcc-fetch-game') return;
+  fetchGameScript(msg, sender).then(reply, (e) => reply({ ok: false, error: String(e?.message || e) }));
+  return true;
+});
+
 /* 统一扩展后台：侧边栏伴侣 + 全模式自动配队求解器 + 防清档备份 + 好友助战同步 + 分钟级天气/窗口巡检 */
 importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js', 'companion/engine/guide-models.js', 'companion/engine/raid-model.js', 'src/mega-dex-addon/overlay-v06292.js', 'src/mega-dex-addon/planner.js', 'src/mega-dex-addon/watcher.js', 'companion/bg-team-solver.js', 'companion/bg-companion.js');
 
@@ -4657,11 +4718,42 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     return Array.from(a, (x) => x.toString(16).padStart(8, '0')).join('');
   }
 
+  const RELOAD_EXT_MSG = '扩展已更新或重载，请刷新游戏页面（F5）后重试';
+  const FRIENDLY_FETCH_ERR = '读取游戏脚本失败（网络或缓存受阻，请刷新游戏页或检查网络后重试）';
+  const INVALIDATED_EXT_RE = /Extension context invalidated|context invalidated/i;
+  function isGenericFetchError(err) {
+    const msg = String((err && err.message) || err || '').trim();
+    return !msg || /^(?:TypeError:\s*)?(?:Failed to fetch|NetworkError\b.*|Load failed|fetch failed)\.?$/i.test(msg);
+  }
+  function extensionUrl(path) {
+    let extUrl = '';
+    try {
+      extUrl = runtime && typeof runtime.getURL === 'function' ? runtime.getURL(path) : '';
+    } catch (e) {
+      const msg = String((e && e.message) || e || '');
+      if (INVALIDATED_EXT_RE.test(msg)) throw new Error(RELOAD_EXT_MSG, { cause: e });
+      throw e;
+    }
+    if (!extUrl || extUrl.startsWith('chrome-extension://invalid/')) {
+      throw new Error(RELOAD_EXT_MSG);
+    }
+    return extUrl;
+  }
+
   function loadExtensionSources() {
     const files = ['trip-time.js','engine-core.js','engine-world.js','engine-tasks.js',
       'battle-port-adapter.js','training-custom-sim.js','engine.js'];
     return Promise.all(files.map(async file => {
-      const res = await root.fetch(runtime.getURL('sandbox/' + file), {credentials:'omit', redirect:'error'});
+      const extUrl = extensionUrl('sandbox/' + file);
+      let res;
+      try {
+        res = await root.fetch(extUrl, {credentials:'omit', redirect:'error'});
+      } catch (e) {
+        if (isGenericFetchError(e) || INVALIDATED_EXT_RE.test(String((e && e.message) || e || ''))) {
+          throw new Error(RELOAD_EXT_MSG, { cause: e });
+        }
+        throw e;
+      }
       if (!res.ok) throw new Error('无法读取扩展引擎脚本 ' + file);
       return res.text();
     }));
@@ -4679,23 +4771,29 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     return '';
   }
   const MIRRORS = ['https://pokecatch-online.app', 'https://pokecatch-online.pages.dev', 'https://pokecatch-online.netlify.app'];
+  const FETCH_MIRRORS = ['https://pokecatch-online.app', 'https://pokecatch-online.pages.dev'];
   function sameOrigin(url) {
     try { return !!(root.location && new URL(url, root.location.href).origin === root.location.origin); } catch (e) { return false; }
   }
   /* 有的 CDN 边缘会把游戏包的地址缓存成首页网页，或 credentials: 'omit' 丢掉 Cookie 被过盾拦成网页：
-   * 同源请求保留 Cookie，失败时用动态时间戳 + no-store 绕过缓存，仍不行则回退到另外两个官方镜像域名。 */
+   * 先用 force-cache 命中浏览器已加载的不可变脚本缓存，失败时尝试默认缓存与动态时间戳 + no-store，
+   * 仍不行则回退到支持 CORS 的官方镜像域名（排除无 ACAO 301 重定向的 netlify.app）。 */
   function bustUrl(url) {
     try { const u = new URL(url, root.location && root.location.href); u.searchParams.set('pcc', String(Date.now())); return u.href; }
     catch (e) { return url + (url.indexOf('?') < 0 ? '?' : '&') + 'pcc=' + Date.now(); }
   }
   function candidates(url) {
-    const list = [{ url, noStore: false }, { url: bustUrl(url), noStore: true }];
+    const list = [
+      { url, cacheMode: 'force-cache' },
+      { url, cacheMode: 'default' },
+      { url: bustUrl(url), cacheMode: 'no-store' },
+    ];
     try {
       const u = new URL(url, root.location && root.location.href);
       const curOrigin = root.location && root.location.origin;
-      const others = MIRRORS.filter((o) => o !== u.origin);
+      const others = FETCH_MIRRORS.filter((o) => o !== u.origin);
       if (curOrigin && others.includes(curOrigin)) others.sort((a, b) => (a === curOrigin ? -1 : b === curOrigin ? 1 : 0));
-      for (const origin of others) list.push({ url: origin + u.pathname, noStore: true });
+      for (const origin of others) list.push({ url: origin + u.pathname, cacheMode: 'no-store', mirror: true });
     } catch (e) { /* ignore */ }
     return list;
   }
@@ -4708,14 +4806,58 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
         /^\/(?:boot|bundle\/(?:app|lang-zh-Hans)\.[0-9a-f]+)\.js$/.test(u.pathname);
     } catch (_) { return false; }
   }
-  async function fetchOne(url, noStore) {
+  function sendRuntimeMessage(payload) {
+    if (!runtime || typeof runtime.sendMessage !== 'function') return Promise.resolve(null);
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (ok, val) => {
+        if (settled) return;
+        settled = true;
+        if (ok) resolve(val);
+        else reject(val);
+      };
+      try {
+        const isBrowserPromiseOnly = !!(root.browser?.runtime === runtime && root.chrome?.runtime !== runtime);
+        const ret = isBrowserPromiseOnly
+          ? runtime.sendMessage(payload)
+          : runtime.sendMessage(payload, (res) => {
+              const err = runtime.lastError;
+              if (err) finish(false, new Error(err.message || String(err)));
+              else finish(true, res);
+            });
+        if (ret && typeof ret.then === 'function') {
+          ret.then((res) => finish(true, res), (err) => finish(false, err));
+        }
+      } catch (err) {
+        finish(false, err);
+      }
+    });
+  }
+  async function fetchViaBackground(url, noStore) {
+    if (!runtime || typeof runtime.sendMessage !== 'function') return null;
+    let res;
+    try {
+      res = await sendRuntimeMessage({ type: 'pcc-fetch-game', url, noStore: !!noStore });
+    } catch (err) {
+      const msg = String((err && err.message) || err || '');
+      if (INVALIDATED_EXT_RE.test(msg)) throw new Error(RELOAD_EXT_MSG, { cause: err });
+      return null;
+    }
+    if (res && res.ok && typeof res.body === 'string' && !looksHtml({}, res.body)) {
+      return res.body;
+    }
+    return null;
+  }
+  async function fetchOne(url, cacheMode) {
     // A script tag or a resource timing entry can be inserted by unrelated page scripts.
     if ((loader || runtime) && !trustedGameUrl(url)) throw new Error('游戏脚本地址无效');
+    const mode = typeof cacheMode === 'string' ? cacheMode : (cacheMode ? 'no-store' : 'default');
     const opts = { credentials: sameOrigin(url) ? 'same-origin' : 'omit' };
-    if (noStore) opts.cache = 'no-store';
+    if (mode && mode !== 'default') opts.cache = mode;
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     if (ctrl) opts.signal = ctrl.signal;
-    const timer = ctrl ? root.setTimeout(() => ctrl.abort(), FETCH_TIMEOUT) : 0;
+    let timer = ctrl ? root.setTimeout(() => ctrl.abort(), FETCH_TIMEOUT) : 0;
+    const clearTimer = () => { if (timer) { root.clearTimeout(timer); timer = 0; } };
     try {
       const res = await root.fetch(url, opts);
       if ((loader || runtime) && res.url && !trustedGameUrl(res.url)) throw new Error('游戏脚本重定向无效');
@@ -4725,29 +4867,40 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
       return body;
     } catch (e) {
       if (root.__PCC_GM_FETCH__) {
-        root.clearTimeout(timer);
+        clearTimer();
         const body = await root.__PCC_GM_FETCH__(url, FETCH_TIMEOUT);
         if (!body || looksHtml({}, body)) throw new Error('下载到的不是游戏脚本');
         return body;
       }
+      if (!loader && runtime && typeof runtime.sendMessage === 'function' && (!e || e.message !== '游戏脚本重定向无效')) {
+        clearTimer();
+        const bgBody = await fetchViaBackground(url, mode === 'no-store');
+        if (bgBody != null) return bgBody;
+      }
       if (e && e.name === 'AbortError') throw new Error('下载超时（' + url + '）');
       throw e;
     } finally {
-      if (timer) root.clearTimeout(timer);
+      clearTimer();
     }
   }
   async function fetchWithFallback(url, validate) {
+    let specificErr = null;
     let lastErr = null;
     for (const c of candidates(url)) {
       try {
-        const body = await fetchOne(c.url, c.noStore);
+        const body = await fetchOne(c.url, c.cacheMode);
         if (validate && !validate(body)) throw new Error('下载到的不是游戏脚本（' + body.length + ' 字符，' + c.url + '）');
         return body;
       } catch (e) {
+        if (e && e.message === RELOAD_EXT_MSG) throw e;
         lastErr = e;
+        if (!isGenericFetchError(e) && (!c.mirror || !specificErr)) specificErr = e;
       }
     }
-    throw lastErr || new Error('下载失败（' + url + '）');
+    const err = specificErr || lastErr;
+    if (!err) throw new Error('下载失败（' + url + '）');
+    if (isGenericFetchError(err)) throw new Error(FRIENDLY_FETCH_ERR, { cause: err });
+    throw err;
   }
   const text = (url) => fetchWithFallback(url);
   /* 游戏脚本里的固定标记（模块表里的核心 getter，不依赖排在第一位的模块名）。 */
@@ -4975,7 +5128,7 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
       host.style.cssText = iframe.style.cssText = OFFSCREEN;
       iframe.setAttribute('aria-hidden', 'true');
       iframe.tabIndex = -1;
-      const frameURL = kind === 'iframe' ? new URL(runtime.getURL('sandbox/engine.html')) : null;
+      const frameURL = kind === 'iframe' ? new URL(loader ? runtime.getURL('sandbox/engine.html') : extensionUrl('sandbox/engine.html')) : null;
       // MV3 sandbox pages and srcdoc have opaque origins. The engine checks parent + URL token.
       const targetOrigin = frameURL && loader ? frameURL.origin : '*';
       if (!frameURL) iframe.setAttribute('sandbox', 'allow-scripts');
@@ -5001,7 +5154,7 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   async function startEngine(myBoot, sources, args) {
     const kinds = loader ? ['worker','srcdoc', ...(runtime ? ['iframe'] : []),'inline']
       : !runtime ? ['srcdoc']
-      : mobile ? ['worker','iframe','srcdoc','inline'] : ['iframe','worker','srcdoc'];
+      : mobile ? ['iframe','worker','srcdoc','inline'] : ['iframe','worker','srcdoc'];
     // Load once per boot, only if needed. A failed local read must not block the native frame.
     let localSources;
     for (const kind of kinds) {
@@ -5023,8 +5176,9 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
         if (myBoot !== bootSeq) throw error;
         // A valid game error is independent of the transport. Avoid parsing a broken bundle four times.
         const gameError = port && /^这个版本的游戏结构变了：找不到模块表入口/.test(error.message);
+        const fatalExt = error && error.message === RELOAD_EXT_MSG;
         closeFrame();
-        if (gameError || kind === kinds.at(-1)) throw error;
+        if (gameError || fatalExt || kind === kinds.at(-1)) throw error;
       } finally { root.clearTimeout(timer); }
     }
   }
@@ -87427,7 +87581,7 @@ SOFTWARE.
 }
 };
 if (r && typeof r === 'object') {
-  try { r.__PCC_US_RUNTIME__ = { version: "2.2.7", tag: "2e7fbc31e68a58b5", modules: m }; } catch (_) {}
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.8", tag: "8aa44042bbd90f21", modules: m }; } catch (_) {}
 }
 return m;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))
