@@ -664,9 +664,9 @@
     const reqId = req.reqId;
     const opts = req.opts && typeof req.opts === "object" ? req.opts : {};
     const horizonMs =
-      Number.isFinite(+opts.horizonMs) && +opts.horizonMs > 0 ? +opts.horizonMs : DEFAULT_HORIZON_MS;
+      Number.isFinite(+opts.horizonMs) && +opts.horizonMs > 0 ? Math.min(DEFAULT_HORIZON_MS, +opts.horizonMs) : DEFAULT_HORIZON_MS;
     const maxSteps =
-      Number.isFinite(+opts.maxSteps) && +opts.maxSteps > 0 ? Math.floor(+opts.maxSteps) : DEFAULT_MAX_STEPS;
+      Number.isFinite(+opts.maxSteps) && +opts.maxSteps >= 1 ? Math.min(DEFAULT_MAX_STEPS, Math.floor(+opts.maxSteps)) : DEFAULT_MAX_STEPS;
     const fastMode = opts.fastMode !== undefined ? Boolean(opts.fastMode) : true;
     const yieldSliceMs =
       Number.isFinite(+opts.yieldSliceMs) && +opts.yieldSliceMs > 0 ? +opts.yieldSliceMs : DEFAULT_YIELD_SLICE_MS;
@@ -681,7 +681,15 @@
     const job = { reqId, aborted: false };
     if (activeJob) activeJob.aborted = true;
     activeJob = job;
+    try {
+      return await simulate(job, req, postMsg, {horizonMs, maxSteps, fastMode, yieldSliceMs});
+    } finally {
+      if (activeJob === job) activeJob = null;
+    }
+  }
 
+  async function simulate(job, req, postMsg, {horizonMs, maxSteps, fastMode, yieldSliceMs}) {
+    const reqId = req.reqId, opts = req.opts || {};
     const emitProgress = (progress, steps) => {
       postMsg({
         type: "OFFPRED_SANDBOX_PROGRESS",
@@ -970,6 +978,8 @@
     let pension = null;
     try {
       if (typeof G.pensionTick === "function") {
+        const C = A.CONFIG || {};
+        const shinyLock = Array.isArray(C.PENSION && C.PENSION.SHINY_LOCK) ? C.PENSION.SHINY_LOCK : [490];
         const penEvs = G.pensionTick() || [];
         const candies = penEvs
           .filter((x) => x && x.type === "candy")
@@ -978,25 +988,77 @@
           .filter((x) => x && x.type === "egg")
           .map((x) => x.egg)
           .filter(Boolean);
+        const checkEggShiny = (item) => {
+          if (!item || typeof item !== "object") return false;
+          const locked = shinyLock.includes(+item.id);
+          if (!locked && Number.isInteger(item.so)) return item.so === 1;
+          if ("shiny" in item && item.shiny != null) return !!item.shiny;
+          if (locked) return false;
+          if (typeof G.eggRate === "function" && typeof G.fixedRoll === "function" && Number.isInteger(item.k)) {
+            return G.fixedRoll("egg", item.k) < G.eggRate(item);
+          }
+          return false;
+        };
+        let totalEggs = 0;
+        let twinEggs = 0;
         let shinyEggs = 0;
         const eggNames = [];
         for (let ei = 0; ei < laidEggs.length; ei++) {
           const eg = laidEggs[ei];
-          let egShiny = false;
-          if ("shiny" in eg) {
-            egShiny = !!eg.shiny;
-          } else if (
-            typeof G.eggRate === "function" &&
-            typeof G.fixedRoll === "function" &&
-            Number.isInteger(eg.k)
-          ) {
-            egShiny = G.fixedRoll("egg", eg.k) < G.eggRate(eg);
-          }
+          totalEggs++;
+          const egShiny = checkEggShiny(eg);
           if (egShiny) shinyEggs++;
           if (eg.id) eggNames.push(monName(w, eg.id) + (egShiny ? "闪" : ""));
+          if (eg.two && typeof eg.two === "object") {
+            totalEggs++;
+            twinEggs++;
+            const { two, so, sg, sig, bx, shiny, ...baseEg } = eg;
+            const twEg = { ...baseEg, ...two };
+            const twShiny = checkEggShiny(twEg);
+            if (twShiny) shinyEggs++;
+            const twId = twEg.id || eg.id;
+            if (twId) eggNames.push(monName(w, twId) + (twShiny ? "闪" : "") + "(双)");
+          }
         }
-        if (candies > 0 || laidEggs.length > 0) {
-          pension = { candies, eggs: laidEggs.length, shinyEggs, eggNames };
+        const supBerries = {};
+        const supFed = {};
+        const supSweets = {};
+        const supGeodes = {};
+        let supMoney = 0;
+        for (let pei = 0; pei < penEvs.length; pei++) {
+          const ev0 = penEvs[pei];
+          if (!ev0 || typeof ev0 !== "object") continue;
+          if (ev0.type === "berry" && ev0.key) {
+            supBerries[ev0.key] = (supBerries[ev0.key] || 0) + (+ev0.n || 1);
+          } else if (ev0.type === "fed" && ev0.key) {
+            supFed[ev0.key] = (supFed[ev0.key] || 0) + (+ev0.n || 1);
+          } else if (ev0.type === "money" && +ev0.n > 0) {
+            supMoney += +ev0.n;
+          } else if (ev0.type === "sweet" && ev0.key) {
+            supSweets[ev0.key] = (supSweets[ev0.key] || 0) + (+ev0.n || 1);
+          } else if (ev0.type === "geode" && Number.isInteger(ev0.t)) {
+            supGeodes[ev0.t] = (supGeodes[ev0.t] || 0) + (+ev0.n || 1);
+          }
+        }
+        const supports = [];
+        const geodeTierNames = ["普通晶洞", "罕见晶洞", "稀有晶洞", "传说晶洞", "至尊晶洞"];
+        for (const [bk, bn] of Object.entries(supBerries)) {
+          supports.push("采果 " + itemName(w, bk) + "×" + bn);
+        }
+        for (const [fk, fn] of Object.entries(supFed)) {
+          supports.push("自动喂 " + itemName(w, fk) + "×" + fn);
+        }
+        for (const [sk, sn] of Object.entries(supSweets)) {
+          supports.push(itemName(w, sk) + "×" + sn);
+        }
+        for (const [gt, gn] of Object.entries(supGeodes)) {
+          supports.push((geodeTierNames[+gt] || ("T" + gt + "晶洞")) + "×" + gn);
+        }
+        if (supMoney > 0) {
+          supports.push("+" + Math.round(supMoney).toLocaleString("en-US") + "₽");
+        }
+        if (candies > 0 || totalEggs > 0 || supports.length > 0) {
+          pension = { candies, eggs: totalEggs, twinEggs, shinyEggs, eggNames, supports };
         }
       }
     } catch (_) {
@@ -1050,8 +1112,6 @@
       !adv.done
     );
 
-    if (activeJob === job) activeJob = null;
-
     return {
       elapsed,
       done: !!adv.done,
@@ -1072,6 +1132,7 @@
       firstFullAt,
       raid,
       legendZone,
+      door: adv.sum.door || null,
       tower,
       pension,
       zones,
@@ -1092,9 +1153,10 @@
   }
 
   function handleMessage(event) {
+    if (!event || root.parent === root || !root.parent || event.source !== root.parent) return;
     const data = event && event.data;
     if (!data || typeof data !== "object" || typeof data.type !== "string") return;
-    const replyTarget = event.source || root.parent;
+    const replyTarget = root.parent;
 
     if (data.type === "OFFPRED_SANDBOX_PING") {
       postToHost(replyTarget, { type: "OFFPRED_SANDBOX_READY" });

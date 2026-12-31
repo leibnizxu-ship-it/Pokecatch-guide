@@ -14,13 +14,14 @@ function rolls(trainer){
   const prefix=(trainer.since??'')+':'+(trainer.id??'')+'|';
   return (mode,index,draw=0)=>fraction([prefix+mode,index,draw].join('|'));
 }
+const viewerList=value=>Array.isArray(value)?value:[];
 function upcoming(roll,mode,start,rate,count,eggs){
   const rows=[];
   const twinRate=mode==='egg'?eggs?.twinRate||0:0;
   const parents=eggs?.parents||[];
   const oneOnly=eggs?.oneOnly||[17201];
   const spiky=eggs?.spiky||{parents:[25,26],form:17201,rate:0.01};
-  let k=start;
+  let k=Number.isSafeInteger(+start)&&+start>=0?+start:0;
   for(let i=0;i<500000 && rows.length<count;i++){
     let step=1;
     if(twinRate>0 && roll('two',k)*100<twinRate){
@@ -93,7 +94,7 @@ const SLOT_EV=18485/8000;
 const SLOT_COIN_VAL=2500/SLOT_EV;
 function slots(roll,sq,budget,mult){
   const key=mult+'x3',start=Math.max(0,Math.floor(+sq?.[key]||0));
-  const spins=Math.floor(budget/(2500*mult));
+  const spins=Number.isFinite(+budget)&&mult>0&&Number.isFinite(+mult)?Math.max(0,Math.floor(budget/(2500*mult))):0;
   let pay=0;
   for(let offset=0;offset<spins;offset++){
     const n=start+offset;
@@ -109,10 +110,10 @@ function slots(roll,sq,budget,mult){
 function slotPlan(money,{budget,mult,spins}){
   const amount=typeof money==='string' && money.trim()!=='' ? Number(money) : money;
   const wallet=Number.isFinite(amount) && amount>=0 ? Math.floor(amount) : null;
-  const principal=budget==='wallet' ? (wallet??0) : budget;
+  const principal=budget==='wallet' ? (wallet??0) : (Number.isFinite(+budget)?Math.max(0,Math.floor(+budget)):0);
   const bet=2500*mult;
-  const affordable=Math.floor(principal/bet);
-  const actualSpins=Math.min(2000,affordable,spins==='max'?affordable:spins);
+  const affordable=bet>0?Math.floor(principal/bet):0;
+  const actualSpins=Math.min(2000,affordable,spins==='max'?affordable:Math.max(0,Math.floor(+spins||0)));
   return {wallet,principal,bet,affordable,actualSpins};
 }
 function slotTrace(roll,sq,mult,spins){
@@ -339,7 +340,7 @@ function resolveWorldTrades(save,opts={}){
   const today=parisDay(now);
   const used=save?.worldReset1912&&save?.worldDay?.d>=today&&Array.isArray(save?.worldDay?.ns)?save.worldDay.ns:[0,0,0];
   const left=new Map(),results=new Map();
-  const items=outs.map(o=>({o,r:resolveWorldTrade(o,opts)}));
+  const items=outs.filter(o=>o&&typeof o==="object").map(o=>({o,r:resolveWorldTrade(o,opts)}));
   for(const {o,r} of items){
     if(r.no||!r.ready){
       results.set(o.id??o,{...r,end:'back',cap:false,at:o.expires,mystOpen:Boolean(o.myst&&!o.ready&&!o.no)});
@@ -406,10 +407,18 @@ const SHINY_DITTO_MULT=[1.03,1.05,1.08,1.12,1.18,1.25,1.3];
 const HATCH_SUPPORT_IDS=[113,440,242];
 const HATCH_TWIN_RATES=[5,7,10,13,16,20,25];
 const HATCH_MIN_TABLE=[265,260,250,240,230,210,210];
+// Story gifts are queued before breeding. Ignore empty slots and non-gift IDs.
+const GIFT_EGG_IDS=new Set([175,172,173,174,236,238,239,240,447,490,636]);
+function waitingGiftCount(p){
+  return viewerList(p?.wait).filter(entry=>{
+    const ids=[].concat(entry?.id??[]);
+    return ids.length&&ids.every(id=>GIFT_EGG_IDS.has(+id));
+  }).length;
+}
 function eggNextIndex(save){
   const p=save?.pension||{};
   const existing=Array.isArray(p.eggs)?p.eggs:[];
-  const gifts=Array.isArray(p.wait)?p.wait.length:0;
+  const gifts=waitingGiftCount(p);
   const base=Number.isSafeInteger(p.laid)&&p.laid>=0?p.laid:Math.max(0,Math.floor(+save?.stats?.hatched||0))+existing.length;
   return base+gifts;
 }
@@ -462,7 +471,6 @@ const SPECIAL_BASE_MAP={
   90025:25,90125:25,90225:25,
   71001:710,71002:710,71003:710,
   71101:711,71102:711,71103:711,
-  71301:713,
   72001:720
 };
 function baseOf(id){

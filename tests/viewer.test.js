@@ -261,11 +261,18 @@ test('pokemon.js includes v0.6.292 Fairy Arceus 49317 and all viewer HTML files 
   assert.equal(htmlFiles.length,6);
   for(const file of htmlFiles){
     const html=fs.readFileSync(path.join(viewerDir,file),'utf8');
-    assert.ok(html.includes('assets/viewer.css?v=20261222u'),file+' viewer.css cache bust');
-    assert.ok(html.includes('../model-data.js?v=20261222u'),file+' model-data.js cache bust');
-    assert.ok(html.includes('assets/pokemon.js?v=20261222u'),file+' pokemon.js cache bust');
-    assert.ok(html.includes('assets/core.js?v=20261222u'),file+' core.js cache bust');
-    assert.ok(html.includes('assets/common.js?v=20261222u'),file+' common.js cache bust');
+    assert.ok(html.includes('assets/viewer.css?v=20261231'),file+' viewer.css cache bust');
+    assert.ok(html.includes('../model-data.js?v=20261231'),file+' model-data.js cache bust');
+    assert.ok(html.includes('assets/pokemon.js?v=20261231'),file+' pokemon.js cache bust');
+    assert.ok(html.includes('assets/core.js?v=20261231'),file+' core.js cache bust');
+    assert.ok(html.includes('assets/common.js?v=20261231'),file+' common.js cache bust');
+  }
+  const companion=path.join(__dirname,'../allinone/companion/viewer');
+  for(const file of fs.readdirSync(companion).filter(f=>f.endsWith('.html'))){
+    const html=fs.readFileSync(path.join(companion,file),'utf8');
+    for(const [,asset] of html.matchAll(/(?:src|href)="([^"]+\.(?:css|js)[^"]*)"/g)){
+      assert.ok(asset.endsWith('?v=20261231'),file+' '+asset);
+    }
   }
 });
 
@@ -297,5 +304,85 @@ test('v0.6.40 both viewers count twin rolls as one laying event and skip ONE_ONL
     assert.deepEqual(scan(1),[[1,11],[2,12]]);
     assert.deepEqual(scan(25),[[2,11],[3,12]]);
     assert.deepEqual(scan(17201),[[2,11],[3,12]]);
+  }
+});
+
+const viewerDirs=['../viewer','../allinone/companion/viewer'];
+
+test('both viewers use snapshot form IDs, numeric wild counters and eligible queued gift eggs',()=>{
+  const model=require('../allinone/companion/engine/model-data.js');
+  for(const dir of viewerDirs){
+    const core=require(dir+'/assets/core.js');
+    for(const [form,base] of Object.entries(model.baseOf)) assert.equal(core.baseOf(+form),base,form);
+    assert.equal(core.baseOf(71301),130);
+    assert.deepEqual(core.wildCaptureProb(71301,1.5,model),core.wildCaptureProb(130,1.5,model));
+    assert.deepEqual(core.upcoming(()=>0,'wild','42',1,2),[[1,42],[2,43]]);
+    assert.equal(core.eggNextIndex({pension:{laid:0,wait:[null,{}, {id:25},{id:[175,490]}]}}),1);
+    assert.deepEqual(core.slots(()=>0,{},5000,0),[0,0,0,0]);
+    assert.equal(core.slotPlan(10000,{budget:-1,mult:1,spins:5}).actualSpins,0);
+    assert.equal(core.slotPlan(10000,{budget:'wallet',mult:1,spins:1.9}).actualSpins,1);
+  }
+});
+
+test('both viewers skip null trade slots and apply the Paris-day cap at the scheduled time',()=>{
+  const now=Date.parse('2026-12-19T15:00:00Z');
+  const offer={world:true,id:'a',mon:{id:1,shiny:true},ready:now+60000,expires:now+3600000};
+  const save={worldOuts:[null,offer],worldReset1912:1,worldDay:{d:parisDay(now),ns:[2,0,0]}};
+  for(const dir of viewerDirs){
+    const core=require(dir+'/assets/core.js');
+    const out=core.resolveWorldTrades?core.resolveWorldTrades(save,{now}).get('a'):core.resolveWorldTrade(offer,save,now);
+    assert.equal(out.cap,true);
+    assert.equal(out.ready,offer.ready);
+  }
+});
+
+function viewerPage(dir,page){
+  const elements=new Map(),select={};
+  const make=()=>({dataset:{},style:{},hidden:true,value:'',classList:{add(){},toggle(){}},
+    append(){},replaceChildren(){},querySelectorAll(){return []},setAttribute(){},addEventListener(){}});
+  const get=id=>{
+    if(!elements.has(id)) elements.set(id,make());
+    return elements.get(id);
+  };
+  const blocked=()=>{throw Error('blocked storage')};
+  const ctx=vm.createContext({document:{body:{dataset:{page}},documentElement:make(),querySelectorAll:()=>[select],
+    getElementById:get,createElement:make,createDocumentFragment:make},location:{origin:'https://guide.test'},
+    localStorage:{getItem(){}},sessionStorage:{getItem(){},setItem:blocked,removeItem:blocked},
+    addEventListener(){},clearInterval(){},setInterval(){},pcgViewerPoll(){return ()=>{}}});
+  ctx.window=ctx.parent=ctx;
+  for(const file of ['../model-data.js',dir+'/assets/pokemon.js',dir+'/assets/core.js',dir+'/assets/common.js']){
+    vm.runInContext(fs.readFileSync(path.join(__dirname,file),'utf8'),ctx,{filename:file});
+  }
+  return {ctx,get,select};
+}
+
+test('viewer controls tolerate empty state, blocked storage, malformed fmt:2 and zero custom slot budgets',async()=>{
+  for(const dir of viewerDirs){
+    const text=async()=>JSON.stringify({trainer:{id:1},mons:[],money:10000,under:{slots:{}},
+      pension:{mons:{},eggs:[null,{id:1,so:0,two:{k:12,so:1}}]}});
+    const {ctx,get,select}=viewerPage(dir,'slots');
+    select.onchange();
+    assert.throws(()=>ctx.load('{"fmt":2,"mz":{"m":1}}'),/压缩存档/);
+    await ctx.read({text,name:'manual'});
+    assert.equal(get('error').hidden,true,get('error').textContent);
+    get('slotCustomBudget').value='0';
+    get('slotCustomBudget').oninput();
+    assert.equal(get('kpiPlayed').textContent,'0 局');
+    assert.match(get('slotBest').textContent,/不足/);
+    get('slotCustomBudget').value='   ';
+    get('slotCustomBudget').oninput();
+    assert.equal(vm.runInContext('slotState.budget',ctx),'wallet');
+    ctx.resetViewer();
+    assert.equal(vm.runInContext('slotState.trace',ctx),null);
+    // Slot controls triggered after resetViewer() must not throw when save/roll are cleared.
+    assert.doesNotThrow(()=>{
+      get('slotCustomBudget').value='5';
+      get('slotCustomBudget').oninput();
+    });
+    const eggs=viewerPage(dir,'eggs');
+    eggs.get('count').value='1';
+    eggs.ctx.load(await text(),'manual');
+    assert.match(eggs.get('eggStoredNote').textContent,/共 2 枚蛋.*预计闪光 1 枚/);
+    viewerPage(dir,'taste').get('search').oninput();
   }
 });

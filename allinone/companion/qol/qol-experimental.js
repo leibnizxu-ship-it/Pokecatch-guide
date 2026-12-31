@@ -215,8 +215,12 @@
       const msg = `⚠️ 高风险实验操作确认：\n\n确定要将此宝可梦（#${pokemon.id} Lv.${Math.floor(+pokemon.level || 1)}）退回基础形态（#${entry.baseId}）并取回超级石「${entry.key}」吗？\n\n操作前会自动备份本地存档，完成后页面将自动刷新。`;
       if (!root.confirm(msg)) return;
 
-      // Best-effort backup via SW before touching save
-      if (root.PCG_QOL && typeof root.PCG_QOL.sendMessage === "function") {
+      // Best-effort backup via canonical saveBackup (preserves cloud/local accountKey & guards) before touching save
+      if (root.PCG_QOL?.saveBackup && typeof root.PCG_QOL.saveBackup.runOnce === "function") {
+        try {
+          await root.PCG_QOL.saveBackup.runOnce(true);
+        } catch {}
+      } else if (root.PCG_QOL && typeof root.PCG_QOL.sendMessage === "function") {
         try {
           const raw = root.PCG_QOL.readRawSave();
           if (raw) {

@@ -405,7 +405,7 @@
     return o.timeRule.mode==='adjust'&&v.from===sl.from&&v.originalScore===sorted[0].rawScore&&
       v.score===pick.rawScore&&v.score>=v.originalScore*.97&&v.saved>=1800000&&pick.passRate>=.8&&v.originalMs>=o.timeRule.hours*3600000;
   }
-  const isArceusMon=id=>{const n=+id;return n===493||(n>=49301&&n<=49317);};
+  const isArceusMon=id=>{const n=+id;return n===493||(Number.isInteger(n)&&n>=49300&&n<=49317);};
   const canPromptRankUp=m=>!!m&&!m.wbt;
   function planIssue(o,s){
     if(!s||!o?.ok)return '没有有效方案';
@@ -668,6 +668,7 @@
     if(!steps||typeof steps.actions!=='function')throw Error('当前页面未加载上阵控制模块。');
     let completed=0;
     const check=()=>{
+      if(mtx?.isHeldByOther?.('stagePlan')||mtx?.touch?.('stagePlan',120000)===false)throw Error('上阵操作已暂停或控制权已变化。');
       const live=PCC.save.read();
       if(pilot?.state?.active)throw Error('请先暂停助手自动化，再一键上阵。');
       if(st.out!==plan||!plan?.slots?.length||!validPlan(plan,live))throw Error('方案已失效，请重新生成。');
@@ -721,12 +722,11 @@
       await actions.underground();
       // Release members moving between planned bays before filling any of them.
       for(const [bay,ids] of targets){
-        mtx?.touch?.('stagePlan',120000);
         const current=check().eventTeams?.['under:'+bay]||[];
         const retained=current.filter(uid=>!plannedIds.has(uid)||ids.includes(uid));
         if(!steps.same(current,retained))await actions.editBay(bay,retained);
       }
-      for(const row of plan.slots){mtx?.touch?.('stagePlan',120000);check();await actions.stageBay(row);completed++;}
+      for(const row of plan.slots){check();await actions.stageBay(row);completed++;}
       const after=check();
       for(const row of plan.slots){
         const liveTeam=after.eventTeams?.['under:'+row.bay]||[];

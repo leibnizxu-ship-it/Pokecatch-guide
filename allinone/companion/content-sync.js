@@ -82,13 +82,14 @@
 
   let lastSentSave = null;
   let lastSentClock = null;
+  let saveSequence = 0;
   let lastRuntimeSig = "";
   let lastRuntimeWho = "";
   let lastFriendsSig = "";
   let lastFriendsAt = 0;
-  let hudEnabled = false;
+  let hudEnabled;
   let hudCollapsed = true;
-  let latestSummary = null;
+  let latestSummary;
   let hudHost = null;
   let hudShadow = null;
   let hudDragCtrl = null;
@@ -206,6 +207,8 @@
           const msg = String(chrome.runtime.lastError.message || "");
           if (msg.includes("Extension context invalidated")) {
             teardown();
+          } else if (typeof onReply === "function") {
+            onReply(null);
           }
           return;
         }
@@ -242,6 +245,7 @@
 
     lastSentSave = saveRaw;
     lastSentClock = clockRaw;
+    const sequence = ++saveSequence;
 
     safeSendMessage(
       {
@@ -249,7 +253,13 @@
         payload: buildSavePayload(saveRaw, clockRaw)
       },
       (res) => {
-        if (!checkContextAlive()) return;
+        if (sequence !== saveSequence || !checkContextAlive()) return;
+        // An interrupted worker channel should retry at the next poll. Never
+        // invalidate a newer push, or keep retrying an explicitly rejected save.
+        if (!res) {
+          lastSentSave = lastSentClock = null;
+          return;
+        }
         if (res && res.ok && res.summary) {
           latestSummary = res.summary;
           if (hudEnabled) renderHud();
@@ -2066,8 +2076,8 @@
     try {
       chrome.storage.local.get([HUD_STORAGE_KEY, SUMMARY_STORAGE_KEY], (res) => {
         if (!checkContextAlive() || !res) return;
-        hudEnabled = res[HUD_STORAGE_KEY] === true;
-        if (res[SUMMARY_STORAGE_KEY]) {
+        if (hudEnabled === undefined) hudEnabled = res[HUD_STORAGE_KEY] === true;
+        if (latestSummary === undefined && res[SUMMARY_STORAGE_KEY]) {
           latestSummary = res[SUMMARY_STORAGE_KEY];
         }
         renderHud();
@@ -2301,6 +2311,7 @@
       if (saveRaw) {
         // Update dedupe cache without emitting a duplicate concurrent PCG_SYNC_SAVE
         // (caller handlePullSaveNow passes this response directly to handleSyncSave).
+        saveSequence++;
         lastSentSave = saveRaw;
         lastSentClock = clockRaw;
       }
@@ -2530,6 +2541,7 @@
     loadInitialHudPrefs();
     syncIfChanged(true);
     publishRuntimeSession(false);
+    if (!checkContextAlive()) return;
 
     if (typeof root.addEventListener === "function") {
       root.addEventListener("storage", onStorageEvent);

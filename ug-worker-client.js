@@ -381,24 +381,24 @@
         if (entry.timer) clearTimeout(entry.timer);
         pendingByReqId.delete(entry.reqId);
 
-        const sim = getSimEngine();
-        if (entry.type === "ping") {
-          entry.settled = true;
-          const ready = Boolean(sim && typeof sim.optimizeUndergroundBatch === "function");
-          entry.resolve({
-            ok: ready,
-            stale: false,
-            result: { ready, mode: "fallback", fallbackReason },
-            elapsedMs: 0,
-            cached: false,
-            reqId: entry.reqId,
-            via: "fallback"
-          });
-          return;
-        }
-
         const t0 = nowMs();
         try {
+          const sim = getSimEngine();
+          if (entry.type === "ping") {
+            entry.settled = true;
+            const ready = Boolean(sim && typeof sim.optimizeUndergroundBatch === "function");
+            entry.resolve({
+              ok: ready,
+              stale: false,
+              result: { ready, mode: "fallback", fallbackReason },
+              elapsedMs: 0,
+              cached: false,
+              reqId: entry.reqId,
+              via: "fallback"
+            });
+            return;
+          }
+
           if (!sim) {
             throw new Error("POKECATCH_SIM_ENGINE is not available for fallback execution");
           }
@@ -505,13 +505,7 @@
 
       // If the worker failed to boot scripts, disable it and seamlessly fall back to SIM
       if (!msg.ok && msg.bootError) {
-        if (entry.timer) {
-          clearTimeout(entry.timer);
-          entry.timer = null;
-        }
-        stats.workerErrors++;
-        disableWorker((msg.error && msg.error.message) || "Worker boot error");
-        runFallbackEntry(entry);
+        handleWorkerError({ message: msg.error?.message || "Worker boot error" });
         return;
       }
 
@@ -567,8 +561,8 @@
       const WorkerCtor = getWorkerCtor();
       try {
         const w = new WorkerCtor(workerUrl);
-        w.onmessage = handleWorkerMessage;
-        w.onerror = handleWorkerError;
+        w.onmessage = (ev) => { if (worker === w) handleWorkerMessage(ev); };
+        w.onerror = w.onmessageerror = (ev) => { if (worker === w) handleWorkerError(ev); };
         worker = w;
         return worker;
       } catch (err) {
@@ -641,14 +635,13 @@
         if (activeWorker) {
           stats.workerCalls++;
           safeCall(cOpts.onPending, { reqId, channel, type, via: "worker" });
+          if (entry.settled) return;
 
           const timeoutMs = cOpts.timeoutMs !== undefined ? Math.max(0, Number(cOpts.timeoutMs) || 0) : defaultTimeoutMs;
           if (timeoutMs > 0) {
             entry.timer = setTimeout(() => {
               if (entry.settled) return;
-              stats.workerErrors++;
-              disableWorker(`Worker request timed out after ${timeoutMs}ms`);
-              runFallbackEntry(entry);
+              handleWorkerError({ message: `Worker request timed out after ${timeoutMs}ms` });
             }, timeoutMs);
             if (entry.timer && typeof entry.timer.unref === "function") {
               entry.timer.unref();
@@ -664,10 +657,7 @@
               noCache
             });
           } catch (postErr) {
-            if (entry.timer) clearTimeout(entry.timer);
-            stats.workerErrors++;
-            disableWorker(`${(postErr && postErr.name) || "Error"}: ${(postErr && postErr.message) || String(postErr)}`);
-            runFallbackEntry(entry);
+            handleWorkerError({ message: `${postErr?.name || "Error"}: ${postErr?.message || String(postErr)}` });
           }
         } else {
           safeCall(cOpts.onPending, { reqId, channel, type, via: "fallback" });
@@ -709,6 +699,9 @@
     }
 
     function clearCache() {
+      // A save change invalidates in-flight results too, including queued fallback jobs.
+      for (const entry of pendingByReqId.values()) resolveStale(entry);
+      latestByChannel.clear();
       cache.clear();
       if (worker && !workerDisabled) {
         try {

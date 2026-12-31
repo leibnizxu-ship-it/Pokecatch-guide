@@ -20,6 +20,7 @@ function resolveThemeFromPref(raw){
   const str=String(raw).trim();
   const direct=normalizeViewerTheme(str);
   if(direct) return direct;
+  if(typeof raw!=='string') return '';
   try{return resolveThemeFromPref(JSON.parse(str))}catch{return ''}
 }
 function readInitialViewerTheme(){
@@ -89,26 +90,7 @@ const matches=(p,q)=>!q||p[1].includes(q)||p[2].includes(q)||p[0]===Number(q.rep
 const name=id=>species[id-1]?.[1]||formNames[id]||'#'+id;
 
 function resolveBaseId(id){
-  const n=Number(id);
-  if(!Number.isFinite(n)||n<=0) return null;
-  if(globalThis.POKECATCH_MODEL?.baseOf?.[n]) return globalThis.POKECATCH_MODEL.baseOf[n];
-  if(n>=1&&n<=721) return Math.floor(n);
-  if(n>=90000&&n<91000){
-    const sp3=n%1000;
-    if(sp3>=1&&sp3<=721) return sp3;
-    const sp=n%100;
-    if(sp>=1&&sp<=721) return sp;
-  }
-  if((n>=71001&&n<=71009)||(n>=71101&&n<=71109)||(n>=72001&&n<=72009)){
-    return Math.floor(n/100);
-  }
-  if(n>=70000&&n<90000){
-    const sp=Math.floor((n-70000)/10);
-    if(sp>=1&&sp<=721) return sp;
-  }
-  const sp=Math.floor(n/100);
-  if(sp>=1&&sp<=721) return sp;
-  return null;
+  return globalThis.POKECATCH_MODEL?.baseOf?.[id]||baseOf(id);
 }
 const FORM_SPRITE_ID={
   35101:10013,35102:10014,35103:10015,
@@ -225,18 +207,34 @@ function wild(){
     const limit=threshold(roll,k);
     put('captureResult','序号 '+k+' · 最终捕获率须高于 '+pct(limit));
     const q=$('pokemonSearch').value.trim().toLowerCase();
-    const list=species.filter(p=>matches(p,q));
+    const list=species.filter(p=>matches(p,q)).map(([id,cn])=>({id,cn}));
+    if(q&&typeof formNames==='object'&&formNames){
+      const qNum=Number(q.replace('#',''));
+      for(const [fidStr,fname] of Object.entries(formNames)){
+        const fid=Number(fidStr);
+        if(!Number.isFinite(fid)) continue;
+        const bId=resolveBaseId(fid);
+        const en=(species[(bId||0)-1]?.[2]||'').toLowerCase();
+        if(fname.toLowerCase().includes(q)||fid===qNum||(en&&en.includes(q))){
+          list.push({id:fid,cn:fname});
+        }
+      }
+    }
     const m=POKECATCH_MODEL;
     let okCount=0;
-    const evaluated=list.map(([id,cn])=>{
-      const base=m.capture[id];
-      const isLegend=m.legend.includes(id);
-      const prob=(isLegend?3/255:Math.min(.6,base*.6/255))*mult;
+    const evaluated=[];
+    for(const {id,cn} of list){
+      const cap=typeof wildCaptureProb==='function'?wildCaptureProb(id,mult,m):null;
+      const baseId=cap?cap.baseId:(resolveBaseId(id)??id);
+      const base=cap?cap.base:(m.capture[id]??m.capture[baseId]);
+      if(!Number.isFinite(base)) continue;
+      const isLegend=cap?cap.isLegend:(m.legend.includes(id)||m.legend.includes(baseId));
+      const prob=cap?cap.prob:(isLegend?3/255:Math.min(.6,base*.6/255))*mult;
       const ok=prob>limit;
       if(ok) okCount++;
-      return {id,cn,base,isLegend,prob,ok};
-    });
-    put('pokemonCount','序号 '+k+' · '+list.length+' 种匹配（可捕捉 '+okCount+' 种）');
+      evaluated.push({id,baseId,cn,base,isLegend,prob,ok});
+    }
+    put('pokemonCount','序号 '+k+' · '+evaluated.length+' 种匹配（可捕捉 '+okCount+' 种）');
 
     const pokeRoot=$('pokemonTable');
     pokeRoot.classList.add('v-visual-wrap');
@@ -258,7 +256,8 @@ function wild(){
         top.append(makeSpriteImg(item.id,item.cn,false,48));
         const info=el(top,'div','v-poke-info');
         el(info,'div','v-poke-name',item.cn);
-        el(info,'div','v-poke-id','#'+String(item.id).padStart(3,'0')+' · 基础 '+item.base+(item.isLegend?' · 传说':''));
+        const formTag=item.id!==item.baseId?' · 形态→#'+item.baseId:'';
+        el(info,'div','v-poke-id','#'+String(item.id).padStart(3,'0')+' · 基础 '+item.base+(item.isLegend?' · 传说':'')+formTag);
         const probWrap=el(card,'div','v-prob-wrap');
         const track=el(probWrap,'div','v-prob-track');
         const fill=el(track,'div','v-prob-fill '+(item.ok?'is-ok':'is-no'));
@@ -286,8 +285,8 @@ function wild(){
 }
 
 function eggs(){
-  const p=save.pension||{}, existing=p.eggs||[], rates=POKECATCH_MODEL.PENSION;
-  const gifts=Array.isArray(p.wait)?p.wait.length:0;
+  const p=save.pension||{}, existing=viewerList(p.eggs).filter(e=>e&&typeof e==="object"), rates=POKECATCH_MODEL.PENSION;
+  const gifts=waitingGiftCount(p);
   const start=typeof eggNextIndex==='function'?eggNextIndex(save):((p.laid??((+save.stats?.hatched||0)+existing.length))+gifts);
   const waitNote=gifts>0?'（已跳过 '+gifts+' 枚待入位赠蛋）':'';
   const sup=typeof eggPensionSupports==='function'?eggPensionSupports(save):{ditto:null,dittoShiny:false,dittoRank:0,dittoEffRank:0,dittoMult:1,hatchMon:null,hatchRank:0,hatchEffRank:0,twinRate:0,hatchMin:270,hasLift:false};
@@ -312,7 +311,7 @@ function eggs(){
     const prob=base*($('eggBerry').value==='yes'?2:1)*sdMult;
     const rows=upcoming(roll,'egg',start,prob,+$('count').value,{
       twinRate:sup.twinRate,oneOnly:rates.ONE_ONLY,spiky:rates.SPIKY_PICHU,
-      parents:(p.mons||[]).filter(x=>!x?.sup && x?.mon && !x.mon.noEgg).map(x=>+x.mon.id)
+      parents:viewerList(p.mons).filter(x=>!x?.sup && x?.mon && !x.mon.noEgg).map(x=>+x.mon.id)
     });
     put(id+'Hero',rows.length?'第 '+rows[0][0]+' 次产蛋 · '+pct(prob):'预测范围内未找到闪光');
     put(id+'Note','起始产蛋序号 '+start+waitNote+sdTag+' · 单枚闪光率 '+pct(prob));
@@ -435,8 +434,8 @@ function wireSlotControls(){
     casino();
   };
   $('slotCustomBudget').oninput=()=>{
-    const v=Number($('slotCustomBudget').value);
-    slotState.budget=v>0 && Number.isFinite(v*1e4) ? Math.round(v*1e4) : 'wallet';
+    const value=$('slotCustomBudget').value.trim();
+    slotState.budget=value===''?'wallet':Math.round(Number(value)*1e4);
     slotState.zoomFrom=1;slotState.zoomTo=0;
     casino();
   };
@@ -699,7 +698,7 @@ function renderSlotView(){
   renderSlotChart(trace,from,to);
 }
 function casino(){
-  if(!$('slotDash')) return;
+  if(!$('slotDash')||!save||!roll) return;
   wireSlotControls();
   const sq=save.casino?.n?.sq;
   const {wallet,principal,bet,affordable,actualSpins}=slotPlan(save.money,slotState);
@@ -761,7 +760,7 @@ function fmtCountdown(sec){
 }
 function tradeStatusInfo(o,now){
   const resolved=typeof resolveWorldTrade==='function'?resolveWorldTrade(o,save,now):{ready:o.ready,no:Boolean(o.no)};
-  const refused=Boolean(resolved.no||resolved.ready===0),when=refused?o.expires:resolved.ready;
+  const refused=Boolean(resolved.no||resolved.ready===0),when=resolved.cap?resolved.ready:refused?o.expires:resolved.ready;
   const left=when?Math.ceil((when-now)/1000):0;
   let state,cls;
   if(o.expires<=now){state='已到期';cls='is-exp'}
@@ -776,12 +775,12 @@ function tradeStatusInfo(o,now){
   if(cls==='is-wait'||cls==='is-exp') prog=100;
   else if(when&&startAt&&when>startAt) prog=Math.max(4,Math.min(100,Math.round(((now-startAt)/(when-startAt))*100)));
   else if(left>0) prog=Math.max(6,Math.min(96,Math.round((1-Math.min(1,left/86400))*100)));
-  const timeText=when?(refused?'到期 ':'预计 ')+new Date(when).toLocaleString():'—';
+  const timeText=when?(resolved.cap?'上限退回 ':refused?'到期 ':'预计 ')+new Date(when).toLocaleString():'—';
   const cdText=left>0?'剩余 '+fmtCountdown(left):(cls==='is-wait'?'已到达结算时间':'—');
   return {state,cls,prog,timeText,cdText,anyId:resolved.anyId};
 }
 function trades(){
-  const offers=[save.tradeOut,...(save.worldOuts||[])].filter(Boolean);
+  const offers=[save.tradeOut,...viewerList(save.worldOuts)].filter(Boolean);
   put('tradeCount','挂单 '+offers.length+' 条 · 闪光交易受每日额度限制，最终以游戏结算为准');
   const root=$('tradeTable');
   root.classList.add('v-visual-wrap');
@@ -819,7 +818,7 @@ function trades(){
     const sentShiny=Boolean(o.mon?.shiny);
     const sentName=sentId?name(sentId):'未知宝可梦';
     const wantId=st.anyId||o.anyId||o.want;
-    const wantName=wantId?name(wantId):'任意宝可梦';
+    const wantName=wantId?name(wantId):(o.myst?'神秘异色':'任意宝可梦');
     const card=el(list,'div','v-trade-card');
 
     const left=el(card,'div','v-trade-mon');
@@ -856,9 +855,9 @@ function collectOwnedMons(s){
     out.push({mon:m,loc});
   };
   for(const m of s.mons||[]) add(m,'');
-  for(const slot of s.pension?.mons||[]) add(slot?.mon||slot,'培育屋');
-  for(const slot of s.under?.slots||[]){
-    for(const m of slot?.mons||[]) add(m,'地下探险');
+  for(const slot of viewerList(s.pension?.mons)) add(slot?.mon||slot,'培育屋');
+  for(const slot of viewerList(s.under?.slots)){
+    for(const m of viewerList(slot?.mons)) add(m,'地下探险');
   }
   return out;
 }
@@ -932,22 +931,23 @@ function load(text,label){
   let raw=JSON.parse(text);
   const wrapped=raw?.localStorage?.['gachamon-save-v1'];
   if(wrapped) raw=typeof wrapped==='string'?JSON.parse(wrapped):wrapped;
-  if(raw.fmt===2&&raw.mz?.m){
+  if(raw?.fmt===2){
+    if(!Array.isArray(raw.mz?.m)) throw Error("压缩存档缺少宝可梦数组");
     const regs=Array.isArray(raw.mz.r)?raw.mz.r:[];
     const wheres=Array.isArray(raw.mz.w)?raw.mz.w:[];
     raw.mons=raw.mz.m.map(row=>Array.isArray(row)?{shiny:false,uid:row[0],id:row[1],level:row[2],xp:row[3],reg:regs[row[4]],where:wheres[row[5]],...row[7]}:row);
   }
-  if(!raw.trainer||!Array.isArray(raw.mons)) throw Error('请导入完整游戏存档');
+  if(!raw?.trainer||!Array.isArray(raw.mons)) throw Error('请导入完整游戏存档');
   if(!['home','trades'].includes(page)&&raw.trainer.id==null&&raw.trainer.since==null) throw Error('缺少训练家标识，无法计算固定序列');
   if(page==='slots'){
     slotState.zoomFrom=1;
     slotState.zoomTo=0;
   }
   save=raw;
-  lastLoadedText=typeof text==='string'?text:'';
   roll=rolls(raw.trainer);
   timer?.();
   render();
+  lastLoadedText=typeof text==='string'?text:'';
   if(page==='trades') timer=window.pcgViewerPoll(trades,1000);
   put('fileName',label);
   const totalOwned=collectOwnedMons(raw).length;
@@ -966,7 +966,6 @@ async function read(file){
   if(!file)return;
   try{
     const text=await file.text();
-    sessionStorage.removeItem(key);
     load(text,file.name);
     saveSessionSubset(save);
     if(isEmbedded){
@@ -982,10 +981,11 @@ if($('importBtn')) $('importBtn').onclick=()=>$('file').click();
 $('dropZone').ondragover=e=>e.preventDefault();
 $('dropZone').ondrop=e=>{e.preventDefault();read(e.dataTransfer.files[0])};
 for(const select of document.querySelectorAll('select')) select.onchange=()=>{
+  if(!save) return;
   if(select.id==='dexMode') $('wildRate').value=select.value==='yes'?'1024':'2048';
   render();
 };
-if(page==='taste') $('search').oninput=taste;
+if(page==='taste') $('search').oninput=()=>{if(save) taste()};
 if(page==='wild'){
   for(const [id,n,en] of species){
     const item=node($('pokemonSuggestions'),'option',en+' · #'+id);
@@ -1013,6 +1013,7 @@ function resetViewer(){
   save=undefined;
   roll=undefined;
   lastLoadedText='';
+  slotState.trace=null;
   timer?.();
   timer=undefined;
   try{sessionStorage.removeItem(key)}catch{}

@@ -523,8 +523,20 @@
     return parisAt18Ms(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, shifted.getUTCDate());
   }
 
-  function resolveWbFreshness(save, req, nowMs, paris, model) {
-    const wb = save && save.wb && typeof save.wb === "object" ? save.wb : null;
+  function shieldContext(save, req, nowMs, paris, model) {
+    const wb = save?.wb, second = wb?.s2;
+    const current = second && typeof second === "object" &&
+      (wb.ed == null || second.ed == null || Number(wb.ed) === Number(second.ed));
+    const two = req.two ?? Boolean(wb?.two || current);
+    const record = two ? (current ? second : wb?.two ? wb : null) : wb;
+    const wbFresh = resolveWbFreshness(record, req, nowMs, paris, model, wb?.fight?.first);
+    const type = req.bossType ?? (two ? record?.type ?? record?.bossType : null);
+    const bossType = req.two !== false && !wbFresh.stale && (type === "normal" || ARCEUS_PLATE_TYPE_SET.has(type)) ? type : null;
+    const rawBoost = req.boost ?? record?.boost;
+    return { record, wbFresh, two, bossType, boost: isValidNum(rawBoost) && Number(rawBoost) > 0 ? Number(rawBoost) : 1 };
+  }
+
+  function resolveWbFreshness(wb, req, nowMs, paris, model, first) {
     const perDay = model?.WORLDBOSS?.PER_DAY || 3;
     const shieldDays = model?.WORLDBOSS?.SHIELD_DAYS || 3;
     const wbDayKey = typeof req?.wbDay === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.wbDay.trim())
@@ -534,7 +546,7 @@
     let liveEd = null;
     let liveDay = null;
     let livePhase = null;
-    const firstMs = Number(wb?.fight?.first) || 0;
+    const firstMs = Number(wb?.fight?.first ?? first) || 0;
     if (firstMs > 0 && nowMs >= firstMs) {
       let ed = 1 + Math.floor((nowMs - firstMs) / 604800000);
       while (parisShift18Ms(firstMs, 7 * ed) <= nowMs) ed++;
@@ -897,13 +909,14 @@
       if (Array.isArray(sl?.team)) feed("team:" + JSON.stringify(sl.team));
       if (!sl || !Array.isArray(sl.mons)) continue;
       for (let j = 0; j < sl.mons.length; j++) {
-        if (sl.mons[j]?.uid) feed(`ug:${sl.mons[j].uid}`);
+        const m = sl.mons[j];
+        if (m) feed(`ug:${m.uid}:${m.id}:${m.rank || 0}:${m.shiny ? 1 : 0}`);
       }
     }
     const penMons = Array.isArray(save.pension?.mons) ? save.pension.mons : [];
     for (let i = 0; i < penMons.length; i++) {
-      const u = penMons[i]?.mon?.uid || penMons[i]?.uid;
-      if (u) feed(`pn:${u}`);
+      const m = penMons[i]?.mon || penMons[i];
+      if (m) feed(`pn:${m.uid}:${m.id}:${m.rank || 0}`);
     }
     if (save.tradeOut?.mon?.uid) feed(`to:${save.tradeOut.mon.uid}`);
     if (save.tradeIn?.mon?.uid) feed(`ti:${save.tradeIn.mon.uid}`);
@@ -924,13 +937,11 @@
       feed(`bl:${blocMeta.day || ""}:${blocMeta.boss ?? ""}:${blocMeta.taste || ""}`);
     }
     if (save.under?.used && typeof save.under.used === "object") {
-      feed(`ud:${save.under.day || ""}:${hashStrings(Object.keys(save.under.used).filter((k) => save.under.used[k]))}`);
+      feed(`ud:${save.under.day || ""}:${hashStrings(Array.from(collectUsedKeys(save.under.used)))}`);
     }
-    if (save.wb && typeof save.wb === "object") {
-      const wbUsedKeys = save.wb.used && typeof save.wb.used === "object"
-        ? hashStrings(Object.keys(save.wb.used).filter((k) => save.wb.used[k]))
-        : "0";
-      feed(`wb:${save.wb.ed ?? ""}:${save.wb.day ?? ""}:${save.wb.n ?? 0}:${wbUsedKeys}`);
+    for (const wb of [save.wb, save.wb?.s2]) {
+      if (!wb || typeof wb !== "object") continue;
+      feed("wb:" + JSON.stringify([wb.ed, wb.day, wb.wbDay, wb.fight?.first, wb.n, wb.two, wb.type, wb.bossType, wb.boost, wb.used]));
     }
     return `${mons.length}_${h1.toString(36)}_${h2.toString(36)}`;
   }
@@ -1019,7 +1030,7 @@
 
   function isArceus(id) {
     const n = Number(id);
-    return n === 493 || (n >= 49301 && n <= 49317);
+    return n === 493 || (Number.isInteger(n) && n >= 49300 && n <= 49317);
   }
 
   /**
@@ -1038,7 +1049,7 @@
       dedupSingleTeam,
       allowUnequipMega,
       parisDay,
-      wbUsedStale,
+      wbUsedSet,
       lockedSet,
       excludeSet
     } = opts;
@@ -1056,11 +1067,19 @@
       mode === "underground" && save.under?.day === parisDay
         ? collectUsedKeys(save.under?.used)
         : new Set();
-
-    const wbUsedSet =
-      mode === "wb_shield" && !wbUsedStale
-        ? collectUsedKeys(save.wb?.used)
-        : new Set();
+    // godRest applies across forms of the same colour. Only today's departed
+    // box members and active bays count, never arbitrary user exclusions.
+    const restingGods = new Set();
+    if (mode === "underground") {
+      for (const m of save.mons) {
+        if (m && underUsedSet.has(String(m.uid)) && isArceus(m.id)) restingGods.add(Boolean(m.shiny));
+      }
+      const slots = Array.isArray(save.under?.slots) ? save.under.slots : [];
+      for (const slot of slots) {
+        if (!Array.isArray(slot?.mons)) continue;
+        for (const m of slot.mons) if (isArceus(m?.id)) restingGods.add(Boolean(m.shiny));
+      }
+    }
 
     const linkTo =
       save.link && typeof save.link.to === "string" && save.link.to.trim()
@@ -1081,11 +1100,11 @@
       if (lockedSet.has(uid) || excludeSet.has(uid)) continue;
       if (candyRunSrcSet.has(uid)) continue;
       if (underUsedSet.has(uid)) continue;
-      if (wbUsedSet.has(uid)) continue;
+      if (wbUsedSet?.has(uid)) continue;
 
       const id = Number(m.id);
       if (!Number.isInteger(id) || !sim.monInfo(id)) continue;
-      if (arceusBanned(opts) && isArceus(id)) continue;
+      if (isArceus(id) && (arceusBanned(opts) || restingGods.has(Boolean(m.shiny)))) continue;
 
       if (linkTo) {
         const monReg = groupOfReg(m.reg);
@@ -1113,6 +1132,7 @@
         rank,
         shiny,
         shinyBonus,
+        godStat: m.godStat,
         taste,
         ban,
         reg: m.reg || "",
@@ -2117,6 +2137,7 @@
           rank: sp.rank,
           shiny: sp.shiny,
           shinyBonus: sp.shinyBonus,
+          godStat: sp.godStat,
           hpMult: hpBoost,
           taste: sp.taste
         }),
@@ -2552,15 +2573,17 @@
     const { model, sim, raid, overlay } = deps;
     const { lockedSet, excludeSet, parisDay, nowMs, paris, allowUnequipMega } = ctx;
 
-    const boost = isValidNum(req.boost) && Number(req.boost) > 0 ? Number(req.boost) : 1;
+    const { record, wbFresh, two, bossType, boost } = shieldContext(prepared.save, req, nowMs, paris, model);
     const teamSize = model.WORLDBOSS?.TEAM || 6;
     const perDay = model.WORLDBOSS?.PER_DAY || 3;
-    const wbFresh = resolveWbFreshness(prepared.save, req, nowMs, paris, model);
-    const wbUsedSet = wbFresh.stale ? new Set() : collectUsedKeys(prepared.save.wb?.used);
+    const wbUsedSet = wbFresh.stale ? new Set() : collectUsedKeys(record?.used);
     const doneToday = wbFresh.doneToday;
+    if (!wbFresh.stale && (doneToday >= perDay || (isValidNum(req.attacksLeft) && Number(req.attacksLeft) <= 0))) {
+      return { ok: false, mode: "wb_shield", error: "今日破盾次数已用完" };
+    }
 
     // Multi-team mode: preserve ALL eligible distinct-UID instances (no id:shiny dedup).
-    // Stale wb.used across Paris 18:00 boundary is reset automatically via wbUsedStale.
+    // Stale wb.used across the Paris 18:00 boundary was reset above.
     const availMons = buildEligibleSpecs(prepared, {
       disallowArceus: req.disallowArceus,
       mode: "wb_shield",
@@ -2571,7 +2594,7 @@
       dedupSingleTeam: false,
       allowUnequipMega,
       parisDay,
-      wbUsedStale: wbFresh.stale,
+      wbUsedSet,
       lockedSet,
       excludeSet
     });
@@ -2581,16 +2604,16 @@
     }
 
     // Fix P0 double-offset bug: availMons ALREADY excludes wb.used when doneToday >= 1,
-    // so plan exactly remainingWaves = max(1, perDay - doneToday) waves on the unused pool
+    // so plan only the remaining waves on the unused pool
     // and take wave 0 (NEVER also slice groups.slice(teamIndex)!).
     const requestedLeft = isValidNum(req.attacksLeft) && Number(req.attacksLeft) > 0
       ? Math.min(perDay, Math.max(1, Math.floor(Number(req.attacksLeft))))
       : null;
     const remainingWaves = wbFresh.stale
       ? perDay
-      : (requestedLeft != null ? requestedLeft : Math.max(1, perDay - doneToday));
+      : Math.min(requestedLeft ?? perDay, perDay - doneToday);
 
-    const plannedGroups = raid.shieldPlan(availMons, boost, remainingWaves);
+    const plannedGroups = raid.shieldPlan(availMons, boost, remainingWaves, bossType);
     if (!plannedGroups || !plannedGroups.length) {
       return { ok: false, mode: "wb_shield", error: "无法生成世界首领破盾方案" };
     }
@@ -2617,7 +2640,7 @@
       });
       if (!validWave.length) continue;
       for (let i = 0; i < validWave.length; i++) usedWavePhys.add(physUidOf(validWave[i]));
-      const atkRes = raid.shieldAttack(validWave, boost);
+      const atkRes = raid.shieldAttack(validWave, boost, bossType);
       const wavePowers = Array.isArray(atkRes.powers) ? atkRes.powers : validWave.map((s) => raid.shieldPower(s));
       const power = Math.round(atkRes.power || 0);
       const duration = Number((atkRes.duration || 0).toFixed(1));
@@ -2667,6 +2690,8 @@
         low: activeWave.damageLow,
         high: activeWave.damageHigh,
         boost,
+        two,
+        bossType,
         doneToday,
         remainingWaves: waves.length,
         wbDay: wbFresh.wbDay,
@@ -2757,6 +2782,7 @@
       rank: sp.rank,
       shiny: sp.shiny,
       shinyBonus: sp.shinyBonus,
+      godStat: sp.godStat,
       hpMult: hpBoost,
       taste: sp.taste
     });
@@ -3769,7 +3795,10 @@
       req.boost ?? "",
       req.teamIndex ?? "",
       req.wbEd ?? "",
+      req.two ?? "",
+      req.bossType ?? "",
       wbKeySlot,
+      req.weather === undefined ? 1 : 0,
       req.weather ?? "",
       outdoorHourSlot,
       req.bossShiny == null ? "" : (req.bossShiny ? 1 : 0),
@@ -3939,6 +3968,7 @@
         shiny,
         ...(shiny && isBorrowed && hasMonSb ? { sb: Number(m.sb) } : {}),
         shinyBonus,
+        godStat: isBorrowed ? 0 : m.godStat,
         taste: m.taste || null,
         ban: Array.isArray(m.ban) && m.ban.length ? m.ban.slice() : null,
         borrowed: isBorrowed,
@@ -3999,7 +4029,7 @@
     const parisDay = typeof req.parisDay === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.parisDay.trim())
       ? req.parisDay.trim()
       : paris.dateKey;
-    const offers = mode === "underground" ? normalizeFriendLendOffers(req.friends ?? save._pccFriends,
+    const offers = mode === "underground" ? normalizeFriendLendOffers(req.friends === true ? save._pccFriends : req.friends ?? save._pccFriends,
       save, parisDay, deps) : [];
     const { specs, rawMatched, borrowedCount, lentCount, busyCount } = buildSpecsForTeamUids(prepared, teamUids, deps, offers);
     if (arceusBanned({mode, disallowArceus: req.disallowArceus}) && specs.some(sp => isArceus(sp.id))) {
@@ -4346,8 +4376,8 @@
       }
 
       if (mode === "wb_shield" && raid && typeof raid.shieldAttack === "function") {
-        const boost = isValidNum(req.boost) && Number(req.boost) > 0 ? Number(req.boost) : 1;
-        const atkRes = raid.shieldAttack(rawMatched, boost);
+        const { bossType, boost } = shieldContext(save, req, nowMs, paris, model);
+        const atkRes = raid.shieldAttack(rawMatched, boost, bossType);
         const dmg = Math.round(Number(atkRes?.damage ?? atkRes?.dmg ?? atkRes?.total ?? atkRes) || 0);
         const damageLow = Math.round(Number(atkRes?.low ?? dmg * 0.9));
         const damageHigh = Math.round(Number(atkRes?.high ?? dmg * 1.1));
@@ -4480,13 +4510,15 @@
     const now = req.now ?? req.nowMs ?? Date.now();
     const day = req.parisDay || getParisInfo(now, deps.overlay).dateKey;
     const used = { ...(!save?.fl?.day || save.fl.day === day ? save?.fl?.used : {}) };
+    const departed = Object.fromEntries(Array.from(collectUsedKeys(save?.under?.day === day ? save.under.used : null), uid => [uid, 1]));
     const results = [];
     for (let i = 0; i < bays.length; i++) {
       const b = bays[i];
       const bayNum = b && typeof b === "object" ? b.bay : i;
       const theme = b && typeof b === "object" ? b.theme : b;
       // Reserve earlier trips in a private daily ledger. A rotated offer still costs one loan.
-      const projected = save && { ...save, fl: { ...save.fl, day, used: { ...used } } };
+      const projected = save && { ...save, fl: { ...save.fl, day, used: { ...used } },
+        under: { ...save.under, day, used: { ...departed } } };
       const res = solveBattleTeam(projected, Object.assign({}, req, {
         now,
         mode: "underground",
@@ -4499,6 +4531,7 @@
       if (res && res.ok && Array.isArray(res.uids)) {
         for (const uid of res.uids) {
           usedUids.add(String(uid));
+          departed[uid] = 1;
           if (String(uid).startsWith("f:")) used[uid] = 1;
         }
       }

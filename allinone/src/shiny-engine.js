@@ -35,10 +35,11 @@ SOFTWARE.
  };
  let cache,stamp,requested=0;
  F.predict=async(op='road',args={})=>{
-   const k=key();
-   if(op==='land'&&stamp===k&&Date.now()-requested<2800&&cache)return cache;
+   const k=key(),standard=Object.keys(args).length===0;
+   if(standard&&op==='land'&&stamp===k&&Date.now()-requested<2800&&cache)return cache;
    const r=await F.call(op,{ids:F.ids,mode:F.prefs.huntMode,shinyAuto:F.prefs.shinyAuto,...args});
-   if(k===key()&&['land','road'].includes(op)){
+   // Manual sequence lookups belong only to their caller, never to the live overlay.
+   if(standard&&k===key()&&['land','road'].includes(op)){
      stamp=k;cache=op==='road'?r.plan:r;requested=Date.now();
      if(op==='road')F.road=r;
    }
@@ -91,9 +92,11 @@ SOFTWARE.
    if(F.rerolling?.()||F.pending||F.Q.isPilotBusy())return;
    let r;
    if(full){
-     const k=[F.account,ch,buffKey(s),F.ids.join(','),F.prefs.huntMode,F.prefs.shinyAuto].join('|');
+     const k=key();
      if(k!==roadKey||refresh<Date.now()||!F.road){
-       await F.predict();roadKey=k;refresh=Date.now()+12000;
+       await F.predict();
+       if(k!==key())return;
+       roadKey=k;refresh=Date.now()+12000;
      }
      r=F.road;if(document.hidden||!r)return;
      details.querySelector('div').textContent='下一闪 #'+(r.n??'—')+' · '+r.options.slice(0,5).map(x=>P.dex.name(x.id)).join('、')+' ｜ '+((s.stats?.battles||0)-base.b)+' 场 · 金币 '+(s.money-base.m)+' ｜ 后续 '+r.preview.map(x=>P.data.chapterNames[x?.ch]||x?.chapter).join(' / ');

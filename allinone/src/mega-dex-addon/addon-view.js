@@ -168,7 +168,7 @@
 
     let h = '<div class="card"><div class="title">实时天气与限时窗口<span class="sp"></span>' +
       tag('本槽剩 ' + remMin + ' 分', activeRaids.length ? 'hot' : 'ok') + ' ' +
-      tag(world.manualWeatherOverride ? '手动模拟' : 'v0.6.292 实时', 'info') + '</div>';
+      tag(world.manualWeatherOverride ? '手动模拟' : (Overlay?.META?.version ? 'v' + esc(Overlay.META.version) + ' 实时' : '实时'), 'info') + '</div>';
     h += mdRow(
       '当前位置：<b>' + esc(chName) + '</b> · ' + esc(curWxLabel),
       '<small>' + esc(phaseLabel) + ' · ' + activeWeatherCount + ' 章有天气</small>'

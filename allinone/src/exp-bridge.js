@@ -569,9 +569,18 @@
     }
   }
 
+  let activeSaveBlocker = null;
   function installSaveWriteBlocker(saveKey) {
+    if (activeSaveBlocker && activeSaveBlocker.saveKey === saveKey) {
+      if (typeof clearTimeout === "function") clearTimeout(activeSaveBlocker.timer);
+      activeSaveBlocker.timer = setTimeout(activeSaveBlocker.cleanup, 5000);
+      return;
+    }
+    if (activeSaveBlocker) activeSaveBlocker.cleanup();
+    const previousUnload = window.onbeforeunload;
     try { window.onbeforeunload = null; } catch {}
     const seen = new Set();
+    const restore = [];
     const protos = [window.Storage && window.Storage.prototype, Object.getPrototypeOf(window.localStorage)];
     for (const proto of protos) {
       if (!proto || seen.has(proto) || typeof proto.setItem !== "function") continue;
@@ -579,12 +588,24 @@
       if (proto.setItem.__pkcSaveBlocker) continue;
       const origSetItem = proto.setItem;
       const wrapped = function (k, v) {
-        if (String(k) === saveKey) return;
+        if (this === window.localStorage && String(k) === saveKey) return;
         return origSetItem.call(this, k, v);
       };
       wrapped.__pkcSaveBlocker = true;
       proto.setItem = wrapped;
+      restore.push(() => { if (proto.setItem === wrapped) proto.setItem = origSetItem; });
     }
+    // Navigation may be cancelled. Never disable normal saving for the rest of the tab's lifetime.
+    const cleanup = () => {
+      if (activeSaveBlocker && activeSaveBlocker.cleanup === cleanup) {
+        if (typeof clearTimeout === "function") clearTimeout(activeSaveBlocker.timer);
+        activeSaveBlocker = null;
+      }
+      for (const undo of restore) undo();
+      try { if (window.onbeforeunload === null) window.onbeforeunload = previousUnload; } catch {}
+    };
+    const timer = setTimeout(cleanup, 5000);
+    activeSaveBlocker = { saveKey, timer, cleanup };
   }
 
   window.addEventListener("pcg-exp-unmega", (ev) => {
@@ -626,8 +647,8 @@
         writeSaveToStorage(dryRun.saveObj, wasPackedV2);
       }
 
-      installSaveWriteBlocker(SAVE_KEY);
       const shouldReload = detail.reload !== false;
+      if (shouldReload) installSaveWriteBlocker(SAVE_KEY);
       reply({ ok: true, uid: dryRun.uid, from: dryRun.from, to: dryRun.to, key: dryRun.key, reloading: shouldReload });
       if (shouldReload) {
         setTimeout(() => window.location.reload(), 120);
@@ -751,8 +772,8 @@
         writeSaveToStorage(parsedClone, wasPackedV2);
       }
 
-      installSaveWriteBlocker(SAVE_KEY);
       const shouldReload = detail.reload !== false;
+      if (shouldReload) installSaveWriteBlocker(SAVE_KEY);
       reply({
         ok: true,
         count: dryResults.length,

@@ -181,3 +181,31 @@ test("v0.6.35 WEATHER_DMG includes psyche (+10% psychic) and GuideModels aligns 
   assert.equal(guide.megaDropMatchesNode(houndoomDrop, { conds: new Set(), phaseKey: "day" }), false);
 });
 
+
+test("world shield limits waves and applies phase-two type damage on both engines", () => {
+  const companion = require("../allinone/companion/engine/raid-model.js");
+  const gods = [493, ...Array.from({length:18}, (_, i) => 49300 + i)].map(id => ({id, level:100, uid:String(id)}));
+  const roster = [...gods, ...squad, ...squad.map(m => ({...m, uid:m.uid + "-2"}))];
+  const state = {two:true, type:"fire"};
+  for (const waves of [0, 1, 2, 3, 4]) {
+    const groups = raid.shieldPlan(roster, 1, state, waves);
+    const ext = companion.shieldPlan(roster, 1, waves, state);
+    assert.equal(groups.length, Math.min(3, waves));
+    assert.deepEqual(groups.map(x => x.damage), ext.map(x => x.damage));
+    assert.ok(groups.every(x => x.team.every(m => !gods.includes(m))));
+  }
+  // Explicit null remainingWaves defaults to world.PER_DAY identically on both engines.
+  assert.deepEqual(
+    raid.shieldPlan(roster, 1, state, null).map(x => x.damage),
+    companion.shieldPlan(roster, 1, null, state).map(x => x.damage)
+  );
+  assert.equal(raid.shieldPlan(roster, 1, state, null).length, 3);
+  for (const api of [raid, companion]) {
+    assert.ok(gods.every(m => api.isArceus(m.id)));
+    const water = {id:9, level:100};
+    const normal = api.shieldAttack([water], 1, {...state,two:false});
+    const second = api.shieldAttack([water], 1, state);
+    assert.equal(second.duration, normal.duration);
+    assert.equal(second.damage, Math.round(1.5 * normal.power * normal.duration));
+  }
+});

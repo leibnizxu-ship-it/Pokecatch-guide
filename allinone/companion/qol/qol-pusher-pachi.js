@@ -37,6 +37,8 @@ SOFTWARE.
      last=Date.now();fired=true;
      for(const type of ['pointerdown','pointerup'])el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,composed:true,button:0,buttons:type==='pointerdown'?1:0,pointerType:'mouse',isPrimary:true,pointerId:1,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
      await new Promise(resolve=>setTimeout(resolve,1350));
+     check();
+     if(!F.prefs.pushAuto||F.prefs.pushOwner!==F.account)return;
      if(before===F.probe(true).table?.gauge){await F.update({pushAuto:false});F.note='投币回执不明，已停止'}
    }).finally(()=>{fired=false});
  }

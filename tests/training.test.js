@@ -159,3 +159,17 @@ test("refineTeamForProgress preserves exact slot order and never regresses win r
   assert.equal(verify.winRate, refined.sim.winRate, "Reported sim must match exact slot-ordered team");
   assert.ok(verify.winRate >= potOpt.sim.winRate, `Expected winRate >= ${potOpt.sim.winRate}, got ${verify.winRate}`);
 });
+
+test("training respects special Pikachu rarity and shiny locks and marks Supreme forms", () => {
+  const ctx = loadTrainingEnv();
+  const candidates = ctx.POKECATCH_TRAINING.potentialCandidates(
+    [90025, 90125, 90225, 49317].map(id => ({id, shiny:true})),
+    {info:ctx.POKECATCH_SIM_ENGINE.monInfo}
+  );
+  assert.equal(candidates.length, 4);
+  for (const c of candidates) {
+    assert.equal(c.shiny, ![90125, 90225].includes(c.id));
+    assert.equal(c.gemTier, ctx.GuideModels.budget(c.id, 0, 5).tier);
+    if (c.id === 49317) assert.equal(c.tier, "至尊");
+  }
+});

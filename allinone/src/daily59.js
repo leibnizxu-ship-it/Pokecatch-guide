@@ -12,15 +12,25 @@
      (c.upPolicy!=='classic'?'<div class="meta">遵守下方开关、留存和等级门槛。按名单顺序共用库存，实际只喂当前批次，逐颗复查。</div>'+btn('budget59','试算名单共享库存')+
        (data?'<div class="guide-tip">'+esc(data.text)+'</div>':''):'');
  }
- function signature(c){return JSON.stringify([owner(save()),c.upList,c.upLimit,c.upPrice,c.upGoal,c.upBag,c.upRare,c.upPolicy,c.upKeep,c.upRareKeep,c.upRareFrom,st.sessionCandies,save().items,c.upList.map(x=>save().mons?.find(m=>m.uid===x.uid)?.level)])}
+ const budget=c=>Math.max(0,c.upLimit-(st.active?st.sessionCandies:0));
+ function signature(c){
+   const s=save(),list=c.upList||[];
+   const members=list.map(x=>{
+     const m=s?.mons?.find(m=>m?.uid===(x?.uid??x));
+     return [m?.id,m?.level,m?.xp,m?.rank,m?.shiny];
+   });
+   return JSON.stringify([owner(s),list,budget(c),c.upPrice,c.upGoal,c.upBag,c.upRare,c.upPolicy,c.upKeep,c.upRareKeep,c.upRareFrom,
+     s?.items,s?.adv?.badges,s?.candy?.run?.mons?.map?.(x=>x?.src),members]);
+ }
  ui.actions.budget59=async()=>{
    const c=cfg(),key=signature(c);let text='';
    try{
      await engine.sync();
-     const r=await engine.call('upCandy',{preview:true,policy:c.upPolicy,price:c.upPrice,limit:c.upLimit-(st.active?st.sessionCandies:0),uids:P.rotation.ids(c.upList),list:c.upList,goal:c.upGoal,exp:c.upBag,rare:c.upRare,keep:c.upKeep,rareKeep:c.upRareKeep,rareFrom:c.upRareFrom});
+     if(key!==signature(c))return;
+     const r=await engine.call('upCandy',{preview:true,policy:c.upPolicy,price:c.upPrice,limit:budget(c),uids:P.rotation.ids(c.upList),list:c.upList,goal:c.upGoal,exp:c.upBag,rare:c.upRare,keep:c.upKeep,rareKeep:c.upRareKeep,rareFrom:c.upRareFrom});
      text=r.planned.map(x=>dex.name(x.id)+' '+x.level+'→'+x.after+' / '+x.to+' 级').join('，')+'　'+Object.entries(r.spent).map(([k,n])=>dex.itemName(k)+' ×'+n).join('、');
    }catch(e){text=e.message;}
-   candy={key,text:text.trim()||'暂无可用成员或糖果'};ui.render(true);
+   if(key===signature(c)){candy={key,text:text.trim()||'暂无可用成员或糖果'};ui.render(true);}
  };
 
  const stateText=()=>[...Object.entries(P.app.faults59||{}).map(([k,v])=>v.join('、')+' 暂停'),...Object.entries(st.wait59||{}).filter(([k,r])=>r.who===st.owner&&r.until>Date.now()).map(([k,r])=>r.reason+' · '+Math.ceil((r.until-Date.now())/1000)+' 秒后复查')];

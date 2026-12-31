@@ -67,10 +67,12 @@
     };
   }
 
+  const canShine = id => id !== 90125 && id !== 90225;
+
   function currentScore(m) {
     const lv = clampLevel(m.level);
     const rk = clampRank(m.rank);
-    const s = m.shiny ? 1 + Math.max(0, Math.min(0.2, Number(m.shinyBonus ?? 0.1))) : 1;
+    const s = m.shiny && canShine(+m.id) ? 1 + Math.max(0, Math.min(0.2, Number(m.shinyBonus ?? 0.1))) : 1;
     return (lv + 2.5) * s * Math.pow(1.15, rk);
   }
 
@@ -104,7 +106,7 @@
       if (!Number.isFinite(id) || !infoOf(id)) continue;
       const key = isElite || SINGLE_FORM_SPECIES.has(baseOf(id)) || isMegaId(id)
         ? String(id)
-        : `${id}:${raw.shiny ? "s" : "n"}`;
+        : `${id}:${raw.shiny && canShine(id) ? "s" : "n"}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(raw);
       const isPreEvo = Boolean(MODEL.next?.[id]) && !isMegaId(id);
@@ -122,8 +124,8 @@
       const id = Number(list[0].id);
       const info = infoOf(id);
       if (!info || !info.b) continue;
-      const shinies = list.filter((m) => m.shiny && id !== 90225);
-      const normals = list.filter((m) => !m.shiny || id === 90225);
+      const shinies = list.filter((m) => m.shiny && canShine(id));
+      const normals = list.filter((m) => !m.shiny || !canShine(id));
       const pool = shinies.length ? shinies : list;
       const pick = pool.slice().sort((a, b) =>
         (Number(b.shinyBonus) || 0) - (Number(a.shinyBonus) || 0) ||
@@ -134,7 +136,7 @@
       const normalBest = normals.length
         ? normals.slice().sort((a, b) => currentScore(b) - currentScore(a))[0]
         : null;
-      const shiny = Boolean(pick.shiny) && id !== 90225;
+      const shiny = Boolean(pick.shiny) && canShine(id);
       const shinyBonus = shiny ? Math.max(0, Math.min(0.2, Number(pick.shinyBonus ?? 0.1))) : 0;
       const mainStat = info.b[1] >= info.b[3] ? "atk" : "spa";
       const curLv = clampLevel(pick.level);
@@ -142,7 +144,7 @@
       const targetRk = targetRankForTier(tier, curRk, forceR5);
       const target = { level: 100, rank: targetRk, shiny, shinyBonus, tastePct: 0.2, tasteStat: mainStat };
       const curTasteLv = Math.min(25, Math.max(0, Number(pick.taste?.up?.[mainStat] || 0)));
-      const gemTier = MODEL.tiers?.[id] ?? MODEL.tiers?.[baseOf(id)] ?? 1;
+      const gemTier = id >= 90000 ? 3 : (MODEL.tiers?.[id] ?? MODEL.tiers?.[baseOf(id)] ?? 1);
       const key = `${id}:${shiny ? "s" : "n"}`;
 
       out.push({
@@ -150,7 +152,7 @@
         id,
         uid: pick.uid || null,
         name: nameOf(id),
-        tier: info.l ? "传说" : (isMegaId(id) ? "Mega" : "常规"),
+        tier: gemTier === 4 ? "至尊" : info.l ? "传说" : (isMegaId(id) ? "Mega" : "常规"),
         types: info.t || [],
         base: info.b,
         isMega: isMegaId(id),
@@ -175,7 +177,7 @@
           maxRank: Math.max(...list.map((m) => clampRank(m.rank))),
           bestLevel: clampLevel(bestNow.level),
           bestRank: clampRank(bestNow.rank),
-          bestShiny: Boolean(bestNow.shiny),
+          bestShiny: Boolean(bestNow.shiny) && canShine(id),
           normalBest: normalBest
             ? { level: clampLevel(normalBest.level), rank: clampRank(normalBest.rank) }
             : null

@@ -85,8 +85,7 @@
     if(!state.active||token!==state.generation)throw Error('已停止');
     if(!state.pending&&P.returnScreen.interrupted())throw Object.assign(new Error('玩家正在操作，稍后继续。'),{deferred:true});
     const owner=state.lockOwner||'pilot';
-    if(mtx()?.isHeldByOther?.(owner))throw Object.assign(new Error('其他自动任务正在执行，稍后继续。'),{deferred:true});
-    mtx()?.touch?.(owner,60000);
+    if(mtx()?.isHeldByOther?.(owner)||mtx()?.touch?.(owner,60000)===false)throw Object.assign(new Error('操作权已变化，稍后继续。'),{deferred:true});
     if(P.recovery?.suspended())fail('等待游戏连接恢复');
     if(!accountOK())fail('训练家已变化');
     if(!live()||document.querySelector('#modal-root .cl-modal,.sleep-fx'))fail('等待游戏恢复或处理存档选择。');
@@ -104,8 +103,9 @@
     mtx()?.release?.('pilot-ug');
   }
   async function start(ticket=null){
+    const gen=state.generation;
     if(P.recovery?.tab)await P.recovery.tab;
-    if(state.active||state.busy||control)return;
+    if(gen!==state.generation||state.active||state.busy||control)return;
     const s=fresh();load(s);
     if(!who(s)||!live())return note('请先进入游戏并读取存档。',true);
     if(ticket&&ticket.owner!==who(s))return note('训练家发生了变化，未恢复任务。',true);
@@ -115,7 +115,6 @@
     if(cfg.refreshOn&&(!cfg.resume||!P.recovery?.parseTimes(cfg.refreshList).times.length||P.recovery?.parseTimes(cfg.refreshList).bad.length))return note('请填写有效的刷新时刻并打开刷新后续跑。',true);
     if(P.app.faults59?.global)return note('通用规则自检未通过，请先重新同步。',true);
     if(engine.bundleName()!==version()){
-      const gen=state.generation;
       if(!await P.verifyBuild())return note('未通过新版本核验。'+(P.app.check?.text||P.app.dataNote||'请稍后重试。'),true);
       if(gen!==state.generation||state.active||state.busy||control||who(read())!==who(s)||!live()||!hasJobs()||ticket&&!cfg.resume)return;
     }
@@ -123,14 +122,16 @@
     if(navigator.locks){
       let give;
       control=new Promise(resolve=>give=resolve);
-      navigator.locks.request('pcc-auto-v13-'+account,{ifAvailable:true},lock=>{
-        if(!lock){give(false);return;}
-        return new Promise(release=>{unlock=release;give(true);});
-      }).catch(()=>give(false));
+      try{
+        navigator.locks.request('pcc-auto-v13-'+account,{ifAvailable:true},lock=>{
+          if(!lock){give(false);return;}
+          return new Promise(release=>{unlock=release;give(true);});
+        }).catch(()=>give(false));
+      }catch{give(false);}
       const ok=await control;control=null;
       if(!ok)return note('其他标签页正在运行，或浏览器无法取得任务锁。',true);
     }
-    if(who(read())!==account||!hasJobs()){if(unlock)unlock();unlock=null;return;}
+    if(gen!==state.generation||who(read())!==account||!live()||!hasJobs()||ticket&&(!cfg.resume||P.recovery?.ctx?.pending===false)){if(unlock)unlock();unlock=null;return;}
     Object.assign(state,{active:true,tail81:null,wait80:null,owner:account,started:Date.now(),batch:null,
       sessionCandies:0,sessionSnacks:0,snackLast:{},snackFault:{},pending:null,sessionSent:0,sessionTake:0,retry:0,waiting:'',task:'',lockOwner:'',lastMap:0,day:stamp(),lastVisit:0});
     state.generation++;state.tickAt=0;state.capKey=null;state.upEmpty='';engineValidated=false;
@@ -445,10 +446,10 @@
       return;
     }
     const g=state.generation;state.busy=true;state.task='';state.lockOwner=lockOwner;
-    const act=actions(()=>guard(g),title=>note(title));
-    let ready=false;
-    P.returnScreen.begin();
+    let ready=false,act;
     try {
+      act=actions(()=>guard(g),title=>note(title));
+      P.returnScreen.begin();
       let s=fresh();guard(g);
       if(state.day!==stamp()){
         state.batch=null;state.tail81=null;state.day=stamp();state.retry=0;note('已跨过游戏日重置点，重新计算名额。',true);

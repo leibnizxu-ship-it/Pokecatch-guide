@@ -30,21 +30,30 @@
      });
    }catch{clearTimeout(end);resolve(null);}
  });
- const tab=message('identify').then(row=>{
+ // The userscript's simulated storage.session is recreated on each page load.
+ const userscript=globalThis.chrome?.runtime?.id==='pcc-allinone-userscript';
+ const tab=(userscript?Promise.resolve(null):message('identify')).then(row=>{
    if(row?.token){ctx.binding=row.token;ctx.held=!!row.held;ctx.protect=true;return;}
    // 无后台时只在同一浏览会话恢复。不能建立标识就不自动继续。
    try{
      const k='pcc:session46';
-     let marker=sessionStorage.getItem(k);
+     // A newly opened tab may inherit its opener's sessionStorage.
+     const freshTab=userscript&&globalThis.performance?.getEntriesByType?.('navigation')?.[0]?.type==='navigate';
+     let marker=freshTab?null:sessionStorage.getItem(k);
      if(!marker){marker=crypto.randomUUID();sessionStorage.setItem(k,marker);}
      ctx.binding=marker;
    }catch{ctx.binding='';}
  });
- async function protection(want){
-   await tab;
-   if(!ctx.protect||!!want===ctx.held)return;
-   const result=await message('hold',!!want);
-   if(result){ctx.held=!!result.held;touch();}
+ let holdQueue=tab;
+ function protection(want){
+   // A stop may arrive before an earlier "hold" response. Check held only
+   // after the preceding request has applied its result.
+   holdQueue=holdQueue.catch(()=>{}).then(async()=>{
+     if(!ctx.protect||!!want===ctx.held)return;
+     const result=await message('hold',!!want);
+     if(result){ctx.held=!!result.held;touch();}
+   });
+   return holdQueue;
  }
  const planKeys=['flashPlan67','flashSkip67','wait59','sessionSnacks','snackLast','snackFault','returnTarget','recovered','sessionFruits','sessionCandies','sessionSent','sessionTake','sessionEggs','started','day','pending','upSession','lastRaid'];
  function save(force=false){

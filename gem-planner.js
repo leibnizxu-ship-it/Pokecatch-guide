@@ -238,7 +238,7 @@
     const spent = {};
     const rows = [];
     let carry = null;
-    const leftovers = {};
+    const leftovers = { ...inv };
 
     for (let tier = 0; tier < TIERS.length; tier++) {
       if (carry) {
@@ -311,17 +311,13 @@
           used: need - left,
           short: left,
           deficit: left,
-          shardCost: left * unitPrice,
+          shardCost: tier < 4 ? left * unitPrice : null,
           buyable: tier < 4,
           taken,
           ownUsed,
           fusedUsed,
           srcLeft
         });
-      }
-
-      for (const [k, x] of Object.entries(pool)) {
-        if (keyTier(k) === tier) leftovers[k] = x.own + x.fused;
       }
 
       carry = null;
@@ -349,9 +345,18 @@
     const totalNeed = rows.reduce((n, r) => n + r.need, 0);
     const totalUsed = rows.reduce((n, r) => n + r.used, 0);
     const totalShort = rows.reduce((n, r) => n + r.short, 0);
-    const totalShardCost = rows.reduce((n, r) => n + r.shardCost, 0);
+    const totalShardCost = rows.reduce((n, r) => n + (r.shardCost ?? 0), 0);
+    const supremeMissing = rows.reduce((n, r) => n + (r.buyable ? 0 : r.short), 0);
     const satisfiedCount = rows.filter((r) => r.short === 0).length;
     const recipes = mode === "off" ? [] : recipesFor(rows, inv, cfg.fuse, cfg.top);
+    // Only the minimal recipes are executed. Virtual carry must not create inventory.
+    for (const { from, to, consumed, count } of recipes) {
+      leftovers[from] -= consumed;
+      leftovers[to] = (leftovers[to] || 0) + count;
+    }
+    for (const row of rows) {
+      for (const [key, n] of Object.entries(row.taken)) leftovers[key] -= n;
+    }
     const totalFuseConsumed = recipes.reduce((acc, step) => acc + step.consumed, 0);
 
     return {
@@ -368,6 +373,7 @@
       totalShort,
       totalDeficit: totalShort,
       totalShardCost,
+      supremeMissing,
       satisfiedCount,
       totalFuseConsumed,
       rankMax: cfg.rankMax,
@@ -411,6 +417,7 @@
         totalShort: 0,
         totalDeficit: 0,
         totalShardCost: 0,
+        supremeMissing: 0,
         satisfiedCount: 0,
         totalFuseConsumed: 0,
         saved: 0,

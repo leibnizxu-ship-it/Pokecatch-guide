@@ -91,7 +91,7 @@
 
   const isArceus = id => {
     const n = Number(id);
-    return n === 493 || (n >= 49301 && n <= 49317);
+    return n === 493 || (Number.isInteger(n) && n >= 49300 && n <= 49317);
   };
   const resolveBossType = bossType => {
     if (!bossType) return null;
@@ -140,7 +140,7 @@
   function shieldPlan(roster, boost = 1, waveCount = world.PER_DAY, bossType = null) {
     let effWaveCount = waveCount;
     let effBossType = bossType;
-    if (effBossType == null && (typeof waveCount === "string" || (waveCount && typeof waveCount === "object"))) {
+    if (effBossType == null && ((typeof waveCount === "string" && !Number.isFinite(+waveCount)) || (waveCount && typeof waveCount === "object"))) {
       effBossType = waveCount;
       effWaveCount = world.PER_DAY;
     }
@@ -151,7 +151,8 @@
       used.add(mon.uid);
       return Boolean(resolveMonInfo(mon.id));
     }).sort((a, b) => (shieldPower(b) * typeMul(b, effBossType) - shieldPower(a) * typeMul(a, effBossType)) || (shieldPower(b) - shieldPower(a)));
-    const groupCount = Math.max(1, Math.min(world.PER_DAY, Math.floor(Number(effWaveCount) || world.PER_DAY)));
+    const groupCount = Math.max(0, Math.min(world.PER_DAY, Math.floor(Number(effWaveCount ?? world.PER_DAY) || 0)));
+    if (!groupCount) return [];
     const groups = Array.from({ length: groupCount }, () => []);
     const usedPhys = new Set();
     for (const mon of sorted) {

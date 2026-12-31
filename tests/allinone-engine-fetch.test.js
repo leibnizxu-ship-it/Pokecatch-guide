@@ -79,6 +79,7 @@ function createEngineEnv(t, {
   useBrowserRuntimeOnly = false,
   userscriptLoader = null,
   fetchImpl = null,
+  onCommand = null,
   succeedTransport = 'iframe',
   workerShouldThrow = true,
   iframeError = false,
@@ -112,6 +113,8 @@ function createEngineEnv(t, {
             lang: msg.args.lang,
           },
         });
+      } else if (onCommand) {
+        port2.postMessage({ id: msg.id, ok: true, result: onCommand(msg) });
       }
     };
     port2.postMessage({ hello: 1 });
@@ -269,6 +272,7 @@ function createEngineEnv(t, {
 
 function createBackgroundEnv(t, { fetchImpl, timeoutMsOverride = null } = {}) {
   const messageListeners = [];
+  const updated = [], removed = [];
   const fetchCalls = [];
   const activeTimers = new Map();
   let nextTimerId = 1;
@@ -299,8 +303,8 @@ function createBackgroundEnv(t, { fetchImpl, timeoutMsOverride = null } = {}) {
       reload: async () => {},
       get: async () => ({ autoDiscardable: true }),
       update: async () => {},
-      onUpdated: { addListener: () => {} },
-      onRemoved: { addListener: () => {} },
+      onUpdated: { addListener: fn => updated.push(fn) },
+      onRemoved: { addListener: fn => removed.push(fn) },
     },
     windows: {
       update: () => {},
@@ -373,6 +377,7 @@ function createBackgroundEnv(t, { fetchImpl, timeoutMsOverride = null } = {}) {
 
   return {
     chrome,
+    updated, removed, sandbox,
     messageListeners,
     fetchCalls,
     dispatchMessage,
@@ -380,6 +385,54 @@ function createBackgroundEnv(t, { fetchImpl, timeoutMsOverride = null } = {}) {
     getClearedTimerCount: () => clearedTimerCount,
   };
 }
+
+test('background tab cleanup releases held pages and runs after pending writes without leaving null records', async (t) => {
+  const { chrome, updated, removed, dispatchMessage, sandbox } = createBackgroundEnv(t);
+  const store = new Map(), updates = [];
+  chrome.storage.session.get = async key => ({ [key]:store.get(key) });
+  chrome.storage.session.set = async items => Object.entries(items).forEach(([key, value]) => store.set(key,value));
+  chrome.storage.session.remove = async key => store.delete(key);
+  chrome.tabs.update = async (id, opts) => updates.push([id, opts.autoDiscardable]);
+  const sender = { id: chrome.runtime.id, frameId: 0, tab: { id: 4, url: APP_ORIGIN } };
+  const hold = () => dispatchMessage({ type:'pcc-session46', op:'hold', on:true }, sender);
+  await hold();
+  // Malformed change.url must be ignored without throwing or releasing an active hold.
+  assert.doesNotThrow(() => {
+    for (const listener of updated) listener(4, { url: 'not-a-valid-url' });
+  });
+  await new Promise(setImmediate);
+  assert.equal(store.size, 1);
+  for (const listener of updated) listener(4, { url:'about:blank' });
+  await new Promise(setImmediate);
+  assert.deepEqual(updates, [[4,false],[4,true]]);
+  assert.equal(store.size, 0);
+  const inflight = hold();
+  for (const listener of removed) listener(4);
+  await inflight;
+  await new Promise(setImmediate);
+  assert.equal(store.size, 0);
+  assert.equal(vm.runInContext('tabSerial.size', sandbox), 0);
+});
+
+test('watchdog gives a thawed tab a full heartbeat window before reloading', async (t) => {
+  const { chrome, sandbox } = createBackgroundEnv(t);
+  let now = 1000, frozen = false, reloads = 0;
+  sandbox.Date = { now: () => now };
+  chrome.tabs.query = async () => [{ id: 2, url: APP_ORIGIN, frozen }];
+  chrome.tabs.reload = async () => ++reloads;
+  const check = () => vm.runInContext('check()', sandbox);
+  await check();
+  frozen = true;
+  now += 30000;
+  await check();
+  frozen = false;
+  now += 600000;
+  await check();
+  assert.equal(reloads, 0);
+  now += 180001;
+  await check();
+  assert.equal(reloads, 1);
+});
 
 /* ============================================================================
  * 1. force-cache first try
@@ -597,7 +650,7 @@ test('3d. background.js pcc-fetch-game accepts allowed game tabs & valid bundle 
   const validTabs = [
     APP_ORIGIN + '/play',
     PAGES_ORIGIN + '/',
-    'https://preview.pokecatch-online.app/game',
+    'https://preview.us.pokecatch-online.app/game',
   ];
   const validUrls = [
     { url: APP_URL, noStore: false, expectedCache: 'force-cache' },
@@ -628,6 +681,10 @@ test('3e. background.js pcc-fetch-game rejects non-game sender tabs without call
   const bg = createBackgroundEnv(t);
   const badSenders = [
     {},
+    { tab: { id: 1, url: APP_ORIGIN } },
+    { id: 'test-ext-id', frameId: 5, tab: { id: 1, url: APP_ORIGIN } },
+    { id: 'test-ext-id', origin: 'https://example.org', tab: { id: 1, url: APP_ORIGIN } },
+    { id: 'test-ext-id', url: 'https://example.org/game', tab: { id: 1, url: APP_ORIGIN } },
     { id: 'test-ext-id', tab: null },
     { id: 'test-ext-id', tab: { id: 1, url: '' } },
     { id: 'test-ext-id', tab: { id: 2, url: 'https://evil.example/play' } },
@@ -872,6 +929,76 @@ test('4c. Extension context invalidated during SW fallback immediately throws Ch
   );
   // Short-circuits after the first candidate instead of trying all 4 candidates
   assert.equal(fetchCalls.filter((c) => c.url.includes('/app.')).length, 1);
+});
+
+test('script discovery ignores third-party resources and query-string lookalikes, even when listed last', async (t) => {
+  const { engine, fetchCalls } = createEngineEnv(t, {
+    scripts: [
+      { src: APP_URL }, { src: LANG_URL },
+      { src: 'https://example.org/bundle/app.f00.js' },
+      { src: LANG_URL + '?next=/bundle/app.baad.js' },
+      { src: 'https://user@pokecatch-online.app/bundle/app.f00d.js' },
+    ],
+  });
+  const info = await engine.ensure();
+  assert.equal(info.bundle, 'app.abcd1234.js');
+  assert.equal(engine.bundleName(), info.bundle);
+  assert.equal(fetchCalls[0].url, APP_URL);
+});
+
+test('neither fetch nor SW may return another valid bundle under the requested filename', async (t) => {
+  const fetchImpl = async url => makeResponse({
+    url: url.includes('/app.') ? PAGES_ORIGIN + '/bundle/app.deadbeef.js' : url,
+    body: FAKE_BUNDLE,
+  });
+  const { engine } = createEngineEnv(t, { fetchImpl });
+  await assert.rejects(engine.ensure(), /重定向/);
+  const bg = createBackgroundEnv(t, { fetchImpl });
+  const { response } = await bg.dispatchMessage({ type: 'pcc-fetch-game', url: APP_URL },
+    { id: bg.chrome.runtime.id, frameId: 0, origin: APP_ORIGIN, tab: { id: 1, url: APP_ORIGIN } });
+  assert.equal(response.ok, false);
+  assert.match(response.error, /重定向/);
+});
+
+test('context invalidation during optional language discovery is never swallowed', async (t) => {
+  for (const scripts of [[{ src: APP_URL }], [{ src: APP_URL }, { src: LANG_URL }]]) {
+    const { engine } = createEngineEnv(t, {
+      scripts,
+      fetchImpl: async url => {
+        if (url === APP_URL) return makeResponse({ url, body: FAKE_BUNDLE });
+        throw new TypeError('Failed to fetch');
+      },
+      sendMessage: () => { throw new Error('Extension context invalidated'); },
+    });
+    await assert.rejects(engine.ensure(), /请刷新游戏页面/);
+  }
+});
+
+test('cancelled load and clock sync retry without poisoning the last successful save or clock', async (t) => {
+  let loads = 0, clocks = 0, offset = 1000;
+  const { engine, w } = createEngineEnv(t, {
+    onCommand({ cmd }) {
+      if (cmd === 'load') return { cancelled: ++loads === 1 };
+      if (cmd === 'clock') return { cancelled: ++clocks === 1 };
+      return {};
+    },
+  });
+  w.PCC.save = { serial: 1, raw: '{"mons":[]}', read: () => ({ mons: [] }) };
+  w.PCC.clockOffset = () => offset;
+  await assert.rejects(engine.sync(), /取消/);
+  await Promise.all([engine.sync(), engine.sync()]);
+  await engine.sync();
+  assert.equal(loads, 2);
+  assert.equal(engine.clockSent, 1000);
+  offset = 0;
+  await assert.rejects(engine.sync(), /取消/);
+  assert.equal(engine.clockSent, 1000);
+  await engine.sync();
+  await engine.sync();
+  assert.equal(clocks, 2);
+  assert.equal(engine.clockSent, 0);
+  w.PCC.save.raw = null;
+  await assert.rejects(engine.sync(), /存档/);
 });
 
 /* ============================================================================

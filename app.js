@@ -58,6 +58,7 @@
 
   function getMonName(id) {
     if (data.pokemonNames[id]) return data.pokemonNames[id];
+    if (Number(id) === 90125) return "圣诞皮卡丘";
     const pm = window.POKECATCH_EDISON_EXTRA?.pokeMeta?.[id];
     if (pm?.n) return pm.n;
     const md = window.POKECATCH_EDISON_DATA?.monDex?.[id];
@@ -98,7 +99,7 @@
   const shinyStandaloneEl = document.getElementById("shiny-open-standalone");
   const predictStandaloneEl = document.getElementById("predict-open-standalone");
 
-  const VIEWER_CACHE_VER = "20261223a";
+  const VIEWER_CACHE_VER = "20261231";
   const VIEWER_SHINY_URLS = {
     wild: `viewer/路闪与捕捉.html?v=${VIEWER_CACHE_VER}`,
     egg: `viewer/蛋闪.html?v=${VIEWER_CACHE_VER}`
@@ -116,12 +117,8 @@
   }
 
   function getCachedSaveRaw() {
-    if (lastAppliedSig) return lastAppliedSig;
-    try {
-      return localStorage.getItem(CACHE_SAVE_KEY) || "";
-    } catch (_) {
-      return "";
-    }
+    // Only forward a save which passed validation and is still active in this tab.
+    return lastAppliedSig;
   }
 
   function syncSaveToViewerFrame(frame) {
@@ -864,9 +861,10 @@
     "if(!s){alert('未在当前页面检测到 Poke\\'Catch 存档，请先进入游戏页面后再点击书签！');return;}" +
     "const w=window.open(" + JSON.stringify(guideOriginUrl) + ",'pokecatch_guide');" +
     "if(!w){alert('浏览器拦截了弹出窗口，请允许弹窗后重试！');return;}" +
+    "const target=" + JSON.stringify(getViewerTargetOrigin()) + ";" +
     "let done=false;" +
-    "const send=()=>{if(done)return;try{w.postMessage({type:'pokecatch-save-sync',saveJson:s,source:'bookmarklet'},'*');}catch(_){}};" +
-    "const onMsg=(e)=>{if(e.source===w&&e.data){if(e.data.type==='pokecatch-guide-ready'){send();}else if(e.data.type==='pokecatch-guide-ack'){done=true;clearInterval(tm);window.removeEventListener('message',onMsg);}}};" +
+    "const send=()=>{if(done)return;try{w.postMessage({type:'pokecatch-save-sync',saveJson:s,source:'bookmarklet'},target);}catch(_){}};" +
+    "const onMsg=(e)=>{if(e.source===w&&(target==='*'||e.origin===target)&&e.data){if(e.data.type==='pokecatch-guide-ready'){send();}else if(e.data.type==='pokecatch-guide-ack'){done=true;clearInterval(tm);window.removeEventListener('message',onMsg);}}};" +
     "window.addEventListener('message',onMsg);" +
     "const tm=setInterval(send,300);" +
     "setTimeout(()=>{clearInterval(tm);window.removeEventListener('message',onMsg);},5000);" +
@@ -888,9 +886,17 @@
 
   function extractGameSave(parsed) {
     const wrapped = parsed?.localStorage?.["gachamon-save-v1"];
-    const unwrapped = wrapped != null ? (typeof wrapped === "string" ? JSON.parse(wrapped) : wrapped) : parsed;
+    const unwrapped = wrapped != null ? (typeof wrapped === "string" ? JSON.parse(wrapped.replace(/^\uFEFF/, "")) : wrapped) : parsed;
     const raw = window.GuideModels.unpack(unwrapped);
-    if (raw?.trainer && Array.isArray(raw.mons) && raw.mons.every(m => m && Number.isInteger(Number(m.id)))) return raw;
+    const validMon = m => m && (typeof m.id === "number" || typeof m.id === "string") &&
+      Number.isSafeInteger(Number(m.id)) && Number(m.id) > 0;
+    if (raw?.trainer && typeof raw.trainer === "object" && !Array.isArray(raw.trainer) &&
+        Array.isArray(raw.mons) && raw.mons.every(validMon)) {
+      for (const list of [raw.team, raw.under?.slots, raw.pension?.mons, raw.worldOuts, raw.mktOut]) {
+        if (list != null && !Array.isArray(list)) throw new Error("存档队伍或活动列表格式无效。");
+      }
+      return raw;
+    }
     throw new Error("未找到有效的 Poke'Catch 存档字段（gachamon-save-v1）。");
   }
 
@@ -1238,16 +1244,15 @@
       underNext,
       underActiveSlots: underActiveSlots || [],
       pensionMons: pensionMons || [],
-      pensionGuests: (Array.isArray(saveObj.pension?.mons) ? saveObj.pension.mons : []).filter((x) => x && !x.sup && x.mon).map((x) => x.mon),
-      pensionSupports: (Array.isArray(saveObj.pension?.mons) ? saveObj.pension.mons : []).filter((x) => x && x.sup && x.mon).map((x) => x.mon),
+      pensionGuests: pensionMons.filter(m => !m.sup),
+      pensionSupports: pensionMons.filter(m => m.sup),
       pensionLevel: 1 + [60, 800, 2500, 6000, 13000, 25000, 44000].filter((p) => (Number(saveObj.pension?.pts) || 0) >= p).length,
       pensionEggCap: Math.min(4, Math.max(Number(saveObj.pension?.open?.eggs) || 1, 1 + [800, 13000, 44000].filter((p) => (Number(saveObj.pension?.pts) || 0) >= p).length, Array.isArray(saveObj.pension?.eggs) ? saveObj.pension.eggs.length : 0)),
       pensionEggs: Array.isArray(saveObj.pension?.eggs) ? saveObj.pension.eggs : [],
       pensionBx: Math.max(0, Math.trunc(Number(saveObj.pension?.bx) || 0)),
       pendingTrades: [saveObj.tradeOut, ...(Array.isArray(saveObj.worldOuts) ? saveObj.worldOuts : [])].filter(Boolean),
       eliteMap: saveObj.elite && typeof saveObj.elite === "object" ? saveObj.elite : {},
-      wbPlayedDay: typeof saveObj.wb?.day === "string" ? saveObj.wb.day : null,
-      wbPhase2: Boolean(saveObj.wb?.two),
+      wb: saveObj.wb || {},
       arceusEliteTier: Math.max(0, Math.trunc(Number(saveObj.elite?.[493]?.t) || 0)),
       towerWeekBest: Math.max(0, Math.trunc(Number(saveObj.tower?.week?.floor || saveObj.tower?.run?.floor || 0))),
       lv100Count,
@@ -1258,7 +1263,7 @@
       underBest: Math.max(0, Math.trunc(Number(saveObj.under?.top) || 0), Math.trunc(Number(saveObj.under?.best) || 0)),
       underDay: typeof saveObj.under?.day === "string" ? saveObj.under.day : null,
       underSent: Math.max(0, Math.trunc(Number(saveObj.under?.sent) || 0)),
-      underUsed: saveObj.under?.used && typeof saveObj.under.used === "object" ? Object.keys(saveObj.under.used) : [],
+      underUsed: Object.keys(saveObj.under?.used || {}).filter(uid => saveObj.under.used[uid]),
       underGeodes: Array.isArray(saveObj.under?.geodes) ? saveObj.under.geodes : [0, 0, 0, 0, 0],
       underOpened,
       underStoneDry,
@@ -1268,7 +1273,6 @@
       statsBattles,
       dexShinySet,
       advGifts: saveObj.adv?.gifts && typeof saveObj.adv.gifts === "object" ? saveObj.adv.gifts : {},
-      wbUsed: saveObj.wb?.used && typeof saveObj.wb.used === "object" ? Object.keys(saveObj.wb.used) : [],
       candyRunSrcUids: Array.isArray(saveObj.candy?.run?.mons) ? saveObj.candy.run.mons.map((m) => m?.src).filter(Boolean) : [],
       arceusUnlocked: Boolean(saveObj.wb?.live || saveObj.seen?.[493] || saveObj.dex?.[493] || (saveObj.under?.plates && Object.keys(saveObj.under.plates).length)),
       underGems: saveObj.under?.gems || {},
@@ -1287,7 +1291,7 @@
       },
       blocInfo: {
         taste: saveObj.bloc?.last?.taste || null,
-        boss: saveObj.bloc?.last?.boss || null,
+        boss: Number.isSafeInteger(Number(saveObj.bloc?.last?.boss)) && Number(saveObj.bloc.last.boss) > 0 ? Number(saveObj.bloc.last.boss) : null,
         day: saveObj.bloc?.played || null
       },
       teamMons,
@@ -1335,6 +1339,7 @@
     const rs = String(remSec % 60).padStart(2, "0");
     return {
       date: parisDate,
+      shieldDate: h >= 18 ? parisDate : new Date(Date.parse(parisDate) - 86400000).toISOString().slice(0, 10),
       weekday: parisDay,
       weekdayZh: WEEKDAY_ZH[parisDay] || "",
       isWeekend: parisDay === "Sat" || parisDay === "Sun",
@@ -1479,7 +1484,7 @@
     const blocHtml = `
       <span class="broadcast-badge is-bloc">方块首领</span>
       <span>${blocText}</span>
-      <button type="button" class="broadcast-link" data-bloc-jump="${blocJumpTarget}">方块 10 人队</button>
+      <button type="button" class="broadcast-link" data-bloc-jump="${esc(blocJumpTarget)}">方块 10 人队</button>
     `;
 
     dailyBroadcastEl.innerHTML = `
@@ -1596,6 +1601,33 @@
     return "本地 JSON 导入";
   }
 
+  function worldShieldState(wb = {}, paris = getParisSchedule()) {
+    const second = wb.s2 && typeof wb.s2 === "object" &&
+      (wb.ed == null || wb.s2.ed == null || Number(wb.ed) === Number(wb.s2.ed));
+    const two = Boolean(wb.two || second);
+    const round = second ? wb.s2 : wb;
+    const perDay = model.WORLDBOSS.PER_DAY;
+    const date = paris.shieldDate;
+    let stale = [round.day, round.wbDay].some(day => /^\d{4}-\d{2}-\d{2}$/.test(day) && day !== date);
+    const first = Number(wb.fight?.first) || 0;
+    if (first > 0 && first <= Date.now()) {
+      // Compare calendar dates in Paris so a daylight saving change doesn't shift the reset.
+      const days = (Date.parse(date) - Date.parse(getParisSchedule(new Date(first)).date)) / 86400000;
+      const isNum = v => v != null && typeof v !== "boolean" && (typeof v !== "string" || v.trim() !== "") && Number.isFinite(Number(v));
+      if (days >= 0 && days % 7 < model.WORLDBOSS.SHIELD_DAYS) {
+        if (isNum(round.ed) && Number(round.ed) !== 1 + Math.floor(days / 7)) stale = true;
+        if (isNum(round.day) && Number.isInteger(Number(round.day)) && Number(round.day) !== days % 7) stale = true;
+      }
+    }
+    const type = round.type || round.bossType;
+    return {
+      two,
+      bossType: two && !stale && data.types.some(t => t.id === type) ? type : null,
+      used: new Set(stale ? [] : Object.keys(round.used || {}).filter(uid => round.used[uid])),
+      remaining: stale ? perDay : Math.max(0, perDay - Math.max(0, Math.trunc(Number(round.n) || 0)))
+    };
+  }
+
   function renderOverviewDailyCockpit() {
     const cockpitEl = document.getElementById("overview-daily-cockpit");
     if (!cockpitEl) return;
@@ -1619,7 +1651,7 @@
       ? `✅ ${readyBays.length} 槽已完成可收菜`
       : nextBay
         ? `<span data-cockpit-cave-end="${Number(nextBay.end)}">${formatCaveRemaining(nextBay.end, false, nowMs).text}</span>`
-        : `${ugSlots.length} / ${maxBays} 槽空闲可派`;
+        : `${Math.max(0, maxBays - ugSlots.length)} / ${maxBays} 槽空闲可派`;
     const caveSub = `已派 ${ugSlots.length}/${maxBays} 槽 · 今日已派 ${caveSentToday} 次${nextBay ? ` · 最近结束：${esc(getUndergroundThemeCn(nextBay.theme))}` : ""}`;
 
     // 2) Legendary Shiny & Elite V completion
@@ -1696,9 +1728,10 @@
         : trades.length
           ? `挂单 ${trades.length} 笔进行中`
           : `暂无交易挂单`;
-    const wbCnt = (importedSave.wbUsed || []).length;
+    const shield = worldShieldState(importedSave.wb, paris);
+    const wbCnt = shield.used.size;
     const arcTier = Number(importedSave.arceusEliteTier) || 0;
-    const wbTag = importedSave.wbPhase2 || arcTier > 0
+    const wbTag = shield.two || arcTier > 0
       ? `阿尔宙斯二阶段 · 精英 ${arcTier}/5`
       : `世界首领已出战 ${wbCnt} 只`;
     const tradeSub = `${wbTag} · 对战塔最高 ${Number(importedSave.towerBest) || 0}F`;
@@ -1969,12 +2002,7 @@
       seenUids.add(uid);
       const rank = Math.max(0, Math.floor(Number(m.rank) || 0));
       if (rank >= rankMax) continue;
-      const baseId = baseSpeciesId(m.id);
-      const tier = Number.isFinite(model?.tiers?.[m.id])
-        ? model.tiers[m.id]
-        : (Number.isFinite(model?.tiers?.[baseId]) ? model.tiers[baseId] : 0);
-      const pm = getPokeRichMeta(m.id, getMonName(m.id));
-      const types = Array.isArray(pm?.t) && pm.t.length ? pm.t : [];
+      const { tier = 0, types } = window.GuideModels.budget(m.id, rank, rankMax);
       if (!types.length) continue;
       const isLeg = tier >= 3;
       const priorityScore = (m.shiny ? 1000 : 0) + (tier * 180) + (rank * 60) + (Number(m.level) || 0);
@@ -2021,7 +2049,7 @@
       const targetR = gemPlannerGoal === "next" ? Math.min(rankMax, r.rank + 1) : rankMax;
       const statusHtml = r.short === 0
         ? `<span class="tag tag-teal">已够</span>`
-        : `<strong>缺 ${r.short}</strong> · ${r.buyable ? `${r.shardCost.toLocaleString("zh-CN")}碎` : "仅晶洞"}`;
+        : `<strong>缺 ${r.short}</strong> · ${r.buyable ? `${r.shardCost.toLocaleString("zh-CN")}碎` : "至尊不可购买"}`;
       return `<div class="gp-row">
         <div class="gp-row-name">
           <button type="button" class="pk-name-link" data-qdex-id="${r.id}">${esc(r.name)}${r.shiny ? " ★" : ""}</button>
@@ -2050,7 +2078,7 @@
       <div class="gp-summary-strip">
         <span>目标 <strong>${plan.rows.length}</strong> 只（自动优先闪光/高阶）</span>
         <span>可直接升阶 <strong>${plan.satisfiedCount}/${plan.rows.length}</strong></span>
-        <span>总缺口 <strong>${plan.totalShort}</strong> 颗（约 <strong>${plan.totalShardCost.toLocaleString("zh-CN")}</strong> 碎）</span>
+        <span>总缺口 <strong>${plan.totalShort}</strong> 颗（可购买部分 <strong>${plan.totalShardCost.toLocaleString("zh-CN")}</strong> 碎，另缺至尊 <strong>${plan.supremeMissing}</strong> 颗）</span>
         <span>晶洞碎片等值：[${gVals.join(" / ")}]</span>
       </div>
       ${recipesHtml}
@@ -2183,22 +2211,25 @@
   let userscriptReady = false;
   let savedFileHandle = null;
   let refreshInFlight = false;
+  let pendingSyncId = "";
   const headerRefreshBtnEl = document.getElementById("header-refresh-save-btn");
   const pasteBtnEl = document.getElementById("save-paste-btn");
 
   function setRefreshBtnLoading(loading) {
     refreshInFlight = loading;
+    if (!loading) pendingSyncId = "";
     if (!headerRefreshBtnEl) return;
     headerRefreshBtnEl.classList.toggle("is-loading", loading);
     headerRefreshBtnEl.textContent = loading ? "⏳ 读取中…" : (importedSave ? "🔄 刷新存档" : "🔄 读取存档");
   }
 
   function applySaveText(text, meta, rerenderLists, notifyUser, force) {
+    text = text.replace(/^\uFEFF/, "");
     const raw = JSON.parse(text);
     const saveObj = extractGameSave(raw);
     const wrappedRaw = raw?.localStorage?.["gachamon-save-v1"];
     const sanitizedJson = typeof wrappedRaw === "string"
-      ? wrappedRaw
+      ? wrappedRaw.replace(/^\uFEFF/, "")
       : (wrappedRaw && typeof wrappedRaw === "object" ? JSON.stringify(wrappedRaw) : text);
     const unchanged = sanitizedJson === lastAppliedSig && Boolean(importedSave);
     if (unchanged && !force) return;
@@ -2206,6 +2237,8 @@
     const hadSave = Boolean(importedSave);
     const finalMeta = { source: meta?.source || "file", at: meta?.at || new Date().toISOString() };
     importedSave = buildSaveState(saveObj, finalMeta);
+    savedFileHandle = null;
+    invalidateSaveJobs();
     lastRawSaveObj = saveObj;
     lastAppliedSig = sanitizedJson;
     window._bossOptCache?.clear();
@@ -2255,13 +2288,36 @@
     }
   }
 
-  function handleSaveFile(file, force) {
+  let fileReadSeq = 0;
+  function beginSaveRead() {
+    if (refreshInFlight) setRefreshBtnLoading(false);
+    return ++fileReadSeq;
+  }
+  function invalidateSaveJobs() {
+    fileReadSeq++;
+    resetBossScan();
+  }
+
+  function resetBossScan() {
+    cancelBossBatchScan();
+    Object.assign(bossScanState, { results: [], done: 0, total: 0, lastKey: "" });
+  }
+
+  function handleSaveFile(file, force, handle = null) {
     if (!file) return;
     errorEl.hidden = true;
+    const seq = beginSaveRead();
     const reader = new FileReader();
+    reader.onerror = () => {
+      if (seq !== fileReadSeq) return;
+      errorEl.hidden = false;
+      errorEl.textContent = "读取存档文件失败，请重新选择文件。";
+    };
     reader.onload = () => {
+      if (seq !== fileReadSeq) return;
       try {
         applySaveText(String(reader.result), { source: "file" }, true, true, Boolean(force));
+        savedFileHandle = handle;
       } catch (err) {
         errorEl.hidden = false;
         errorEl.textContent = `导入失败：${err.message || "JSON 格式无效"}`;
@@ -2273,18 +2329,18 @@
 
   async function pickSaveFileWithHandle() {
     if (typeof window.showOpenFilePicker === "function") {
+      const seq = beginSaveRead();
       try {
         const [handle] = await window.showOpenFilePicker({
           types: [{ description: "Poke'Catch 存档 JSON", accept: { "application/json": [".json"] } }],
           multiple: false
         });
-        if (!handle) return;
-        savedFileHandle = handle;
+        if (!handle || seq !== fileReadSeq) return;
         const file = await handle.getFile();
-        handleSaveFile(file, true);
+        if (seq === fileReadSeq) handleSaveFile(file, true, handle);
         return;
       } catch (err) {
-        if (err && err.name === "AbortError") return;
+        if (seq !== fileReadSeq || err?.name === "AbortError") return;
       }
     }
     fileInputEl.click();
@@ -2294,11 +2350,13 @@
     if (refreshInFlight) return;
     // 1) If Tampermonkey v1.2+/v1.3+ userscript is active, pull live from open game tab immediately!
     if (userscriptReady) {
+      beginSaveRead();
       setRefreshBtnLoading(true);
       const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      window.postMessage({ type: "pokecatch-request-sync", reqId }, "*");
+      pendingSyncId = reqId;
+      window.postMessage({ type: "pokecatch-request-sync", reqId }, getViewerTargetOrigin());
       setTimeout(() => {
-        if (refreshInFlight) {
+        if (pendingSyncId === reqId) {
           setRefreshBtnLoading(false);
           showToast("拉取超时：请确认油猴脚本已更新至 v1.3、已开启「允许用户脚本」，且游戏页已刷新打开");
         }
@@ -2307,13 +2365,15 @@
     }
     // 2) If user previously picked a local JSON file via File System Access API, re-read it in 1 click!
     if (savedFileHandle) {
+      const seq = beginSaveRead();
       try {
         setRefreshBtnLoading(true);
         const file = await savedFileHandle.getFile();
-        handleSaveFile(file, true);
-        setRefreshBtnLoading(false);
+        if (seq !== fileReadSeq) return;
+        handleSaveFile(file, true, savedFileHandle);
         return;
       } catch (_) {
+        if (seq !== fileReadSeq) return;
         savedFileHandle = null;
         setRefreshBtnLoading(false);
       }
@@ -2333,18 +2393,21 @@
 
   if (pasteBtnEl) {
     pasteBtnEl.addEventListener("click", async () => {
+      const seq = beginSaveRead();
       try {
         if (!navigator.clipboard?.readText) {
           showToast("当前浏览器不支持直接读剪贴板，请直接按 Ctrl+V 粘贴");
           return;
         }
         const txt = await navigator.clipboard.readText();
+        if (seq !== fileReadSeq) return;
         if (!txt || !txt.trim()) {
           showToast("剪贴板为空，请先复制存档 JSON");
           return;
         }
         applySaveText(txt, { source: "clipboard" }, true, true, true);
       } catch (err) {
+        if (seq !== fileReadSeq) return;
         showToast(`剪贴板读取失败：${err.message || "请检查剪贴板权限或直接按 Ctrl+V"}`);
       }
     });
@@ -2361,6 +2424,7 @@
   });
 
   clearBtnEl.addEventListener("click", () => {
+    invalidateSaveJobs();
     importedSave = null;
     lastAppliedSig = "";
     savedFileHandle = null;
@@ -2448,13 +2512,12 @@
       }
       return;
     }
-    const allowedGameOrigin =
-      e.origin === "https://pokecatch-online.app" ||
-      e.origin === "https://www.pokecatch-online.app" ||
-      /^https:\/\/[a-z0-9-]+\.pokecatch-online\.pages\.dev$/i.test(e.origin);
+    const allowedGameOrigin = /^https:\/\/(?:[a-z0-9-]+\.)*pokecatch-online\.(?:app|pages\.dev|netlify\.app)$/i.test(e.origin);
     const samePageOrigin =
       location.origin === "null" ? (e.origin === "null" || e.origin === "") : e.origin === location.origin;
     if (!allowedGameOrigin && !samePageOrigin) return;
+    if (allowedGameOrigin && e.data.type !== "pokecatch-save-sync") return;
+    if (e.data.reqId && e.data.reqId !== pendingSyncId) return;
     if (e.data.type === "pokecatch-userscript-ready") {
       markUserscriptReady(e.data.version || "1.1");
       return;
@@ -2484,7 +2547,7 @@
         Boolean(e.data.force)
       );
       if (e.source && e.source !== window && typeof e.source.postMessage === "function") {
-        e.source.postMessage({ type: "pokecatch-guide-ack" }, "*");
+        e.source.postMessage({ type: "pokecatch-guide-ack" }, e.origin && e.origin !== "null" ? e.origin : "*");
       }
     } catch (err) {
       setRefreshBtnLoading(false);
@@ -2690,6 +2753,7 @@
           rank: m.rank || 0,
           shiny: Boolean(m.shiny),
           shinyBonus: m.shinyBonus || 0,
+          godStat: m.godStat,
           taste: m.taste || null,
           borrowed: false,
           lent: isLent,
@@ -2738,10 +2802,11 @@
         id,
         name: m.name || getMonName(id),
         level: Math.max(1, Math.min(100, Math.floor(Number(m.level) || 100))),
-        rank: Math.max(0, Math.min(5, Math.floor(Number(m.rank) ?? (m.fromSave ? 0 : 5)))),
+        rank: Math.max(0, Math.min(5, Math.floor(Number(m.rank ?? (m.fromSave ? 0 : 5)) || 0))),
         shiny: Boolean(m.shiny),
-        shinyBonus: Number(m.shinyBonus) || (m.shiny ? (model.combat?.SHINY_STAT_BONUS || 0.2) : 0),
-        taste: m.taste || null,
+        shinyBonus: m.shinyBonus ?? (m.shiny ? model.combat.SHINY_STAT_BONUS : 0),
+        godStat: m.godStat,
+        taste: m.saveTaste || m.taste || null,
         borrowed: Boolean(m.borrowed),
         lentFrom: m.lentFrom || ""
       };
@@ -2796,7 +2861,8 @@
         level: s.level,
         rank: s.rank,
         shiny: Boolean(s.shiny),
-        shinyBonus: s.shiny ? (s.shinyBonus || (model.combat?.SHINY_STAT_BONUS || 0.2)) : 0,
+        shinyBonus: s.shiny ? (s.shinyBonus ?? model.combat.SHINY_STAT_BONUS) : 0,
+        godStat: s.godStat,
         taste: s.taste || null
       }));
       const res = SIM.simulateBossSquad(ctx.boss.id, ctx.eliteTier, specs, bossCustomState.runs, ctx.exactSimOpts || {});
@@ -3057,7 +3123,8 @@
     bossScanPanelEl.hidden = !show;
     if (!show) return;
 
-    const poolMode = importedSave && normalizePoolMode(optPoolEl?.value) === "save" ? "save" : "live";
+    const { poolMode, cacheKey } = bossScanOptions();
+    if (bossScanState.lastKey && bossScanState.lastKey !== cacheKey) resetBossScan();
     const poolLbl = poolMode === "save" ? "我的存档" : "全图鉴满配";
     const tierLbl = bossScanState.tier === 6 ? "★ 异色抓取" : "精英 V";
     const targets = getBossScanTargets(bossScanState.tier, bossScanState.scope);
@@ -3142,8 +3209,7 @@
     `;
   }
 
-  function startBossBatchScan(opts = {}) {
-    cancelBossBatchScan();
+  function bossScanOptions() {
     const poolMode = importedSave && normalizePoolMode(optPoolEl?.value) === "save" ? "save" : "live";
     const tier = bossScanState.tier === 5 ? 5 : 6;
     const scope = importedSave ? bossScanState.scope : "all";
@@ -3152,6 +3218,12 @@
     const tasteMult = !optTasteEl || optTasteEl.disabled ? 1 : Number(optTasteEl.value || 1);
     const saveSig = computeSaveSig();
     const cacheKey = `${poolMode}:${tier}:${scope}:${bossIncludeBusy ? 1 : 0}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${tasteMult}:${saveSig}`;
+    return { poolMode, tier, scope, night, useStatusModel, tasteMult, saveSig, cacheKey };
+  }
+
+  function startBossBatchScan(opts = {}) {
+    cancelBossBatchScan();
+    const { poolMode, tier, scope, night, useStatusModel, tasteMult, saveSig, cacheKey } = bossScanOptions();
     const scanCache = (window._bossScanCache ||= new Map());
 
     if (!opts.force && scanCache.has(cacheKey)) {
@@ -3186,6 +3258,7 @@
           rank: mon.rank || 0,
           shiny: Boolean(mon.shiny),
           shinyBonus: mon.shinyBonus,
+          godStat: mon.godStat,
           taste: mon.saveTaste || null,
           ban: mon.ban || null,
           _busy: Boolean(mon.activity),
@@ -3331,7 +3404,7 @@
     const isTrain = activeOptMode === "train";
     const showPicker = isBoss || isTrain;
     bossPickerWrapEl.hidden = !showPicker;
-    if (bossScanPanelEl) bossScanPanelEl.hidden = !(isBoss && bossScanState.open);
+    if (bossScanPanelEl) renderBossScanPanel();
     if (optFilterStripEl) optFilterStripEl.hidden = showPicker;
     if (!showPicker) return;
 
@@ -4156,6 +4229,7 @@
       tasteStat: domStat,
       tastePct: domStat ? 0.20 : 0,
       saveTaste,
+      godStat: saveMon.godStat,
       ban: saveMon.ban || null,
       fromSave: true,
       saveActivity: saveMon.activity || "",
@@ -4188,15 +4262,16 @@
       };
     });
     const seen = new Set(baseList.map((x) => x.id));
-    if (SIM?.hasMon?.(90225) && !seen.has(90225)) {
-      const info = SIM.monInfo?.(90225);
-      const nm = getMonName(90225);
+    for (const id of [90125, 90225]) {
+      if (!SIM?.hasMon?.(id) || seen.has(id)) continue;
+      const info = SIM.monInfo?.(id);
+      const nm = getMonName(id);
       const types = info?.t || ["electric"];
       const typeZh = types.map((t) => typeNameMap[t] || t).join("/");
       const bst = (info?.b || [35, 55, 40, 50, 50, 90]).reduce((a, b) => a + (Number(b) || 0), 0);
       baseList.push({
-        val: "90225",
-        id: 90225,
+        val: String(id),
+        id,
         baseId: 25,
         name: nm,
         types,
@@ -4205,7 +4280,7 @@
         bst,
         isLeg: false,
         isMega: false,
-        searchKey: `${nm} #90225 90225 25 ${typeZh} ${types.join(" ")} 限定 插画家皮卡丘`.toLowerCase()
+        searchKey: `${nm} #${id} ${id} 25 ${typeZh} ${types.join(" ")} 限定`.toLowerCase()
       });
     }
     baseList.sort((a, b) => {
@@ -4366,6 +4441,7 @@
         rank: slot.rank || 0,
         shiny,
         shinyBonus,
+        godStat: slot.godStat,
         taste: slot.saveTaste || null,
         ban: slot.ban || null
       };
@@ -4619,7 +4695,7 @@
   function canMonBeShiny(id) {
     const SIM = window.POKECATCH_SIM_ENGINE;
     if (SIM && typeof SIM.canBeShiny === "function") return Boolean(SIM.canBeShiny(id));
-    return Number(id) !== 90225;
+    return ![90125, 90225].includes(Number(id));
   }
 
   function buildSimMoves(id, level) {
@@ -4779,7 +4855,7 @@
         const moves = simMoves !== null ? simMoves : rMon.moves;
         if (!moves || !moves.length) continue;
         const tier = simInfo?.l ? "传说" : rMon.tier;
-        list.push({ ...rMon, tier, moves, level, shinyBonus, shiny, rank, saveTaste, ban: rawMon.ban || null, uid: rawMon.uid, reg: rawMon.reg, activity: rawMon.activity, activityTheme: rawMon.activityTheme, fromSave: true });
+        list.push({ ...rMon, tier, moves, level, shinyBonus, shiny, rank, saveTaste, godStat: rawMon.godStat, ban: rawMon.ban || null, uid: rawMon.uid, reg: rawMon.reg, activity: rawMon.activity, activityTheme: rawMon.activityTheme, fromSave: true });
         continue;
       }
       const base = simInfo?.b || dm?.b || dm?.base;
@@ -4800,6 +4876,7 @@
         shiny,
         rank,
         saveTaste,
+        godStat: rawMon.godStat,
         ban: rawMon.ban || null,
         uid: rawMon.uid,
         reg: rawMon.reg,
@@ -4848,6 +4925,7 @@
           shiny,
           shinyBonus,
           saveTaste,
+          godStat: rawMon.godStat,
           ban: rawMon.ban || null,
           uid: rawMon.uid,
           reg: rawMon.reg,
@@ -4876,6 +4954,7 @@
         shiny,
         shinyBonus,
         saveTaste,
+        godStat: rawMon.godStat,
         ban: rawMon.ban || null,
         uid: rawMon.uid,
         reg: rawMon.reg,
@@ -5123,7 +5202,7 @@
 
         // Status move DoT + CC free-turn value + Elite resistance scaling (use real game movepool when available)
         const exactSc = window.POKECATCH_SIM_ENGINE?.scoreMonForBoss?.(boss.id, eliteTier, {
-          id: mon.id, level: mon.level || 100, rank: mon.rank || 0, shiny: Boolean(mon.shiny), shinyBonus: mon.shinyBonus, taste: mon.saveTaste || null
+          id: mon.id, level: mon.level || 100, rank: mon.rank || 0, shiny: Boolean(mon.shiny), shinyBonus: mon.shinyBonus, godStat: mon.godStat, taste: mon.saveTaste || null
         });
         const monStatus = exactSc ? (exactSc.hasRealDot ? exactSc.dotType : null) : (mon.status || (mon.types.includes("poison") ? "poison" : mon.types.includes("fire") ? "burn" : null));
         const realDotProb = exactSc ? (exactSc.dotProb || 0) : (monStatus ? 0.20 : 0);
@@ -5461,6 +5540,7 @@
             level: mon.level || 100,
             rank: mon.rank || 0,
             shiny: Boolean(mon.shiny), shinyBonus: mon.shinyBonus,
+            godStat: mon.godStat,
             taste: mon.saveTaste || null,
             ban: mon.ban || null,
             _busy: Boolean(mon.activity),
@@ -6652,7 +6732,18 @@
       const sentToday = sameUnderDay ? Math.max(0, Number(importedSave.underSent) || 0) : 0;
       const remainingRuns = Math.max(0, perDay - sentToday);
       const usedTodaySet = new Set(sameUnderDay ? (importedSave.underUsed || []) : []);
-      const candyRunSet = new Set(isSavePool ? (importedSave.candyRunSrcUids || []) : []);
+      const candyRunSet = new Set(isSavePool ? (importedSave.candyRunSrcUids || []).map(String) : []);
+      // The optimizer only receives the idle shortlist. Propagate same-colour Arceus
+      // rests before the mining and already-dispatched individuals disappear from it.
+      const restingGods = new Set();
+      if (isSavePool) {
+        for (const m of importedSave.mons) {
+          if (m.activity !== "underground" && !(caveBatchExcludeUsedToday && usedTodaySet.has(String(m.uid)))) continue;
+          const key = SIM?.ugGodGroupKey?.(m);
+          if (key) restingGods.add(key);
+        }
+      }
+      const dispatchKey = m => SIM?.ugGodGroupKey?.(m) || m.instanceKey;
       const underNext = isSavePool && importedSave.underNext ? importedSave.underNext : {};
       const autoSquadCount = isSavePool ? Math.min(4, Math.max(1, idleBays > 0 ? idleBays : slotsMax)) : 4;
       const requestedSquadCount = caveBatchSquadMode === "auto"
@@ -6733,14 +6824,14 @@
             const idlePool = getSaveCaveInstances();
             const srcPool = idlePool.length >= 3 ? idlePool : getAllSaveCustomInstances(customUsedTodaySet).map((x) => ({
               id: x.id, uid: x.uid, instanceKey: x.instanceKey, level: x.level, rank: x.rank,
-              shiny: x.shiny, shinyBonus: x.shinyBonus, saveTaste: x.taste, ban: x.ban,
+              shiny: x.shiny, shinyBonus: x.shinyBonus, godStat: x.rawMon?.godStat, saveTaste: x.taste, ban: x.ban,
               base: SIM.monInfo?.(x.id)?.b || []
             }));
             const pwr = (m) => (m.level >= 100 ? 1e8 : 0) + (m.rank || 0) * 1e6 + (m.level || 1) * 5e3 + (m.shiny ? 2000 : 0) + (m.base || []).reduce((a, b) => a + (Number(b) || 0), 0);
             const sorted = srcPool.slice().sort((a, b) => pwr(b) - pwr(a)).slice(0, 90);
             const specs = sorted.map((m) => ({
               id: m.id, uid: m.uid || null, _instanceKey: m.instanceKey || (m.uid ? `uid:${m.uid}` : null),
-              level: m.level || 100, rank: m.rank || 0, shiny: Boolean(m.shiny), shinyBonus: m.shinyBonus || 0,
+              level: m.level || 100, rank: m.rank || 0, shiny: Boolean(m.shiny), shinyBonus: m.shinyBonus || 0, godStat: m.godStat,
               taste: m.saveTaste || null, ban: m.ban || null
             }));
             const res = SIM.optimizeUndergroundSquad(themeKey, specs, {
@@ -7114,7 +7205,7 @@
                     <span>阶数</span>
                     <select class="cave-tune-select" data-cave-custom-rank="${idx}" aria-label="槽位 ${idx + 1} 升阶">${rankOpts}</select>
                   </label>
-                  <label class="cave-tune-check ${!allowSh ? "is-disabled" : ""}" title="${allowSh ? "切换异色闪光" : "#90225 实机不可闪光"}">
+                  <label class="cave-tune-check ${!allowSh ? "is-disabled" : ""}" title="${allowSh ? "切换异色闪光" : "此形态实机不可闪光"}">
                     <input type="checkbox" data-cave-custom-shiny="${idx}" ${sl.shiny ? "checked" : ""} ${!allowSh ? "disabled" : ""} />
                     <span>${allowSh ? "★ 闪光" : "不可闪光"}</span>
                   </label>
@@ -7503,6 +7594,7 @@
         rank: mon.rank || 0,
         shiny: Boolean(mon.shiny),
         shinyBonus: mon.shinyBonus,
+        godStat: mon.godStat,
         taste: mon.saveTaste || null,
         ban: mon.ban || null,
         tastePct: mon.fromSave ? 0 : (tasteMult - 1),
@@ -8022,7 +8114,7 @@
             const rawInstances = getSaveCaveInstances().filter((m) => {
               const uid = m.instanceKey?.startsWith("uid:") ? m.instanceKey.slice(4) : (m.uid || "");
               if (uid && activeMiningUidSet.has(String(uid))) return false;
-              if (uid && candyRunSet.has(String(uid))) return false;
+              if (restingGods.has(dispatchKey(m)) || (uid && candyRunSet.has(String(uid)))) return false;
               if (sameUnderDay && caveBatchExcludeUsedToday && uid && usedTodaySet.has(String(uid))) {
                 excludedCooldownCount++;
                 return false;
@@ -8738,7 +8830,7 @@
           if (isSavePool) {
             const rawInstances = getSaveCaveInstances().filter((m) => {
               const uid = m.instanceKey?.startsWith("uid:") ? m.instanceKey.slice(4) : (m.uid || "");
-              if (uid && candyRunSet.has(uid)) return false;
+              if (restingGods.has(dispatchKey(m)) || (uid && candyRunSet.has(String(uid)))) return false;
               if (sameUnderDay && caveBatchExcludeUsedToday && uid && usedTodaySet.has(uid)) {
                 excludedCooldownCount++;
                 return false;
@@ -9173,7 +9265,7 @@
           if (!cachedResult) {
             const allInstances = getSaveCaveInstances().filter((m) => {
               const uid = m.instanceKey?.startsWith("uid:") ? m.instanceKey.slice(4) : (m.uid || "");
-              if (uid && candyRunSet.has(uid)) return false;
+              if (restingGods.has(dispatchKey(m)) || (uid && candyRunSet.has(String(uid)))) return false;
               if (sameUnderDay && caveBatchExcludeUsedToday && uid && usedTodaySet.has(uid)) return false;
               return true;
             });
@@ -9199,7 +9291,7 @@
                 const usedInstances = new Set();
                 const squads = [];
                 for (let s = 0; s < 4; s++) {
-                  const remaining = shortlisted.filter((it) => !usedInstances.has(it.mon.instanceKey));
+                  const remaining = shortlisted.filter((it) => !usedInstances.has(dispatchKey(it.mon)));
                   if (!remaining.length) break;
                   const specs = remaining.map((it) => toUgSpec(it.mon, it));
                   const sqOpts = {
@@ -9256,7 +9348,7 @@
                     }
                   }
                   if (!chosenItems.length) break;
-                  for (const it of chosenItems) usedInstances.add(it.mon.instanceKey);
+                  for (const it of chosenItems) usedInstances.add(dispatchKey(it.mon));
                   squads.push({ squadIdx: s, members: chosenItems, sim: sqSim });
                 }
                 if (myEpoch !== ugWorkerEpoch) return;
@@ -9275,7 +9367,7 @@
             const usedInstances = new Set();
             const squads = [];
             for (let s = 0; s < 4; s++) {
-              const remaining = shortlisted.filter((it) => !usedInstances.has(it.mon.instanceKey));
+              const remaining = shortlisted.filter((it) => !usedInstances.has(dispatchKey(it.mon)));
               if (!remaining.length) break;
 
               let chosenItems = [];
@@ -9322,7 +9414,7 @@
               }
 
               if (!chosenItems.length) break;
-              for (const it of chosenItems) usedInstances.add(it.mon.instanceKey);
+              for (const it of chosenItems) usedInstances.add(dispatchKey(it.mon));
               squads.push({
                 squadIdx: s,
                 members: chosenItems,
@@ -9925,11 +10017,13 @@
       if (activeOptMode === "world" && target.startsWith("shield_")) {
         const rank = Number(target.slice(-1));
         const boost = Number(optSummaryEl.querySelector("[data-shield-boost]")?.value || 1);
-        const wbUsedSet = new Set(importedSave?.wbUsed || []);
-        const shieldSavePool = fromSave.filter((m) => !m.uid || !wbUsedSet.has(m.uid));
-        const roster = saveMode ? (shieldSavePool.length ? shieldSavePool : fromSave) : theoryIds(false).map(id => templateMon(id, rank, rank > 0));
-        const groups = raid.shieldPlan(roster, boost);
-        if (!groups.length) return showEmpty("存档中没有可识别的破盾队员。");
+        const shield = worldShieldState(saveMode ? importedSave?.wb : undefined);
+        if (!shield.remaining) return showEmpty("今日破盾次数已用完，巴黎时间 18:00 重置。");
+        const roster = saveMode
+          ? fromSave.filter(m => m.uid == null || !shield.used.has(String(m.uid)))
+          : theoryIds(false).map(id => templateMon(id, rank, rank > 0));
+        const groups = raid.shieldPlan(roster, boost, shield.bossType, shield.remaining);
+        if (!groups.length) return showEmpty("存档中没有可出战的破盾队员。");
         const total = key => groups.reduce((n, team) => n + team[key], 0);
         const count = groups.reduce((n, g) => n + g.team.length, 0);
         const picker = `<select class="select-input" aria-label="选择实机护盾增伤" data-shield-boost>
@@ -9938,12 +10032,12 @@
         optSummaryEl.innerHTML = `<div class="opt-kpi-row">
           ${kpi("阿尔宙斯 · 每日破盾", `${groups.length} 队 · ${count} 只`, saveMode ? "按仓库个体计算" : `Lv.100 · R${rank}${rank ? " · 全异色（含闪光神兽，破盾固定 +10%）" : " · 无异色"}`)}
           ${kpi("常规伤害 · 未计浮动", fmt(total("damage")), `约 ${fmt(total("low"))} – ${fmt(total("high"))}`)}
-          ${kpi("当日增伤", picker, "按游戏显示手动选择（±10% 浮动）")}
+          ${kpi("当日增伤", picker, shield.bossType ? `二阶段 · ${esc(typeNameMap[shield.bossType])}系护盾 · 已计克制` : "按游戏显示手动选择，未知属性未计克制")}
           ${kpi("单队战力 ≥ 2,312", "持续 80 秒封顶", "超出仍增伤，可优先补足各队时长")}
           </div>`;
         setOptBottomNotes(
           `<p class="region-summary">神奥联盟通关后开放。巴黎周五 18:00 起，护盾最多持续 3 天，每天 18:00 重置 3 次攻击，每只个体每天限用一次。破盾后立即进入 24 小时捕获期。</p>` +
-          `<p class="region-summary">战力取物攻与特攻较高值，全物种异色（含闪光神兽 & Mega，除插画家皮卡丘 #90225 外）破盾固定 +10%，忽略地区闪光图鉴、口味、招式与昼夜。按战力分组后尝试跨队调换。时长为 60 × √(战力 ÷ 1,300)，限 20–80 秒，伤害逐只取整。${saveMode ? "按全天可出战计算，已用次数和休息名单请在实机确认。" : ""}</p>`
+          `<p class="region-summary">战力取物攻与特攻较高值，全物种异色（含闪光神兽 & Mega，除 #90125、#90225 外）破盾固定 +10%，忽略地区闪光图鉴、口味、招式与昼夜。按战力分组后尝试跨队调换。时长为 60 × √(战力 ÷ 1,300)，限 20–80 秒，伤害逐只取整。${saveMode ? "按存档剩余次数与出战记录计算。" : ""}</p>`
         );
         optSummaryEl.querySelector("[data-shield-boost]").onchange = renderOptimizer;
         optBestTeamEl.innerHTML = groups.map((g, i) => `
@@ -9955,7 +10049,7 @@
           </article>`).join("");
         optTableHeadEl.innerHTML = "<th>队次</th><th>个体</th><th>练度</th><th>战力</th><th>常规伤害</th>";
         optTableBodyEl.innerHTML = groups.flatMap((g, i) => g.team.map(m =>
-          `<tr><td>#${i + 1}</td><td>${esc(names(m.id))}${m.shiny ? " ★" : ""}</td><td>${badge(m)}</td><td>${raid.shieldPower(m)}</td><td>${fmt(Math.round(raid.shieldPower(m) * g.duration * boost))}</td></tr>`
+          `<tr><td>#${i + 1}</td><td>${esc(names(m.id))}${m.shiny ? " ★" : ""}</td><td>${badge(m)}</td><td>${raid.shieldPower(m)}</td><td>${fmt(Math.round(raid.shieldPower(m) * model.WORLDBOSS.DPS * g.duration * boost * raid.typeMul(m, shield.bossType)))}</td></tr>`
         )).join("");
       } else if (activeOptMode === "world") {
         const budget = target === "capture_budget";
@@ -10235,7 +10329,7 @@
         );
         if (svAll.length) {
           const svSpecs = svAll.map((m) => ({
-            id: m.id, level: m.level || 100, rank: m.rank || 0, shiny: Boolean(m.shiny), shinyBonus: m.shinyBonus,
+            id: m.id, level: m.level || 100, rank: m.rank || 0, shiny: Boolean(m.shiny), shinyBonus: m.shinyBonus, godStat: m.godStat,
             taste: m.saveTaste || null, _mon: m
           }));
           saveRes = solveLeagueCached("save", svSpecs, model.ELITE.LEGENDS);
@@ -10453,7 +10547,6 @@
         bossIncludeBusy = !bossIncludeBusy;
         renderBossPicker(false);
         renderOptimizer();
-        if (bossScanState.open) renderBossScanPanel();
         return;
       }
       const poolBtn = e.target.closest("[data-boss-pool]");
@@ -10463,7 +10556,6 @@
         if (optPoolEl) optPoolEl.value = nextPool;
         renderBossPicker(false);
         renderOptimizer();
-        if (bossScanState.open) renderBossScanPanel();
         return;
       }
       const btn = e.target.closest("[data-boss-region]");
@@ -11492,7 +11584,7 @@
     { id: "nonLegend", label: "非传说主力总榜（打神兽+洞窟）" },
     { id: "rare", label: "稀有池 · 340碎片" },
     { id: "common", label: "罕见/普通池 · 100~170碎片" },
-    { id: "legendary", label: "传说/至尊池 · 1000~5000碎片" },
+    { id: "legendary", label: "传说 1000 碎片 / 至尊不售" },
     { id: "mega", label: "Mega 超级进化池" },
     { id: "byType", label: "18系清仓速查矩阵" }
   ];
@@ -11522,7 +11614,7 @@
     const plan = window.GuideModels.budget(id,start,Number(budgetTo.value),importedSave?.underGems);
     const label = window.GuideModels.tierName[plan.tier];
     const inventory = importedSave ? `库存 ${plan.have} 颗，缺 ${plan.missing} 颗。` : "尚未导入存档，按零库存计算。";
-    const cost = plan.price === null ? "至尊宝石从晶洞获得，柜台不售。" : `缺口折合 ${plan.price.toLocaleString("zh-CN")} 碎片，未计合成。`;
+    const cost = plan.price === null ? "至尊宝石柜台不售，可从晶洞或阿尔宙斯精英奖励获得。" : `缺口折合 ${plan.price.toLocaleString("zh-CN")} 碎片，未计合成。`;
     document.getElementById("budget-result").textContent = `${plan.types.map(t=>typeNameMap[t]).join(" / ")} · ${label}宝石 × ${plan.need}`;
     document.getElementById("budget-detail").textContent = inventory + cost + "每次升阶需 Lv.100，升阶后回到 Lv.5。";
   }
@@ -11599,7 +11691,7 @@
             <span class="gr-filter-label">18 系多余单系宝石清仓速查</span>
             <span class="gr-batch-badge is-b1">红框 · T0 核心</span>
             <span class="gr-batch-badge is-b2">T1 扩充</span>
-            <span class="tag tag-purple" style="font-size:0.68rem;">至尊 · 晶洞专属</span>
+            <span class="tag tag-purple" style="font-size:0.68rem;">至尊 · 柜台不售</span>
             <span style="font-size:0.74rem;color:var(--ink-soft);margin-left:auto;">点击任意头像打开图鉴解析</span>
           </div>
         </div>
@@ -11608,7 +11700,7 @@
             <thead>
               <tr>
                 <th>属性</th>
-                <th>传说 / 至尊池 (1000~5000碎片)</th>
+                <th>传说 1000 碎片 / 至尊不售</th>
                 <th>Mega 超级进化池</th>
                 <th>稀有池 (340碎片)</th>
                 <th>罕见 / 普通池 (100~170碎片)</th>
@@ -13902,8 +13994,9 @@
   try {
     const cachedSave = localStorage.getItem(CACHE_SAVE_KEY);
     if (cachedSave) {
-      const cachedMetaRaw = localStorage.getItem(CACHE_META_KEY);
-      applySaveText(cachedSave, cachedMetaRaw ? JSON.parse(cachedMetaRaw) : { source: "file" }, true, false);
+      let cachedMeta;
+      try { cachedMeta = JSON.parse(localStorage.getItem(CACHE_META_KEY)); } catch (_) {}
+      applySaveText(cachedSave, cachedMeta, true, false);
     }
   } catch (_) {}
 

@@ -25,7 +25,7 @@ const HOST_PATTERNS = [
 function isAllowedGameOrigin(origin) {
   if (!origin || typeof origin !== 'string') return false;
   if (HOST_ORIGINS.includes(origin)) return true;
-  return /^https:\/\/(?:[a-z0-9-]+\.)?pokecatch-online\.(?:app|netlify\.app|pages\.dev)$/i.test(origin);
+  return /^https:\/\/(?:[a-z0-9-]+\.)*pokecatch-online\.(?:app|netlify\.app|pages\.dev)$/i.test(origin);
 }
 const STALE_MS = 180000;        // 心跳超过 3 分钟没回来，认为页面已死
 const ALARM_PERIOD_MIN = 0.5;   // 每 30 秒查一次
@@ -60,7 +60,7 @@ async function check() {
     const id = tab.id;
     if (id == null) continue;
     // 浏览器已把标签页从内存里卸载 / 冻结：等它被打开时自己重载，这里不动
-    if (tab.discarded || tab.frozen || tab.status === 'unloaded') { beat.delete(id); continue; }
+    if (tab.discarded || tab.frozen || tab.status === 'unloaded') { beat.delete(id); seen.delete(id); continue; }
     const errPage = /^chrome-error:\/\//.test(tab.url || '');
     const last = beat.get(id);
     let stale = false;
@@ -160,6 +160,8 @@ const tabSerial=new Map();
 function withTab(id,fn){
   const task=(tabSerial.get(id)||Promise.resolve()).catch(()=>{}).then(fn);
   tabSerial.set(id,task);
+  const release=()=>{if(tabSerial.get(id)===task)tabSerial.delete(id);};
+  task.then(release,release);
   return task;
 }
 async function tabState(message,tab){
@@ -191,17 +193,18 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   return true;
 });
 if(chrome.tabs?.onRemoved)chrome.tabs.onRemoved.addListener(id=>{
-  tabSerial.delete(id);
-  if(sessionStore)sessionStore.set({[tabKey(id)]:null}).catch(()=>{});
+  // Queue removal after any outstanding identify/hold write so it cannot resurrect a closed tab.
+  if(sessionStore)withTab(id,()=>sessionStore.remove(tabKey(id))).catch(()=>{});
 });
 if(chrome.tabs?.onUpdated&&sessionStore)chrome.tabs.onUpdated.addListener((id,change)=>{
-  if(!change.url||!/^https?:/.test(change.url))return;
-  const site=new URL(change.url).origin;
+  if(!change.url||/^chrome-error:/.test(change.url))return;
+  let site;
+  try{site=new URL(change.url).origin;}catch{return;}
   withTab(id,async()=>{
     const k=tabKey(id),entry=(await sessionStore.get(k))[k];
     if(!entry||entry.site===site)return;
     if(entry.held&&entry.was)await chrome.tabs.update(id,{autoDiscardable:true}).catch(()=>{});
-    await sessionStore.set({[k]:null});
+    await sessionStore.remove(k);
   }).catch(()=>{});
 });
 
@@ -217,12 +220,14 @@ function parseAllowedGameScriptUrl(raw) {
   return u;
 }
 async function fetchGameScript(msg, sender) {
-  if (chrome.runtime?.id && sender?.id != null && sender.id !== chrome.runtime.id) {
+  if (chrome.runtime?.id && sender?.id !== chrome.runtime.id) {
     return { ok: false, error: '非法来源' };
   }
   let senderAllowed = false;
   try {
-    senderAllowed = !!(sender && sender.tab && isAllowedGameOrigin(new URL(sender.tab.url || '').origin));
+    const site = new URL(sender.tab.url).origin;
+    senderAllowed = isAllowedGameOrigin(site) && (sender.frameId == null || sender.frameId === 0) &&
+      (sender.origin == null || sender.origin === site) && (sender.url == null || new URL(sender.url).origin === site);
   } catch (_) {
     senderAllowed = false;
   }
@@ -240,7 +245,7 @@ async function fetchGameScript(msg, sender) {
   const timer = ctrl && typeof setTimeout === 'function' ? setTimeout(() => ctrl.abort(), 20000) : 0;
   try {
     const res = await fetch(u.href, opts);
-    if (res.url && !parseAllowedGameScriptUrl(res.url)) {
+    if (res.url && parseAllowedGameScriptUrl(res.url)?.pathname !== u.pathname) {
       return { ok: false, error: '游戏脚本重定向无效' };
     }
     if (!res.ok) return { ok: false, error: 'HTTP ' + res.status };
@@ -498,7 +503,7 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     for (const key of Object.keys(DEFAULT_PREFS)) {
       if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
       if (typeof DEFAULT_PREFS[key] === "boolean") {
-        out[key] = Boolean(src[key]);
+        out[key] = DEFAULT_PREFS[key] ? Boolean(src[key]) : src[key] === true || src[key] === 1;
       } else if (typeof DEFAULT_PREFS[key] === "number") {
         const n = Number(src[key]);
         out[key] = Number.isFinite(n) && n >= 0 ? Math.floor(n) : DEFAULT_PREFS[key];
@@ -546,8 +551,9 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     }
     return new Promise((resolve) => {
       try {
+        const initial = currentPrefs;
         chrome.storage.local.get([PREFS_STORAGE_KEY], (items) => {
-          if (chrome.runtime && chrome.runtime.lastError) {
+          if (chrome.runtime?.lastError || currentPrefs !== initial) {
             prefsLoaded = true;
             resolve(Object.assign({}, currentPrefs));
             return;
@@ -579,6 +585,7 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   }
 
   function setPrefs(patch) {
+    if (!prefsLoaded) return readyPromise.then(() => setPrefs(patch));
     if (!patch || typeof patch !== "object") {
       return Promise.resolve(getPrefs());
     }
@@ -2829,10 +2836,10 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
 
   function isArceus(id) {
     const n = +id;
-    return n === 493 || (n >= 49301 && n <= 49317);
+    return n === 493 || (Number.isInteger(n) && n >= 49300 && n <= 49317);
   }
 
-  /* Underground.godRest：同色阿尔宙斯（493 / 49301..49317）每日仅可出发一次，且不可同时在途 */
+  /* Underground.godRest：同色阿尔宙斯（493 / 49300..49317）每日仅可出发一次，且不可同时在途 */
   function godRest(s, m, now = PCC.now()) {
     if (!s || !m || !isArceus(m.id)) return null;
     const q = quota(s, now);
@@ -4761,12 +4768,13 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
 
   function scriptUrl(re) {
     // 取最后一个匹配：游戏脚本第一次加载失败（CDN 返回了网页）时会带 ?r=… 再插一个，后面那个才是真正跑起来的
+    const matches = url => re.test(url || '') && (!(loader || runtime) || trustedGameUrl(url, re));
     let last = '';
-    for (const s of Array.from(doc.scripts || [])) if (re.test(s.src || '')) last = s.src;
+    for (const s of Array.from(doc.scripts || [])) if (matches(s.src)) last = s.src;
     if (last) return last;
     try {
       const entries = root.performance.getEntriesByType('resource');
-      for (let i = entries.length - 1; i >= 0; i--) if (re.test(entries[i].name)) return entries[i].name;
+      for (let i = entries.length - 1; i >= 0; i--) if (matches(entries[i].name)) return entries[i].name;
     } catch (e) { /* ignore */ }
     return '';
   }
@@ -4799,10 +4807,11 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
   }
   const looksHtml = (res, body) => /text\/html/i.test((res.headers && res.headers.get('content-type')) || '') || /^\s*<(!doctype|html)/i.test(body);
   const FETCH_TIMEOUT = mobile ? 25000 : 15000;
-  function trustedGameUrl(url) {
+  function trustedGameUrl(url, pathPattern) {
     try {
       const u = new URL(url);
-      return (sameOrigin(u.href) || MIRRORS.includes(u.origin)) &&
+      return u.protocol === 'https:' && !u.port && !u.username && !u.password &&
+        (sameOrigin(u.href) || MIRRORS.includes(u.origin)) && (!pathPattern || pathPattern.test(u.pathname)) &&
         /^\/(?:boot|bundle\/(?:app|lang-zh-Hans)\.[0-9a-f]+)\.js$/.test(u.pathname);
     } catch (_) { return false; }
   }
@@ -4860,7 +4869,8 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     const clearTimer = () => { if (timer) { root.clearTimeout(timer); timer = 0; } };
     try {
       const res = await root.fetch(url, opts);
-      if ((loader || runtime) && res.url && !trustedGameUrl(res.url)) throw new Error('游戏脚本重定向无效');
+      if ((loader || runtime) && res.url &&
+          (!trustedGameUrl(res.url) || new URL(res.url).pathname !== new URL(url).pathname)) throw new Error('游戏脚本重定向无效');
       if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
       const body = await res.text();
       if (looksHtml(res, body)) throw new Error('下载到的不是游戏脚本（CDN 返回了网页）');
@@ -4941,10 +4951,17 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
         let langUrl = scriptUrl(LANG_RE);
         if (!langUrl) {
           // 游戏当前不是简体中文界面：从启动脚本里查语言包地址
-          try { const boot = await text(new URL('../boot.js', appUrl).href); const m = /"zh-Hans":\["(https:\/\/[^"]+)"\]/.exec(boot); if (m) langUrl = m[1]; } catch (e) { langUrl = ''; }
+          try {
+            const boot = await text(new URL('../boot.js', appUrl).href);
+            const m = /"zh-Hans":\["(https:\/\/[^"]+)"\]/.exec(boot);
+            if (m && trustedGameUrl(m[1], LANG_RE)) langUrl = m[1];
+          } catch (e) { if (e.message === RELOAD_EXT_MSG) throw e; }
         }
         const [src, lang, sources] = await Promise.all([
-          bundleText(appUrl), langUrl ? text(langUrl).catch(() => '') : '', loader ? loader() : embed?.engine
+          bundleText(appUrl), langUrl ? text(langUrl).catch(e => {
+            if (e.message === RELOAD_EXT_MSG) throw e;
+            return '';
+          }) : '', loader ? loader() : embed?.engine
         ]);
         if (myBoot !== bootSeq) throw new Error('引擎已关闭');
         const info = await startEngine(myBoot, sources, { src, lang, mobile, bundle: BUNDLE_RE.exec(appUrl)[1] });
@@ -4975,19 +4992,23 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
       await engine.ensure();
       touch();
       // 载入存档时顺带把校准好的游戏时钟偏移交给副本
-      if (cmd === 'load' && PCC.clockOffset) { args = Object.assign({}, args, { clock: PCC.clockOffset() }); engine.clockSent = args.clock; }
-      return call(cmd, args, onProgress);
+      if (cmd !== 'load' && cmd !== 'clock') return call(cmd, args, onProgress);
+      if (cmd === 'load' && PCC.clockOffset) args = Object.assign({}, args, { clock: PCC.clockOffset() });
+      const info = engine.info;
+      const result = await call(cmd, args, onProgress);
+      // A queued state change can be cancelled before the sandbox ever applies it.
+      if (info !== engine.info || result?.cancelled) throw new Error('引擎同步已取消');
+      engine.clockSent = cmd === 'load' ? args.clock : args.offset;
+      return result;
     },
     /* 把当前存档同步给沙盒；存档没变、引擎也没重启过就跳过，并发调用共享同一次 in-flight load */
     async sync() {
       await engine.ensure();
-      PCC.save?.read();
-      if (!PCC.save || !PCC.save.raw) return;
+      if (!PCC.save?.read() || !PCC.save.raw) throw new Error('还没读到有效存档');
       const saveSerial=PCC.save.serial,serial = saveSerial+':'+(PCC.friends?.revision||0);
       if (loadedFor === engine.info && loadedSerial === serial) {
         if (PCC.clockOffset && engine.clockSent !== PCC.clockOffset()) {
-          engine.clockSent = PCC.clockOffset();
-          await engine.call('clock', { offset: engine.clockSent });
+          await engine.call('clock', { offset: PCC.clockOffset() });
         }
         return;
       }
@@ -10918,7 +10939,7 @@ summary:hover{color:var(--text)}
     return o.timeRule.mode==='adjust'&&v.from===sl.from&&v.originalScore===sorted[0].rawScore&&
       v.score===pick.rawScore&&v.score>=v.originalScore*.97&&v.saved>=1800000&&pick.passRate>=.8&&v.originalMs>=o.timeRule.hours*3600000;
   }
-  const isArceusMon=id=>{const n=+id;return n===493||(n>=49301&&n<=49317);};
+  const isArceusMon=id=>{const n=+id;return n===493||(Number.isInteger(n)&&n>=49300&&n<=49317);};
   const canPromptRankUp=m=>!!m&&!m.wbt;
   function planIssue(o,s){
     if(!s||!o?.ok)return '没有有效方案';
@@ -11181,6 +11202,7 @@ summary:hover{color:var(--text)}
     if(!steps||typeof steps.actions!=='function')throw Error('当前页面未加载上阵控制模块。');
     let completed=0;
     const check=()=>{
+      if(mtx?.isHeldByOther?.('stagePlan')||mtx?.touch?.('stagePlan',120000)===false)throw Error('上阵操作已暂停或控制权已变化。');
       const live=PCC.save.read();
       if(pilot?.state?.active)throw Error('请先暂停助手自动化，再一键上阵。');
       if(st.out!==plan||!plan?.slots?.length||!validPlan(plan,live))throw Error('方案已失效，请重新生成。');
@@ -11234,12 +11256,11 @@ summary:hover{color:var(--text)}
       await actions.underground();
       // Release members moving between planned bays before filling any of them.
       for(const [bay,ids] of targets){
-        mtx?.touch?.('stagePlan',120000);
         const current=check().eventTeams?.['under:'+bay]||[];
         const retained=current.filter(uid=>!plannedIds.has(uid)||ids.includes(uid));
         if(!steps.same(current,retained))await actions.editBay(bay,retained);
       }
-      for(const row of plan.slots){mtx?.touch?.('stagePlan',120000);check();await actions.stageBay(row);completed++;}
+      for(const row of plan.slots){check();await actions.stageBay(row);completed++;}
       const after=check();
       for(const row of plan.slots){
         const liveTeam=after.eventTeams?.['under:'+row.bay]||[];
@@ -12126,28 +12147,36 @@ summary:hover{color:var(--text)}
   if (!root.chrome || !root.chrome.runtime || !root.chrome.runtime.sendMessage) return;
 
   const HEARTBEAT_MS = 15000;
-  let timer = 0;
+  const hadRuntimeId = !!root.chrome.runtime.id;
+  let timer;
+
+  function stop() {
+    root.clearInterval(timer);
+    root.document?.removeEventListener?.('visibilitychange', onVisibilityChange);
+    root.removeEventListener?.('online', beat);
+  }
 
   function beat() {
     try {
-      root.chrome.runtime.sendMessage({ type: 'pcc-watchdog', at: Date.now() }, () => {
-        void root.chrome.runtime.lastError;
+      const runtime = root.chrome?.runtime;
+      if (!runtime || (hadRuntimeId && !runtime.id)) return stop();
+      runtime.sendMessage({ type: 'pcc-watchdog', at: Date.now() }, () => {
+        if (runtime.lastError?.message?.includes('Extension context invalidated')) stop();
       });
-    } catch (e) { /* 后台未就绪，忽略 */ }
+    } catch (e) {
+      if (String(e).includes('Extension context invalidated')) stop();
+    }
   }
 
-  function arm() {
-    if (timer) root.clearInterval(timer);
-    timer = root.setInterval(beat, HEARTBEAT_MS);
-  }
-
-  arm();
-  beat();
-  // 从后台切回前台、网络恢复时立刻补一次，避免被误判成失联
-  root.document && root.document.addEventListener('visibilitychange', () => {
+  function onVisibilityChange() {
     if (!root.document.hidden) beat();
-  });
+  }
+
+  // 从后台切回前台、网络恢复时立刻补一次，避免被误判成失联
+  root.document?.addEventListener('visibilitychange', onVisibilityChange);
   root.addEventListener('online', beat);
+  timer = root.setInterval(beat, HEARTBEAT_MS);
+  beat();
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 },
@@ -14268,8 +14297,7 @@ summary:hover{color:var(--text)}
     if(!state.active||token!==state.generation)throw Error('已停止');
     if(!state.pending&&P.returnScreen.interrupted())throw Object.assign(new Error('玩家正在操作，稍后继续。'),{deferred:true});
     const owner=state.lockOwner||'pilot';
-    if(mtx()?.isHeldByOther?.(owner))throw Object.assign(new Error('其他自动任务正在执行，稍后继续。'),{deferred:true});
-    mtx()?.touch?.(owner,60000);
+    if(mtx()?.isHeldByOther?.(owner)||mtx()?.touch?.(owner,60000)===false)throw Object.assign(new Error('操作权已变化，稍后继续。'),{deferred:true});
     if(P.recovery?.suspended())fail('等待游戏连接恢复');
     if(!accountOK())fail('训练家已变化');
     if(!live()||document.querySelector('#modal-root .cl-modal,.sleep-fx'))fail('等待游戏恢复或处理存档选择。');
@@ -14287,8 +14315,9 @@ summary:hover{color:var(--text)}
     mtx()?.release?.('pilot-ug');
   }
   async function start(ticket=null){
+    const gen=state.generation;
     if(P.recovery?.tab)await P.recovery.tab;
-    if(state.active||state.busy||control)return;
+    if(gen!==state.generation||state.active||state.busy||control)return;
     const s=fresh();load(s);
     if(!who(s)||!live())return note('请先进入游戏并读取存档。',true);
     if(ticket&&ticket.owner!==who(s))return note('训练家发生了变化，未恢复任务。',true);
@@ -14298,7 +14327,6 @@ summary:hover{color:var(--text)}
     if(cfg.refreshOn&&(!cfg.resume||!P.recovery?.parseTimes(cfg.refreshList).times.length||P.recovery?.parseTimes(cfg.refreshList).bad.length))return note('请填写有效的刷新时刻并打开刷新后续跑。',true);
     if(P.app.faults59?.global)return note('通用规则自检未通过，请先重新同步。',true);
     if(engine.bundleName()!==version()){
-      const gen=state.generation;
       if(!await P.verifyBuild())return note('未通过新版本核验。'+(P.app.check?.text||P.app.dataNote||'请稍后重试。'),true);
       if(gen!==state.generation||state.active||state.busy||control||who(read())!==who(s)||!live()||!hasJobs()||ticket&&!cfg.resume)return;
     }
@@ -14306,14 +14334,16 @@ summary:hover{color:var(--text)}
     if(navigator.locks){
       let give;
       control=new Promise(resolve=>give=resolve);
-      navigator.locks.request('pcc-auto-v13-'+account,{ifAvailable:true},lock=>{
-        if(!lock){give(false);return;}
-        return new Promise(release=>{unlock=release;give(true);});
-      }).catch(()=>give(false));
+      try{
+        navigator.locks.request('pcc-auto-v13-'+account,{ifAvailable:true},lock=>{
+          if(!lock){give(false);return;}
+          return new Promise(release=>{unlock=release;give(true);});
+        }).catch(()=>give(false));
+      }catch{give(false);}
       const ok=await control;control=null;
       if(!ok)return note('其他标签页正在运行，或浏览器无法取得任务锁。',true);
     }
-    if(who(read())!==account||!hasJobs()){if(unlock)unlock();unlock=null;return;}
+    if(gen!==state.generation||who(read())!==account||!live()||!hasJobs()||ticket&&(!cfg.resume||P.recovery?.ctx?.pending===false)){if(unlock)unlock();unlock=null;return;}
     Object.assign(state,{active:true,tail81:null,wait80:null,owner:account,started:Date.now(),batch:null,
       sessionCandies:0,sessionSnacks:0,snackLast:{},snackFault:{},pending:null,sessionSent:0,sessionTake:0,retry:0,waiting:'',task:'',lockOwner:'',lastMap:0,day:stamp(),lastVisit:0});
     state.generation++;state.tickAt=0;state.capKey=null;state.upEmpty='';engineValidated=false;
@@ -14628,10 +14658,10 @@ summary:hover{color:var(--text)}
       return;
     }
     const g=state.generation;state.busy=true;state.task='';state.lockOwner=lockOwner;
-    const act=actions(()=>guard(g),title=>note(title));
-    let ready=false;
-    P.returnScreen.begin();
+    let ready=false,act;
     try {
+      act=actions(()=>guard(g),title=>note(title));
+      P.returnScreen.begin();
       let s=fresh();guard(g);
       if(state.day!==stamp()){
         state.batch=null;state.tail81=null;state.day=stamp();state.retry=0;note('已跨过游戏日重置点，重新计算名额。',true);
@@ -15344,21 +15374,30 @@ summary:hover{color:var(--text)}
      });
    }catch{clearTimeout(end);resolve(null);}
  });
- const tab=message('identify').then(row=>{
+ // The userscript's simulated storage.session is recreated on each page load.
+ const userscript=globalThis.chrome?.runtime?.id==='pcc-allinone-userscript';
+ const tab=(userscript?Promise.resolve(null):message('identify')).then(row=>{
    if(row?.token){ctx.binding=row.token;ctx.held=!!row.held;ctx.protect=true;return;}
    // 无后台时只在同一浏览会话恢复。不能建立标识就不自动继续。
    try{
      const k='pcc:session46';
-     let marker=sessionStorage.getItem(k);
+     // A newly opened tab may inherit its opener's sessionStorage.
+     const freshTab=userscript&&globalThis.performance?.getEntriesByType?.('navigation')?.[0]?.type==='navigate';
+     let marker=freshTab?null:sessionStorage.getItem(k);
      if(!marker){marker=crypto.randomUUID();sessionStorage.setItem(k,marker);}
      ctx.binding=marker;
    }catch{ctx.binding='';}
  });
- async function protection(want){
-   await tab;
-   if(!ctx.protect||!!want===ctx.held)return;
-   const result=await message('hold',!!want);
-   if(result){ctx.held=!!result.held;touch();}
+ let holdQueue=tab;
+ function protection(want){
+   // A stop may arrive before an earlier "hold" response. Check held only
+   // after the preceding request has applied its result.
+   holdQueue=holdQueue.catch(()=>{}).then(async()=>{
+     if(!ctx.protect||!!want===ctx.held)return;
+     const result=await message('hold',!!want);
+     if(result){ctx.held=!!result.held;touch();}
+   });
+   return holdQueue;
  }
  const planKeys=['flashPlan67','flashSkip67','wait59','sessionSnacks','snackLast','snackFault','returnTarget','recovered','sessionFruits','sessionCandies','sessionSent','sessionTake','sessionEggs','started','day','pending','upSession','lastRaid'];
  function save(force=false){
@@ -15665,15 +15704,25 @@ summary:hover{color:var(--text)}
      (c.upPolicy!=='classic'?'<div class="meta">遵守下方开关、留存和等级门槛。按名单顺序共用库存，实际只喂当前批次，逐颗复查。</div>'+btn('budget59','试算名单共享库存')+
        (data?'<div class="guide-tip">'+esc(data.text)+'</div>':''):'');
  }
- function signature(c){return JSON.stringify([owner(save()),c.upList,c.upLimit,c.upPrice,c.upGoal,c.upBag,c.upRare,c.upPolicy,c.upKeep,c.upRareKeep,c.upRareFrom,st.sessionCandies,save().items,c.upList.map(x=>save().mons?.find(m=>m.uid===x.uid)?.level)])}
+ const budget=c=>Math.max(0,c.upLimit-(st.active?st.sessionCandies:0));
+ function signature(c){
+   const s=save(),list=c.upList||[];
+   const members=list.map(x=>{
+     const m=s?.mons?.find(m=>m?.uid===(x?.uid??x));
+     return [m?.id,m?.level,m?.xp,m?.rank,m?.shiny];
+   });
+   return JSON.stringify([owner(s),list,budget(c),c.upPrice,c.upGoal,c.upBag,c.upRare,c.upPolicy,c.upKeep,c.upRareKeep,c.upRareFrom,
+     s?.items,s?.adv?.badges,s?.candy?.run?.mons?.map?.(x=>x?.src),members]);
+ }
  ui.actions.budget59=async()=>{
    const c=cfg(),key=signature(c);let text='';
    try{
      await engine.sync();
-     const r=await engine.call('upCandy',{preview:true,policy:c.upPolicy,price:c.upPrice,limit:c.upLimit-(st.active?st.sessionCandies:0),uids:P.rotation.ids(c.upList),list:c.upList,goal:c.upGoal,exp:c.upBag,rare:c.upRare,keep:c.upKeep,rareKeep:c.upRareKeep,rareFrom:c.upRareFrom});
+     if(key!==signature(c))return;
+     const r=await engine.call('upCandy',{preview:true,policy:c.upPolicy,price:c.upPrice,limit:budget(c),uids:P.rotation.ids(c.upList),list:c.upList,goal:c.upGoal,exp:c.upBag,rare:c.upRare,keep:c.upKeep,rareKeep:c.upRareKeep,rareFrom:c.upRareFrom});
      text=r.planned.map(x=>dex.name(x.id)+' '+x.level+'→'+x.after+' / '+x.to+' 级').join('，')+'　'+Object.entries(r.spent).map(([k,n])=>dex.itemName(k)+' ×'+n).join('、');
    }catch(e){text=e.message;}
-   candy={key,text:text.trim()||'暂无可用成员或糖果'};ui.render(true);
+   if(key===signature(c)){candy={key,text:text.trim()||'暂无可用成员或糖果'};ui.render(true);}
  };
 
  const stateText=()=>[...Object.entries(P.app.faults59||{}).map(([k,v])=>v.join('、')+' 暂停'),...Object.entries(st.wait59||{}).filter(([k,r])=>r.who===st.owner&&r.until>Date.now()).map(([k,r])=>r.reason+' · '+Math.ceil((r.until-Date.now())/1000)+' 秒后复查')];
@@ -15770,7 +15819,7 @@ summary:hover{color:var(--text)}
 
 },
 "src/mega-dex-addon/overlay-v06292.js": function(window, self, globalThis, chrome, importScripts, document, pageWindow, PCC_DATA, PCC) {
-/* Mega-Dex Core — Live v0.6.332 (app.443c0fff1a.js) Static Overlay & Pure Calculators
+/* Mega-Dex Core — Live v0.6.40 (app.89f6c77a6f.js) Static Overlay & Pure Calculators
  * Zero-DOM, UMD (Node CommonJS + Browser global window.MegaDexOverlay).
  */
 (function (root, factory) {
@@ -15787,12 +15836,12 @@ summary:hover{color:var(--text)}
   const CORE_VERSION = "1.2.0";
 
   const META = Object.freeze({
-    version: "0.6.35",
+    version: "0.6.40",
     coreVersion: CORE_VERSION,
-    bundle: "app.c66a5bfb29.js",
+    bundle: "app.89f6c77a6f.js",
     schema: 1,
-    build: "4683d5b759",
-    sha256: "443c0fff1a1908f1772dc05aaa6326f829a222e74a880a937e21078b7fc48682"
+    build: "4e68b45bee",
+    sha256: "89f6c77a6ff3642bef1512f3d337ff2ad76332e9aac483d473001febdae752c1"
   });
 
   const PITY_CONSTANTS = Object.freeze({
@@ -16981,7 +17030,7 @@ summary:hover{color:var(--text)}
   const ITEM_EVOS = Object.freeze({"25":[172,"soothe-bell","安抚之铃"],"26":[25,"thunder-stone","雷之石"],"31":[30,"moon-stone","月之石"],"34":[33,"moon-stone","月之石"],"35":[173,"soothe-bell","安抚之铃"],"36":[35,"moon-stone","月之石"],"38":[37,"fire-stone","火之石"],"39":[174,"soothe-bell","安抚之铃"],"40":[39,"moon-stone","月之石"],"45":[44,"leaf-stone","叶之石"],"59":[58,"fire-stone","火之石"],"62":[61,"water-stone","水之石"],"65":[64,"link-cable","连接线"],"68":[67,"link-cable","连接线"],"71":[70,"leaf-stone","叶之石"],"76":[75,"link-cable","连接线"],"91":[90,"water-stone","水之石"],"94":[93,"link-cable","连接线"],"103":[102,"leaf-stone","叶之石"],"113":[440,"oval-stone","浑圆之石"],"121":[120,"water-stone","水之石"],"134":[133,"water-stone","水之石"],"135":[133,"thunder-stone","雷之石"],"136":[133,"fire-stone","火之石"],"143":[446,"soothe-bell","安抚之铃"],"169":[42,"soothe-bell","安抚之铃"],"176":[175,"soothe-bell","安抚之铃"],"182":[44,"sun-stone","日之石"],"183":[298,"soothe-bell","安抚之铃"],"186":[61,"kings-rock","王者之证"],"192":[191,"sun-stone","日之石"],"196":[133,"soothe-bell","安抚之铃"],"197":[133,"soothe-bell","安抚之铃"],"199":[79,"kings-rock","王者之证"],"208":[95,"metal-coat","金属膜"],"212":[123,"metal-coat","金属膜"],"230":[117,"dragon-scale","龙之鳞片"],"233":[137,"up-grade","升级数据"],"242":[113,"soothe-bell","安抚之铃"],"272":[271,"water-stone","水之石"],"275":[274,"leaf-stone","叶之石"],"292":[290,"shed-shell","美丽空壳"],"301":[300,"moon-stone","月之石"],"315":[406,"soothe-bell","安抚之铃"],"350":[349,"prism-scale","美丽鳞片"],"358":[433,"soothe-bell","安抚之铃"],"367":[366,"deep-sea-tooth","深海之牙"],"368":[366,"deep-sea-scale","深海鳞片"],"407":[315,"shiny-stone","光之石"],"428":[427,"soothe-bell","安抚之铃"],"429":[200,"dusk-stone","暗之石"],"430":[198,"dusk-stone","暗之石"],"448":[447,"soothe-bell","安抚之铃"],"461":[215,"razor-claw","锐利之爪"],"462":[82,"thunder-stone","雷之石"],"464":[112,"protector","护具"],"466":[125,"electirizer","电力增幅器"],"467":[126,"magmarizer","熔岩增幅器"],"468":[176,"shiny-stone","光之石"],"470":[133,"leaf-stone","叶之石"],"471":[133,"ice-stone","冰之石"],"472":[207,"razor-fang","锐利之牙"],"475":[281,"dawn-stone","觉醒之石"],"476":[299,"thunder-stone","雷之石"],"477":[356,"reaper-cloth","灵界之布"],"478":[361,"dawn-stone","觉醒之石"],"512":[511,"leaf-stone","叶之石"],"514":[513,"fire-stone","火之石"],"516":[515,"water-stone","水之石"],"518":[517,"moon-stone","月之石"],"526":[525,"link-cable","连接线"],"528":[527,"soothe-bell","安抚之铃"],"534":[533,"link-cable","连接线"],"542":[541,"soothe-bell","安抚之铃"],"547":[546,"sun-stone","日之石"],"549":[548,"sun-stone","日之石"],"573":[572,"shiny-stone","光之石"],"604":[603,"thunder-stone","雷之石"],"609":[608,"dusk-stone","暗之石"],"671":[670,"shiny-stone","光之石"],"681":[680,"dusk-stone","暗之石"],"683":[682,"sachet","香袋"],"685":[684,"whipped-dream","泡沫奶油"],"695":[694,"sun-stone","日之石"],"700":[133,"shiny-stone","光之石"],"709":[708,"link-cable","连接线"],"711":[710,"link-cable","连接线"]});
   const SPECIES_ROUTES = Object.freeze({"1":["关都","常青森林","base"],"2":["卡洛斯","朋友狩猎","rain"],"4":["关都","3号道路","night"],"5":["卡洛斯","朋友狩猎","night"],"6":["关都","宝可梦屋","base"],"7":["关都","1号道路","rain"],"8":["卡洛斯","朋友狩猎","base"],"9":["关都","19-20号道路","rain"],"10":["关都","常青森林","base"],"11":["关都","常青森林","base"],"12":["城都","自然公园","base"],"13":["关都","常青森林","base"],"14":["关都","常青森林","base"],"15":["城都","自然公园","base"],"16":["关都","1号道路","base"],"17":["关都","21号道路","base"],"19":["关都","1号道路","night"],"20":["关都","自行车道","night"],"21":["关都","3号道路","base"],"22":["合众","15号道路","base"],"23":["城都","33号道路","base"],"24":["关都","23号道路","night"],"25":["关都","常青森林","night"],"26":["关都","Centrale","base"],"27":["丰缘","幻影之塔","base"],"28":["关都","23号道路","night"],"29":["城都","36号道路","storm"],"30":["关都","狩猎地带","base"],"32":["城都","36号道路","storm"],"33":["关都","狩猎地带","base"],"35":["关都","互动广场","night"],"37":["丰缘","送神山山顶","base"],"38":["卡洛斯","朋友狩猎","night"],"39":["关都","3号道路","night"],"41":["丰缘","觉醒祠堂","base"],"42":["城都","冰之小径","base"],"43":["关都","5号道路","night"],"44":["关都","14-15号道路","night"],"46":["城都","自然公园","night"],"47":["关都","狩猎地带","base"],"48":["关都","常青森林","night"],"49":["关都","14-15号道路","night"],"50":["关都","地鼠洞穴","base"],"51":["神奥","228号道路","sand"],"52":["关都","5号道路","night"],"53":["关都","地下室","base"],"54":["卡洛斯","22号道路","storm"],"55":["神奥","送行之泉","rain"],"56":["城都","42号道路","night"],"58":["关都","宝可梦屋","base"],"60":["卡洛斯","香薰市","day"],"61":["卡洛斯","香薰市","day"],"62":["卡洛斯","冠军之路","night"],"63":["关都","金球大桥","night"],"64":["神奥","冠军之路","base"],"66":["神奥","207号道路","storm"],"67":["神奥","积雪的天冠山","base"],"69":["卡洛斯","14号道路","base"],"70":["城都","44号道路","base"],"72":["丰缘","Épave","base"],"73":["神奥","223号水路","night"],"74":["神奥","遗迹迷隧道","base"],"75":["神奥","钢铁岛","base"],"77":["神奥","206号道路","sun"],"78":["合众","12号道路","night"],"79":["城都","呆呆兽之井","base"],"80":["关都","23号道路","rain"],"81":["丰缘","新紫堇","base"],"82":["神奥","冠军之路","base"],"83":["城都","39号道路","base"],"84":["城都","27号道路","base"],"85":["城都","26号道路","base"],"86":["关都","双子岛","base"],"87":["卡洛斯","朋友狩猎","night"],"88":["关都","Doublonville","rain"],"89":["关都","宝可梦屋","base"],"90":["关都","19-20号道路","rain"],"91":["卡洛斯","朋友狩猎","night"],"92":["神奥","森之洋馆","base"],"93":["关都","宝可梦塔","base"],"95":["关都","白银山","base"],"96":["关都","11号道路","night"],"98":["城都","漩涡列岛","base"],"99":["城都","漩涡列岛","base"],"100":["关都","Centrale","base"],"101":["城都","火箭队基地","base"],"102":["城都","38号道路","base"],"104":["关都","宝可梦塔","base"],"105":["合众","15号道路","base"],"108":["神奥","215号道路","night"],"109":["城都","烧焦塔","base"],"110":["神奥","227号道路","base"],"111":["丰缘","狩猎地带","night"],"112":["神奥","227号道路","base"],"113":["神奥","210号道路（南）","storm"],"114":["城都","44号道路","night"],"115":["合众","15号道路","base"],"116":["丰缘","132-134号道路","rain"],"117":["城都","漩涡列岛","base"],"118":["卡洛斯","巴尔法姆香殿","sun"],"119":["卡洛斯","巴尔法姆香殿","rain"],"120":["关都","19-20号道路","night"],"121":["卡洛斯","8号道路","storm"],"122":["神奥","218号道路","night"],"123":["城都","自然公园","night"],"124":["卡洛斯","冰结洞窟","base"],"125":["神奥","222号道路","night"],"126":["城都","烧焦塔","base"],"127":["城都","自然公园","night"],"128":["城都","39号道路","base"],"129":["城都","龙之洞","base"],"130":["城都","愤怒之湖","storm"],"131":["卡洛斯","朋友狩猎","night"],"132":["关都","14-15号道路","base"],"133":["卡洛斯","10号道路","night"],"147":["关都","狩猎地带","storm"],"148":["城都","龙之洞","base"],"152":["城都","桐树林","base"],"154":["关都","22号道路","base"],"155":["城都","29号道路","night"],"158":["城都","30-31号道路","rain"],"161":["城都","29号道路","base"],"162":["城都","43号道路","base"],"163":["城都","29号道路","night"],"164":["城都","44号道路","night"],"165":["卡洛斯","4号道路","base"],"167":["城都","30-31号道路","night"],"168":["卡洛斯","终结洞窟","base"],"170":["丰缘","海底","base"],"171":["城都","40-41号道路","storm"],"172":["卡洛斯","2号道路","storm"],"177":["关都","阿露福遗迹","base"],"178":["卡洛斯","朋友狩猎","night"],"179":["城都","32号道路","storm"],"180":["城都","43号道路","storm"],"182":["关都","22号道路","base"],"183":["丰缘","120号道路","rain"],"184":["神奥","冠军之路","base"],"185":["神奥","214号道路","base"],"186":["卡洛斯","19号道路","rain"],"187":["城都","33号道路","base"],"190":["城都","33号道路","base"],"191":["合众","12号道路","night"],"193":["卡洛斯","10号道路","base"],"194":["神奥","大湿地","rain"],"195":["关都","白银山","base"],"198":["卡洛斯","16号道路","day"],"200":["神奥","森之洋馆","night"],"201":["关都","阿露福遗迹","base"],"202":["卡洛斯","镜穴","base"],"203":["城都","43号道路","base"],"204":["城都","愤怒之湖","base"],"205":["卡洛斯","朋友狩猎","night"],"206":["城都","30-31号道路","night"],"207":["卡洛斯","19号道路","snow"],"208":["神奥","钢铁岛","base"],"209":["城都","38号道路","base"],"211":["卡洛斯","古香镇","night"],"213":["合众","14号道路","day"],"214":["丰缘","狩猎地带","sun"],"215":["关都","Sommet","snow"],"216":["关都","28号道路","snow"],"217":["关都","28号道路","night"],"218":["卡洛斯","13号道路","sun"],"219":["神奥","严酷山","base"],"220":["城都","冰之小径","base"],"221":["合众","巨人洞窟","day"],"222":["城都","34号道路","storm"],"223":["卡洛斯","Yantreizh","sun"],"224":["卡洛斯","Yantreizh","base"],"225":["卡洛斯","17号道路","blizzard"],"226":["城都","40-41号道路","rain"],"227":["丰缘","113号道路","base"],"228":["神奥","立志湖畔","night"],"231":["关都","28号道路","snow"],"232":["城都","冠军之路","base"],"234":["城都","37号道路","storm"],"235":["关都","阿露福遗迹","base"],"241":["城都","39号道路","base"],"246":["关都","白银山","base"],"247":["合众","15号道路","base"],"252":["丰缘","101号道路","base"],"254":["丰缘","120号道路","base"],"255":["丰缘","102-103号道路","night"],"257":["丰缘","冠军之路","base"],"258":["丰缘","104号道路","rain"],"260":["丰缘","127号道路","rain"],"261":["丰缘","101号道路","night"],"262":["卡洛斯","15号道路","night"],"263":["丰缘","101号道路","night"],"265":["神奥","百代森林","base"],"266":["神奥","百代森林","base"],"267":["神奥","花苑花田","base"],"268":["神奥","百代森林","base"],"269":["神奥","花苑花田","night"],"270":["卡洛斯","Mozheim","sun"],"271":["卡洛斯","Mozheim","sun"],"273":["丰缘","114号道路","sun"],"274":["卡洛斯","朋友狩猎","night"],"276":["丰缘","116号道路","base"],"277":["合众","13号道路","base"],"278":["合众","涟漪湾","base"],"279":["神奥","223号水路","base"],"280":["卡洛斯","4号道路","night"],"281":["神奥","212号道路（北）","night"],"283":["卡洛斯","3号道路","storm"],"284":["卡洛斯","3号道路","sun"],"285":["丰缘","橙华森林","night"],"286":["卡洛斯","朋友狩猎","night"],"287":["丰缘","橙华森林","night"],"290":["丰缘","116号道路","night"],"293":["丰缘","卡绿隧道","base"],"294":["卡洛斯","朋友狩猎","sun"],"296":["丰缘","石之洞窟","base"],"297":["卡洛斯","11号道路","base"],"299":["卡洛斯","10号道路","night"],"300":["卡洛斯","4号道路","night"],"302":["丰缘","觉醒祠堂","base"],"303":["丰缘","觉醒祠堂","base"],"304":["丰缘","石之洞窟","base"],"305":["卡洛斯","终结洞窟","base"],"307":["丰缘","送神山山顶","base"],"308":["神奥","积雪的天冠山","fog"],"309":["丰缘","118号道路","storm"],"310":["卡洛斯","朋友狩猎","night"],"311":["丰缘","110号道路","storm"],"312":["丰缘","110号道路","storm"],"313":["卡洛斯","7号道路","base"],"314":["卡洛斯","7号道路","base"],"315":["神奥","自豪的后院","night"],"316":["卡洛斯","5号道路","night"],"317":["卡洛斯","朋友狩猎","base"],"318":["丰缘","118号道路","rain"],"319":["卡洛斯","22号道路","rain"],"320":["丰缘","129-131号道路","rain"],"322":["丰缘","112号道路","sun"],"323":["神奥","227号道路","ash"],"324":["丰缘","熔岩队基地","base"],"325":["丰缘","凹凸山道","base"],"326":["卡洛斯","朋友狩猎","night"],"327":["丰缘","113号道路","ash"],"328":["丰缘","幻影之塔","sand"],"331":["丰缘","111号道路沙漠","sun"],"332":["神奥","228号道路","night"],"333":["神奥","210号道路（北）","base"],"334":["合众","14号道路","day"],"335":["卡洛斯","8号道路","base"],"336":["卡洛斯","8号道路","base"],"337":["丰缘","流星瀑布","night"],"338":["丰缘","流星瀑布","day"],"339":["丰缘","流星瀑布","rain"],"340":["卡洛斯","14号道路","rain"],"341":["丰缘","109号道路","night"],"342":["卡洛斯","巴尔法姆香殿","night"],"343":["丰缘","111号道路沙漠","night"],"352":["丰缘","119号道路","base"],"353":["丰缘","送神山","base"],"354":["神奥","226号水路","night"],"355":["丰缘","送神山","base"],"356":["卡洛斯","朋友狩猎","night"],"357":["丰缘","119号道路","sun"],"358":["神奥","积雪的天冠山","base"],"359":["丰缘","120号道路","storm"],"361":["丰缘","冰之间","base"],"363":["丰缘","冰之间","base"],"366":["丰缘","海底","base"],"367":["卡洛斯","12号道路","rain"],"368":["卡洛斯","12号道路","rain"],"369":["卡洛斯","古香镇","base"],"370":["卡洛斯","Yantreizh","sun"],"371":["丰缘","流星瀑布","night"],"372":["卡洛斯","朋友狩猎","night"],"374":["卡洛斯","朋友狩猎","rain"],"375":["合众","巨人洞窟","day"],"387":["神奥","201号道路","base"],"389":["神奥","221号道路","sun"],"390":["神奥","201号道路","night"],"392":["神奥","222号道路","night"],"393":["神奥","心齐湖","rain"],"395":["神奥","223号水路","rain"],"396":["神奥","201号道路","base"],"397":["神奥","210号道路（南）","storm"],"399":["神奥","201号道路","night"],"400":["神奥","立志湖畔","rain"],"401":["神奥","201号道路","night"],"402":["神奥","自豪的后院","night"],"403":["神奥","202号道路","storm"],"404":["神奥","222号道路","storm"],"412":["卡洛斯","7号道路","base"],"415":["卡洛斯","4号道路","sun"],"417":["神奥","山谷发电厂","storm"],"418":["神奥","213号道路","night"],"419":["神奥","218号道路","night"],"421":["合众","12号道路","night"],"422":["神奥","205号道路（南）","base"],"423":["神奥","222号道路","rain"],"425":["神奥","山谷发电厂","storm"],"426":["合众","13号道路","base"],"427":["关都","互动广场","base"],"431":["神奥","222号道路","base"],"434":["神奥","206号道路","night"],"435":["神奥","225号道路","night"],"436":["神奥","随意遗迹","base"],"437":["神奥","天冠山","base"],"441":["神奥","213号道路","sun"],"442":["卡洛斯","朋友狩猎","night"],"443":["卡洛斯","13号道路","sand"],"444":["卡洛斯","朋友狩猎","night"],"449":["卡洛斯","9号道路","sand"],"450":["神奥","228号道路","sand"],"451":["卡洛斯","14号道路","night"],"452":["卡洛斯","19号道路","night"],"453":["神奥","大湿地","rain"],"454":["神奥","大湿地","base"],"455":["神奥","大湿地","base"],"456":["神奥","218号道路","rain"],"457":["神奥","219号道路","night"],"458":["合众","涟漪湾","base"],"459":["神奥","216号道路","snow"],"460":["神奥","积雪的天冠山","snow"],"478":["神奥","睿智湖","blizzard"],"479":["神奥","213号道路","storm"],"495":["合众","矢车森林","day"],"497":["合众","冠军之路","day"],"498":["合众","荒野名胜区","sun"],"500":["合众","冠军之路","day"],"501":["合众","3号道路","rain"],"503":["合众","冠军之路","day"],"504":["合众","梦的遗址","fog"],"505":["合众","7号道路","snow"],"506":["合众","2号道路","base"],"507":["合众","冷冻仓库","base"],"509":["合众","梦的遗址","fog"],"510":["合众","5号道路","day"],"511":["卡洛斯","白檀森林","night"],"513":["卡洛斯","白檀森林","sun"],"515":["卡洛斯","白檀森林","rain"],"517":["合众","梦的遗址","spring"],"519":["合众","3号道路","day"],"520":["合众","7号道路","snow"],"522":["合众","3号道路","summer"],"523":["合众","7号道路","summer"],"524":["卡洛斯","镜穴","base"],"525":["合众","吹寄洞穴","base"],"527":["卡洛斯","闪耀洞窟","base"],"529":["卡洛斯","朋友狩猎","rain"],"530":["卡洛斯","朋友狩猎","rain"],"531":["卡洛斯","6号道路","base"],"532":["合众","冷冻仓库","base"],"533":["合众","罗斯山","base"],"535":["合众","矢车森林","night"],"536":["合众","雪花湿地","rain"],"538":["合众","15号道路","base"],"539":["合众","15号道路","base"],"540":["合众","矢车森林","spring"],"541":["合众","迷幻森林","day"],"543":["卡洛斯","6号道路","base"],"544":["合众","矢车森林","spring"],"546":["合众","迷幻森林","night"],"548":["合众","迷幻森林","day"],"550":["合众","1号道路","day"],"551":["卡洛斯","9号道路","sand"],"552":["合众","古代城","base"],"554":["合众","荒野名胜区","base"],"555":["合众","荒野名胜区","sand"],"556":["卡洛斯","朋友狩猎","base"],"557":["卡洛斯","古香镇","sun"],"559":["卡洛斯","5号道路","night"],"561":["合众","荒野名胜区","summer"],"562":["合众","古代城","base"],"563":["合众","古代城","base"],"568":["卡洛斯","荒废酒店","rain"],"569":["卡洛斯","宝可梦村","base"],"570":["卡洛斯","宝可梦村","night"],"571":["卡洛斯","宝可梦村","night"],"572":["合众","5号道路","day"],"574":["合众","5号道路","night"],"575":["合众","9号道路","night"],"577":["合众","5号道路","day"],"578":["合众","9号道路","day"],"580":["卡洛斯","7号道路","rain"],"581":["卡洛斯","朋友狩猎","sun"],"582":["卡洛斯","冰结洞窟","base"],"583":["合众","龙螺旋之塔","day"],"585":["合众","7号道路","spring"],"586":["合众","龙螺旋之塔","spring"],"587":["卡洛斯","10号道路","storm"],"588":["合众","6号道路","day"],"590":["卡洛斯","20号道路","rain"],"591":["合众","10号道路","autumn"],"592":["合众","4号道路","sun"],"594":["卡洛斯","蔚蓝湾","storm"],"595":["合众","电气石洞穴","base"],"596":["卡洛斯","朋友狩猎","sun"],"597":["合众","电气石洞穴","base"],"599":["合众","电气石洞穴","base"],"600":["卡洛斯","朋友狩猎","night"],"602":["合众","电气石洞穴","base"],"605":["合众","天堂之塔","base"],"606":["合众","14号道路","day"],"607":["合众","天堂之塔","base"],"608":["卡洛斯","朋友狩猎","sun"],"610":["卡洛斯","串连地洞","base"],"611":["卡洛斯","朋友狩猎","sun"],"613":["合众","7号道路","base"],"614":["合众","龙螺旋之塔","day"],"615":["合众","罗斯山","base"],"616":["合众","雪花湿地","rain"],"618":["合众","8号道路","rain"],"619":["合众","龙螺旋之塔","day"],"620":["合众","14号道路","day"],"621":["合众","龙螺旋之塔","day"],"622":["合众","龙螺旋之塔","day"],"623":["卡洛斯","朋友狩猎","rain"],"624":["合众","9号道路","day"],"625":["合众","11号道路","night"],"626":["合众","10号道路","night"],"627":["合众","冠军之路","day"],"628":["合众","11号道路","day"],"629":["合众","冠军之路","day"],"630":["合众","11号道路","night"],"631":["合众","冠军之路","day"],"632":["卡洛斯","18号道路","storm"],"633":["合众","冠军之路","day"],"634":["卡洛斯","冠军之路","night"],"635":["卡洛斯","冠军之路","night"],"636":["合众","荒野名胜区","sun"],"650":["卡洛斯","2号道路","day"],"651":["卡洛斯","朋友狩猎","sun"],"653":["卡洛斯","白檀森林","sun"],"654":["卡洛斯","朋友狩猎","rain"],"656":["卡洛斯","朋友狩猎","night"],"657":["卡洛斯","朋友狩猎","base"],"659":["卡洛斯","2号道路","night"],"660":["卡洛斯","22号道路","sun"],"661":["卡洛斯","白檀森林","base"],"662":["卡洛斯","朋友狩猎","rain"],"664":["卡洛斯","白檀森林","night"],"665":["卡洛斯","7号道路","base"],"666":["卡洛斯","朋友狩猎","base"],"667":["卡洛斯","22号道路","sun"],"668":["卡洛斯","朋友狩猎","night"],"669":["卡洛斯","4号道路","night"],"670":["卡洛斯","朋友狩猎","rain"],"672":["卡洛斯","5号道路","sun"],"673":["卡洛斯","朋友狩猎","night"],"674":["卡洛斯","5号道路","night"],"676":["卡洛斯","5号道路","night"],"677":["卡洛斯","6号道路","night"],"679":["卡洛斯","6号道路","night"],"682":["卡洛斯","7号道路","base"],"684":["卡洛斯","7号道路","base"],"686":["卡洛斯","蔚蓝湾","night"],"688":["卡洛斯","古香镇","base"],"689":["卡洛斯","朋友狩猎","night"],"690":["卡洛斯","古香镇","storm"],"691":["卡洛斯","古香镇","storm"],"692":["卡洛斯","古香镇","storm"],"693":["卡洛斯","古香镇","storm"],"694":["卡洛斯","9号道路","sun"],"701":["卡洛斯","10号道路","night"],"702":["卡洛斯","11号道路","storm"],"703":["卡洛斯","镜穴","base"],"704":["卡洛斯","14号道路","fog"],"705":["卡洛斯","19号道路","fog"],"708":["卡洛斯","20号道路","fog"],"709":["卡洛斯","20号道路","fog"],"710":["卡洛斯","16号道路","night"],"712":["卡洛斯","冰结洞窟","base"],"714":["卡洛斯","冠军之路","night"]});
   const SPECIES_CAPTURE = Object.freeze([0,45,45,45,45,45,45,45,45,45,255,120,45,255,120,45,255,120,45,255,127,255,90,255,90,190,75,255,90,235,120,45,235,120,45,150,25,190,75,170,50,255,90,255,120,45,190,75,190,75,255,50,255,90,190,75,190,75,190,75,255,120,45,200,100,50,180,90,45,255,120,45,190,60,255,120,45,190,60,190,75,190,60,45,190,45,190,75,190,75,190,60,190,90,45,45,190,75,225,60,190,60,90,45,190,75,45,45,45,190,60,120,60,30,45,45,225,75,225,60,225,60,45,45,45,45,45,45,45,255,45,45,35,45,45,45,45,45,45,45,45,45,45,25,3,3,3,45,45,45,3,45,45,45,45,45,45,45,45,45,45,255,90,255,90,255,90,255,90,90,190,75,190,150,170,190,75,190,75,235,120,45,45,190,75,65,45,255,120,45,45,235,120,75,255,90,45,45,30,70,45,225,45,60,190,75,190,60,25,190,75,45,25,190,45,60,120,60,190,75,225,75,60,190,75,45,25,25,120,45,45,120,60,45,45,45,75,45,45,45,45,45,30,3,3,3,45,45,45,3,3,45,45,45,45,45,45,45,45,45,45,255,127,255,90,255,120,45,120,45,255,120,45,255,120,45,200,45,190,45,235,120,45,200,75,255,90,255,120,45,255,120,45,190,120,45,180,200,150,255,255,60,45,45,180,90,45,180,90,120,45,200,200,150,150,150,225,75,225,60,125,60,255,150,90,255,60,255,255,120,45,190,60,255,45,90,90,45,45,190,75,205,155,255,90,45,45,45,45,255,60,45,200,225,45,190,90,200,45,30,125,190,75,255,120,45,255,60,60,25,225,45,45,45,3,3,3,3,3,3,3,3,3,3,45,3,3,45,45,45,45,45,45,45,45,45,255,120,45,255,127,255,45,235,120,45,255,75,45,45,45,45,120,45,45,120,45,200,190,75,190,75,190,75,45,125,60,190,60,45,30,190,75,120,225,60,255,90,255,145,130,30,100,45,45,45,50,75,45,140,60,120,45,140,75,200,190,75,25,120,60,45,30,30,30,30,30,30,30,30,45,45,30,50,30,45,60,45,75,45,3,3,3,3,3,3,3,3,3,30,3,3,45,3,3,45,45,45,45,45,45,45,45,45,255,255,255,120,45,255,90,190,75,190,75,190,75,190,75,255,120,45,190,75,255,120,45,190,45,120,60,255,180,90,45,255,120,45,45,45,255,120,45,255,120,45,190,75,190,75,25,180,90,45,120,60,255,190,75,180,90,45,190,90,45,45,45,45,190,60,75,45,255,60,200,100,50,200,100,50,190,45,255,120,45,190,75,200,200,75,190,75,190,60,75,190,75,255,90,130,60,30,190,60,30,255,90,190,90,45,75,60,45,120,60,25,200,75,75,180,45,45,190,90,120,45,45,190,60,190,60,90,90,45,45,45,45,15,3,3,3,3,3,3,3,3,3,3,3,3,45,45,45,45,45,45,45,45,45,255,127,255,120,45,255,120,45,220,65,225,120,45,200,45,220,65,160,190,75,180,90,45,200,140,200,140,190,80,120,45,225,55,225,55,190,75,45,45,45,45,45,100,180,60,45,45,45,75,120,60,120,60,190,55,190,45,45,45,3,3,3,3]);
-  const SPECIES_TIERS = Object.freeze({"1":2,"2":2,"3":2,"4":2,"5":2,"6":2,"7":2,"8":2,"9":2,"10":0,"11":1,"12":1,"13":0,"14":1,"15":1,"16":0,"17":1,"18":1,"19":0,"20":1,"21":0,"22":1,"23":0,"24":1,"25":0,"26":1,"27":0,"28":1,"29":0,"30":1,"31":1,"32":0,"33":1,"34":1,"35":0,"36":1,"37":0,"38":1,"39":0,"40":1,"41":0,"42":1,"43":0,"44":1,"45":1,"46":0,"47":1,"48":0,"49":1,"50":0,"51":1,"52":0,"53":1,"54":0,"55":1,"56":0,"57":1,"58":0,"59":1,"60":0,"61":1,"62":1,"63":0,"64":1,"65":2,"66":0,"67":1,"68":1,"69":0,"70":1,"71":1,"72":0,"73":1,"74":0,"75":1,"76":1,"77":0,"78":1,"79":0,"80":1,"81":0,"82":1,"83":0,"84":0,"85":1,"86":0,"87":1,"88":0,"89":1,"90":1,"91":2,"92":0,"93":1,"94":2,"95":0,"96":0,"97":1,"98":0,"99":1,"100":0,"101":1,"102":0,"103":1,"104":0,"105":1,"106":2,"107":2,"108":1,"109":0,"110":1,"111":1,"112":1,"113":2,"114":0,"115":1,"116":0,"117":1,"118":0,"119":1,"120":0,"121":1,"122":1,"123":2,"124":2,"125":2,"126":2,"127":2,"128":1,"129":0,"130":2,"131":2,"132":2,"133":1,"134":2,"135":2,"136":2,"137":2,"138":2,"139":2,"140":2,"141":2,"142":2,"143":2,"144":3,"145":3,"146":3,"147":2,"148":2,"149":2,"150":3,"151":3,"152":2,"153":2,"154":2,"155":2,"156":2,"157":2,"158":2,"159":2,"160":2,"161":0,"162":1,"163":0,"164":1,"165":0,"166":1,"167":0,"168":1,"169":1,"170":0,"171":1,"172":0,"173":0,"174":0,"175":0,"176":2,"177":0,"178":1,"179":0,"180":1,"181":2,"182":1,"183":0,"184":1,"185":1,"186":1,"187":0,"188":1,"189":1,"190":0,"191":0,"192":1,"193":0,"194":0,"195":1,"196":2,"197":2,"198":0,"199":1,"200":0,"201":0,"202":1,"203":0,"204":0,"205":1,"206":2,"207":0,"208":2,"209":0,"210":1,"211":1,"212":2,"213":2,"214":2,"215":0,"216":0,"217":1,"218":0,"219":1,"220":0,"221":1,"222":1,"223":0,"224":1,"225":0,"226":2,"227":1,"228":0,"229":2,"230":1,"231":0,"232":1,"233":2,"234":0,"235":0,"236":1,"237":2,"238":2,"239":2,"240":2,"241":0,"242":2,"243":3,"244":3,"245":3,"246":2,"247":2,"248":2,"249":3,"250":3,"251":3,"252":2,"253":2,"254":2,"255":2,"256":2,"257":2,"258":2,"259":2,"260":2,"261":0,"262":1,"263":0,"264":1,"265":0,"266":1,"267":1,"268":1,"269":1,"270":0,"271":1,"272":1,"273":0,"274":1,"275":1,"276":0,"277":1,"278":0,"279":1,"280":1,"281":1,"282":2,"283":1,"284":1,"285":0,"286":1,"287":2,"288":2,"289":2,"290":0,"291":1,"292":1,"293":0,"294":1,"295":1,"296":0,"297":1,"298":0,"299":0,"300":0,"301":1,"302":1,"303":1,"304":0,"305":1,"306":2,"307":0,"308":1,"309":0,"310":1,"311":1,"312":1,"313":1,"314":1,"315":0,"316":0,"317":1,"318":0,"319":1,"320":0,"321":1,"322":0,"323":1,"324":0,"325":0,"326":1,"327":0,"328":0,"329":1,"330":1,"331":0,"332":1,"333":0,"334":1,"335":0,"336":0,"337":1,"338":1,"339":0,"340":1,"341":0,"342":1,"343":0,"344":1,"345":2,"346":2,"347":2,"348":2,"349":2,"350":2,"351":2,"352":1,"353":0,"354":1,"355":0,"356":1,"357":1,"358":1,"359":1,"360":0,"361":0,"362":1,"363":0,"364":1,"365":1,"366":0,"367":1,"368":1,"369":1,"370":0,"371":2,"372":2,"373":2,"374":2,"375":2,"376":2,"377":3,"378":3,"379":3,"380":3,"381":3,"382":3,"383":3,"384":3,"385":3,"386":3,"387":2,"388":2,"389":2,"390":2,"391":2,"392":2,"393":2,"394":2,"395":2,"396":0,"397":1,"398":1,"399":0,"400":1,"401":0,"402":1,"403":0,"404":1,"405":1,"406":0,"407":1,"408":2,"409":2,"410":2,"411":2,"412":0,"413":1,"414":1,"415":0,"416":1,"417":0,"418":0,"419":1,"420":1,"421":1,"422":0,"423":1,"424":1,"425":0,"426":1,"427":0,"428":1,"429":1,"430":1,"431":0,"432":1,"433":1,"434":0,"435":1,"436":0,"437":1,"438":0,"439":0,"440":0,"441":1,"442":2,"443":2,"444":2,"445":2,"446":1,"447":1,"448":2,"449":0,"450":1,"451":0,"452":1,"453":0,"454":1,"455":1,"456":0,"457":1,"458":2,"459":0,"460":1,"461":1,"462":1,"463":2,"464":1,"465":1,"466":2,"467":2,"468":2,"469":1,"470":2,"471":2,"472":1,"473":1,"474":2,"475":2,"476":1,"477":1,"478":1,"479":2,"480":3,"481":3,"482":3,"483":3,"484":3,"485":3,"486":3,"487":3,"488":3,"489":3,"490":3,"491":3,"492":3,"493":3,"494":3,"495":2,"496":2,"497":2,"498":2,"499":2,"500":2,"501":2,"502":2,"503":2,"504":0,"505":1,"506":0,"507":1,"508":1,"509":0,"510":1,"511":1,"512":2,"513":1,"514":2,"515":1,"516":2,"517":0,"518":1,"519":0,"520":1,"521":1,"522":0,"523":1,"524":0,"525":1,"526":1,"527":0,"528":1,"529":2,"530":2,"531":2,"532":0,"533":1,"534":1,"535":1,"536":1,"537":1,"538":1,"539":1,"540":1,"541":1,"542":1,"543":0,"544":1,"545":1,"546":0,"547":1,"548":0,"549":1,"550":0,"551":0,"552":1,"553":1,"554":0,"555":1,"556":2,"557":0,"558":1,"559":0,"560":1,"561":0,"562":0,"563":1,"564":2,"565":2,"566":2,"567":2,"568":0,"569":1,"570":2,"571":2,"572":0,"573":1,"574":0,"575":1,"576":1,"577":0,"578":1,"579":1,"580":2,"581":2,"582":0,"583":1,"584":1,"585":0,"586":1,"587":2,"588":0,"589":1,"590":0,"591":1,"592":0,"593":1,"594":2,"595":0,"596":1,"597":0,"598":1,"599":0,"600":1,"601":1,"602":1,"603":1,"604":2,"605":0,"606":1,"607":0,"608":1,"609":1,"610":2,"611":2,"612":2,"613":0,"614":1,"615":2,"616":0,"617":1,"618":0,"619":1,"620":2,"621":1,"622":0,"623":1,"624":0,"625":1,"626":2,"627":1,"628":2,"629":1,"630":2,"631":1,"632":0,"633":2,"634":2,"635":2,"636":2,"637":2,"638":3,"639":3,"640":3,"641":3,"642":3,"643":3,"644":3,"645":3,"646":3,"647":3,"648":3,"649":3,"650":2,"651":2,"652":2,"653":2,"654":2,"655":2,"656":2,"657":2,"658":2,"659":0,"660":1,"661":0,"662":1,"663":1,"664":0,"665":1,"666":1,"667":1,"668":2,"669":1,"670":1,"671":2,"672":1,"673":2,"674":0,"675":1,"676":1,"677":0,"678":1,"679":1,"680":1,"681":2,"682":2,"683":2,"684":2,"685":2,"686":1,"687":2,"688":1,"689":2,"690":0,"691":1,"692":1,"693":2,"694":0,"695":1,"696":2,"697":2,"698":2,"699":2,"700":2,"701":2,"702":2,"703":2,"704":2,"705":2,"706":2,"707":2,"708":0,"709":1,"710":1,"711":2,"712":1,"713":2,"714":1,"715":2,"716":3,"717":3,"718":3,"719":3,"720":3,"721":3,"70031":2,"70061":2,"70062":2,"70091":2,"70151":1,"70181":1,"70651":2,"70801":1,"70941":2,"71151":1,"71271":2,"71301":2,"71421":2,"71501":4,"71502":4,"71811":2,"72081":2,"72121":2,"72141":2,"72291":2,"72481":2,"72541":2,"72571":2,"72601":2,"72821":2,"73021":1,"73031":1,"73061":2,"73081":1,"73101":1,"73191":1,"73231":1,"73341":1,"73541":1,"73591":1,"73621":1,"73731":2,"73761":2,"73801":4,"73811":4,"73821":4,"73831":4,"73841":4,"74281":1,"74451":2,"74481":2,"74601":1,"74751":2,"75311":2,"77191":4});
+  const SPECIES_TIERS = Object.freeze({"1":2,"2":2,"3":2,"4":2,"5":2,"6":2,"7":2,"8":2,"9":2,"10":0,"11":1,"12":1,"13":0,"14":1,"15":1,"16":0,"17":1,"18":1,"19":0,"20":1,"21":0,"22":1,"23":0,"24":1,"25":0,"26":1,"27":0,"28":1,"29":0,"30":1,"31":1,"32":0,"33":1,"34":1,"35":0,"36":1,"37":0,"38":1,"39":0,"40":1,"41":0,"42":1,"43":0,"44":1,"45":1,"46":0,"47":1,"48":0,"49":1,"50":0,"51":1,"52":0,"53":1,"54":0,"55":1,"56":0,"57":1,"58":0,"59":1,"60":0,"61":1,"62":1,"63":0,"64":1,"65":2,"66":0,"67":1,"68":1,"69":0,"70":1,"71":1,"72":0,"73":1,"74":0,"75":1,"76":1,"77":0,"78":1,"79":0,"80":1,"81":0,"82":1,"83":0,"84":0,"85":1,"86":0,"87":1,"88":0,"89":1,"90":1,"91":2,"92":0,"93":1,"94":2,"95":0,"96":0,"97":1,"98":0,"99":1,"100":0,"101":1,"102":0,"103":1,"104":0,"105":1,"106":2,"107":2,"108":1,"109":0,"110":1,"111":1,"112":1,"113":2,"114":0,"115":1,"116":0,"117":1,"118":0,"119":1,"120":0,"121":1,"122":1,"123":2,"124":2,"125":2,"126":2,"127":2,"128":1,"129":0,"130":2,"131":2,"132":2,"133":1,"134":2,"135":2,"136":2,"137":2,"138":2,"139":2,"140":2,"141":2,"142":2,"143":2,"144":3,"145":3,"146":3,"147":2,"148":2,"149":2,"150":3,"151":3,"152":2,"153":2,"154":2,"155":2,"156":2,"157":2,"158":2,"159":2,"160":2,"161":0,"162":1,"163":0,"164":1,"165":0,"166":1,"167":0,"168":1,"169":1,"170":0,"171":1,"172":0,"173":0,"174":0,"175":0,"176":2,"177":0,"178":1,"179":0,"180":1,"181":2,"182":1,"183":0,"184":1,"185":1,"186":1,"187":0,"188":1,"189":1,"190":0,"191":0,"192":1,"193":0,"194":0,"195":1,"196":2,"197":2,"198":0,"199":1,"200":0,"201":0,"202":1,"203":0,"204":0,"205":1,"206":2,"207":0,"208":2,"209":0,"210":1,"211":1,"212":2,"213":2,"214":2,"215":0,"216":0,"217":1,"218":0,"219":1,"220":0,"221":1,"222":1,"223":0,"224":1,"225":0,"226":2,"227":1,"228":0,"229":2,"230":1,"231":0,"232":1,"233":2,"234":0,"235":0,"236":1,"237":2,"238":2,"239":2,"240":2,"241":0,"242":2,"243":3,"244":3,"245":3,"246":2,"247":2,"248":2,"249":3,"250":3,"251":3,"252":2,"253":2,"254":2,"255":2,"256":2,"257":2,"258":2,"259":2,"260":2,"261":0,"262":1,"263":0,"264":1,"265":0,"266":1,"267":1,"268":1,"269":1,"270":0,"271":1,"272":1,"273":0,"274":1,"275":1,"276":0,"277":1,"278":0,"279":1,"280":1,"281":1,"282":2,"283":1,"284":1,"285":0,"286":1,"287":1,"288":1,"289":2,"290":0,"291":1,"292":1,"293":0,"294":1,"295":1,"296":0,"297":1,"298":0,"299":0,"300":0,"301":1,"302":1,"303":1,"304":0,"305":1,"306":2,"307":0,"308":1,"309":0,"310":1,"311":1,"312":1,"313":1,"314":1,"315":0,"316":0,"317":1,"318":0,"319":1,"320":0,"321":1,"322":0,"323":1,"324":0,"325":0,"326":1,"327":0,"328":0,"329":1,"330":1,"331":0,"332":1,"333":0,"334":1,"335":0,"336":0,"337":1,"338":1,"339":0,"340":1,"341":0,"342":1,"343":0,"344":1,"345":2,"346":2,"347":2,"348":2,"349":2,"350":2,"351":2,"352":1,"353":0,"354":1,"355":0,"356":1,"357":1,"358":1,"359":1,"360":0,"361":0,"362":1,"363":0,"364":1,"365":1,"366":0,"367":1,"368":1,"369":1,"370":0,"371":2,"372":2,"373":2,"374":2,"375":2,"376":2,"377":3,"378":3,"379":3,"380":3,"381":3,"382":3,"383":3,"384":3,"385":3,"386":3,"387":2,"388":2,"389":2,"390":2,"391":2,"392":2,"393":2,"394":2,"395":2,"396":0,"397":1,"398":1,"399":0,"400":1,"401":0,"402":1,"403":0,"404":1,"405":1,"406":0,"407":1,"408":2,"409":2,"410":2,"411":2,"412":0,"413":1,"414":1,"415":0,"416":1,"417":0,"418":0,"419":1,"420":1,"421":1,"422":0,"423":1,"424":1,"425":0,"426":1,"427":0,"428":1,"429":1,"430":1,"431":0,"432":1,"433":1,"434":0,"435":1,"436":0,"437":1,"438":0,"439":0,"440":0,"441":1,"442":2,"443":2,"444":2,"445":2,"446":1,"447":1,"448":2,"449":0,"450":1,"451":0,"452":1,"453":0,"454":1,"455":1,"456":0,"457":1,"458":2,"459":0,"460":1,"461":1,"462":1,"463":2,"464":1,"465":1,"466":2,"467":2,"468":2,"469":1,"470":2,"471":2,"472":1,"473":1,"474":2,"475":2,"476":1,"477":1,"478":1,"479":2,"480":3,"481":3,"482":3,"483":3,"484":3,"485":3,"486":3,"487":3,"488":3,"489":3,"490":3,"491":3,"492":3,"493":4,"494":3,"495":2,"496":2,"497":2,"498":2,"499":2,"500":2,"501":2,"502":2,"503":2,"504":0,"505":1,"506":0,"507":1,"508":1,"509":0,"510":1,"511":1,"512":2,"513":1,"514":2,"515":1,"516":2,"517":0,"518":1,"519":0,"520":1,"521":1,"522":0,"523":1,"524":0,"525":1,"526":1,"527":0,"528":1,"529":2,"530":2,"531":2,"532":0,"533":1,"534":1,"535":1,"536":1,"537":1,"538":1,"539":1,"540":1,"541":1,"542":1,"543":0,"544":1,"545":1,"546":0,"547":1,"548":0,"549":1,"550":0,"551":0,"552":1,"553":1,"554":0,"555":1,"556":2,"557":0,"558":1,"559":0,"560":1,"561":0,"562":0,"563":1,"564":2,"565":2,"566":2,"567":2,"568":0,"569":1,"570":2,"571":2,"572":0,"573":1,"574":0,"575":1,"576":1,"577":0,"578":1,"579":1,"580":2,"581":2,"582":0,"583":1,"584":1,"585":0,"586":1,"587":2,"588":0,"589":1,"590":0,"591":1,"592":0,"593":1,"594":2,"595":0,"596":1,"597":0,"598":1,"599":0,"600":1,"601":1,"602":1,"603":1,"604":2,"605":0,"606":1,"607":0,"608":1,"609":1,"610":2,"611":2,"612":2,"613":0,"614":1,"615":2,"616":0,"617":1,"618":0,"619":1,"620":2,"621":1,"622":0,"623":1,"624":0,"625":1,"626":2,"627":1,"628":2,"629":1,"630":2,"631":1,"632":0,"633":2,"634":2,"635":2,"636":2,"637":2,"638":3,"639":3,"640":3,"641":3,"642":3,"643":3,"644":3,"645":3,"646":3,"647":3,"648":3,"649":3,"650":2,"651":2,"652":2,"653":2,"654":2,"655":2,"656":2,"657":2,"658":2,"659":0,"660":1,"661":0,"662":1,"663":1,"664":0,"665":1,"666":1,"667":1,"668":2,"669":1,"670":1,"671":2,"672":1,"673":2,"674":0,"675":1,"676":1,"677":0,"678":1,"679":1,"680":1,"681":2,"682":2,"683":2,"684":2,"685":2,"686":1,"687":2,"688":1,"689":2,"690":0,"691":1,"692":1,"693":2,"694":0,"695":1,"696":2,"697":2,"698":2,"699":2,"700":2,"701":2,"702":2,"703":2,"704":2,"705":2,"706":2,"707":2,"708":0,"709":1,"710":1,"711":2,"712":1,"713":2,"714":1,"715":2,"716":3,"717":3,"718":3,"719":3,"720":3,"721":3,"70031":2,"70061":2,"70062":2,"70091":2,"70151":1,"70181":1,"70651":2,"70801":1,"70941":2,"71151":1,"71271":2,"71301":2,"71421":2,"71501":4,"71502":4,"71811":2,"72081":2,"72121":2,"72141":2,"72291":2,"72481":2,"72541":2,"72571":2,"72601":2,"72821":2,"73021":1,"73031":1,"73061":2,"73081":1,"73101":1,"73191":1,"73231":1,"73341":1,"73541":1,"73591":1,"73621":1,"73731":2,"73761":2,"73801":4,"73811":4,"73821":4,"73831":4,"73841":4,"74281":1,"74451":2,"74481":2,"74601":1,"74751":2,"75311":2,"77191":4});
 
   // Complete v0.6.332 non-Mega alternate form names (cross-checked against src/data.js & viewer/assets/pokemon.js)
   const FORM_NAMES = Object.freeze({
@@ -22498,7 +22547,7 @@ summary:hover{color:var(--text)}
     if (!m) return false;
     try {
       const curOwner = typeof m.owner === 'function' ? m.owner() : null;
-      if (opts?.allowPilotHost && curOwner === 'pilot') return false;
+      if (opts?.allowPilotHost && curOwner === 'pilot') return Boolean(m.isHeldByOther?.('pilot'));
       if (typeof m.isHeldByOther === 'function') return Boolean(m.isHeldByOther(MUTEX_OWNER));
       return Boolean(curOwner && curOwner !== MUTEX_OWNER);
     } catch (e) {
@@ -24896,14 +24945,16 @@ summary:hover{color:var(--text)}
   async function runProtectedDomStep(ctx, s, label, fn) {
     const State = getState();
     const { state, note } = ctx;
-    const allowPilotHost = Boolean(P.pilot?.state?.active && !standaloneBusy);
+    // A registered pilot step runs inside the pilot's existing lock. A second
+    // acquisition under "mega-dex" would conflict with its own parent.
+    const allowPilotHost = state === P.pilot?.state && state?.active && state.busy && !standaloneBusy && getMutexOwner() === 'pilot';
     if (isMutexHeldByOther({ allowPilotHost })) {
       const holder = getMutexOwner();
       const why = '地图互斥锁正被 ' + (holder || '其他自动化') + ' 占用，稍后重试';
       State.session.status = why;
       return { ok: false, tripped: false, why };
     }
-    const acquired = acquireMutex(MUTEX_TTL_MS);
+    const acquired = allowPilotHost || acquireMutex(MUTEX_TTL_MS);
     if (!acquired) {
       const why = '未能获取地图互斥锁，稍后重试';
       State.session.status = why;
@@ -24913,6 +24964,7 @@ summary:hover{color:var(--text)}
     const prevPending = state.pending;
     state.pending = { group: 'md-addon', label, at: Date.now() };
     try {
+      ctx.check();
       const result = await fn();
       state.pending = prevPending;
       return { ok: true, result };
@@ -24930,7 +24982,7 @@ summary:hover{color:var(--text)}
       State.session.status = why;
       return { ok: false, tripped: false, why };
     } finally {
-      releaseMutex();
+      if (!allowPilotHost) releaseMutex();
     }
   }
 
@@ -25630,6 +25682,9 @@ summary:hover{color:var(--text)}
       if (P.pilot?.state?.active) throw defer('原版调度器已接管，独立循环让位');
       if (P.underPlan?.staging || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) {
         throw defer('地下洞窟自动派遣优先执行，扩展让位');
+      }
+      if (isMutexHeldByOther() || (standalonePilotState.pending && getMutex()?.touch?.(MUTEX_OWNER, MUTEX_TTL_MS) === false)) {
+        throw defer('地图操作权已变化，独立循环让位');
       }
       const domReady = checkDomReady();
       if (!domReady.ok) throw defer(domReady.why);
@@ -26342,7 +26397,7 @@ summary:hover{color:var(--text)}
 
     let h = '<div class="card"><div class="title">实时天气与限时窗口<span class="sp"></span>' +
       tag('本槽剩 ' + remMin + ' 分', activeRaids.length ? 'hot' : 'ok') + ' ' +
-      tag(world.manualWeatherOverride ? '手动模拟' : 'v0.6.292 实时', 'info') + '</div>';
+      tag(world.manualWeatherOverride ? '手动模拟' : (Overlay?.META?.version ? 'v' + esc(Overlay.META.version) + ' 实时' : '实时'), 'info') + '</div>';
     h += mdRow(
       '当前位置：<b>' + esc(chName) + '</b> · ' + esc(curWxLabel),
       '<small>' + esc(phaseLabel) + ' · ' + activeWeatherCount + ' 章有天气</small>'
@@ -27183,8 +27238,9 @@ summary:hover{color:var(--text)}
 
   let syncingFromCompanion = false;
   let syncingToCompanion = false;
-  let cachedAlertPrefs = null;
-  let cachedAutoLineupPrefs = null;
+  let cachedAlertPrefs;
+  let cachedAutoLineupPrefs;
+  let companionRevision = 0;
   let resizeInstalledShadow = null;
   let resizeInstalledPanel = null;
   let panelResizeObserver = null;
@@ -28060,8 +28116,9 @@ summary:hover{color:var(--text)}
             const area = getChromeStorageLocal();
             if (area && typeof area.get === 'function') {
               try {
+                const revision = companionRevision;
                 area.get([PREFS_PREFIX + w], (res) => {
-                  if (res && res[PREFS_PREFIX + w]) {
+                  if (revision === companionRevision && readWho(readSave()) === w && res && res[PREFS_PREFIX + w]) {
                     syncFromCompanion(s, res[PREFS_PREFIX + w]);
                   }
                 });
@@ -28925,10 +28982,10 @@ summary:hover{color:var(--text)}
     if (area && typeof area.get === 'function') {
       try {
         area.get([ALERT_PREFS_KEY, AUTO_LINEUP_KEY], (res) => {
-          if (res && res[ALERT_PREFS_KEY] && typeof res[ALERT_PREFS_KEY] === 'object') {
+          if (cachedAlertPrefs === undefined && res && res[ALERT_PREFS_KEY] && typeof res[ALERT_PREFS_KEY] === 'object') {
             cachedAlertPrefs = res[ALERT_PREFS_KEY];
           }
-          if (res && res[AUTO_LINEUP_KEY] && typeof res[AUTO_LINEUP_KEY] === 'object') {
+          if (cachedAutoLineupPrefs === undefined && res && res[AUTO_LINEUP_KEY] && typeof res[AUTO_LINEUP_KEY] === 'object') {
             cachedAutoLineupPrefs = normalizeAutoLineupPrefs(res[AUTO_LINEUP_KEY]);
             if (P.ui && P.ui.tab === 'megadex') {
               refreshLiteUi();
@@ -28960,6 +29017,7 @@ summary:hover{color:var(--text)}
 
           const compKey = PREFS_PREFIX + w;
           if (Object.prototype.hasOwnProperty.call(changes, compKey)) {
+            companionRevision++;
             const nv = changes[compKey].newValue;
             if (nv && typeof nv === 'object') {
               syncFromCompanion(s, nv);
@@ -28983,8 +29041,9 @@ summary:hover{color:var(--text)}
         syncFromCompanion(s, storedPrefs);
       } else if (area && typeof area.get === 'function') {
         try {
+          const revision = companionRevision;
           area.get([PREFS_PREFIX + w], (res) => {
-            if (res && res[PREFS_PREFIX + w]) {
+            if (revision === companionRevision && readWho(readSave()) === w && res && res[PREFS_PREFIX + w]) {
               syncFromCompanion(s, res[PREFS_PREFIX + w]);
             }
           });
@@ -29641,13 +29700,14 @@ summary:hover{color:var(--text)}
 
   let lastSentSave = null;
   let lastSentClock = null;
+  let saveSequence = 0;
   let lastRuntimeSig = "";
   let lastRuntimeWho = "";
   let lastFriendsSig = "";
   let lastFriendsAt = 0;
-  let hudEnabled = false;
+  let hudEnabled;
   let hudCollapsed = true;
-  let latestSummary = null;
+  let latestSummary;
   let hudHost = null;
   let hudShadow = null;
   let hudDragCtrl = null;
@@ -29765,6 +29825,8 @@ summary:hover{color:var(--text)}
           const msg = String(chrome.runtime.lastError.message || "");
           if (msg.includes("Extension context invalidated")) {
             teardown();
+          } else if (typeof onReply === "function") {
+            onReply(null);
           }
           return;
         }
@@ -29801,6 +29863,7 @@ summary:hover{color:var(--text)}
 
     lastSentSave = saveRaw;
     lastSentClock = clockRaw;
+    const sequence = ++saveSequence;
 
     safeSendMessage(
       {
@@ -29808,7 +29871,13 @@ summary:hover{color:var(--text)}
         payload: buildSavePayload(saveRaw, clockRaw)
       },
       (res) => {
-        if (!checkContextAlive()) return;
+        if (sequence !== saveSequence || !checkContextAlive()) return;
+        // An interrupted worker channel should retry at the next poll. Never
+        // invalidate a newer push, or keep retrying an explicitly rejected save.
+        if (!res) {
+          lastSentSave = lastSentClock = null;
+          return;
+        }
         if (res && res.ok && res.summary) {
           latestSummary = res.summary;
           if (hudEnabled) renderHud();
@@ -31625,8 +31694,8 @@ summary:hover{color:var(--text)}
     try {
       chrome.storage.local.get([HUD_STORAGE_KEY, SUMMARY_STORAGE_KEY], (res) => {
         if (!checkContextAlive() || !res) return;
-        hudEnabled = res[HUD_STORAGE_KEY] === true;
-        if (res[SUMMARY_STORAGE_KEY]) {
+        if (hudEnabled === undefined) hudEnabled = res[HUD_STORAGE_KEY] === true;
+        if (latestSummary === undefined && res[SUMMARY_STORAGE_KEY]) {
           latestSummary = res[SUMMARY_STORAGE_KEY];
         }
         renderHud();
@@ -31860,6 +31929,7 @@ summary:hover{color:var(--text)}
       if (saveRaw) {
         // Update dedupe cache without emitting a duplicate concurrent PCG_SYNC_SAVE
         // (caller handlePullSaveNow passes this response directly to handleSyncSave).
+        saveSequence++;
         lastSentSave = saveRaw;
         lastSentClock = clockRaw;
       }
@@ -32089,6 +32159,7 @@ summary:hover{color:var(--text)}
     loadInitialHudPrefs();
     syncIfChanged(true);
     publishRuntimeSession(false);
+    if (!checkContextAlive()) return;
 
     if (typeof root.addEventListener === "function") {
       root.addEventListener("storage", onStorageEvent);
@@ -33295,7 +33366,7 @@ summary:hover{color:var(--text)}
             finishPrefsLoad();
             return;
           }
-          if (res && Object.prototype.hasOwnProperty.call(res, PREFS_STORAGE_KEY)) {
+          if (!prefsLoaded && res && Object.prototype.hasOwnProperty.call(res, PREFS_STORAGE_KEY)) {
             prefs = normalizePrefs(res[PREFS_STORAGE_KEY]);
           }
         } finally {
@@ -33361,7 +33432,7 @@ summary:hover{color:var(--text)}
 
   function isArceusSpeciesId(id) {
     const n = Number(id);
-    return n === 493 || (n >= 49301 && n <= 49317);
+    return n === 493 || (Number.isInteger(n) && n >= 49300 && n <= 49317);
   }
 
   function collectArceusUids(liveSave) {
@@ -33402,8 +33473,9 @@ summary:hover{color:var(--text)}
     } else if (!rawTier) {
       const wb = liveSave?.wb;
       const e493 = liveSave?.elite?.[493];
-      const edition = wb?.s2?.ed ?? wb?.ed;
-      const current = record => record && (edition == null || record.ed == null || record.ed === edition);
+      const second = currentWbSecond(wb);
+      const edition = wb?.ed ?? second?.ed;
+      const current = record => record && (edition == null || record.ed == null || Number(record.ed) === Number(edition));
       const progress = current(e493) ? e493 : null;
       const cleared = Math.floor(Number(progress?.r?.t ?? progress?.t) || 0);
       const cx = progress?.cxf?.[bossId] ?? progress?.cx;
@@ -33411,7 +33483,7 @@ summary:hover{color:var(--text)}
       if (chroma && cx.uid) rawTier = 0;
       else if (cleared >= 5 || chroma) rawTier = 6;
       else if (cleared > 0) rawTier = cleared + 1;
-      else if (wb?.s2 || (progress?.ed != null && progress.ed === edition && !progress.mc)) rawTier = 1;
+      else if (wb?.two || second || (progress?.ed != null && edition != null && !progress.mc)) rawTier = 1;
     }
     return { bossId, tier: rawTier, rawTier };
   }
@@ -33696,7 +33768,27 @@ summary:hover{color:var(--text)}
     return { parisDay, run };
   }
 
-  function detectWbBoost(doc, liveSave) {
+  function currentWbSecond(wb) {
+    const second = wb?.s2;
+    return second && typeof second === "object" &&
+      (wb.ed == null || second.ed == null || Number(wb.ed) === Number(second.ed)) ? second : null;
+  }
+
+  function shieldFields(doc, liveSave) {
+    const wb = liveSave?.wb, second = currentWbSecond(wb);
+    const two = Boolean(wb?.two || second);
+    const record = second || wb;
+    const done = Math.max(0, Math.floor(Number(record?.n) || 0));
+    return {
+      two,
+      bossType: two ? record.type ?? record.bossType ?? null : null,
+      teamIndex: Math.min(2, done),
+      attacksLeft: Math.max(0, 3 - done),
+      boost: detectWbBoost(doc, record)
+    };
+  }
+
+  function detectWbBoost(doc, record) {
     if (doc && typeof doc.querySelectorAll === "function") {
       const els = doc.querySelectorAll("#wb-root .wb-boost, .wb-boost");
       for (let i = 0; i < els.length; i++) {
@@ -33712,7 +33804,7 @@ summary:hover{color:var(--text)}
         }
       }
     }
-    const saveBoost = Number(liveSave && liveSave.wb && liveSave.wb.boost);
+    const saveBoost = Number(record?.boost);
     if (Number.isFinite(saveBoost) && saveBoost >= 1 && saveBoost <= 5) {
       return saveBoost;
     }
@@ -33973,9 +34065,6 @@ summary:hover{color:var(--text)}
 
     // 2. World Boss — Shield Attack Phase (#evt-pick-head .evt-leg.wb-leg)
     if (head && head.querySelector(".evt-leg.wb-leg")) {
-      const wbAttacksDone = Math.max(0, Math.floor(Number(liveSave?.wb?.n) || 0));
-      const attacksLeft = Math.max(1, 3 - wbAttacksDone);
-      const teamIndex = Math.max(0, Math.min(2, wbAttacksDone));
       return makeContext({
         mode: "wb_shield",
         key: "wb",
@@ -33984,9 +34073,7 @@ summary:hover{color:var(--text)}
         tier: 0,
         rawTier: 0,
         reg: "sinnoh",
-        teamIndex,
-        attacksLeft,
-        boost: detectWbBoost(doc, liveSave),
+        ...shieldFields(doc, liveSave),
         disallowArceus: true,
         excludeUids: dedupeStrings(collectArceusUids(liveSave)),
         lockedUids
@@ -37343,7 +37430,7 @@ summary:hover{color:var(--text)}
       if (!curCtx || !curCtx.mode) return;
       const teamUids = readDomTeamUids(doc);
       const sig = JSON.stringify([curCtx.mode, curCtx.bossId, curCtx.tier, curCtx.rawTier,
-        curCtx.reg, curCtx.theme, curCtx.taste, curCtx.day, curCtx.run, curCtx.boost, curCtx.fromFloor, curCtx.night, teamUids]);
+        curCtx.reg, curCtx.theme, curCtx.taste, curCtx.day, curCtx.run, curCtx.boost, curCtx.two, curCtx.bossType, curCtx.fromFloor, curCtx.night, teamUids]);
       if (!runForce && sig === winRateLastSig) return;
       winRateLastSig = sig;
       const mySeq = ++winRateEvalSeq;
@@ -37674,9 +37761,6 @@ summary:hover{color:var(--text)}
 
     // 6. World Boss — Shield Attack ([data-wb-pick])
     if (d.wbPick != null || (typeof triggerEl.hasAttribute === "function" && triggerEl.hasAttribute("data-wb-pick"))) {
-      const wbAttacksDone = Math.max(0, Math.floor(Number(liveSave?.wb?.n) || 0));
-      const attacksLeft = Math.max(1, 3 - wbAttacksDone);
-      const teamIndex = Math.max(0, Math.min(2, wbAttacksDone));
       return makeContext({
         mode: "wb_shield",
         key: "wb",
@@ -37685,9 +37769,7 @@ summary:hover{color:var(--text)}
         tier: 0,
         rawTier: 0,
         reg: "sinnoh",
-        teamIndex,
-        attacksLeft,
-        boost: detectWbBoost(doc, liveSave),
+        ...shieldFields(doc, liveSave),
         disallowArceus: true,
         excludeUids: dedupeStrings(collectArceusUids(liveSave))
       });
@@ -37758,7 +37840,8 @@ summary:hover{color:var(--text)}
       ctx.typeKey || "",
       ctx.taste || "",
       ctx.run != null ? String(ctx.run) : "",
-      ctx.boost != null ? String(ctx.boost) : ""
+      ctx.boost != null ? String(ctx.boost) : "",
+      ctx.two ?? "", ctx.bossType ?? "", ctx.attacksLeft ?? ""
     ].join("|");
   }
 
@@ -39346,6 +39429,7 @@ summary:hover{color:var(--text)}
     if (areaName !== "local" || !changes) return;
     if (Object.prototype.hasOwnProperty.call(changes, PREFS_STORAGE_KEY)) {
       prefs = normalizePrefs(changes[PREFS_STORAGE_KEY].newValue);
+      if (!prefsLoaded) finishPrefsLoad();
       renderBar();
       refreshDetailPillForPrefsChange();
     }
@@ -39948,12 +40032,12 @@ summary:hover{color:var(--text)}
     if (!backupsMap || typeof backupsMap !== "object" || !identity) return null;
     const slotKey = buildSlotKey(identity.trainerName, identity.shortId);
     const legacyWho = saveState ? deriveLegacyWhoKey(saveState) : "";
-    if (backupsMap[slotKey]) return backupsMap[slotKey];
-    if (backupsMap[identity.accountKey]) return backupsMap[identity.accountKey];
-    if (legacyWho && backupsMap[legacyWho]) return backupsMap[legacyWho];
-    for (const entry of Object.values(backupsMap)) {
-      if (!entry || typeof entry !== "object") continue;
-      if (entry.accountKey && entry.accountKey === identity.accountKey) return entry;
+    const entries = Object.values(backupsMap);
+    const exact = entries.find(entry => entry?.accountKey === identity.accountKey);
+    if (exact) return exact;
+    for (const [key, entry] of Object.entries(backupsMap)) {
+      if (!entry || typeof entry !== "object" || /^(?:cloud|local)_/.test(entry.accountKey)) continue;
+      if (key === slotKey || key === identity.accountKey || (legacyWho && key === legacyWho)) return entry;
       if (entry.slotKey && entry.slotKey === slotKey) return entry;
       if (entry.key && (entry.key === slotKey || entry.key === identity.accountKey)) return entry;
       if (entry.shortId && entry.shortId === identity.shortId && Boolean(entry.isCloud) === Boolean(identity.isCloud)) {
@@ -40154,7 +40238,7 @@ summary:hover{color:var(--text)}
       const accountKey = entry.accountKey || entry.who || "";
       const isCur = Boolean(
         (effectiveCurrentKey && accountKey === effectiveCurrentKey) ||
-        (currentLegacyWho && (entry.who === currentLegacyWho || entry.key === currentLegacyWho))
+        (!/^(?:local|cloud)_/.test(accountKey) && currentLegacyWho && (entry.who === currentLegacyWho || entry.key === currentLegacyWho))
       );
       backupItems.push({
         id: "backup:" + (accountKey || slotKey),
@@ -45071,6 +45155,10 @@ summary:hover{color:var(--text)}
           return false;
         }
         await waitMs(Math.round(randomBetween(120, 320)));
+        if (shouldAbort(token) || !canvasEl.isConnected) {
+          emitPointer(canvasEl, "pointerup", x, y, 0);
+          return false;
+        }
         sideDir = -sideDir;
         x = cx + sideDir * spanX * randomBetween(0.65, 1.05) + randomBetween(-2, 2);
         y = cy + randomBetween(-spanY, spanY);
@@ -45082,7 +45170,7 @@ summary:hover{color:var(--text)}
       const liveShine = readBadgeShineValue(QOL.readSave(), badgeName, Date.now());
       if (liveShine >= goalShine) return true;
     }
-    return true;
+    return false;
   }
 
   function stop(resetText, reason) {
@@ -45461,8 +45549,7 @@ SOFTWARE.
         const check=()=>{
           if(Q.isUndergroundPriorityActive?.()){this.intercept=false;throw Object.assign(new Error('地下洞窟自动派遣优先执行，领航暂让'),{ugPreempted:true});}
           if(this.account!==owner||!this.leader||!(this.until>Date.now())||this.prefs.globalPause||document.hidden||
-             mutex.owner()!==name||this.probe().lost||Q.isPilotBusy())throw Error('操作权变化，已暂停');
-          mutex.touch(name,20000);
+             mutex.owner()!==name||this.probe().lost||Q.isPilotBusy()||mutex.touch(name,20000)===false)throw Error('操作权变化，已暂停');
         };
         check();return await act(check);
       }finally{this.pending=false;mutex.release(name)}
@@ -45495,8 +45582,10 @@ SOFTWARE.
     if(last!==account){F.intercept=false;F.leader=false;F.note='待命';F.road=null;F.ug=null;last=account}
     const ok=account&&!document.hidden&&!F.probe().lost;
     if(!ok){F.leader=false;F.intercept=false;return}
+    // A delayed message must not extend the worker's five-second grant.
+    const until=Date.now()+4500;
     const res=await chrome.runtime.sendMessage({type:'PCC21_LEASE',owner:account});
-    F.leader=res?.granted===true&&F.account===account&&!document.hidden;F.until=Date.now()+4500;
+    F.leader=res?.granted===true&&F.account===account&&!document.hidden&&Date.now()<until;F.until=until;
     if(!F.leader)F.intercept=false;
   },1800,false,true);
   addEventListener('visibilitychange',()=>{if(document.hidden){F.leader=false;F.intercept=false}});
@@ -45965,11 +46054,6 @@ SOFTWARE.
         cb();
       } catch (_) {}
     }
-    try {
-      root.PCC?.engine?.cancelAll?.();
-    } catch (err) {
-      // Ignore
-    }
     if (!silent) renderBar();
   }
 
@@ -46063,6 +46147,7 @@ SOFTWARE.
           sim.progress.max = launchHasTarget ? launchTarget : MAX_MS;
         }
         const callPayload = {
+          tag: `offline-reroll:${MY_GEN}:${myId}`,
           save: parsedSave,
           raw,
           mode: mode || "auto",
@@ -46070,6 +46155,12 @@ SOFTWARE.
           targetMs: launchTarget,
           maxMs: MAX_MS,
           now: nowMs
+        };
+        // The shared engine can be planning a team or an underground trip at the same time.
+        const cancelPrediction = () => {
+          try {
+            Promise.resolve(P.engine.call("cancel", { tag: callPayload.tag })).catch(() => {});
+          } catch (_) {}
         };
 
         try {
@@ -46095,9 +46186,7 @@ SOFTWARE.
               simTimeoutTimer = 0;
             }
             const effElapsed = Number.isFinite(Number(elapsedMs)) && Number(elapsedMs) >= 0 ? Number(elapsedMs) : effCutoff;
-            try {
-              P.engine.cancelAll?.();
-            } catch (_) {}
+            cancelPrediction();
             if (typeof resolveEarlyRace === "function") {
               const fn = resolveEarlyRace;
               resolveEarlyRace = null;
@@ -46121,7 +46210,7 @@ SOFTWARE.
 
           const res = await Promise.race([
             P.engine.call("offlinePredict", callPayload, (p) => {
-              if (myId !== sim.runId || earlyAborted || !p) return;
+              if (myId !== sim.runId || !sim.running || earlyAborted || !p) return;
               const curTargetMs = resolveTargetMs();
               const maxVal = curTargetMs > 0 ? curTargetMs : (Number(p.max ?? p.maxMs) || progressMax);
               let elapsedVal = Number(p.elapsed ?? p.elapsedMs);
@@ -46150,15 +46239,22 @@ SOFTWARE.
             }),
             earlyAbortPromise,
             new Promise((resolve) => {
-              simCancelCb = () => resolve(null);
+              simCancelCb = () => {
+                cancelPrediction();
+                resolve(null);
+              };
             }),
             new Promise((_, reject) => {
               simTimeoutTimer = root.setTimeout(() => {
+                if (myId !== sim.runId) return;
                 simTimeoutTimer = 0;
+                earlyAborted = true;
+                cancelPrediction();
                 reject(new Error("离线模拟计算超时（90秒），请检查游戏引擎沙盒状态"));
               }, 90000);
             })
           ]).finally(() => {
+            if (myId !== sim.runId) return;
             if (simTimeoutTimer) {
               try {
                 root.clearTimeout(simTimeoutTimer);
@@ -46176,6 +46272,7 @@ SOFTWARE.
           renderBar();
           return sim.result;
         } catch (err) {
+          if (myId !== sim.runId) return null;
           const msg = String((err && err.message) || err);
           if (/未知指令\s*offlinePredict/i.test(msg)) {
             sim.running = false;
@@ -46608,11 +46705,11 @@ SOFTWARE.
   function stopAuto(reason) {
     if (!checkAliveOrTeardown()) return { ok: false, error: "context_invalidated" };
     clearAllTimers();
+    if (sim.running) stopSim(true);
     if (!auto) return { ok: true, state: getState() };
     if (isAutoStaleInStorage(auto)) {
       if (activeRun) activeRun.on = false;
       auto.on = false;
-      if (sim.running) stopSim(true);
       auto = null;
       removeBar(false);
       return { ok: true, state: getState() };
@@ -46620,14 +46717,12 @@ SOFTWARE.
     if (auto.on && auto.tab === tabId) {
       auto.on = false;
       auto.stopped = reason || "手动停止";
-      if (sim.running) stopSim(true);
       saveAuto();
       return { ok: true, state: getState() };
     }
     if (auto.on) {
       auto.on = false;
       auto.stopped = reason || "手动停止";
-      if (sim.running) stopSim(true);
       saveAuto();
     }
     return { ok: true, state: getState() };
@@ -49335,6 +49430,8 @@ SOFTWARE.
       stopAuto(`无法切换至目标档位 ×${action.mult}，已停止策略 AUTO。`, true);
       return;
     }
+    // A disabled or replaced native button cannot start this spin.
+    if (startBtn.disabled || startBtn.isConnected === false || typeof startBtn.click !== "function") return;
     live.curSlotMult = actualMult;
     const spec = `${actualMult}x3`;
     live.liveSq[spec] = (live.liveSq[spec] || live.persistedSq[spec] || 0) + 1;
@@ -53541,8 +53638,12 @@ html.sleeping #${PANEL_ID} { display: none !important; }
       const msg = `⚠️ 高风险实验操作确认：\n\n确定要将此宝可梦（#${pokemon.id} Lv.${Math.floor(+pokemon.level || 1)}）退回基础形态（#${entry.baseId}）并取回超级石「${entry.key}」吗？\n\n操作前会自动备份本地存档，完成后页面将自动刷新。`;
       if (!root.confirm(msg)) return;
 
-      // Best-effort backup via SW before touching save
-      if (root.PCG_QOL && typeof root.PCG_QOL.sendMessage === "function") {
+      // Best-effort backup via canonical saveBackup (preserves cloud/local accountKey & guards) before touching save
+      if (root.PCG_QOL?.saveBackup && typeof root.PCG_QOL.saveBackup.runOnce === "function") {
+        try {
+          await root.PCG_QOL.saveBackup.runOnce(true);
+        } catch {}
+      } else if (root.PCG_QOL && typeof root.PCG_QOL.sendMessage === "function") {
         try {
           const raw = root.PCG_QOL.readRawSave();
           if (raw) {
@@ -54237,13 +54338,13 @@ html.sleeping #${PANEL_ID} { display: none !important; }
           }
         });
         if (stored && typeof stored === "object" && Object.prototype.hasOwnProperty.call(stored, "autoUnmegaForUnderground")) {
-          return Boolean(stored.autoUnmegaForUnderground);
+          return stored.autoUnmegaForUnderground === true || stored.autoUnmegaForUnderground === 1;
         }
       }
     } catch {}
     try {
       if (root.PCG_QOL && root.PCG_QOL.prefs && Object.prototype.hasOwnProperty.call(root.PCG_QOL.prefs, "autoUnmegaForUnderground")) {
-        return Boolean(root.PCG_QOL.prefs.autoUnmegaForUnderground);
+        return root.PCG_QOL.prefs.autoUnmegaForUnderground === true;
       }
       if (root.PCG_QOL && typeof root.PCG_QOL.getPref === "function") {
         const v = root.PCG_QOL.getPref("autoUnmegaForUnderground");
@@ -55460,6 +55561,14 @@ html.sleeping #${PANEL_ID} { display: none !important; }
   // 4. Backup + Atomic Batch Unmega Bridge Helpers
   // ===========================================================================
   async function triggerPreMutationBackup(reason) {
+    // Prefer canonical saveBackup.runOnce(true) so backups carry the exact cloud/local accountKey
+    // and never create duplicate unnamed slots alongside strict account-isolated records.
+    if (root.PCG_QOL?.saveBackup && typeof root.PCG_QOL.saveBackup.runOnce === "function") {
+      try {
+        await root.PCG_QOL.saveBackup.runOnce(true);
+        return;
+      } catch {}
+    }
     const raw = readRawSave();
     const tasks = [];
     if (raw) {
@@ -55725,7 +55834,7 @@ html.sleeping #${PANEL_ID} { display: none !important; }
 
       const isArceusId = (id) => {
         const n = Number(id);
-        return n === 493 || (n >= 49301 && n <= 49317);
+        return n === 493 || (n >= 49300 && n <= 49317);
       };
       const allLiveMons = [
         ...(Array.isArray(s.mons) ? s.mons : []),
@@ -55926,6 +56035,13 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     }
   }
 
+  function checkDispatchLock(mtx) {
+    if (root.PCG_QOL?.getPrefs?.()?.globalPause) throw new Error("已全局暂停，地下派遣已停止。");
+    if (mtx?.touch?.(MUTEX_OWNER, MUTEX_TTL_MS) === false) {
+      throw new Error("地下派遣已失去互斥锁，请重新确认当前队伍。");
+    }
+  }
+
   async function executeSequentialDepart(slotsInput, opts = {}) {
     const P = getPCC();
     const steps = P && P.pilotSteps;
@@ -55998,6 +56114,7 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     const departed = [];
     let currentStatus = "";
     const check = () => {
+      checkDispatchLock(mtx);
       assertPilotIdle();
       const live = readLiveSave();
       if (!live) throw new Error("无法读取游戏存档。");
@@ -56019,6 +56136,7 @@ html.sleeping #${PANEL_ID} { display: none !important; }
         error: "",
         stoppedByReceiptMismatch: false
       });
+      checkDispatchLock(mtx);
       const actions = steps.actions(check, onStatus);
       if (P.ui && typeof P.ui.setOpen === "function") {
         try { P.ui.setOpen(false); } catch {}
@@ -56030,7 +56148,7 @@ html.sleeping #${PANEL_ID} { display: none !important; }
       // Optional pre-equip step for need_equip Mega Stones when user enabled autoUnmega
       if (opts.equipNeeded && Array.isArray(opts.equipList) && opts.equipList.length > 0 && typeof actions.wear === "function") {
         for (const item of opts.equipList) {
-          if (mtx && typeof mtx.touch === "function") mtx.touch(MUTEX_OWNER, MUTEX_TTL_MS);
+          checkDispatchLock(mtx);
           const s = check();
           const liveMon = (s.mons || []).find((m) => m && String(m.uid) === String(item.uid));
           if (!liveMon) continue;
@@ -56065,7 +56183,7 @@ html.sleeping #${PANEL_ID} { display: none !important; }
         let inBayArceus = 0;
         for (const m of Array.isArray(sl?.team) ? sl.team : []) {
           const mid = Number(m?.id || m?.speciesId || 0);
-          if (mid === 493 || (mid >= 49301 && mid <= 49317)) {
+          if (mid === 493 || (mid >= 49300 && mid <= 49317)) {
             inBayArceus++;
             if (inBayArceus > 1) {
               throw new Error(`第 ${(Number(sl.bay) || 0) + 1} 洞包含多只阿尔宙斯（单队限一只），请重新生成规划。`);
@@ -56081,13 +56199,13 @@ html.sleeping #${PANEL_ID} { display: none !important; }
         }
       }
 
-      if (mtx && typeof mtx.touch === "function") mtx.touch(MUTEX_OWNER, MUTEX_TTL_MS);
+      checkDispatchLock(mtx);
       await actions.underground();
       await releaseConflictingBayMembers(actions, slotsInput, check);
 
       // Iterate planned slots in EXACT dispatch order (#1 -> #2 -> #3...)
       for (let i = 0; i < slotsInput.length; i++) {
-        if (mtx && typeof mtx.touch === "function") mtx.touch(MUTEX_OWNER, MUTEX_TTL_MS);
+        checkDispatchLock(mtx);
         if (typeof steps.dismissOfflineRecap === "function") {
           await steps.dismissOfflineRecap();
         }
@@ -56133,6 +56251,7 @@ html.sleeping #${PANEL_ID} { display: none !important; }
           "info",
           6000
         );
+        checkDispatchLock(mtx);
         const issued = await actions.depart(rowForDepart, validate);
         const entry = {
           order: i + 1,
@@ -56698,6 +56817,7 @@ html.sleeping #${PANEL_ID} { display: none !important; }
       Promise.resolve()
         .then(async () => {
           await triggerPreMutationBackup("ug-auto-unmega");
+          checkDispatchLock(mtx);
           const planOnline = Boolean(plan.online);
           const resumeTicket = {
             owner: getOwnerKey(liveSave),
@@ -68595,10 +68715,11 @@ SOFTWARE.
  };
  let cache,stamp,requested=0;
  F.predict=async(op='road',args={})=>{
-   const k=key();
-   if(op==='land'&&stamp===k&&Date.now()-requested<2800&&cache)return cache;
+   const k=key(),standard=Object.keys(args).length===0;
+   if(standard&&op==='land'&&stamp===k&&Date.now()-requested<2800&&cache)return cache;
    const r=await F.call(op,{ids:F.ids,mode:F.prefs.huntMode,shinyAuto:F.prefs.shinyAuto,...args});
-   if(k===key()&&['land','road'].includes(op)){
+   // Manual sequence lookups belong only to their caller, never to the live overlay.
+   if(standard&&k===key()&&['land','road'].includes(op)){
      stamp=k;cache=op==='road'?r.plan:r;requested=Date.now();
      if(op==='road')F.road=r;
    }
@@ -68651,9 +68772,11 @@ SOFTWARE.
    if(F.rerolling?.()||F.pending||F.Q.isPilotBusy())return;
    let r;
    if(full){
-     const k=[F.account,ch,buffKey(s),F.ids.join(','),F.prefs.huntMode,F.prefs.shinyAuto].join('|');
+     const k=key();
      if(k!==roadKey||refresh<Date.now()||!F.road){
-       await F.predict();roadKey=k;refresh=Date.now()+12000;
+       await F.predict();
+       if(k!==key())return;
+       roadKey=k;refresh=Date.now()+12000;
      }
      r=F.road;if(document.hidden||!r)return;
      details.querySelector('div').textContent='下一闪 #'+(r.n??'—')+' · '+r.options.slice(0,5).map(x=>P.dex.name(x.id)).join('、')+' ｜ '+((s.stats?.battles||0)-base.b)+' 场 · 金币 '+(s.money-base.m)+' ｜ 后续 '+r.preview.map(x=>P.data.chapterNames[x?.ch]||x?.chapter).join(' / ');
@@ -68825,9 +68948,19 @@ SOFTWARE.
    if(!enabled&&!custom&&!hold){F.intercept=false;F.note='原版 P0–P4';return}
    if(F.pending)return;
    if(a.zone||a.tower||a.event||a.paused||a.pending||R.modal()||P.returnScreen?.interrupted()){F.intercept=false;return}
+   const targets=F.ids.join(',');
+   const configChanged=()=>{
+     const next=F.prefs;
+     return F.account!==owner||next.huntOwner!==owner||next.huntMode!==mode||next.shinyAuto!==pref.shinyAuto||
+       next.replaySteps!==pref.replaySteps||next.enhancedBerry!==pref.enhancedBerry||next.fastWrite!==pref.fastWrite||F.ids.join(',')!==targets;
+   };
+   const valid=()=>{
+     const live=F.save,b=live?.adv;
+     return !!b&&b.chapter===a.chapter&&b.node===a.node&&live.wildN===s.wildN&&!b.paused&&!b.pending&&!b.zone&&!b.event&&!b.tower;
+   };
    let p;
    try{p=!enabled&&hold?{}:await F.predict('land')}catch(e){F.intercept=false;throw e}
-   if(document.hidden||!F.leader||!(F.until>Date.now())||F.account!==owner||F.prefs.globalPause||F.prefs.huntOwner!==owner||F.prefs.huntMode!==mode||F.prefs.shinyAuto!==pref.shinyAuto||F.save?.wildN!==s.wildN||F.save?.adv?.chapter!==a.chapter)return;
+   if(document.hidden||!F.leader||!(F.until>Date.now())||F.prefs.globalPause||configChanged()||!valid()){F.intercept=false;return;}
    if(Q.isUndergroundPriorityActive?.()){F.intercept=false;F.note='等待地下洞窟自动派遣完成';return;}
    if(isShinySteerDisabledByOrder(F.save||s)){F.intercept=false;F.note='首页优先排程已停用闪光领航';return;}
    const success=hold&&((s.wildN>hold.n+1)||((s.wildN>hold.n)&&!a.battle)||!enabled);
@@ -68864,7 +68997,7 @@ SOFTWARE.
      const check=()=>{
        guard();
        if(isShinySteerDisabledByOrder(F.save)){F.intercept=false;throw Error('首页优先排程已停用闪光领航');}
-       if(F.account!==owner||F.prefs.huntOwner!==owner||F.prefs.huntMode!==mode||F.prefs.shinyAuto!==pref.shinyAuto)throw Error('配置已更改');
+       if(configChanged()){F.intercept=false;throw Error('配置已更改');}
      };
      const act=R.actions(check,msg=>{F.note=msg});check();
      if(key&&pref.enhancedBerry&&P.pilot.state.active&&P.pilot.config.snackOn&&P.pilot.config.snackList.includes(key)){
@@ -68879,16 +69012,12 @@ SOFTWARE.
        }
      }
      if(!dest||(!Number.isInteger(dest.ch)&&zone==null))return;
-     const sig=[owner,mode,a.chapter,s.wildN,a.node,zone,dest.ch,dest.cx].join(':');
+     const sig=[owner,mode,targets,a.chapter,s.wildN,a.node,zone,dest.ch,dest.cx].join(':');
      if(stamp===sig&&tries>=3){
        tries=0;stamp='';F.intercept=false;await savePark(null);
        await F.update({huntMode:'pilot',shinyAuto:false});throw Error('连续 3 次无进展，已停止领航');
      }
      const attempted=()=>{tries=stamp===sig?tries+1:1;stamp=sig;lastMove=Date.now()};
-     const valid=()=>{
-       const live=F.save,b=live?.adv;
-       return b?.chapter===a.chapter&&live.wildN===s.wildN&&!b.paused&&!b.pending&&!b.zone&&!b.event&&!b.tower;
-     };
      const changing=zone!=null||dest.ch!==a.chapter;
      let moved=false,ugPreempted=false;
      try{
@@ -69044,6 +69173,8 @@ SOFTWARE.
      last=Date.now();fired=true;
      for(const type of ['pointerdown','pointerup'])el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,composed:true,button:0,buttons:type==='pointerdown'?1:0,pointerType:'mouse',isPrimary:true,pointerId:1,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
      await new Promise(resolve=>setTimeout(resolve,1350));
+     check();
+     if(!F.prefs.pushAuto||F.prefs.pushOwner!==F.account)return;
      if(before===F.probe(true).table?.gauge){await F.update({pushAuto:false});F.note='投币回执不明，已停止'}
    }).finally(()=>{fired=false});
  }
@@ -69215,10 +69346,13 @@ SOFTWARE.
   }
 
   // v0.6.40 Arceus helpers: 18 forms (493 + 49301..49317), +1% stats per owned Rank V form (+20% if all 18).
+  // The world-boss selector also names the normal form 49300. Keep a single dex entry.
+  Object.defineProperty(TABLES.dex, 49300, { value: TABLES.dex[493] });
+  Object.defineProperty(TABLES.zones, 49300, { value: TABLES.zones[493] });
   const ARCEUS_TOTAL_FORMS = 18;
   function isArceusId(id) {
     const n = Number(id);
-    return n === 493 || (n >= 49301 && n <= 49317);
+    return n === 493 || (Number.isInteger(n) && n >= 49300 && n <= 49317);
   }
   function ugGodGroupKey(mon) {
     if (!mon || !isArceusId(mon.id)) return null;
@@ -69229,13 +69363,13 @@ SOFTWARE.
     const forms = new Set();
     for (let i = 0; i < mons.length; i++) {
       const m = mons[i];
-      if (!m || m.foe || m.lent || m.borrowed) continue;
-      if (isArceusId(m.id) && Math.floor(Number(m.rank) || 0) >= 5) forms.add(Number(m.id));
+      if (!m || m.foe || m.lent || m.borrowed || m.activity === "trade") continue;
+      if (isArceusId(m.id) && Math.floor(Number(m.rank) || 0) >= 5) forms.add(+m.id === 49300 ? 493 : +m.id);
     }
     return forms.size;
   }
   function computeGodStat(mon, ownedR5Count) {
-    if (!mon || mon.foe || mon.lent || mon.isLent || mon.is_lent || mon.borrowed || !isArceusId(mon.id)) return 0;
+    if (!mon || mon.foe || mon.lent || mon.isLent || mon.is_lent || mon.borrowed || mon.activity === "trade" || !isArceusId(mon.id)) return 0;
     if (mon.godStat != null && Number.isFinite(Number(mon.godStat))) {
       return Math.max(0, Number(mon.godStat));
     }
@@ -70124,10 +70258,11 @@ SOFTWARE.
   }
 
   function simulateBossSquad(bossId, eliteTier, squadSpecs, runs, opts) {
+    if (+bossId === 49300) bossId = 493;
     const nRuns = Math.max(1, runs || 100);
     const { isChroma, bossShiny, rankTier, effectiveTier, z, kn, enemyShinyBonus } = resolveBossTierParams(bossId, eliteTier, opts);
     const validSquad = (squadSpecs || []).filter(sp => sp && TABLES.dex[sp.id]);
-    if (!TABLES.dex[bossId] || !validSquad.length) {
+    if (!TABLES.dex[bossId] || !validSquad.length || (z.wb && validSquad.some(sp => isArceusId(sp.id)))) {
       return { winRate: 0, exactWinRate: 0, wins: 0, avgTurns: 0, avgKOs: 0, avgBossHpLeft: 1, avgHpPct: 0, dmgShares: [], dmgPcts: [], bossHp: 0, chroma: isChroma, bossShiny, runs: nRuns, valid: false };
     }
 
@@ -70569,8 +70704,9 @@ SOFTWARE.
   }
 
   function scoreMonForBoss(bossId, eliteTier, spec, opts) {
+    if (+bossId === 49300) bossId = 493;
     const { isChroma, bossShiny, rankTier, z, kn, enemyShinyBonus } = resolveBossTierParams(bossId, eliteTier, opts);
-    if (!TABLES.dex[bossId] || !spec || !TABLES.dex[spec.id]) return null;
+    if (!TABLES.dex[bossId] || !spec || !TABLES.dex[spec.id] || (z.wb && isArceusId(spec.id))) return null;
     const isMch = Boolean(z.mch);
     const hpBoost = isMch ? (settings.combat?.HP_BOOST ?? 1.1) : 1;
     const lv = Math.min(100, Math.max(1, spec.level || 100));
@@ -71845,6 +71981,11 @@ SOFTWARE.
   // =========================================================
   const UG = settings.UNDERGROUND;
   const UG_START_BONUS = UG.START_BONUS;
+  // Match the guide's hideout pool at the same dex caps as galleries.
+  const hideout = TABLES.underground.themes.hideout;
+  for (const [cap, pool] of Object.entries(hideout.wildByCap)) {
+    if (+cap >= 251) hideout.wildByCap[cap] = pool.filter(id => id !== 137);
+  }
   const UG_WALL_FROM = UG.WALL_FROM;
   const UG_LOOT_V0640 = {
     PAST: ["cheri-berry", "pinap-berry", "lansat-berry", "golden-razz-berry", "nanab-berry", "enigma-berry", "bluk-berry", "starf-berry"],
@@ -78151,11 +78292,11 @@ SOFTWARE.
       if (Number.isSafeInteger(dt) && typeof uid === "string" && /^[0-9a-z]{8}/.test(uid)) {
         mon.caughtAt = parseInt(uid.slice(0, 8), 36) + dt;
       }
-      if (extra && typeof extra === "object") Object.assign(mon, extra);
+      if (extra && typeof extra === "object") return { ...mon, ...extra };
       return mon;
     });
-    const dex = {};
-    for (const [id, value] of Object.entries(raw.dex || {})) {
+    const dex = { ...(raw.dex || {}) };
+    for (const [id, value] of Object.entries(dex)) {
       if (dx === 1 && Array.isArray(value)) {
         const entry = {};
         if (value[0] != null) entry.caught = value[0];
@@ -78169,8 +78310,6 @@ SOFTWARE.
         if (value[3] != null) entry.shiny = value[3];
         if (value[4] != null) entry.n = value[4];
         dex[id] = entry;
-      } else {
-        dex[id] = value;
       }
     }
     const seen = { ...(raw.seen || {}) };
@@ -78362,7 +78501,8 @@ SOFTWARE.
         id: Number(raw.id),
         level: Math.max(1, Math.min(100, Math.floor(+raw.level || 1))),
         rank: Math.max(0, Math.min(5, Math.floor(+raw.rank || 0))),
-        ...meta
+        ...meta,
+        sup: Boolean(entry?.sup)
       });
     }
 
@@ -78388,7 +78528,7 @@ SOFTWARE.
     for (const { raw, activityMeta } of rawPool) {
       if (!raw || raw.lent || raw.borrowed || activityMeta?.activity === "trade") continue;
       const mid = Number(raw.id);
-      if ((mid === 493 || (mid >= 49301 && mid <= 49317)) && Math.floor(+raw.rank || 0) >= 5) arceusR5Forms.add(mid);
+      if ((mid === 493 || (mid >= 49300 && mid <= 49317)) && Math.floor(+raw.rank || 0) >= 5) arceusR5Forms.add(mid === 49300 ? 493 : mid);
     }
     const arceusR5Count = arceusR5Forms.size;
     const arceusGodStat = arceusR5Count >= 18 ? (M.ARCEUS_ALL_STAT ?? 0.2) : arceusR5Count * (M.ARCEUS_FORM_STAT ?? 0.01);
@@ -78405,7 +78545,7 @@ SOFTWARE.
         : 0;
       const level = Math.max(1, Math.min(100, Math.floor(+raw.level || 1)));
       const rank = Math.max(0, Math.min(5, Math.floor(+raw.rank || 0)));
-      const isOwnedArceus = activityMeta?.activity !== "trade" && !raw.lent && !raw.borrowed && (id === 493 || (id >= 49301 && id <= 49317));
+      const isOwnedArceus = activityMeta?.activity !== "trade" && !raw.lent && !raw.borrowed && (id === 493 || (id >= 49300 && id <= 49317));
       const mon = activityMeta ? { ...raw, ...activityMeta, id, level, rank, shiny: isShiny, shinyBonus } : { ...raw, id, level, rank, shiny: isShiny, shinyBonus };
       if (isOwnedArceus && arceusGodStat > 0) mon.godStat = arceusGodStat;
       const prev = ownedById.get(id);
@@ -78852,7 +78992,7 @@ SOFTWARE.
 
   const isArceus = id => {
     const n = Number(id);
-    return n === 493 || (n >= 49301 && n <= 49317);
+    return n === 493 || (Number.isInteger(n) && n >= 49300 && n <= 49317);
   };
   const resolveBossType = bossType => {
     if (!bossType) return null;
@@ -78901,7 +79041,7 @@ SOFTWARE.
   function shieldPlan(roster, boost = 1, waveCount = world.PER_DAY, bossType = null) {
     let effWaveCount = waveCount;
     let effBossType = bossType;
-    if (effBossType == null && (typeof waveCount === "string" || (waveCount && typeof waveCount === "object"))) {
+    if (effBossType == null && ((typeof waveCount === "string" && !Number.isFinite(+waveCount)) || (waveCount && typeof waveCount === "object"))) {
       effBossType = waveCount;
       effWaveCount = world.PER_DAY;
     }
@@ -78912,7 +79052,8 @@ SOFTWARE.
       used.add(mon.uid);
       return Boolean(resolveMonInfo(mon.id));
     }).sort((a, b) => (shieldPower(b) * typeMul(b, effBossType) - shieldPower(a) * typeMul(a, effBossType)) || (shieldPower(b) - shieldPower(a)));
-    const groupCount = Math.max(1, Math.min(world.PER_DAY, Math.floor(Number(effWaveCount) || world.PER_DAY)));
+    const groupCount = Math.max(0, Math.min(world.PER_DAY, Math.floor(Number(effWaveCount ?? world.PER_DAY) || 0)));
+    if (!groupCount) return [];
     const groups = Array.from({ length: groupCount }, () => []);
     const usedPhys = new Set();
     for (const mon of sorted) {
@@ -79986,8 +80127,20 @@ SOFTWARE.
     return parisAt18Ms(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, shifted.getUTCDate());
   }
 
-  function resolveWbFreshness(save, req, nowMs, paris, model) {
-    const wb = save && save.wb && typeof save.wb === "object" ? save.wb : null;
+  function shieldContext(save, req, nowMs, paris, model) {
+    const wb = save?.wb, second = wb?.s2;
+    const current = second && typeof second === "object" &&
+      (wb.ed == null || second.ed == null || Number(wb.ed) === Number(second.ed));
+    const two = req.two ?? Boolean(wb?.two || current);
+    const record = two ? (current ? second : wb?.two ? wb : null) : wb;
+    const wbFresh = resolveWbFreshness(record, req, nowMs, paris, model, wb?.fight?.first);
+    const type = req.bossType ?? (two ? record?.type ?? record?.bossType : null);
+    const bossType = req.two !== false && !wbFresh.stale && (type === "normal" || ARCEUS_PLATE_TYPE_SET.has(type)) ? type : null;
+    const rawBoost = req.boost ?? record?.boost;
+    return { record, wbFresh, two, bossType, boost: isValidNum(rawBoost) && Number(rawBoost) > 0 ? Number(rawBoost) : 1 };
+  }
+
+  function resolveWbFreshness(wb, req, nowMs, paris, model, first) {
     const perDay = model?.WORLDBOSS?.PER_DAY || 3;
     const shieldDays = model?.WORLDBOSS?.SHIELD_DAYS || 3;
     const wbDayKey = typeof req?.wbDay === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.wbDay.trim())
@@ -79997,7 +80150,7 @@ SOFTWARE.
     let liveEd = null;
     let liveDay = null;
     let livePhase = null;
-    const firstMs = Number(wb?.fight?.first) || 0;
+    const firstMs = Number(wb?.fight?.first ?? first) || 0;
     if (firstMs > 0 && nowMs >= firstMs) {
       let ed = 1 + Math.floor((nowMs - firstMs) / 604800000);
       while (parisShift18Ms(firstMs, 7 * ed) <= nowMs) ed++;
@@ -80360,13 +80513,14 @@ SOFTWARE.
       if (Array.isArray(sl?.team)) feed("team:" + JSON.stringify(sl.team));
       if (!sl || !Array.isArray(sl.mons)) continue;
       for (let j = 0; j < sl.mons.length; j++) {
-        if (sl.mons[j]?.uid) feed(`ug:${sl.mons[j].uid}`);
+        const m = sl.mons[j];
+        if (m) feed(`ug:${m.uid}:${m.id}:${m.rank || 0}:${m.shiny ? 1 : 0}`);
       }
     }
     const penMons = Array.isArray(save.pension?.mons) ? save.pension.mons : [];
     for (let i = 0; i < penMons.length; i++) {
-      const u = penMons[i]?.mon?.uid || penMons[i]?.uid;
-      if (u) feed(`pn:${u}`);
+      const m = penMons[i]?.mon || penMons[i];
+      if (m) feed(`pn:${m.uid}:${m.id}:${m.rank || 0}`);
     }
     if (save.tradeOut?.mon?.uid) feed(`to:${save.tradeOut.mon.uid}`);
     if (save.tradeIn?.mon?.uid) feed(`ti:${save.tradeIn.mon.uid}`);
@@ -80387,13 +80541,11 @@ SOFTWARE.
       feed(`bl:${blocMeta.day || ""}:${blocMeta.boss ?? ""}:${blocMeta.taste || ""}`);
     }
     if (save.under?.used && typeof save.under.used === "object") {
-      feed(`ud:${save.under.day || ""}:${hashStrings(Object.keys(save.under.used).filter((k) => save.under.used[k]))}`);
+      feed(`ud:${save.under.day || ""}:${hashStrings(Array.from(collectUsedKeys(save.under.used)))}`);
     }
-    if (save.wb && typeof save.wb === "object") {
-      const wbUsedKeys = save.wb.used && typeof save.wb.used === "object"
-        ? hashStrings(Object.keys(save.wb.used).filter((k) => save.wb.used[k]))
-        : "0";
-      feed(`wb:${save.wb.ed ?? ""}:${save.wb.day ?? ""}:${save.wb.n ?? 0}:${wbUsedKeys}`);
+    for (const wb of [save.wb, save.wb?.s2]) {
+      if (!wb || typeof wb !== "object") continue;
+      feed("wb:" + JSON.stringify([wb.ed, wb.day, wb.wbDay, wb.fight?.first, wb.n, wb.two, wb.type, wb.bossType, wb.boost, wb.used]));
     }
     return `${mons.length}_${h1.toString(36)}_${h2.toString(36)}`;
   }
@@ -80482,7 +80634,7 @@ SOFTWARE.
 
   function isArceus(id) {
     const n = Number(id);
-    return n === 493 || (n >= 49301 && n <= 49317);
+    return n === 493 || (Number.isInteger(n) && n >= 49300 && n <= 49317);
   }
 
   /**
@@ -80501,7 +80653,7 @@ SOFTWARE.
       dedupSingleTeam,
       allowUnequipMega,
       parisDay,
-      wbUsedStale,
+      wbUsedSet,
       lockedSet,
       excludeSet
     } = opts;
@@ -80519,11 +80671,19 @@ SOFTWARE.
       mode === "underground" && save.under?.day === parisDay
         ? collectUsedKeys(save.under?.used)
         : new Set();
-
-    const wbUsedSet =
-      mode === "wb_shield" && !wbUsedStale
-        ? collectUsedKeys(save.wb?.used)
-        : new Set();
+    // godRest applies across forms of the same colour. Only today's departed
+    // box members and active bays count, never arbitrary user exclusions.
+    const restingGods = new Set();
+    if (mode === "underground") {
+      for (const m of save.mons) {
+        if (m && underUsedSet.has(String(m.uid)) && isArceus(m.id)) restingGods.add(Boolean(m.shiny));
+      }
+      const slots = Array.isArray(save.under?.slots) ? save.under.slots : [];
+      for (const slot of slots) {
+        if (!Array.isArray(slot?.mons)) continue;
+        for (const m of slot.mons) if (isArceus(m?.id)) restingGods.add(Boolean(m.shiny));
+      }
+    }
 
     const linkTo =
       save.link && typeof save.link.to === "string" && save.link.to.trim()
@@ -80544,11 +80704,11 @@ SOFTWARE.
       if (lockedSet.has(uid) || excludeSet.has(uid)) continue;
       if (candyRunSrcSet.has(uid)) continue;
       if (underUsedSet.has(uid)) continue;
-      if (wbUsedSet.has(uid)) continue;
+      if (wbUsedSet?.has(uid)) continue;
 
       const id = Number(m.id);
       if (!Number.isInteger(id) || !sim.monInfo(id)) continue;
-      if (arceusBanned(opts) && isArceus(id)) continue;
+      if (isArceus(id) && (arceusBanned(opts) || restingGods.has(Boolean(m.shiny)))) continue;
 
       if (linkTo) {
         const monReg = groupOfReg(m.reg);
@@ -80576,6 +80736,7 @@ SOFTWARE.
         rank,
         shiny,
         shinyBonus,
+        godStat: m.godStat,
         taste,
         ban,
         reg: m.reg || "",
@@ -81580,6 +81741,7 @@ SOFTWARE.
           rank: sp.rank,
           shiny: sp.shiny,
           shinyBonus: sp.shinyBonus,
+          godStat: sp.godStat,
           hpMult: hpBoost,
           taste: sp.taste
         }),
@@ -82015,15 +82177,17 @@ SOFTWARE.
     const { model, sim, raid, overlay } = deps;
     const { lockedSet, excludeSet, parisDay, nowMs, paris, allowUnequipMega } = ctx;
 
-    const boost = isValidNum(req.boost) && Number(req.boost) > 0 ? Number(req.boost) : 1;
+    const { record, wbFresh, two, bossType, boost } = shieldContext(prepared.save, req, nowMs, paris, model);
     const teamSize = model.WORLDBOSS?.TEAM || 6;
     const perDay = model.WORLDBOSS?.PER_DAY || 3;
-    const wbFresh = resolveWbFreshness(prepared.save, req, nowMs, paris, model);
-    const wbUsedSet = wbFresh.stale ? new Set() : collectUsedKeys(prepared.save.wb?.used);
+    const wbUsedSet = wbFresh.stale ? new Set() : collectUsedKeys(record?.used);
     const doneToday = wbFresh.doneToday;
+    if (!wbFresh.stale && (doneToday >= perDay || (isValidNum(req.attacksLeft) && Number(req.attacksLeft) <= 0))) {
+      return { ok: false, mode: "wb_shield", error: "今日破盾次数已用完" };
+    }
 
     // Multi-team mode: preserve ALL eligible distinct-UID instances (no id:shiny dedup).
-    // Stale wb.used across Paris 18:00 boundary is reset automatically via wbUsedStale.
+    // Stale wb.used across the Paris 18:00 boundary was reset above.
     const availMons = buildEligibleSpecs(prepared, {
       disallowArceus: req.disallowArceus,
       mode: "wb_shield",
@@ -82034,7 +82198,7 @@ SOFTWARE.
       dedupSingleTeam: false,
       allowUnequipMega,
       parisDay,
-      wbUsedStale: wbFresh.stale,
+      wbUsedSet,
       lockedSet,
       excludeSet
     });
@@ -82044,16 +82208,16 @@ SOFTWARE.
     }
 
     // Fix P0 double-offset bug: availMons ALREADY excludes wb.used when doneToday >= 1,
-    // so plan exactly remainingWaves = max(1, perDay - doneToday) waves on the unused pool
+    // so plan only the remaining waves on the unused pool
     // and take wave 0 (NEVER also slice groups.slice(teamIndex)!).
     const requestedLeft = isValidNum(req.attacksLeft) && Number(req.attacksLeft) > 0
       ? Math.min(perDay, Math.max(1, Math.floor(Number(req.attacksLeft))))
       : null;
     const remainingWaves = wbFresh.stale
       ? perDay
-      : (requestedLeft != null ? requestedLeft : Math.max(1, perDay - doneToday));
+      : Math.min(requestedLeft ?? perDay, perDay - doneToday);
 
-    const plannedGroups = raid.shieldPlan(availMons, boost, remainingWaves);
+    const plannedGroups = raid.shieldPlan(availMons, boost, remainingWaves, bossType);
     if (!plannedGroups || !plannedGroups.length) {
       return { ok: false, mode: "wb_shield", error: "无法生成世界首领破盾方案" };
     }
@@ -82080,7 +82244,7 @@ SOFTWARE.
       });
       if (!validWave.length) continue;
       for (let i = 0; i < validWave.length; i++) usedWavePhys.add(physUidOf(validWave[i]));
-      const atkRes = raid.shieldAttack(validWave, boost);
+      const atkRes = raid.shieldAttack(validWave, boost, bossType);
       const wavePowers = Array.isArray(atkRes.powers) ? atkRes.powers : validWave.map((s) => raid.shieldPower(s));
       const power = Math.round(atkRes.power || 0);
       const duration = Number((atkRes.duration || 0).toFixed(1));
@@ -82130,6 +82294,8 @@ SOFTWARE.
         low: activeWave.damageLow,
         high: activeWave.damageHigh,
         boost,
+        two,
+        bossType,
         doneToday,
         remainingWaves: waves.length,
         wbDay: wbFresh.wbDay,
@@ -82220,6 +82386,7 @@ SOFTWARE.
       rank: sp.rank,
       shiny: sp.shiny,
       shinyBonus: sp.shinyBonus,
+      godStat: sp.godStat,
       hpMult: hpBoost,
       taste: sp.taste
     });
@@ -83232,7 +83399,10 @@ SOFTWARE.
       req.boost ?? "",
       req.teamIndex ?? "",
       req.wbEd ?? "",
+      req.two ?? "",
+      req.bossType ?? "",
       wbKeySlot,
+      req.weather === undefined ? 1 : 0,
       req.weather ?? "",
       outdoorHourSlot,
       req.bossShiny == null ? "" : (req.bossShiny ? 1 : 0),
@@ -83402,6 +83572,7 @@ SOFTWARE.
         shiny,
         ...(shiny && isBorrowed && hasMonSb ? { sb: Number(m.sb) } : {}),
         shinyBonus,
+        godStat: isBorrowed ? 0 : m.godStat,
         taste: m.taste || null,
         ban: Array.isArray(m.ban) && m.ban.length ? m.ban.slice() : null,
         borrowed: isBorrowed,
@@ -83462,7 +83633,7 @@ SOFTWARE.
     const parisDay = typeof req.parisDay === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.parisDay.trim())
       ? req.parisDay.trim()
       : paris.dateKey;
-    const offers = mode === "underground" ? normalizeFriendLendOffers(req.friends ?? save._pccFriends,
+    const offers = mode === "underground" ? normalizeFriendLendOffers(req.friends === true ? save._pccFriends : req.friends ?? save._pccFriends,
       save, parisDay, deps) : [];
     const { specs, rawMatched, borrowedCount, lentCount, busyCount } = buildSpecsForTeamUids(prepared, teamUids, deps, offers);
     if (arceusBanned({mode, disallowArceus: req.disallowArceus}) && specs.some(sp => isArceus(sp.id))) {
@@ -83809,8 +83980,8 @@ SOFTWARE.
       }
 
       if (mode === "wb_shield" && raid && typeof raid.shieldAttack === "function") {
-        const boost = isValidNum(req.boost) && Number(req.boost) > 0 ? Number(req.boost) : 1;
-        const atkRes = raid.shieldAttack(rawMatched, boost);
+        const { bossType, boost } = shieldContext(save, req, nowMs, paris, model);
+        const atkRes = raid.shieldAttack(rawMatched, boost, bossType);
         const dmg = Math.round(Number(atkRes?.damage ?? atkRes?.dmg ?? atkRes?.total ?? atkRes) || 0);
         const damageLow = Math.round(Number(atkRes?.low ?? dmg * 0.9));
         const damageHigh = Math.round(Number(atkRes?.high ?? dmg * 1.1));
@@ -83943,13 +84114,15 @@ SOFTWARE.
     const now = req.now ?? req.nowMs ?? Date.now();
     const day = req.parisDay || getParisInfo(now, deps.overlay).dateKey;
     const used = { ...(!save?.fl?.day || save.fl.day === day ? save?.fl?.used : {}) };
+    const departed = Object.fromEntries(Array.from(collectUsedKeys(save?.under?.day === day ? save.under.used : null), uid => [uid, 1]));
     const results = [];
     for (let i = 0; i < bays.length; i++) {
       const b = bays[i];
       const bayNum = b && typeof b === "object" ? b.bay : i;
       const theme = b && typeof b === "object" ? b.theme : b;
       // Reserve earlier trips in a private daily ledger. A rotated offer still costs one loan.
-      const projected = save && { ...save, fl: { ...save.fl, day, used: { ...used } } };
+      const projected = save && { ...save, fl: { ...save.fl, day, used: { ...used } },
+        under: { ...save.under, day, used: { ...departed } } };
       const res = solveBattleTeam(projected, Object.assign({}, req, {
         now,
         mode: "underground",
@@ -83962,6 +84135,7 @@ SOFTWARE.
       if (res && res.ok && Array.isArray(res.uids)) {
         for (const uid of res.uids) {
           usedUids.add(String(uid));
+          departed[uid] = 1;
           if (String(uid).startsWith("f:")) used[uid] = 1;
         }
       }
@@ -84052,7 +84226,7 @@ SOFTWARE.
     "https://pokecatch-online.pages.dev/*",
     "https://*.pokecatch-online.pages.dev/*"
   ]);
-  const GAME_URL_RE = /^https:\/\/(?:[a-z0-9-]+\.)?pokecatch-online\.(?:app|netlify\.app|pages\.dev)(?:\/|$|\?|#)/i;
+  const GAME_URL_RE = /^https:\/\/(?:[a-z0-9-]+\.)*pokecatch-online\.(?:app|netlify\.app|pages\.dev)(?:\/|$|\?|#)/i;
   // Strictly match genuine missing-receiver errors; never re-inject on "message port closed"
   // (which means a content script IS already active) or "No tab with id".
   const MISSING_RECEIVER_RE = /Receiving end does not exist|Could not establish connection/i;
@@ -84210,19 +84384,19 @@ SOFTWARE.
     };
   }
 
-  function storageGet(keys) {
+  function storageGet(keys, strict = false) {
     return new Promise((resolve) => {
       try {
         if (!chrome || !chrome.storage || !chrome.storage.local) {
-          resolve({});
+          resolve(strict ? null : {});
           return;
         }
         chrome.storage.local.get(keys, (res) => {
-          void (chrome.runtime && chrome.runtime.lastError);
-          resolve(res || {});
+          const error = chrome.runtime && chrome.runtime.lastError;
+          resolve(strict && (error || !res) ? null : (res || {}));
         });
       } catch (err) {
-        resolve({});
+        resolve(strict ? null : {});
       }
     });
   }
@@ -84235,8 +84409,7 @@ SOFTWARE.
           return;
         }
         chrome.storage.local.set(items, () => {
-          void (chrome.runtime && chrome.runtime.lastError);
-          resolve(true);
+          resolve(!chrome.runtime?.lastError);
         });
       } catch (err) {
         resolve(false);
@@ -84471,7 +84644,7 @@ SOFTWARE.
     const out = {};
     for (const k of QOL_BOOL_KEYS) {
       if (src[k] !== undefined) {
-        out[k] = Boolean(src[k]);
+        out[k] = DEFAULT_QOL_PREFS[k] ? Boolean(src[k]) : src[k] === true || src[k] === 1;
       } else if (fallback[k] !== undefined) {
         out[k] = Boolean(fallback[k]);
       } else {
@@ -84501,6 +84674,9 @@ SOFTWARE.
     out.huntIds = Array.isArray(out.huntIds)
       ? [...new Set(out.huntIds.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 100) : [];
     if (!["pilot", "queue", "elite", "chapter", "items", "steps"].includes(out.huntMode)) out.huntMode = "pilot";
+    if (!out.expAnimSpeed) {
+      out.expAnimSkipCutscene = out.expAnimAutoSlotStop = out.expAnimAutoConfirm = false;
+    }
     return out;
   }
 
@@ -84521,17 +84697,7 @@ SOFTWARE.
     );
   }
 
-  function extractBackupMetrics(unpacked, fallback) {
-    const fb = fallback && typeof fallback === "object" ? fallback : null;
-    if (fb && Number.isFinite(Number(fb.dexCount))) {
-      return {
-        dexCount: Math.max(0, Math.floor(Number(fb.dexCount) || 0)),
-        shinyDexCount: Math.max(0, Math.floor(Number(fb.shinyDexCount) || 0)),
-        badges: Math.max(0, Math.floor(Number(fb.badges) || 0)),
-        battles: Math.max(0, Math.floor(Number(fb.battles) || 0)),
-        megaCount: Math.max(0, Math.floor(Number(fb.megaCount) || 0))
-      };
-    }
+  function extractBackupMetrics(unpacked) {
     let dexCount = 0;
     let shinyDexCount = 0;
     if (unpacked && unpacked.dex && typeof unpacked.dex === "object") {
@@ -84633,7 +84799,7 @@ SOFTWARE.
   }
 
   function normalizeBackupMap(raw) {
-    const map = {};
+    const map = Object.create(null);
     if (Array.isArray(raw)) {
       for (const item of raw) {
         const rec = normalizeBackupRecord(item, "");
@@ -85324,7 +85490,7 @@ SOFTWARE.
       typeof location !== "undefined" && location && location.href
         ? String(location.href)
         : "";
-    const gameUrlRe = /^https:\/\/(?:[a-z0-9-]+\.)?pokecatch-online\.(?:app|netlify\.app|pages\.dev)(?:\/|$|\?|#)/i;
+    const gameUrlRe = /^https:\/\/(?:[a-z0-9-]+\.)*pokecatch-online\.(?:app|netlify\.app|pages\.dev)(?:\/|$|\?|#)/i;
     const isDocumentComplete = !readyState || readyState === "complete";
     const isGameHref = !href || gameUrlRe.test(href);
 
@@ -85968,7 +86134,20 @@ SOFTWARE.
     return { ok: true, prefs };
   }
 
-  async function handleBackupSave(payload) {
+  // Tabs share one storage record. Serialize read/modify/write in this worker,
+  // and repeat the content script's progress checks against the latest record.
+  let backupWrites = Promise.resolve();
+  function queueBackupWrite(operation) {
+    const result = backupWrites.then(operation);
+    backupWrites = result.catch(() => {});
+    return result;
+  }
+
+  function handleBackupSave(payload) {
+    return queueBackupWrite(() => saveBackup(payload));
+  }
+
+  async function saveBackup(payload) {
     const opts = payload && typeof payload === "object" ? payload : {};
     let rawJson =
       typeof opts.rawJson === "string" && opts.rawJson.trim()
@@ -85985,7 +86164,8 @@ SOFTWARE.
         rawJson = "";
       }
     }
-    const stored = await storageGet([STORAGE_KEYS.BACKUPS, STORAGE_KEYS.LIVE]);
+    const stored = await storageGet([STORAGE_KEYS.BACKUPS, STORAGE_KEYS.LIVE], true);
+    if (!stored) return { ok: false, error: "读取已有备份失败，已取消写入" };
     const live = stored[STORAGE_KEYS.LIVE] || null;
     if (!rawJson && live && typeof live.saveRaw === "string") {
       rawJson = live.saveRaw;
@@ -85996,6 +86176,9 @@ SOFTWARE.
 
     const { Overlay } = getCore();
     const unpacked = Overlay && typeof Overlay.unpackSave === "function" ? Overlay.unpackSave(rawJson) : null;
+    if (!unpacked?.trainer || !Array.isArray(unpacked.mons)) {
+      return { ok: false, error: "备份存档格式无效" };
+    }
     const derivedWho =
       (typeof opts.who === "string" && opts.who.trim()) ||
       (unpacked ? deriveWhoKey(unpacked, opts) : "") ||
@@ -86017,6 +86200,9 @@ SOFTWARE.
     let existingKey = "";
     let existing = null;
     for (const [k, item] of Object.entries(map)) {
+      // Short ids and display names are not unique. Never merge two explicit
+      // account identities, or replace one with a name-only emergency snapshot.
+      if (/^(?:local|cloud)_/.test(item.accountKey) && item.accountKey !== accountKey) continue;
       if (
         k === slotKey ||
         k === accountKey ||
@@ -86031,9 +86217,11 @@ SOFTWARE.
         break;
       }
     }
-    const canonicalKey = slotKey || existingKey || accountKey || derivedWho;
-    if (existingKey && existingKey !== canonicalKey) {
-      delete map[existingKey];
+    let canonicalKey = existingKey || slotKey || accountKey || derivedWho;
+    if (map[canonicalKey] && canonicalKey !== existingKey) {
+      let suffix = 2;
+      while (map[slotKey + "_" + suffix]) suffix++;
+      canonicalKey = slotKey + "_" + suffix;
     }
 
     let trainerName = typeof opts.trainerName === "string" ? opts.trainerName.trim() : "";
@@ -86042,7 +86230,11 @@ SOFTWARE.
     }
     if (!trainerName) trainerName = (existing && existing.trainerName) || derivedWho;
 
-    const metrics = extractBackupMetrics(unpacked, opts.metrics);
+    const metrics = extractBackupMetrics(unpacked);
+    if (existing && (nowMs < existing.lastBackupAt ||
+        Object.keys(metrics).some(field => !Number.isFinite(metrics[field]) || metrics[field] < existing.metrics[field]))) {
+      return { ok: false, error: "存档时间或进度回退，已保留原备份" };
+    }
     const monsCount = isValidNum(opts.monsCount)
       ? Math.max(0, Math.floor(Number(opts.monsCount)))
       : unpacked && Array.isArray(unpacked.mons)
@@ -86100,7 +86292,9 @@ SOFTWARE.
       }
     }
 
-    await storageSet({ [STORAGE_KEYS.BACKUPS]: map });
+    if (!await storageSet({ [STORAGE_KEYS.BACKUPS]: map })) {
+      return { ok: false, error: "备份写入失败，请检查可用存储空间" };
+    }
     return {
       ok: true,
       key: canonicalKey,
@@ -86127,12 +86321,17 @@ SOFTWARE.
     };
   }
 
-  async function handleBackupDelete(payload) {
+  function handleBackupDelete(payload) {
+    return queueBackupWrite(() => deleteBackup(payload));
+  }
+
+  async function deleteBackup(payload) {
     const opts = payload && typeof payload === "object" ? payload : {};
-    const stored = await storageGet([STORAGE_KEYS.BACKUPS]);
+    const stored = await storageGet([STORAGE_KEYS.BACKUPS], true);
+    if (!stored) return { ok: false, error: "读取已有备份失败，已取消删除" };
     const map = normalizeBackupMap(stored[STORAGE_KEYS.BACKUPS]);
     if (opts.all === true) {
-      await storageSet({ [STORAGE_KEYS.BACKUPS]: {} });
+      if (!await storageSet({ [STORAGE_KEYS.BACKUPS]: {} })) return { ok: false, error: "清空备份失败" };
       return { ok: true, clearedAll: true, backups: [], summary: buildBackupsSummary({}) };
     }
     const targetId = String(opts.key || opts.slotKey || opts.accountKey || opts.who || opts.id || "").trim();
@@ -86159,7 +86358,7 @@ SOFTWARE.
     if (existed) {
       delete map[matchedKey];
     }
-    await storageSet({ [STORAGE_KEYS.BACKUPS]: map });
+    if (!await storageSet({ [STORAGE_KEYS.BACKUPS]: map })) return { ok: false, error: "删除备份失败" };
     const list = Object.values(map)
       .sort((a, b) => (Number(b.lastBackupAt || b.updatedAt) || 0) - (Number(a.lastBackupAt || a.updatedAt) || 0))
       .map((item) => formatBackupResponseSlot(item, true));
@@ -87581,7 +87780,7 @@ SOFTWARE.
 }
 };
 if (r && typeof r === 'object') {
-  try { r.__PCC_US_RUNTIME__ = { version: "2.2.8", tag: "8aa44042bbd90f21", modules: m }; } catch (_) {}
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.9", tag: "b3dbe3f4b66f93dd", modules: m }; } catch (_) {}
 }
 return m;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))

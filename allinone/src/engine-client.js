@@ -117,12 +117,13 @@
 
   function scriptUrl(re) {
     // 取最后一个匹配：游戏脚本第一次加载失败（CDN 返回了网页）时会带 ?r=… 再插一个，后面那个才是真正跑起来的
+    const matches = url => re.test(url || '') && (!(loader || runtime) || trustedGameUrl(url, re));
     let last = '';
-    for (const s of Array.from(doc.scripts || [])) if (re.test(s.src || '')) last = s.src;
+    for (const s of Array.from(doc.scripts || [])) if (matches(s.src)) last = s.src;
     if (last) return last;
     try {
       const entries = root.performance.getEntriesByType('resource');
-      for (let i = entries.length - 1; i >= 0; i--) if (re.test(entries[i].name)) return entries[i].name;
+      for (let i = entries.length - 1; i >= 0; i--) if (matches(entries[i].name)) return entries[i].name;
     } catch (e) { /* ignore */ }
     return '';
   }
@@ -155,10 +156,11 @@
   }
   const looksHtml = (res, body) => /text\/html/i.test((res.headers && res.headers.get('content-type')) || '') || /^\s*<(!doctype|html)/i.test(body);
   const FETCH_TIMEOUT = mobile ? 25000 : 15000;
-  function trustedGameUrl(url) {
+  function trustedGameUrl(url, pathPattern) {
     try {
       const u = new URL(url);
-      return (sameOrigin(u.href) || MIRRORS.includes(u.origin)) &&
+      return u.protocol === 'https:' && !u.port && !u.username && !u.password &&
+        (sameOrigin(u.href) || MIRRORS.includes(u.origin)) && (!pathPattern || pathPattern.test(u.pathname)) &&
         /^\/(?:boot|bundle\/(?:app|lang-zh-Hans)\.[0-9a-f]+)\.js$/.test(u.pathname);
     } catch (_) { return false; }
   }
@@ -216,7 +218,8 @@
     const clearTimer = () => { if (timer) { root.clearTimeout(timer); timer = 0; } };
     try {
       const res = await root.fetch(url, opts);
-      if ((loader || runtime) && res.url && !trustedGameUrl(res.url)) throw new Error('游戏脚本重定向无效');
+      if ((loader || runtime) && res.url &&
+          (!trustedGameUrl(res.url) || new URL(res.url).pathname !== new URL(url).pathname)) throw new Error('游戏脚本重定向无效');
       if (!res.ok) throw new Error('下载失败（HTTP ' + res.status + '）');
       const body = await res.text();
       if (looksHtml(res, body)) throw new Error('下载到的不是游戏脚本（CDN 返回了网页）');
@@ -297,10 +300,17 @@
         let langUrl = scriptUrl(LANG_RE);
         if (!langUrl) {
           // 游戏当前不是简体中文界面：从启动脚本里查语言包地址
-          try { const boot = await text(new URL('../boot.js', appUrl).href); const m = /"zh-Hans":\["(https:\/\/[^"]+)"\]/.exec(boot); if (m) langUrl = m[1]; } catch (e) { langUrl = ''; }
+          try {
+            const boot = await text(new URL('../boot.js', appUrl).href);
+            const m = /"zh-Hans":\["(https:\/\/[^"]+)"\]/.exec(boot);
+            if (m && trustedGameUrl(m[1], LANG_RE)) langUrl = m[1];
+          } catch (e) { if (e.message === RELOAD_EXT_MSG) throw e; }
         }
         const [src, lang, sources] = await Promise.all([
-          bundleText(appUrl), langUrl ? text(langUrl).catch(() => '') : '', loader ? loader() : embed?.engine
+          bundleText(appUrl), langUrl ? text(langUrl).catch(e => {
+            if (e.message === RELOAD_EXT_MSG) throw e;
+            return '';
+          }) : '', loader ? loader() : embed?.engine
         ]);
         if (myBoot !== bootSeq) throw new Error('引擎已关闭');
         const info = await startEngine(myBoot, sources, { src, lang, mobile, bundle: BUNDLE_RE.exec(appUrl)[1] });
@@ -331,19 +341,23 @@
       await engine.ensure();
       touch();
       // 载入存档时顺带把校准好的游戏时钟偏移交给副本
-      if (cmd === 'load' && PCC.clockOffset) { args = Object.assign({}, args, { clock: PCC.clockOffset() }); engine.clockSent = args.clock; }
-      return call(cmd, args, onProgress);
+      if (cmd !== 'load' && cmd !== 'clock') return call(cmd, args, onProgress);
+      if (cmd === 'load' && PCC.clockOffset) args = Object.assign({}, args, { clock: PCC.clockOffset() });
+      const info = engine.info;
+      const result = await call(cmd, args, onProgress);
+      // A queued state change can be cancelled before the sandbox ever applies it.
+      if (info !== engine.info || result?.cancelled) throw new Error('引擎同步已取消');
+      engine.clockSent = cmd === 'load' ? args.clock : args.offset;
+      return result;
     },
     /* 把当前存档同步给沙盒；存档没变、引擎也没重启过就跳过，并发调用共享同一次 in-flight load */
     async sync() {
       await engine.ensure();
-      PCC.save?.read();
-      if (!PCC.save || !PCC.save.raw) return;
+      if (!PCC.save?.read() || !PCC.save.raw) throw new Error('还没读到有效存档');
       const saveSerial=PCC.save.serial,serial = saveSerial+':'+(PCC.friends?.revision||0);
       if (loadedFor === engine.info && loadedSerial === serial) {
         if (PCC.clockOffset && engine.clockSent !== PCC.clockOffset()) {
-          engine.clockSent = PCC.clockOffset();
-          await engine.call('clock', { offset: engine.clockSent });
+          await engine.call('clock', { offset: PCC.clockOffset() });
         }
         return;
       }

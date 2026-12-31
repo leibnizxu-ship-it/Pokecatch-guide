@@ -235,6 +235,10 @@
           return false;
         }
         await waitMs(Math.round(randomBetween(120, 320)));
+        if (shouldAbort(token) || !canvasEl.isConnected) {
+          emitPointer(canvasEl, "pointerup", x, y, 0);
+          return false;
+        }
         sideDir = -sideDir;
         x = cx + sideDir * spanX * randomBetween(0.65, 1.05) + randomBetween(-2, 2);
         y = cy + randomBetween(-spanY, spanY);
@@ -246,7 +250,7 @@
       const liveShine = readBadgeShineValue(QOL.readSave(), badgeName, Date.now());
       if (liveShine >= goalShine) return true;
     }
-    return true;
+    return false;
   }
 
   function stop(resetText, reason) {

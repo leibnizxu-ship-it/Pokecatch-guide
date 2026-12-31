@@ -373,7 +373,7 @@
   function injectHead(html, origin, prelude) {
     const baseTag = '<base href="' + origin + '/">';
     if (html.indexOf("<head>") >= 0) {
-      return html.replace("<head>", "<head>" + baseTag + prelude);
+      return html.replace("<head>", () => "<head>" + baseTag + prelude);
     }
     return html.replace(/<head[^>]*>/i, (m) => m + baseTag + prelude);
   }
@@ -948,7 +948,7 @@
     }
     const remMs = targetAt - now;
     const ready = remMs <= 0;
-    const hitItem = (formatted.items || []).find((x) => x.kind === "shiny" || x.kind === "legend" || x.kind === "gem");
+    const hitItem = (formatted.items || []).find(x => ["shiny-legend", "shiny", "legend", "rare", "gem"].includes(x.kind));
     const hitLabel = hitItem ? hitItem.text.split(" · ")[0] : "离线目标节点";
 
     if (alertState.armed) {
@@ -1419,7 +1419,9 @@
   function syncSave(raw) {
     const parsed = extractSave(raw);
     if (!parsed) {
-      if (state.phase !== "running") {
+      if (state.phase !== "running" || !raw) {
+        if (state.phase === "running") cancelJob();
+        disarmAlert();
         state.raw = "";
         state.tick = 0;
         state.result = null;
@@ -1469,6 +1471,7 @@
             Game: safeGet("Game"),
             Adventure: adv0,
             Clock: safeGet("Clock"),
+            CONFIG: safeGet("CONFIG"),
             STORY: safeGet("STORY"),
             LegendZones: safeGet("LegendZones"),
             FORMS: safeGet("FORMS"),
@@ -1583,7 +1586,7 @@
     };
   }
 
-  async function buildSimFrame(raw, tick) {
+  async function buildSimFrame(raw, tick, job) {
     cleanupFrame();
     const future = JSON.parse(raw);
     const baseTick = Number.isFinite(+tick) && +tick > 0 ? +tick : +future.lastTick || Date.now();
@@ -1600,6 +1603,7 @@
       throw new Error("无法获取游戏引擎（" + ((e && e.message) || e) + "），请确认网络可访问 pokecatch-online.app");
     }
 
+    if (job.aborted) throw new Error("aborted");
     const doc = injectHead(html, GAME_ORIGIN, buildPrelude(saveJson, targetNow));
     const ifr = document.createElement("iframe");
     ifr.id = "offline-sim-frame";
@@ -1689,7 +1693,7 @@
         return;
       }
 
-      eng = await buildSimFrame(parsed.raw, parsed.tick);
+      eng = await buildSimFrame(parsed.raw, parsed.tick, my);
       if (my.aborted) throw new Error("aborted");
 
       const w = eng.w;
@@ -1922,6 +1926,7 @@
           const checkEggShiny = (item) => {
             if (!item || typeof item !== "object") return false;
             const locked = shinyLock.includes(+item.id);
+            if (!locked && Number.isInteger(item.so)) return item.so === 1;
             if ("shiny" in item && item.shiny != null) return !!item.shiny;
             if (locked) return false;
             if (typeof G.eggRate === "function" && typeof G.fixedRoll === "function" && Number.isInteger(item.k)) {
@@ -1943,7 +1948,7 @@
               totalEggs++;
               twinEggs++;
               const { two, so, sg, sig, bx, shiny, ...baseEg } = eg;
-              const twEg = { ...baseEg, ...two, sd: eg.sd };
+              const twEg = { ...baseEg, ...two };
               const twShiny = checkEggShiny(twEg);
               if (twShiny) shinyEggs++;
               const twId = twEg.id || eg.id;
@@ -1971,7 +1976,7 @@
             }
           }
           const supports = [];
-          const geodeTierNames = ["普通晶洞", "稀有晶洞", "史诗晶洞", "传说晶洞", "至尊晶洞"];
+          const geodeTierNames = ["普通晶洞", "罕见晶洞", "稀有晶洞", "传说晶洞", "至尊晶洞"];
           for (const [bk, bn] of Object.entries(supBerries)) {
             supports.push("采果 " + itemName(w, bk) + "×" + bn);
           }
@@ -2087,7 +2092,7 @@
       }
     } finally {
       if (clockPatch) clockPatch.restore();
-      cleanupFrame(eng && eng.ifr);
+      if (eng) cleanupFrame(eng.ifr);
     }
   }
 

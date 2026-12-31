@@ -246,13 +246,13 @@
           }
         });
         if (stored && typeof stored === "object" && Object.prototype.hasOwnProperty.call(stored, "autoUnmegaForUnderground")) {
-          return Boolean(stored.autoUnmegaForUnderground);
+          return stored.autoUnmegaForUnderground === true || stored.autoUnmegaForUnderground === 1;
         }
       }
     } catch {}
     try {
       if (root.PCG_QOL && root.PCG_QOL.prefs && Object.prototype.hasOwnProperty.call(root.PCG_QOL.prefs, "autoUnmegaForUnderground")) {
-        return Boolean(root.PCG_QOL.prefs.autoUnmegaForUnderground);
+        return root.PCG_QOL.prefs.autoUnmegaForUnderground === true;
       }
       if (root.PCG_QOL && typeof root.PCG_QOL.getPref === "function") {
         const v = root.PCG_QOL.getPref("autoUnmegaForUnderground");
@@ -1469,6 +1469,14 @@
   // 4. Backup + Atomic Batch Unmega Bridge Helpers
   // ===========================================================================
   async function triggerPreMutationBackup(reason) {
+    // Prefer canonical saveBackup.runOnce(true) so backups carry the exact cloud/local accountKey
+    // and never create duplicate unnamed slots alongside strict account-isolated records.
+    if (root.PCG_QOL?.saveBackup && typeof root.PCG_QOL.saveBackup.runOnce === "function") {
+      try {
+        await root.PCG_QOL.saveBackup.runOnce(true);
+        return;
+      } catch {}
+    }
     const raw = readRawSave();
     const tasks = [];
     if (raw) {
@@ -1734,7 +1742,7 @@
 
       const isArceusId = (id) => {
         const n = Number(id);
-        return n === 493 || (n >= 49301 && n <= 49317);
+        return n === 493 || (n >= 49300 && n <= 49317);
       };
       const allLiveMons = [
         ...(Array.isArray(s.mons) ? s.mons : []),
@@ -1935,6 +1943,13 @@
     }
   }
 
+  function checkDispatchLock(mtx) {
+    if (root.PCG_QOL?.getPrefs?.()?.globalPause) throw new Error("已全局暂停，地下派遣已停止。");
+    if (mtx?.touch?.(MUTEX_OWNER, MUTEX_TTL_MS) === false) {
+      throw new Error("地下派遣已失去互斥锁，请重新确认当前队伍。");
+    }
+  }
+
   async function executeSequentialDepart(slotsInput, opts = {}) {
     const P = getPCC();
     const steps = P && P.pilotSteps;
@@ -2007,6 +2022,7 @@
     const departed = [];
     let currentStatus = "";
     const check = () => {
+      checkDispatchLock(mtx);
       assertPilotIdle();
       const live = readLiveSave();
       if (!live) throw new Error("无法读取游戏存档。");
@@ -2028,6 +2044,7 @@
         error: "",
         stoppedByReceiptMismatch: false
       });
+      checkDispatchLock(mtx);
       const actions = steps.actions(check, onStatus);
       if (P.ui && typeof P.ui.setOpen === "function") {
         try { P.ui.setOpen(false); } catch {}
@@ -2039,7 +2056,7 @@
       // Optional pre-equip step for need_equip Mega Stones when user enabled autoUnmega
       if (opts.equipNeeded && Array.isArray(opts.equipList) && opts.equipList.length > 0 && typeof actions.wear === "function") {
         for (const item of opts.equipList) {
-          if (mtx && typeof mtx.touch === "function") mtx.touch(MUTEX_OWNER, MUTEX_TTL_MS);
+          checkDispatchLock(mtx);
           const s = check();
           const liveMon = (s.mons || []).find((m) => m && String(m.uid) === String(item.uid));
           if (!liveMon) continue;
@@ -2074,7 +2091,7 @@
         let inBayArceus = 0;
         for (const m of Array.isArray(sl?.team) ? sl.team : []) {
           const mid = Number(m?.id || m?.speciesId || 0);
-          if (mid === 493 || (mid >= 49301 && mid <= 49317)) {
+          if (mid === 493 || (mid >= 49300 && mid <= 49317)) {
             inBayArceus++;
             if (inBayArceus > 1) {
               throw new Error(`第 ${(Number(sl.bay) || 0) + 1} 洞包含多只阿尔宙斯（单队限一只），请重新生成规划。`);
@@ -2090,13 +2107,13 @@
         }
       }
 
-      if (mtx && typeof mtx.touch === "function") mtx.touch(MUTEX_OWNER, MUTEX_TTL_MS);
+      checkDispatchLock(mtx);
       await actions.underground();
       await releaseConflictingBayMembers(actions, slotsInput, check);
 
       // Iterate planned slots in EXACT dispatch order (#1 -> #2 -> #3...)
       for (let i = 0; i < slotsInput.length; i++) {
-        if (mtx && typeof mtx.touch === "function") mtx.touch(MUTEX_OWNER, MUTEX_TTL_MS);
+        checkDispatchLock(mtx);
         if (typeof steps.dismissOfflineRecap === "function") {
           await steps.dismissOfflineRecap();
         }
@@ -2142,6 +2159,7 @@
           "info",
           6000
         );
+        checkDispatchLock(mtx);
         const issued = await actions.depart(rowForDepart, validate);
         const entry = {
           order: i + 1,
@@ -2707,6 +2725,7 @@
       Promise.resolve()
         .then(async () => {
           await triggerPreMutationBackup("ug-auto-unmega");
+          checkDispatchLock(mtx);
           const planOnline = Boolean(plan.online);
           const resumeTicket = {
             owner: getOwnerKey(liveSave),

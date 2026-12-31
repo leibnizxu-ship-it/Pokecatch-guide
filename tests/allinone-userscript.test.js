@@ -610,6 +610,7 @@ test('strict CSP frame-src fallback opens standalone window and bridges over win
   btn.click();
   assert.equal(env.openedPopups.length, 1);
   const popup = env.openedPopups[0];
+  assert.equal(popup.name, '_blank', 'independent game tabs must not reuse a different opener');
   assert.ok(popup.url.startsWith(base + panel + '?v=' + manifest().version + '#token='));
   assert.ok(popup.url.includes('&origin=' + encodeURIComponent('https://pokecatch-online.app')));
 
@@ -844,6 +845,18 @@ function updateCheckerSandbox({
     advance, flushMicrotasks
   };
 }
+
+test('a silent iframe timeout while the drawer is hidden still offers standalone fallback on reopen', async () => {
+  const env = updateCheckerSandbox();
+  await env.flushMicrotasks();
+  const toggle = env.menus.get('切换全能助手侧栏 (Alt+P)');
+  toggle();
+  assert.equal(env.drawer.children[0].tagName, 'iframe');
+  toggle();
+  await env.advance(3600);
+  toggle();
+  assert.ok(env.find('pcc-csp-btn'));
+});
 
 test('update checker semver comparison handles multi-digit segments and invalid inputs', () => {
   const ctx = {};

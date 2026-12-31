@@ -321,12 +321,12 @@
     if (!backupsMap || typeof backupsMap !== "object" || !identity) return null;
     const slotKey = buildSlotKey(identity.trainerName, identity.shortId);
     const legacyWho = saveState ? deriveLegacyWhoKey(saveState) : "";
-    if (backupsMap[slotKey]) return backupsMap[slotKey];
-    if (backupsMap[identity.accountKey]) return backupsMap[identity.accountKey];
-    if (legacyWho && backupsMap[legacyWho]) return backupsMap[legacyWho];
-    for (const entry of Object.values(backupsMap)) {
-      if (!entry || typeof entry !== "object") continue;
-      if (entry.accountKey && entry.accountKey === identity.accountKey) return entry;
+    const entries = Object.values(backupsMap);
+    const exact = entries.find(entry => entry?.accountKey === identity.accountKey);
+    if (exact) return exact;
+    for (const [key, entry] of Object.entries(backupsMap)) {
+      if (!entry || typeof entry !== "object" || /^(?:cloud|local)_/.test(entry.accountKey)) continue;
+      if (key === slotKey || key === identity.accountKey || (legacyWho && key === legacyWho)) return entry;
       if (entry.slotKey && entry.slotKey === slotKey) return entry;
       if (entry.key && (entry.key === slotKey || entry.key === identity.accountKey)) return entry;
       if (entry.shortId && entry.shortId === identity.shortId && Boolean(entry.isCloud) === Boolean(identity.isCloud)) {
@@ -527,7 +527,7 @@
       const accountKey = entry.accountKey || entry.who || "";
       const isCur = Boolean(
         (effectiveCurrentKey && accountKey === effectiveCurrentKey) ||
-        (currentLegacyWho && (entry.who === currentLegacyWho || entry.key === currentLegacyWho))
+        (!/^(?:local|cloud)_/.test(accountKey) && currentLegacyWho && (entry.who === currentLegacyWho || entry.key === currentLegacyWho))
       );
       backupItems.push({
         id: "backup:" + (accountKey || slotKey),
