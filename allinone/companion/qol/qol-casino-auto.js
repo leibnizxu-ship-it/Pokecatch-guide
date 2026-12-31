@@ -1818,6 +1818,8 @@
       stopAuto(`无法切换至目标档位 ×${action.mult}，已停止策略 AUTO。`, true);
       return;
     }
+    // A disabled or replaced native button cannot start this spin.
+    if (startBtn.disabled || startBtn.isConnected === false || typeof startBtn.click !== "function") return;
     live.curSlotMult = actualMult;
     const spec = `${actualMult}x3`;
     live.liveSq[spec] = (live.liveSq[spec] || live.persistedSq[spec] || 0) + 1;

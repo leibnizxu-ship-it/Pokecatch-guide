@@ -220,7 +220,8 @@
     const src = raw && typeof raw === "object" ? raw : {};
     const out = {};
     for (const k of QOL_BOOL_KEYS) {
-      out[k] = src[k] !== undefined ? Boolean(src[k]) : DEFAULT_QOL_PREFS[k];
+      out[k] = src[k] === undefined ? DEFAULT_QOL_PREFS[k]
+        : DEFAULT_QOL_PREFS[k] ? Boolean(src[k]) : src[k] === true || src[k] === 1;
     }
     const hasCoins =
       src.casinoReserveCoins !== undefined &&
@@ -235,6 +236,9 @@
     out.huntIds = Array.isArray(out.huntIds)
       ? [...new Set(out.huntIds.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 100) : [];
     if (!["pilot", "queue", "elite", "chapter", "items", "steps"].includes(out.huntMode)) out.huntMode = "pilot";
+    if (!out.expAnimSpeed) {
+      out.expAnimSkipCutscene = out.expAnimAutoSlotStop = out.expAnimAutoConfirm = false;
+    }
     return out;
   }
 
@@ -2294,7 +2298,7 @@
           badges: Number(metrics.badges ?? 0) || 0,
           battles: Number(metrics.battles ?? 0) || 0,
           megaCount: Number(metrics.megaCount ?? metrics.megas ?? 0) || 0,
-          saveRaw: typeof item.saveRaw === "string" ? item.saveRaw : (typeof item.raw === "string" ? item.raw : (typeof item.json === "string" ? item.json : ""))
+          saveRaw: typeof item.rawJson === "string" ? item.rawJson : typeof item.saveRaw === "string" ? item.saveRaw : (typeof item.raw === "string" ? item.raw : (typeof item.json === "string" ? item.json : ""))
         };
       })
       .sort((a, b) => b.savedAt - a.savedAt);
@@ -6981,7 +6985,7 @@
         </div>
 
         <div class="card f21">
-          <strong>融合设置 · v2.1.0</strong>
+          <strong>融合设置 · v${escHtml(EXTENSION_VERSION)}</strong>
           ${[['enhancedBerry','增强吃果 · 遵循挂机果单与留存'],['ugAllRanks','允许全阶好友助战'],['titleForecast','标题页离线观星']].map(([k,t])=>`<label class="toggle-row">${t}<input type="checkbox" data-qol-pref="${k}" ${normalizeQolPrefs(state.qolPrefs)[k]?'checked':''}></label>`).join('')}
           <p>感谢 SeaL773 提供 PokeCatch 工具箱 v6.16.10（MIT）。许可全文见 THIRD_PARTY_NOTICES.md。</p>
           <button type="button" id="fusionDiag">复制脱敏诊断</button>

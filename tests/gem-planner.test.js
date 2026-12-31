@@ -52,7 +52,12 @@ test("GEM_FUSE = 3, GEM_FUSE_TOP = 2 synthesizes minimal recipes up to Rare (tie
   assert.equal(plan.rows[1].short, 1, "Legendary (tier 3) target must NEVER receive fused tier 2 gems");
   assert.equal(plan.rows[1].shardCost, 1000);
   assert.equal(plan.rows[2].short, 1, "Supreme (tier 4) target must NEVER receive fused tier 3 gems");
-  assert.equal(plan.rows[2].shardCost, 5000);
+  assert.equal(plan.rows[2].shardCost, null);
+  assert.equal(plan.totalShardCost, 1000);
+  assert.equal(plan.supremeMissing, 1);
+  assert.equal(plan.leftovers["fire:0"], 0);
+  assert.equal(plan.leftovers["fire:1"], 0);
+  assert.equal(plan.leftovers["fire:2"], 0);
 
   // Recipes must contain ONLY 0->1 and 1->2 for fire, and zero recipes targeting tier 3 or 4
   assert.equal(plan.recipes.length, 2);
@@ -117,4 +122,11 @@ test("planGems accepts full game save object and computes shard deficit cleanly"
   assert.equal(res.totalUsed, 6);
   assert.equal(res.totalShort, 6);
   assert.equal(res.totalShardCost, 6000);
+});
+
+test("unused inventory stays in its original tier when only one fusion is needed", () => {
+  const plan = GP.planGems({"water:0": 30}, [{types: ["water"], tier: 1, need: 1}]);
+  assert.deepEqual(plan.leftovers, {"water:0": 27, "water:1": 0});
+  assert.equal(plan.supremeMissing, 0);
+  assert.equal(GP.planGems({}, []).supremeMissing, 0);
 });

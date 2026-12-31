@@ -150,8 +150,9 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
       renderFrameBlockedUI();
       return popupWin;
     }
+    panelReady = false;
     try {
-      popupWin = window.open(url, 'pcc_allinone_panel', 'width=460,height=860,resizable=yes,scrollbars=yes');
+      popupWin = window.open(url, '_blank', 'width=460,height=860,resizable=yes,scrollbars=yes');
     } catch { popupWin = null; }
     if (popupWin) {
       bridge.setPanelVisible(true);
@@ -379,7 +380,7 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
         drawer.replaceChildren(iframe);
         clearTimeout(frameProbeTimer);
         frameProbeTimer = setTimeout(() => {
-          if (!panelReady && iframe && visible && !frameBlocked) {
+          if (!panelReady && iframe && !frameBlocked) {
             frameBlocked = true;
             renderFrameBlockedUI();
           }
@@ -613,7 +614,12 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
       method:'GET', url, anonymous, timeout,
       onload: res => {
         try {
-          if (res.finalUrl && new URL(res.finalUrl).origin !== new URL(url).origin) return reject(new Error('资源重定向无效'));
+          if (res.finalUrl) {
+            const final = new URL(res.finalUrl), requested = new URL(url);
+            if (final.origin !== requested.origin || final.pathname !== requested.pathname || final.username || final.password) {
+              return reject(new Error('资源重定向无效'));
+            }
+          }
         } catch {
           return reject(new Error('资源重定向地址异常'));
         }
@@ -628,7 +634,7 @@ function bootAllInOne(main, manifest, expectedDigest, engineDigest, expectedRunt
   }
   function gameFetch(url, timeout = 25000) {
     const u = new URL(url);
-    if (u.protocol !== 'https:' || u.port || !/^(?:[a-z0-9-]+\.)*pokecatch-online\.(?:app|netlify\.app|pages\.dev)$/i.test(u.hostname) ||
+    if (u.protocol !== 'https:' || u.port || u.username || u.password || !/^(?:[a-z0-9-]+\.)*pokecatch-online\.(?:app|netlify\.app|pages\.dev)$/i.test(u.hostname) ||
         !/^\/(?:boot|bundle\/(?:app|lang-zh-Hans)\.[0-9a-f]+)\.js$/.test(u.pathname)) {
       throw new Error('游戏脚本地址无效');
     }

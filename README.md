@@ -1,6 +1,6 @@
 # Pokecatch-guide
 
-Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.35](https://pokecatch-online.app/bundle/app.443c0fff1a.js)，构建号 `4683d5b759`，更新日志日期为 2026-12-27。完整校验值见 [model-data.js](model-data.js)。
+Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.40](https://pokecatch-online.app/bundle/app.89f6c77a6f.js)，构建号 `4e68b45bee`，更新日志日期为 2026-12-31。完整校验值见 [model-data.js](model-data.js)。
 
 [攻略站](https://leibnizxu-ship-it.github.io/Pokecatch-guide/) · [游戏](https://pokecatch-online.app/) · [主线速推图](images/main-story-guide.png)
 
@@ -23,7 +23,13 @@ Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.3
 
 同种有多个个体时，配队按有效等级选取代表个体，世界和方块首领另按模式逐只评估。糖果塔按巴黎日期、属性和最高通关地区预测营地前四场。可手动修正选项。伤害模型、自动换人和选队策略均有近似，地下模拟以每次对位 60 轮为止损上限。
 
+## AllInOne 全能助手
+
+扩展和[油猴入口](pokecatch-allinone.user.js)均为 v2.2.9，安装与权限说明见 [使用说明](allinone/使用说明.md)。仅需同步存档时可使用独立的[攻略站同步脚本](pokecatch-guide-sync.user.js)。共用浏览器配置时，多个游戏标签页共享最近一次同步的存档，请核对训练师。
+
 ## 更新与验证
+
+- 修改 `allinone/` 源码或 `scripts/allinone-loader.js` 后运行 `node scripts/build-allinone-userscript.mjs`。构建会检查脚本语法、核对 SHA-256，并更新油猴入口、运行时、沙盒引擎与侧栏页面。
 
 - `python3 scripts/sync-models.py` 通过 curl 读取公开启动脚本、游戏与简体中文资源，校验文件名中的哈希前缀后提取参数。不会执行远程脚本，也不需要登录。
 - `python3 scripts/sync-models.py /path/to/snapshot` 从已有的 `boot.js`、`app.js` 和 `zh.js` 复现提取。快照目录应与本站源码目录分开。

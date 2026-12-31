@@ -21,10 +21,13 @@
   }
 
   // v0.6.40 Arceus helpers: 18 forms (493 + 49301..49317), +1% stats per owned Rank V form (+20% if all 18).
+  // The world-boss selector also names the normal form 49300. Keep a single dex entry.
+  Object.defineProperty(TABLES.dex, 49300, { value: TABLES.dex[493] });
+  Object.defineProperty(TABLES.zones, 49300, { value: TABLES.zones[493] });
   const ARCEUS_TOTAL_FORMS = 18;
   function isArceusId(id) {
     const n = Number(id);
-    return n === 493 || (n >= 49301 && n <= 49317);
+    return n === 493 || (Number.isInteger(n) && n >= 49300 && n <= 49317);
   }
   function ugGodGroupKey(mon) {
     if (!mon || !isArceusId(mon.id)) return null;
@@ -35,13 +38,13 @@
     const forms = new Set();
     for (let i = 0; i < mons.length; i++) {
       const m = mons[i];
-      if (!m || m.foe || m.lent || m.borrowed) continue;
-      if (isArceusId(m.id) && Math.floor(Number(m.rank) || 0) >= 5) forms.add(Number(m.id));
+      if (!m || m.foe || m.lent || m.borrowed || m.activity === "trade") continue;
+      if (isArceusId(m.id) && Math.floor(Number(m.rank) || 0) >= 5) forms.add(+m.id === 49300 ? 493 : +m.id);
     }
     return forms.size;
   }
   function computeGodStat(mon, ownedR5Count) {
-    if (!mon || mon.foe || mon.lent || mon.isLent || mon.is_lent || mon.borrowed || !isArceusId(mon.id)) return 0;
+    if (!mon || mon.foe || mon.lent || mon.isLent || mon.is_lent || mon.borrowed || mon.activity === "trade" || !isArceusId(mon.id)) return 0;
     if (mon.godStat != null && Number.isFinite(Number(mon.godStat))) {
       return Math.max(0, Number(mon.godStat));
     }
@@ -930,10 +933,11 @@
   }
 
   function simulateBossSquad(bossId, eliteTier, squadSpecs, runs, opts) {
+    if (+bossId === 49300) bossId = 493;
     const nRuns = Math.max(1, runs || 100);
     const { isChroma, bossShiny, rankTier, effectiveTier, z, kn, enemyShinyBonus } = resolveBossTierParams(bossId, eliteTier, opts);
     const validSquad = (squadSpecs || []).filter(sp => sp && TABLES.dex[sp.id]);
-    if (!TABLES.dex[bossId] || !validSquad.length) {
+    if (!TABLES.dex[bossId] || !validSquad.length || (z.wb && validSquad.some(sp => isArceusId(sp.id)))) {
       return { winRate: 0, exactWinRate: 0, wins: 0, avgTurns: 0, avgKOs: 0, avgBossHpLeft: 1, avgHpPct: 0, dmgShares: [], dmgPcts: [], bossHp: 0, chroma: isChroma, bossShiny, runs: nRuns, valid: false };
     }
 
@@ -1375,8 +1379,9 @@
   }
 
   function scoreMonForBoss(bossId, eliteTier, spec, opts) {
+    if (+bossId === 49300) bossId = 493;
     const { isChroma, bossShiny, rankTier, z, kn, enemyShinyBonus } = resolveBossTierParams(bossId, eliteTier, opts);
-    if (!TABLES.dex[bossId] || !spec || !TABLES.dex[spec.id]) return null;
+    if (!TABLES.dex[bossId] || !spec || !TABLES.dex[spec.id] || (z.wb && isArceusId(spec.id))) return null;
     const isMch = Boolean(z.mch);
     const hpBoost = isMch ? (settings.combat?.HP_BOOST ?? 1.1) : 1;
     const lv = Math.min(100, Math.max(1, spec.level || 100));
@@ -2651,6 +2656,11 @@
   // =========================================================
   const UG = settings.UNDERGROUND;
   const UG_START_BONUS = UG.START_BONUS;
+  // Match the guide's hideout pool at the same dex caps as galleries.
+  const hideout = TABLES.underground.themes.hideout;
+  for (const [cap, pool] of Object.entries(hideout.wildByCap)) {
+    if (+cap >= 251) hideout.wildByCap[cap] = pool.filter(id => id !== 137);
+  }
   const UG_WALL_FROM = UG.WALL_FROM;
   const UG_LOOT_V0640 = {
     PAST: ["cheri-berry", "pinap-berry", "lansat-berry", "golden-razz-berry", "nanab-berry", "enigma-berry", "bluk-berry", "starf-berry"],

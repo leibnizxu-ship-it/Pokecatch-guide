@@ -49,8 +49,9 @@
 
   let syncingFromCompanion = false;
   let syncingToCompanion = false;
-  let cachedAlertPrefs = null;
-  let cachedAutoLineupPrefs = null;
+  let cachedAlertPrefs;
+  let cachedAutoLineupPrefs;
+  let companionRevision = 0;
   let resizeInstalledShadow = null;
   let resizeInstalledPanel = null;
   let panelResizeObserver = null;
@@ -926,8 +927,9 @@
             const area = getChromeStorageLocal();
             if (area && typeof area.get === 'function') {
               try {
+                const revision = companionRevision;
                 area.get([PREFS_PREFIX + w], (res) => {
-                  if (res && res[PREFS_PREFIX + w]) {
+                  if (revision === companionRevision && readWho(readSave()) === w && res && res[PREFS_PREFIX + w]) {
                     syncFromCompanion(s, res[PREFS_PREFIX + w]);
                   }
                 });
@@ -1791,10 +1793,10 @@
     if (area && typeof area.get === 'function') {
       try {
         area.get([ALERT_PREFS_KEY, AUTO_LINEUP_KEY], (res) => {
-          if (res && res[ALERT_PREFS_KEY] && typeof res[ALERT_PREFS_KEY] === 'object') {
+          if (cachedAlertPrefs === undefined && res && res[ALERT_PREFS_KEY] && typeof res[ALERT_PREFS_KEY] === 'object') {
             cachedAlertPrefs = res[ALERT_PREFS_KEY];
           }
-          if (res && res[AUTO_LINEUP_KEY] && typeof res[AUTO_LINEUP_KEY] === 'object') {
+          if (cachedAutoLineupPrefs === undefined && res && res[AUTO_LINEUP_KEY] && typeof res[AUTO_LINEUP_KEY] === 'object') {
             cachedAutoLineupPrefs = normalizeAutoLineupPrefs(res[AUTO_LINEUP_KEY]);
             if (P.ui && P.ui.tab === 'megadex') {
               refreshLiteUi();
@@ -1826,6 +1828,7 @@
 
           const compKey = PREFS_PREFIX + w;
           if (Object.prototype.hasOwnProperty.call(changes, compKey)) {
+            companionRevision++;
             const nv = changes[compKey].newValue;
             if (nv && typeof nv === 'object') {
               syncFromCompanion(s, nv);
@@ -1849,8 +1852,9 @@
         syncFromCompanion(s, storedPrefs);
       } else if (area && typeof area.get === 'function') {
         try {
+          const revision = companionRevision;
           area.get([PREFS_PREFIX + w], (res) => {
-            if (res && res[PREFS_PREFIX + w]) {
+            if (revision === companionRevision && readWho(readSave()) === w && res && res[PREFS_PREFIX + w]) {
               syncFromCompanion(s, res[PREFS_PREFIX + w]);
             }
           });

@@ -39,7 +39,7 @@
     if (!m) return false;
     try {
       const curOwner = typeof m.owner === 'function' ? m.owner() : null;
-      if (opts?.allowPilotHost && curOwner === 'pilot') return false;
+      if (opts?.allowPilotHost && curOwner === 'pilot') return Boolean(m.isHeldByOther?.('pilot'));
       if (typeof m.isHeldByOther === 'function') return Boolean(m.isHeldByOther(MUTEX_OWNER));
       return Boolean(curOwner && curOwner !== MUTEX_OWNER);
     } catch (e) {
@@ -2437,14 +2437,16 @@
   async function runProtectedDomStep(ctx, s, label, fn) {
     const State = getState();
     const { state, note } = ctx;
-    const allowPilotHost = Boolean(P.pilot?.state?.active && !standaloneBusy);
+    // A registered pilot step runs inside the pilot's existing lock. A second
+    // acquisition under "mega-dex" would conflict with its own parent.
+    const allowPilotHost = state === P.pilot?.state && state?.active && state.busy && !standaloneBusy && getMutexOwner() === 'pilot';
     if (isMutexHeldByOther({ allowPilotHost })) {
       const holder = getMutexOwner();
       const why = '地图互斥锁正被 ' + (holder || '其他自动化') + ' 占用，稍后重试';
       State.session.status = why;
       return { ok: false, tripped: false, why };
     }
-    const acquired = acquireMutex(MUTEX_TTL_MS);
+    const acquired = allowPilotHost || acquireMutex(MUTEX_TTL_MS);
     if (!acquired) {
       const why = '未能获取地图互斥锁，稍后重试';
       State.session.status = why;
@@ -2454,6 +2456,7 @@
     const prevPending = state.pending;
     state.pending = { group: 'md-addon', label, at: Date.now() };
     try {
+      ctx.check();
       const result = await fn();
       state.pending = prevPending;
       return { ok: true, result };
@@ -2471,7 +2474,7 @@
       State.session.status = why;
       return { ok: false, tripped: false, why };
     } finally {
-      releaseMutex();
+      if (!allowPilotHost) releaseMutex();
     }
   }
 
@@ -3171,6 +3174,9 @@
       if (P.pilot?.state?.active) throw defer('原版调度器已接管，独立循环让位');
       if (P.underPlan?.staging || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) {
         throw defer('地下洞窟自动派遣优先执行，扩展让位');
+      }
+      if (isMutexHeldByOther() || (standalonePilotState.pending && getMutex()?.touch?.(MUTEX_OWNER, MUTEX_TTL_MS) === false)) {
+        throw defer('地图操作权已变化，独立循环让位');
       }
       const domReady = checkDomReady();
       if (!domReady.ok) throw defer(domReady.why);

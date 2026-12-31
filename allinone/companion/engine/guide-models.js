@@ -33,11 +33,11 @@
       if (Number.isSafeInteger(dt) && typeof uid === "string" && /^[0-9a-z]{8}/.test(uid)) {
         mon.caughtAt = parseInt(uid.slice(0, 8), 36) + dt;
       }
-      if (extra && typeof extra === "object") Object.assign(mon, extra);
+      if (extra && typeof extra === "object") return { ...mon, ...extra };
       return mon;
     });
-    const dex = {};
-    for (const [id, value] of Object.entries(raw.dex || {})) {
+    const dex = { ...(raw.dex || {}) };
+    for (const [id, value] of Object.entries(dex)) {
       if (dx === 1 && Array.isArray(value)) {
         const entry = {};
         if (value[0] != null) entry.caught = value[0];
@@ -51,8 +51,6 @@
         if (value[3] != null) entry.shiny = value[3];
         if (value[4] != null) entry.n = value[4];
         dex[id] = entry;
-      } else {
-        dex[id] = value;
       }
     }
     const seen = { ...(raw.seen || {}) };
@@ -244,7 +242,8 @@
         id: Number(raw.id),
         level: Math.max(1, Math.min(100, Math.floor(+raw.level || 1))),
         rank: Math.max(0, Math.min(5, Math.floor(+raw.rank || 0))),
-        ...meta
+        ...meta,
+        sup: Boolean(entry?.sup)
       });
     }
 
@@ -270,7 +269,7 @@
     for (const { raw, activityMeta } of rawPool) {
       if (!raw || raw.lent || raw.borrowed || activityMeta?.activity === "trade") continue;
       const mid = Number(raw.id);
-      if ((mid === 493 || (mid >= 49301 && mid <= 49317)) && Math.floor(+raw.rank || 0) >= 5) arceusR5Forms.add(mid);
+      if ((mid === 493 || (mid >= 49300 && mid <= 49317)) && Math.floor(+raw.rank || 0) >= 5) arceusR5Forms.add(mid === 49300 ? 493 : mid);
     }
     const arceusR5Count = arceusR5Forms.size;
     const arceusGodStat = arceusR5Count >= 18 ? (M.ARCEUS_ALL_STAT ?? 0.2) : arceusR5Count * (M.ARCEUS_FORM_STAT ?? 0.01);
@@ -287,7 +286,7 @@
         : 0;
       const level = Math.max(1, Math.min(100, Math.floor(+raw.level || 1)));
       const rank = Math.max(0, Math.min(5, Math.floor(+raw.rank || 0)));
-      const isOwnedArceus = activityMeta?.activity !== "trade" && !raw.lent && !raw.borrowed && (id === 493 || (id >= 49301 && id <= 49317));
+      const isOwnedArceus = activityMeta?.activity !== "trade" && !raw.lent && !raw.borrowed && (id === 493 || (id >= 49300 && id <= 49317));
       const mon = activityMeta ? { ...raw, ...activityMeta, id, level, rank, shiny: isShiny, shinyBonus } : { ...raw, id, level, rank, shiny: isShiny, shinyBonus };
       if (isOwnedArceus && arceusGodStat > 0) mon.godStat = arceusGodStat;
       const prev = ownedById.get(id);

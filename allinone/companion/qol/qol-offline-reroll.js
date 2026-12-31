@@ -458,11 +458,6 @@
         cb();
       } catch (_) {}
     }
-    try {
-      root.PCC?.engine?.cancelAll?.();
-    } catch (err) {
-      // Ignore
-    }
     if (!silent) renderBar();
   }
 
@@ -556,6 +551,7 @@
           sim.progress.max = launchHasTarget ? launchTarget : MAX_MS;
         }
         const callPayload = {
+          tag: `offline-reroll:${MY_GEN}:${myId}`,
           save: parsedSave,
           raw,
           mode: mode || "auto",
@@ -563,6 +559,12 @@
           targetMs: launchTarget,
           maxMs: MAX_MS,
           now: nowMs
+        };
+        // The shared engine can be planning a team or an underground trip at the same time.
+        const cancelPrediction = () => {
+          try {
+            Promise.resolve(P.engine.call("cancel", { tag: callPayload.tag })).catch(() => {});
+          } catch (_) {}
         };
 
         try {
@@ -588,9 +590,7 @@
               simTimeoutTimer = 0;
             }
             const effElapsed = Number.isFinite(Number(elapsedMs)) && Number(elapsedMs) >= 0 ? Number(elapsedMs) : effCutoff;
-            try {
-              P.engine.cancelAll?.();
-            } catch (_) {}
+            cancelPrediction();
             if (typeof resolveEarlyRace === "function") {
               const fn = resolveEarlyRace;
               resolveEarlyRace = null;
@@ -614,7 +614,7 @@
 
           const res = await Promise.race([
             P.engine.call("offlinePredict", callPayload, (p) => {
-              if (myId !== sim.runId || earlyAborted || !p) return;
+              if (myId !== sim.runId || !sim.running || earlyAborted || !p) return;
               const curTargetMs = resolveTargetMs();
               const maxVal = curTargetMs > 0 ? curTargetMs : (Number(p.max ?? p.maxMs) || progressMax);
               let elapsedVal = Number(p.elapsed ?? p.elapsedMs);
@@ -643,15 +643,22 @@
             }),
             earlyAbortPromise,
             new Promise((resolve) => {
-              simCancelCb = () => resolve(null);
+              simCancelCb = () => {
+                cancelPrediction();
+                resolve(null);
+              };
             }),
             new Promise((_, reject) => {
               simTimeoutTimer = root.setTimeout(() => {
+                if (myId !== sim.runId) return;
                 simTimeoutTimer = 0;
+                earlyAborted = true;
+                cancelPrediction();
                 reject(new Error("离线模拟计算超时（90秒），请检查游戏引擎沙盒状态"));
               }, 90000);
             })
           ]).finally(() => {
+            if (myId !== sim.runId) return;
             if (simTimeoutTimer) {
               try {
                 root.clearTimeout(simTimeoutTimer);
@@ -669,6 +676,7 @@
           renderBar();
           return sim.result;
         } catch (err) {
+          if (myId !== sim.runId) return null;
           const msg = String((err && err.message) || err);
           if (/未知指令\s*offlinePredict/i.test(msg)) {
             sim.running = false;
@@ -1101,11 +1109,11 @@
   function stopAuto(reason) {
     if (!checkAliveOrTeardown()) return { ok: false, error: "context_invalidated" };
     clearAllTimers();
+    if (sim.running) stopSim(true);
     if (!auto) return { ok: true, state: getState() };
     if (isAutoStaleInStorage(auto)) {
       if (activeRun) activeRun.on = false;
       auto.on = false;
-      if (sim.running) stopSim(true);
       auto = null;
       removeBar(false);
       return { ok: true, state: getState() };
@@ -1113,14 +1121,12 @@
     if (auto.on && auto.tab === tabId) {
       auto.on = false;
       auto.stopped = reason || "手动停止";
-      if (sim.running) stopSim(true);
       saveAuto();
       return { ok: true, state: getState() };
     }
     if (auto.on) {
       auto.on = false;
       auto.stopped = reason || "手动停止";
-      if (sim.running) stopSim(true);
       saveAuto();
     }
     return { ok: true, state: getState() };

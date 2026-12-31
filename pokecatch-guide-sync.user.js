@@ -5,7 +5,11 @@
 // @description  支持在攻略站顶栏一键点击「读取存档」实时拉取 pokecatch-online.app 最新存档（仅 gachamon-save-v1，不含登录凭证），并每 5 秒后台自动同步
 // @match        https://pokecatch-online.app/*
 // @match        https://www.pokecatch-online.app/*
+// @match        https://*.pokecatch-online.app/*
+// @match        https://pokecatch-online.pages.dev/*
 // @match        https://*.pokecatch-online.pages.dev/*
+// @match        https://pokecatch-online.netlify.app/*
+// @match        https://*.pokecatch-online.netlify.app/*
 // @match        https://leibnizxu-ship-it.github.io/Pokecatch-guide/*
 // @match        https://leibnizxu-ship-it.github.io/Pokecatch-guide
 // @match        http://localhost:*/*
@@ -70,22 +74,8 @@
     throw new Error("油猴存储 API（GM.setValue / GM_setValue）不可用");
   }
 
-  function gmSetSyncBestEffort(key, value) {
-    try {
-      if (typeof GM_setValue === "function") {
-        GM_setValue(key, value);
-        return;
-      }
-      if (typeof GM !== "undefined" && GM && typeof GM.setValue === "function") {
-        Promise.resolve(GM.setValue(key, value)).catch(() => {});
-      }
-    } catch (_) {}
-  }
-
-  const isGameHost =
-    host === "pokecatch-online.app" ||
-    host === "www.pokecatch-online.app" ||
-    host.endsWith(".pokecatch-online.pages.dev");
+  const isGameHost = location.protocol === "https:" &&
+    /^(?:[a-z0-9-]+\.)*pokecatch-online\.(?:app|netlify\.app|pages\.dev)$/.test(host);
 
   if (isGameHost) {
     let lastRaw = "";
@@ -111,8 +101,8 @@
         const nowIso = new Date().toISOString();
         if (force || raw !== lastRaw) {
           // Await storage commits before updating lastRaw or sending ACK to prevent MV3 cross-tab races
-          await gmSet(TIME_KEY, nowIso);
           await gmSet(STORAGE_KEY, raw);
+          await gmSet(TIME_KEY, nowIso);
           lastRaw = raw;
         }
         if (reqId) {
@@ -140,9 +130,13 @@
       try {
         const raw = localStorage.getItem("gachamon-save-v1");
         if (!raw || raw === lastRaw) return;
-        const nowIso = new Date().toISOString();
-        gmSetSyncBestEffort(TIME_KEY, nowIso);
-        gmSetSyncBestEffort(STORAGE_KEY, raw);
+        // pagehide can be followed by a BFCache restore. Keep failed writes eligible for retry.
+        if (typeof GM_setValue !== "function") {
+          syncFromGame(false);
+          return;
+        }
+        GM_setValue(STORAGE_KEY, raw);
+        GM_setValue(TIME_KEY, new Date().toISOString());
         lastRaw = raw;
       } catch (_) {}
     }
@@ -234,10 +228,9 @@
   } else {
     // Only activate on actual PokéCatch Guide / Viewer pages when running on localhost/file
     const isMainGuide = Boolean(document.getElementById("header-refresh-save-btn"));
-    const isStandaloneViewer = Boolean(document.body && document.body.dataset && document.body.dataset.page);
-    if (!isMainGuide && !isStandaloneViewer && !/pokecatch/i.test(document.title + " " + location.pathname)) {
-      return;
-    }
+    const isStandaloneViewer = /^(?:home|wild|eggs|slots|trades|taste|offline)$/.test(document.body?.dataset?.page) &&
+      Boolean(document.getElementById("importBtn")) && /pokecatch/i.test(document.title);
+    if (!isMainGuide && !isStandaloneViewer) return;
 
     try {
       if (document.documentElement) {
@@ -250,10 +243,8 @@
     }
 
     const targetOrigin = location.origin && location.origin !== "null" ? location.origin : "*";
-    let pendingReqId = "";
-    let pendingTimer = null;
-    let sawEmptyAck = false;
-    let sawErrAck = "";
+    let pending = null;
+    let pushSequence = 0;
     let latestSaveFromListener = "";
     let latestTimeFromListener = "";
 
@@ -268,31 +259,36 @@
       window.postMessage({ type: "pokecatch-userscript-ready", version: VERSION }, targetOrigin);
     }
 
-    async function pushToGuide(opts) {
-      let saveJson = (opts && typeof opts.saveJson === "string" && opts.saveJson) || "";
+    async function pushToGuide(opts = {}) {
+      const request = opts.request || null;
+      if (request !== pending) return false;
+      const sequence = ++pushSequence;
+      let saveJson = (typeof opts.saveJson === "string" && opts.saveJson) || "";
       if (!saveJson) {
         saveJson = (await gmGet(STORAGE_KEY, "")) || latestSaveFromListener || "";
       }
-      if (!saveJson && opts && opts.retryOnEmpty) {
+      if (!saveJson && opts.retryOnEmpty) {
         await new Promise((r) => setTimeout(r, 150));
         saveJson = (await gmGet(STORAGE_KEY, "")) || latestSaveFromListener || "";
       }
+      if (sequence !== pushSequence) return false;
       if (!saveJson) {
-        if (opts && opts.reqId) {
-          window.postMessage({ type: "pokecatch-sync-empty", reqId: opts.reqId }, targetOrigin);
+        if (request) {
+          window.postMessage({ type: "pokecatch-sync-empty", reqId: request.id }, targetOrigin);
         }
         return false;
       }
+      const syncedAt =
+        (typeof opts.syncedAt === "string" && opts.syncedAt) ||
+        (await gmGet(TIME_KEY, "")) ||
+        latestTimeFromListener ||
+        "";
+      if (sequence !== pushSequence) return false;
       if (isStandaloneViewer) {
         try {
           localStorage.setItem("pokecatch_guide_cached_save_v1", saveJson);
         } catch (_) {}
       }
-      const syncedAt =
-        (opts && typeof opts.syncedAt === "string" && opts.syncedAt) ||
-        (await gmGet(TIME_KEY, "")) ||
-        latestTimeFromListener ||
-        "";
       window.postMessage(
         {
           type: "pokecatch-save-sync",
@@ -300,46 +296,36 @@
           raw: saveJson,
           syncedAt,
           source: "userscript",
-          force: Boolean(opts && opts.force),
-          live: Boolean(opts && opts.live),
-          reqId: (opts && opts.reqId) || ""
+          force: Boolean(opts.force),
+          live: Boolean(opts.live),
+          reqId: request ? request.id : ""
         },
         targetOrigin
       );
       return true;
     }
 
-    async function finishPending(live, isEmpty, extra) {
-      if (!pendingReqId) return;
-      const reqId = pendingReqId;
-      pendingReqId = "";
-      sawEmptyAck = false;
-      sawErrAck = "";
-      if (pendingTimer) {
-        clearTimeout(pendingTimer);
-        pendingTimer = null;
-      }
-      if (extra && extra.err) {
-        window.postMessage({ type: "pokecatch-sync-error", reqId, message: extra.err }, targetOrigin);
-        return;
-      }
-      if (isEmpty) {
-        const cached = (await gmGet(STORAGE_KEY, "")) || latestSaveFromListener || "";
-        if (!cached) {
-          window.postMessage({ type: "pokecatch-sync-empty", reqId }, targetOrigin);
-          return;
+    async function finishPending(request, live, syncedAt, err) {
+      if (request !== pending || request.done) return;
+      request.done = true;
+      clearTimeout(request.timer);
+      try {
+        if (err) {
+          window.postMessage({ type: "pokecatch-sync-error", reqId: request.id, message: err }, targetOrigin);
+        } else {
+          await pushToGuide({ request, force: true, live, syncedAt, retryOnEmpty: live });
         }
-        await pushToGuide({ force: true, live, reqId, saveJson: cached });
-        return;
+      } finally {
+        if (pending === request) pending = null;
       }
-      await pushToGuide({
-        force: true,
-        live,
-        reqId,
-        saveJson: extra && extra.saveJson,
-        syncedAt: extra && extra.syncedAt,
-        retryOnEmpty: Boolean(live)
-      });
+    }
+
+    function handleAck(value) {
+      if (!pending || typeof value !== "string" || !value.startsWith(pending.id + ":")) return;
+      const status = value.slice(pending.id.length + 1);
+      if (status === "ok" || status.startsWith("ok:")) finishPending(pending, true, status.slice(3));
+      else if (status.startsWith("err:")) finishPending(pending, true, "", status.slice(4));
+      // An empty tab may respond first. Let other tabs reply before falling back to the cache.
     }
 
     window.addEventListener("message", (e) => {
@@ -351,18 +337,19 @@
         return;
       }
       if (e.data.type === "pokecatch-request-sync") {
-        const reqId = String(e.data.reqId || Date.now());
-        pendingReqId = reqId;
-        sawEmptyAck = false;
-        sawErrAck = "";
-        if (pendingTimer) clearTimeout(pendingTimer);
+        if (pending) clearTimeout(pending.timer);
+        ++pushSequence;
+        const request = pending = { id: String(e.data.reqId || Date.now()) };
         // Wait up to 2500ms for MV3 service worker wake-up + background game tab response; then fall back to cached save
-        pendingTimer = setTimeout(() => {
-          finishPending(false, sawEmptyAck, sawErrAck ? { err: sawErrAck } : undefined);
+        request.timer = setTimeout(async () => {
+          const ack = await gmGet(PULL_ACK_KEY, "");
+          if (pending !== request) return;
+          handleAck(ack);
+          finishPending(request, false);
         }, PULL_TIMEOUT_MS);
-        gmSet(PULL_REQ_KEY, reqId).catch((err) => {
+        gmSet(PULL_REQ_KEY, request.id).catch((err) => {
           console.warn("[Pokecatch-guide sync] 发送拉取请求失败:", err);
-          finishPending(false, false, { err: String((err && err.message) || err || "发送同步请求失败") });
+          finishPending(request, false, "", String((err && err.message) || err || "发送同步请求失败"));
         });
       }
     });
@@ -371,26 +358,12 @@
       GM_addValueChangeListener(TIME_KEY, (_name, _oldVal, newVal) => {
         if (typeof newVal === "string" && newVal) latestTimeFromListener = newVal;
       });
-      GM_addValueChangeListener(PULL_ACK_KEY, (_name, _oldVal, newVal) => {
-        if (!pendingReqId || typeof newVal !== "string" || !newVal.startsWith(pendingReqId + ":")) return;
-        const okPrefix = pendingReqId + ":ok";
-        const errPrefix = pendingReqId + ":err:";
-        if (newVal.startsWith(okPrefix)) {
-          const syncedAt = newVal.startsWith(okPrefix + ":") ? newVal.slice(okPrefix.length + 1) : "";
-          finishPending(true, false, { syncedAt });
-        } else if (newVal.startsWith(errPrefix)) {
-          sawErrAck = newVal.slice(errPrefix.length);
-          finishPending(true, false, { err: sawErrAck });
-        } else if (newVal.endsWith(":empty")) {
-          // Do not abort early in case another open game tab has a valid save or GM cache is populated
-          sawEmptyAck = true;
-        }
-      });
+      GM_addValueChangeListener(PULL_ACK_KEY, (_name, _oldVal, newVal) => handleAck(newVal));
       GM_addValueChangeListener(STORAGE_KEY, (_name, _oldVal, newVal) => {
         const freshSave = typeof newVal === "string" ? newVal : "";
-        if (freshSave) latestSaveFromListener = freshSave;
-        if (pendingReqId) finishPending(true, false, { saveJson: freshSave });
-        else pushToGuide({ force: false, live: true, saveJson: freshSave });
+        latestSaveFromListener = freshSave;
+        // A background write has no request ID. Only a matching ACK can complete a live pull.
+        if (freshSave && !pending) pushToGuide({ force: false, live: true, saveJson: freshSave, syncedAt: new Date().toISOString() });
       });
     }
 

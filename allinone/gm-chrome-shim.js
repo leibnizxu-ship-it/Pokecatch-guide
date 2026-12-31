@@ -8,7 +8,7 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
     (nav.maxTouchPoints > 0 && window.innerWidth <= 820) || /Android|Mobile|iP(?:hone|ad|od)/i.test(nav.userAgent));
   const delays = new Map([[230,700],[950,2000],[1100,2600],[1800,3600],[2000,4500]]);
   let panelVisible = panel;
-  const panelListening = () => ready && (!toggle || (panelVisible && !document.hidden));
+  const panelListening = () => ready && (!toggle || (panelVisible && !document.hidden)) && hasPeer();
   const perf = Object.freeze({
     isMobile, scaleDelay:ms => isMobile ? (delays.get(ms) || ms * 2) : ms,
     isHidden:() => !!document.hidden, isPanelVisible:() => panelVisible
@@ -18,9 +18,13 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
     if (visible === panelVisible) return;
     panelVisible = visible;
     if (panel) window.dispatchEvent(new Event('pcc-panel-visibility'));
-    else if (ready) send({kind:'panel-visibility', visible});
+    else if (ready && hasPeer()) send({kind:'panel-visibility', visible});
   }
   const peer = panel ? () => (window.parent !== window ? window.parent : window.opener) : frame;
+  const hasPeer = () => {
+    const target = peer();
+    return !!target && !target.closed;
+  };
   const origin = parentOrigin || new URL(base).origin;
   const prefix = 'pcc_us_:';
   const session = new Map();
@@ -89,7 +93,7 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
 
   function send(packet) {
     const target = peer();
-    if (!target) throw new Error('Side panel unavailable');
+    if (!target || target.closed) throw new Error('Side panel unavailable');
     // MAIN can observe every message delivered to the parent window.
     target.postMessage(panel ? packet : {...packet, channelToken}, origin);
   }
@@ -240,12 +244,15 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
       else job.resolve(packet.value);
     }
     if (kind !== 'request' || !Array.isArray(args)) return;
+    let reply;
     try {
       const fn = panel ? (method === 'message' && ((value, from) => messages.message(value, from)))
         : handlers.get(method);
       if (!fn) throw new Error('Unknown bridge operation');
-      send({kind:'reply', seq, value:await fn(...args)});
-    } catch (e) { send({kind:'reply', seq, error:String(e.message || e)}); }
+      reply = {kind:'reply', seq, value:await fn(...args)};
+    } catch (e) { reply = {kind:'reply', seq, error:String(e.message || e)}; }
+    // A closed popup may have been replaced while the handler was awaiting a result.
+    if (e.source === peer() && !e.source.closed) send(reply);
   });
 
   function clearAlarm(name) {

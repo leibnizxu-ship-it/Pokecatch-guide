@@ -406,6 +406,9 @@ test('loader verifies both hashes, caches the engine only on demand and retries 
   assert.equal(await bridge.gameFetch(gameOrigin + '/bundle/app.abcd.js'), game);
   assert.equal(requests.at(-1).timeout, 25000);
   assert.throws(() => bridge.gameFetch('https://invalid.test/bundle/app.abcd.js'));
+  assert.throws(() => bridge.gameFetch('https://user@pokecatch-online.app/bundle/app.abcd.js'));
+  w.GM_xmlhttpRequest = opts => opts.onload({status:200,responseText:game,finalUrl:gameOrigin + '/bundle/app.ffff.js'});
+  await assert.rejects(bridge.gameFetch(gameOrigin + '/bundle/app.abcd.js'), /重定向/);
 });
 
 test('panel visibility stops both timer sources, ignores forged messages and refreshes on reopen', async () => {
@@ -686,6 +689,30 @@ test('parent remembers a close before panel ready and suppresses sleeping storag
   assert.deepEqual(replies.map(m=>m.kind),['panel-visibility','panel-visibility','change','panel-visibility']);
   assert.deepEqual(replies.filter(m=>m.kind==='panel-visibility').map(m=>m.visible),[false,true,false]);
   assert.ok(replies.every(m=>m.channelToken===token));
+});
+
+test('a disconnected panel cannot block storage changes or redirect delayed RPC replies into a new popup', async () => {
+  const messages = [], frame = {postMessage:msg=>messages.push(msg)};
+  const w = {document:{},URL,console,structuredClone,location:new URL(gameOrigin),setTimeout,clearTimeout};
+  events(w); w.window = w;
+  vm.runInNewContext(read('allinone/gm-chrome-shim.js'),w);
+  let current = frame, reply;
+  const bridge = w.createPccChrome({manifest,channelToken:'cd'.repeat(16),frame:()=>current,toggle(){}});
+  const send = data => w.dispatchEvent({type:'message',source:current,origin:'https://leibnizxu-ship-it.github.io',data});
+  bridge.chrome.runtime.onMessage.addListener((_, __, cb) => { reply = cb; return true; });
+  bridge.setPanelVisible(true);
+  send({kind:'ready'});
+  send({kind:'request',method:'runtime.sendMessage',args:['slow'],seq:1});
+  current = null;
+  let changes = 0;
+  bridge.chrome.storage.onChanged.addListener(() => ++changes);
+  await bridge.chrome.storage.session.set({v:1});
+  bridge.setPanelVisible(false);
+  assert.equal(changes,1);
+  current = {postMessage:msg=>messages.push(msg)};
+  reply('old result');
+  await new Promise(setImmediate);
+  assert.deepEqual(messages.map(m=>m.kind),['panel-visibility']);
 });
 
 test('desktop fusion keeps the extra copy after 60s', async t => {

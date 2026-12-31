@@ -39,6 +39,7 @@
     const str = String(raw).trim();
     const direct = normalizeViewerTheme(str);
     if (direct) return direct;
+    if (typeof raw !== "string") return "";
     try {
       return resolveThemeFromPref(JSON.parse(str));
     } catch (_) {
@@ -235,10 +236,12 @@
   }
 
   let lastAppliedRaw = "";
+  let saveRevision = 0;
 
   function applySaveRaw(raw, opts) {
     const api = root.PokecatchOfflinePredictor;
     if (!api) return false;
+    saveRevision++;
     const text = typeof raw === "string" ? raw : raw ? JSON.stringify(raw) : "";
     const forceReset = Boolean(opts && opts.forceReset);
     if (!text) {
@@ -260,6 +263,13 @@
     return ok;
   }
 
+  function liveSaveRaw(live) {
+    if (!live || typeof live !== "object") return "";
+    if (typeof live.saveRaw === "string" && live.saveRaw) return live.saveRaw;
+    if (typeof live.raw === "string" && live.raw) return live.raw;
+    return live.save && typeof live.save === "object" ? JSON.stringify(live.save) : "";
+  }
+
   async function pullLiveFromExtensionStorage() {
     if (typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local) return "";
     try {
@@ -269,11 +279,7 @@
           resolve(items || {});
         });
       });
-      const live = res[LIVE_STORAGE_KEY];
-      if (!live || typeof live !== "object") return "";
-      if (typeof live.saveRaw === "string" && live.saveRaw) return live.saveRaw;
-      if (typeof live.raw === "string" && live.raw) return live.raw;
-      if (live.save && typeof live.save === "object") return JSON.stringify(live.save);
+      return liveSaveRaw(res[LIVE_STORAGE_KEY]);
     } catch (_) {}
     return "";
   }
@@ -296,8 +302,9 @@
         });
       } catch (_) {}
     }
+    const revision = saveRevision;
     const liveRaw = await pullLiveFromExtensionStorage();
-    if (liveRaw) applySaveRaw(liveRaw);
+    if (liveRaw && revision === saveRevision) applySaveRaw(liveRaw);
   }
 
   async function readImportedFile(file) {
@@ -985,11 +992,8 @@
         }
         if (changes[LIVE_STORAGE_KEY]) {
           const nv = changes[LIVE_STORAGE_KEY].newValue;
-          if (!nv || typeof nv !== "object") return;
-          const raw = typeof nv.saveRaw === "string" && nv.saveRaw
-            ? nv.saveRaw
-            : (typeof nv.raw === "string" && nv.raw ? nv.raw : "");
-          if (raw) applySaveRaw(raw);
+          const raw = liveSaveRaw(nv);
+          if (raw || nv == null) applySaveRaw(raw);
         }
       });
     }
@@ -1010,15 +1014,15 @@
       } catch (_) {}
     }
     rerollUi.prefEnabled = await loadRerollPref();
-    renderRerollZone("");
+    renderRerollZone(lastAppliedRaw);
     renderRerollCard();
     refreshRerollState(true);
 
     // Try live extension storage first, then localStorage cache
     const liveRaw = await pullLiveFromExtensionStorage();
-    if (liveRaw) {
+    if (!saveRevision && liveRaw) {
       applySaveRaw(liveRaw);
-    } else {
+    } else if (!saveRevision) {
       try {
         const cached = localStorage.getItem(GUIDE_CACHE_SAVE_KEY) || "";
         if (cached) applySaveRaw(cached);

@@ -23,7 +23,7 @@
   const canBeShiny = id => (typeof engine.canBeShiny === "function" ? engine.canBeShiny(id) : Number(id) !== 90225);
   const isArceus = id => {
     const n = Number(id);
-    return n === 493 || (n >= 49301 && n <= 49317);
+    return n === 493 || (Number.isInteger(n) && n >= 49300 && n <= 49317);
   };
   const resolveBossType = bossType => {
     if (!bossType) return null;
@@ -51,7 +51,7 @@
 
   // Shield power deliberately excludes tastes and the regional shiny dex (fixed +10% for any shiny incl. Shiny Legendaries).
   function shieldPower(mon) {
-    const base = monInfo(mon.id)?.b;
+    const base = mon && monInfo(mon.id)?.b;
     if (!base) return 0;
     const rank = Math.max(0, Math.min(rankRules.RANK_MAX, Math.floor(mon.rank || 0)));
     const isShiny = Boolean(mon.shiny) && canBeShiny(mon.id);
@@ -69,7 +69,9 @@
     return { team, power, duration, damage: damage(1), low: damage(1 - world.SPREAD), high: damage(1 + world.SPREAD) };
   }
 
-  function shieldPlan(roster, boost = 1, bossType = null) {
+  function shieldPlan(roster, boost = 1, bossType = null, remainingWaves = world.PER_DAY) {
+    const groupCount = Math.max(0, Math.min(world.PER_DAY, Math.floor(Number(remainingWaves ?? world.PER_DAY) || 0)));
+    if (!groupCount) return [];
     const used = new Set();
     const sorted = roster.filter(mon => {
       if (!mon || mon.activity || isArceus(mon.id)) return false;
@@ -77,7 +79,7 @@
       used.add(mon.uid);
       return monInfo(mon.id);
     }).sort((a, b) => (shieldPower(b) * typeMul(b, bossType) - shieldPower(a) * typeMul(a, bossType)) || (shieldPower(b) - shieldPower(a)));
-    const groups = Array.from({ length: world.PER_DAY }, () => []);
+    const groups = Array.from({ length: groupCount }, () => []);
     for (const mon of sorted) {
       const free = groups.find(team => team.length < world.TEAM && fits(team, mon));
       if (free) free.push(mon);
@@ -88,7 +90,7 @@
     const value = (rawP, effP) => effP * seconds(rawP);
     const rawPowers = groups.map(team => team.reduce((s, m) => s + shieldPower(m), 0));
     const effPowers = groups.map(team => team.reduce((s, m) => s + shieldPower(m) * typeMul(m, bossType), 0));
-    for (let pass = 0; pass < world.PER_DAY * world.TEAM; pass++) {
+    for (let pass = 0; pass < groupCount * world.TEAM; pass++) {
       let swap = null;
       let best = 1e-6;
       for (let a = 0; a < groups.length; a++) {

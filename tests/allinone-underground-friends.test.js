@@ -737,6 +737,10 @@ test('live team evaluation reproduces recommendation for newly selected loan bef
   assert.equal(ev.teamCount,3);
   assert.equal(ev.borrowedCount,1);
   for (const key of ['avgFloor','p20Floor','shardEq']) assert.equal(ev.meta[key],r.meta[key],key);
+  s._pccFriends = friends;
+  const fromSave = solver.evaluateBattleTeam(s,{...request,friends:true,teamUids:r.uids});
+  assert.equal(fromSave.borrowedCount,1);
+  assert.equal(fromSave.meta.avgFloor,r.meta.avgFloor);
 });
 
 test('only enabling friends reads simulation sidecar, and stored offers invalidate on replacement', () => {
@@ -925,7 +929,7 @@ test('v0.6.40 world boss keeps each plate, Elite I–V and Chroma in solve and e
 
 test('v0.6.40 previews, validation and evaluation ban all Arceus without excludeUids', () => {
   const s = save(1);
-  const gods = [493,...Array.from({length:17},(_,i)=>49301+i)].map(id => ({uid:'a'+id,id,rank:5,level:100}));
+  const gods = [493,...Array.from({length:18},(_,i)=>49300+i)].map(id => ({uid:'a'+id,id,rank:5,level:100}));
   s.mons.push(...gods);
   for (const opts of [{mode:'wb_shield'}, {mode:'wb_capture',tier:0}, {mode:'wb_capture',tier:5},
                       {mode:'wb_capture',tier:6}, {mode:'legend',bossId:144,disallowArceus:true}]) {
@@ -952,6 +956,8 @@ test('v0.6.40 godRest checks the box and active bays, excluding pension resident
   s.under.used={};
   s.under.slots=[{mons:[god]}];
   assert.equal(ug.godRest(s,target,now),'out');
+  assert.equal(ug.godRest(s,{id:49300},now),'out');
+  assert.equal(ug.godRest(s,{id:49300.5},now),null);
   assert.equal(ug.godRest(s,{...target,shiny:true},now),null);
 });
 
@@ -959,7 +965,7 @@ test('v0.6.40 world capture detects DOM, active zone, current edition and second
   const w=browser(), s=save(), doc=element();
   run(w,'companion/auto-lineup.js');
   const auto=w.__PCG_AUTO_LINEUP__;
-  s.mons.push({id:493,uid:'a'}, {id:49317,uid:'b'});
+  s.mons.push({id:493,uid:'a'}, {id:49317,uid:'b'}, {id:49300,uid:'alias'});
   let tier;
   doc.querySelector=sel => sel.includes('[data-wbz-elite]') && tier ? {dataset:{wbzElite:tier}} :
     sel==='.wb-capv' ? {querySelectorAll:()=>[{dataset:{id:'49317'}}]} : null;
@@ -968,9 +974,11 @@ test('v0.6.40 world capture detects DOM, active zone, current edition and second
   tier=null;
   assert.equal(detail().bossId,49317);
   assert.equal(detail().disallowArceus,true);
-  assert.deepEqual(plain(detail().excludeUids),['a','b']);
+  assert.deepEqual(plain(detail().excludeUids),['a','b','alias']);
   s.wb={ed:3};
   s.elite={493:{ed:2,t:5,cx:{won:1}}};
+  assert.equal(detail().tier,0);
+  s.wb.s2={ed:2};
   assert.equal(detail().tier,0);
   s.wb.s2={ed:3};
   assert.equal(detail().tier,1);
@@ -986,9 +994,108 @@ test('v0.6.40 world capture detects DOM, active zone, current edition and second
   assert.equal(detail().tier,4);
   s.adv.zone.chroma=true;
   assert.equal(detail().tier,6);
+  s.adv.zone={id:49300,elite:5};
+  assert.equal(detail().tier,5);
   s.adv.zone={id:493};
   s.elite[493]={t:5};
   assert.equal(detail().tier,0);
+});
+
+test('v0.6.40 shield uses the current phase ledger and explicit type in picker, solve, cache and evaluation', () => {
+  const s=save(2), w=browser(s), {dom}=picker(w,'');
+  run(w,'companion/auto-lineup.js');
+  dom.querySelector('#evt-pick-head').querySelector=sel=>sel==='.evt-leg.wb-leg' ? {} : null;
+  const auto=w.__PCG_AUTO_LINEUP__;
+  s.wb={ed:3,n:3,used:{m4:1},s2:{ed:3,n:1,used:{m1:1},type:'grass',boost:1.2}};
+  for (const ctx of [auto.identifyContext(dom,s),auto.identifyDetailPanelContext({dataset:{wbPick:''}},dom,s)]) {
+    assert.equal(ctx.two,true);
+    assert.equal(ctx.attacksLeft,2);
+    assert.equal(ctx.bossType,'grass');
+    assert.equal(ctx.boost,1.2);
+  }
+  const req={mode:'wb_shield',now};
+  const expected=type=>engine.POKECATCH_RAID_MODEL.shieldAttack([s.mons[1]],1.2,type).damage;
+  const res=solve(s,req);
+  assert.deepEqual(plain(res.uids),['m4']);
+  assert.equal(res.meta.doneToday,1);
+  assert.equal(res.meta.damage,expected('grass'));
+  assert.equal(solver.evaluateBattleTeam(s,{...req,teamUids:res.uids}).damage,expected('grass'));
+  assert.equal(solve(s,{...req,bossType:'fire'}).meta.damage,expected('fire'));
+  assert.ok(expected('grass')>expected(null));
+  delete s.wb.s2.type;
+  assert.equal(solve(s,req).meta.damage,expected(null));
+  s.wb.s2.n=3;
+  assert.equal(solver.solveBattleTeam(s,req).ok,false);
+  s.wb.s2.ed=2;
+  s.wb.n=0;
+  const first=solve(s,req);
+  assert.equal(first.meta.two,false);
+  assert.deepEqual(plain(first.uids),['m1']);
+  s.wb.wbDay='2020-01-01';
+  assert.equal(solve(s,req).meta.wbStaleReset,true);
+  s.wb={ed:1,fight:{first:Date.parse('2026-12-27T17:00Z')},s2:{ed:'1',day:0,n:3,type:'grass'}};
+  const reset=solve(s,req);
+  assert.equal(reset.meta.two,true);
+  assert.equal(reset.meta.wbStaleReset,true);
+  assert.equal(reset.meta.bossType,null);
+  assert.equal(reset.meta.doneToday,0);
+  s.wb={ed:1,two:true,bossType:'grass'};
+  assert.equal(solve(s,req).meta.bossType,'grass');
+  s.wb.two=false;
+  assert.equal(solve(s,req).meta.bossType,null);
+});
+
+test('v0.6.40 UG solver applies same-colour godRest across forms, daily rollover and projected bays', () => {
+  const s=save(2);
+  const god={id:493,uid:'g',rank:5,level:100}, plate={id:49301,uid:'p',rank:5,level:100};
+  s.mons.push(god,plate);
+  s.under.used.g=1;
+  assert.equal(solver.solveBattleTeam(s,request).ok,false);
+  assert.ok(solve(s,{now:Date.parse(day+'T23:00Z')}).uids.some(uid=>uid==='p'||uid==='g'));
+  s.under.used=['elsewhere'];
+  assert.ok(solve(s).uids.some(uid=>uid==='g'||uid==='p'));
+  s.under.used=['g'];
+  assert.equal(solver.solveBattleTeam(s,request).ok,false);
+  s.mons.pop();
+  s.under.used={};
+  s.under.slots=[{bay:1,mons:[plate]}];
+  assert.equal(solver.solveBattleTeam(s,request).ok,false);
+  plate.shiny=true;
+  assert.ok(solve(s).uids.includes('g'));
+  const batch=save(4);
+  batch.mons.push(god,{...plate,shiny:false});
+  const rows=solver.solveUndergroundBays(batch,{...request,bays:['lush','frozen']});
+  assert.equal(rows[0].ok,true);
+  assert.equal(rows[1].ok,false,'a second normal Arceus would be required to form another trio');
+  assert.deepEqual(batch.under.used,{});
+});
+
+test('v0.6.40 solver and live evaluation keep the owned Arceus stat bonus and invalidate on support rank changes', () => {
+  const s=save(2), samples=[];
+  s.mons.push({id:493,uid:'g',rank:5,level:100});
+  s.pension={mons:[{mon:{id:49303,uid:'p',rank:4}}]};
+  const ctx=vm.createContext({...engine,POKECATCH_SIM_ENGINE:{...sim,simulateUndergroundSquad(theme,squad,...rest){
+    samples.push(squad.find(m=>m.uid==='g')?.godStat);
+    return sim.simulateUndergroundSquad(theme,squad,...rest);
+  }}});
+  run(ctx,'companion/bg-team-solver.js');
+  for (const rank of [4,5]) {
+    s.pension.mons[0].mon.rank=rank;
+    const r=ctx.PcgTeamSolver.solveBattleTeam(JSON.stringify(s),request);
+    assert.ok(r.ok,r.error);
+    assert.equal(samples.at(-1),rank===4 ? .01 : .02);
+    samples.length=0;
+    const ev=ctx.PcgTeamSolver.evaluateBattleTeam(s,{...request,teamUids:r.uids});
+    assert.equal(samples.at(-1),rank===4 ? .01 : .02);
+    assert.equal(ev.meta.avgFloor,r.meta.avgFloor);
+    samples.length=0;
+  }
+});
+
+test('raid cache distinguishes automatic boss weather from explicit clear skies', () => {
+  const req={mode:'shiny_raid',bossId:1,now}, s=save();
+  assert.equal(solve(s,req).meta.weather,'sun');
+  assert.equal(solve(s,{...req,weather:null}).meta.weather,null);
 });
 
 test('v0.6.40 Mega selection discards stale click tier and prefers the active boss', () => {

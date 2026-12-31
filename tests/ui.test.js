@@ -344,7 +344,7 @@ function bootAppSandbox(initialHash = "", initialSearch = "", extraWin = null) {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.40 / 4e68b45bee / v1.3, standalone Cave nav, eager viewer mounting, and unified ?v=20261225 cache-busting", () => {
+test("index.html uses v0.6.40 / 4e68b45bee / v1.3, standalone Cave nav, eager viewer mounting, and unified ?v=20261231 cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.doesNotMatch(HTML, /一键安装 v1\.[12]/);
@@ -352,7 +352,7 @@ test("index.html uses v0.6.40 / 4e68b45bee / v1.3, standalone Cave nav, eager vi
   assert.match(HTML, /4e68b45bee/);
   assert.match(HTML, /12 月 31 日/);
   assert.match(HTML, /油猴.*v1\.3/);
-  assert.match(HTML, /href="styles\.css\?v=20261225"/);
+  assert.match(HTML, /href="styles\.css\?v=20261231"/);
   assert.match(HTML, /id="overview-daily-cockpit"/);
   assert.match(HTML, /id="boss-scan-panel"/);
   assert.match(HTML, /id="offpred-alert-bar"/);
@@ -368,9 +368,9 @@ test("index.html uses v0.6.40 / 4e68b45bee / v1.3, standalone Cave nav, eager vi
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 16);
-  assert.ok(scriptSrcs.includes("ug-worker-client.js?v=20261225"), "index.html must load ug-worker-client.js?v=20261225");
+  assert.ok(scriptSrcs.includes("ug-worker-client.js?v=20261231"), "index.html must load ug-worker-client.js?v=20261231");
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261225"), `Expected ?v=20261225 on ${src}`);
+    assert.ok(src.endsWith("?v=20261231"), `Expected ?v=20261231 on ${src}`);
   }
 });
 
@@ -378,11 +378,11 @@ test("switching to #predict and #shiny immediately mounts their viewer iframe sr
   const { window: win, byId } = bootAppSandbox("#predict");
   const predictFrame = byId.get("predict-viewer-frame");
   const shinyFrame = byId.get("shiny-viewer-frame");
-  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20261223a");
+  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20261231");
   assert.equal(shinyFrame.getAttribute("src"), null);
   const shinyTab = [...win.document.querySelectorAll(".ws-tab")].find((b) => b.dataset.ws === "shiny");
   shinyTab.click();
-  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20261223a");
+  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20261231");
 });
 
 test("styles.css defines missing UI utility classes & fixes desktop clipping breakpoints", () => {
@@ -1818,7 +1818,10 @@ test("Underground Cave Custom Squad Predictor (custom_sim): full-dex tuning, sea
     "Lowering slot 0 to Lv.75 R0 non-shiny no-taste must lower predicted floor"
   );
 
-  // 4) #90225 shiny auto-disabled check
+  // 4) Limited forms with noShiny cannot be configured as shiny.
+  ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "2" }, { value: "90125" }) });
+  assert.equal(api.getState().caveCustomSlots[2].id, 90125);
+  assert.equal(api.getState().caveCustomSlots[2].shiny, false);
   ctrlEl.dispatchEvent({ type: "change", target: mkTarget({ caveCustomSelect: "2" }, { value: "90225" }) });
   assert.equal(api.getState().caveCustomSlots[2].shiny, false, "#90225 must force shiny=false");
   assert.match(ctrlEl.innerHTML, /不可闪光/);
@@ -3096,3 +3099,272 @@ test("Underground Cave Web Worker wiring: Mock Worker async render, latest-wins 
   assert.equal(window._caveBatchCache?.size || 0, 0, "Late old-epoch Worker response must NOT pollute new save cache");
 });
 
+
+test("nursery rows use normalized stats, preserve legacy guests and never render save HTML", () => {
+  const { window, byId, storage } = bootAppSandbox();
+  const api = window.__POKECATCH_UI_API;
+  const attack = '<img src=x onerror=alert(42)>';
+  const save = { trainer: { name: "Demo" }, mons: [], pension: { mons: [
+    { id: 25, level: 20 },
+    { sup: 1, mon: { id: 132, shiny: true, level: attack, rank: attack } },
+    { mon: { id: attack, level: 1 } }
+  ] } };
+  api.applySaveText("\uFEFF" + JSON.stringify(save), {}, true);
+  assert.deepEqual(JSON.parse(storage.get("pokecatch_guide_cached_save_v1")), save);
+  api.applySaveText(JSON.stringify({ localStorage: { "gachamon-save-v1": "\uFEFF" + JSON.stringify(save) } }), {}, true, false, true);
+  assert.deepEqual(JSON.parse(storage.get("pokecatch_guide_cached_save_v1")), save);
+  const html = byId.get("save-summary").innerHTML;
+  assert.ok(!html.includes(attack));
+  assert.match(html, /客位 1 · 支援 1/);
+  assert.match(html, /Lv\.1 · 支援/);
+  assert.match(byId.get("overview-daily-cockpit").innerHTML, /1 \/ 1 槽空闲可派/);
+  const before = api.getState().importedSave;
+  const cached = [...storage];
+  for (const damaged of ["{", "{}", '{"trainer":"x","mons":[]}', '{"trainer":{},"fmt":2,"mz":{"m":[[0,null]]}}',
+    '{"trainer":{},"mons":[{"id":-1}]}', '{"trainer":{},"mons":[],"team":{}}']) {
+    assert.throws(() => api.applySaveText(damaged, {}, true));
+    assert.equal(api.getState().importedSave, before);
+    assert.deepEqual([...storage], cached);
+  }
+});
+
+test("file reads cannot resurrect a cleared save or replace a newer import, and reader errors surface", () => {
+  const readers = [];
+  class FileReader {
+    readAsText(file) { this.result = file; readers.push(this); }
+  }
+  const { window, byId } = bootAppSandbox("", "", { FileReader });
+  const api = window.__POKECATCH_UI_API;
+  const input = byId.get("save-file-input");
+  const load = name => input.dispatchEvent({ type: "change", target: { files: [JSON.stringify({ trainer: { name }, mons: [] })] } });
+  load("old");
+  load("new");
+  readers[1].onload();
+  readers[0].onload();
+  assert.match(api.getState().importedSave.trainerName, /^new#/);
+  load("late");
+  byId.get("save-clear-btn").click();
+  readers[2].onload();
+  assert.equal(api.getState().importedSave, null);
+  load("unreadable");
+  readers[3].onerror();
+  assert.equal(byId.get("save-error").hidden, false);
+});
+
+test("guide sync pins bookmarklet replies, accepts supported HTTPS hosts and ignores stale pull ids and timers", () => {
+  const timers = [], requests = [];
+  const { window, byId } = bootAppSandbox("", "", {
+    setTimeout(fn, ms) { if (ms === 3500) timers.push(fn); return 1; },
+    postMessage(msg) { if (msg.type === "pokecatch-request-sync") requests.push(msg.reqId); }
+  });
+  const state = () => window.__POKECATCH_UI_API.getState().importedSave;
+  const send = (data, origin = window.location.origin, source = window) => window.dispatchEvent({ type: "message", data, origin, source });
+  const sync = (name, reqId) => ({ type: "pokecatch-save-sync", reqId, saveJson: JSON.stringify({ trainer: { name }, mons: [] }) });
+  for (const origin of ["https://pokecatch-online.app.evil.org", "http://pokecatch-online.app", "https://evilpokecatch-online.pages.dev"]) send(sync("bad"), origin);
+  assert.equal(state(), null);
+  for (const host of ["pokecatch-online.pages.dev", "pokecatch-online.netlify.app", "www.pokecatch-online.netlify.app", "x.pokecatch-online.app"]) {
+    const ack = [];
+    send(sync(host), "https://" + host, { postMessage(_, target) { ack.push(target); } });
+    assert.equal(state().trainerName, host + "#0000");
+    assert.deepEqual(ack, ["https://" + host]);
+  }
+  const posted = [];
+  const bookmark = byId.get("bookmarklet-link").href.replace(/^javascript:/, "");
+  vm.runInNewContext(bookmark, {
+    localStorage: { getItem: () => "save" }, setInterval(fn) { fn(); return 1; }, setTimeout() {},
+    window: { open: () => ({ postMessage(_, origin) { posted.push(origin); } }), addEventListener() {} }
+  });
+  assert.deepEqual(posted, [window.location.origin]);
+  send({ type: "pokecatch-userscript-ready" });
+  const btn = byId.get("header-refresh-save-btn");
+  btn.click();
+  send(sync("first", requests[0]));
+  btn.click();
+  timers[0]();
+  send(sync("obsolete", requests[0]));
+  assert.equal(state().trainerName, "first#0000");
+  send(sync("second", requests[1]));
+  assert.equal(state().trainerName, "second#0000");
+  btn.click();
+  byId.get("save-clear-btn").click();
+  send(sync("cleared", requests[2]));
+  assert.equal(state(), null);
+});
+
+test("cached JSON survives malformed display metadata and unvalidated text is never forwarded", () => {
+  for (const valid of [true, false]) {
+    const raw = valid ? '{"trainer":{"name":"Cached"},"mons":[]}' : '{"trainer":1}';
+    const sent = [];
+    const { window } = bootAppSandbox("", "", {
+      localStorage: { getItem: k => k.includes("cached_save") ? raw : "{", setItem() {} },
+      PokecatchOfflinePredictor: { syncSave: value => sent.push(value) }
+    });
+    window.__POKECATCH_UI_API.switchWorkspace("offline");
+    assert.equal(sent.at(-1), valid ? raw : "");
+  }
+});
+
+test("phase-two shields use their own cooldown, attack count, known type and Paris reset", () => {
+  class FixedDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [FixedDate.now()])); }
+    static now() { return Date.parse("2026-12-31T16:59:00Z"); }
+  }
+  const { window, byId } = bootAppSandbox("", "", { Date: FixedDate });
+  const api = window.__POKECATCH_UI_API;
+  const save = { trainer: {}, mons: [{ id: 25, level: 100, uid: "a" }, { id: 26, level: 100, uid: "b" }],
+    wb: { used: { a: true }, s2: { day: "2026-12-30", used: { b: 1 }, n: 2, type: "water" } } };
+  const apply = () => api.applySaveText(JSON.stringify(save), {}, true, false, true);
+  const table = () => byId.get("opt-table-body").innerHTML;
+  apply();
+  api.switchWorkspace("optimizer", "world", false);
+  byId.get("opt-pool").value = "save";
+  byId.get("opt-target").value = "shield_r5";
+  api.renderOptimizer();
+  const dmg = window.POKECATCH_RAID_MODEL.shieldAttack([save.mons[0]], 1, "water").damage;
+  assert.ok(table().includes(dmg.toLocaleString("zh-CN")));
+  assert.match(byId.get("opt-summary").innerHTML, /二阶段.*已计克制/);
+  save.wb.s2.used.a = true;
+  apply();
+  assert.equal(table(), "");
+  save.wb.s2.n = 3;
+  apply();
+  assert.match(byId.get("opt-summary").innerHTML, /次数已用完/);
+  FixedDate.now = () => Date.parse("2026-12-31T17:00:00Z");
+  api.renderOptimizer();
+  assert.ok(table());
+  assert.doesNotMatch(byId.get("opt-summary").innerHTML, /已计克制/);
+});
+
+test("cave shortlist carries Arceus stats and applies active, daily and same-colour rests before the solver", () => {
+  const { window, byId } = bootAppSandbox();
+  const api = window.__POKECATCH_UI_API;
+  const sim = window.POKECATCH_SIM_ENGINE;
+  const mons = [49301,49302,49303,49304,25,26,6,9].map((id, i) => ({ id, uid: "m"+i, shiny: i === 3, rank: 5, level: 100 }));
+  const save = { trainer: {}, mons, under: { slots: [{ theme: "volcanic", mons: [{ id: 49300, uid: "away", rank: 5, level: 100 }] }] } };
+  const apply = () => api.applySaveText(JSON.stringify(save), {}, false, false, true);
+  apply();
+  assert.equal(api.getCandidateRoster("save").find(m => m.id === 49301).godStat, 0.05);
+  const calls = [];
+  sim.optimizeUndergroundSquad = (_, specs) => {
+    calls.push(specs);
+    return { squad: [specs.find(m => sim.isArceusId(m.id)) || specs[0]], sim: null };
+  };
+  api.switchWorkspace("optimizer", "cave", false);
+  const run = () => {
+    byId.get("opt-pool").value = "save";
+    byId.get("opt-target").value = "ancient";
+    calls.length = 0;
+    api.renderOptimizer();
+    return calls.map(specs => specs.filter(m => sim.isArceusId(m.id)));
+  };
+  let waves = run();
+  assert.equal(waves[0].length, 1);
+  assert.equal(waves[0][0].godStat, 0.05);
+  assert.equal(waves[0][0].shiny, true);
+  save.under = { day: new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date()), used: { m0: true } };
+  apply();
+  assert.equal(run()[0].length, 1);
+  save.under.used = {};
+  apply();
+  waves = run();
+  assert.equal(waves[0].length, 4);
+  assert.equal(waves[1].length, 1);
+  assert.equal(waves[2].length, 0);
+});
+
+test("daily Bloc target is never parsed as markup and supreme gem deficits are separate from purchasable shards", () => {
+  const { window, byId } = bootAppSandbox();
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date());
+  const save = { trainer: {}, mons: [{ id: 49317, level: 100, rank: 4, uid: "a" }],
+    bloc: { played: day, last: { boss: '1"><img src=x onerror=alert(7)>' } } };
+  window.__POKECATCH_UI_API.applySaveText(JSON.stringify(save), {}, true);
+  assert.doesNotMatch(byId.get("daily-broadcast").innerHTML, /<img src=x/);
+  assert.match(byId.get("daily-broadcast").innerHTML, /data-bloc-jump="universal"/);
+  const budget = byId.get("save-gem-planner").innerHTML;
+  assert.match(budget, /可购买部分 <strong>0<\/strong> 碎，另缺至尊 <strong>5<\/strong>/);
+  assert.doesNotMatch(budget, /25,000|NaN|undefined/);
+});
+
+test("clearing the save invalidates a queued boss scan before it can repopulate the cache", () => {
+  const queued = [];
+  const { window, byId } = bootAppSandbox("", "", {
+    setTimeout(fn, ms) { if (!ms) queued.push(fn); return queued.length; }
+  });
+  const api = window.__POKECATCH_UI_API;
+  api.applySaveText(JSON.stringify({ trainer: {}, mons: [{ id: 25, level: 100, uid: "a" }] }), {}, true);
+  const btn = { dataset: { openBossScan: "1" }, closest: s => s === "[data-open-boss-scan]" ? btn : null };
+  window.document.dispatchEvent({ type: "click", target: btn });
+  queued.length = 0;
+  api.startBossBatchScan();
+  assert.ok(queued.length);
+  const oldStep = queued.pop();
+  byId.get("save-clear-btn").click();
+  oldStep();
+  assert.equal(window._bossScanCache.size, 0);
+  assert.doesNotMatch(byId.get("boss-scan-panel").innerHTML, /正在模拟实机对战|data-scan-jump=/);
+});
+
+test("changing accounts detaches the old JSON file and invalidates pending picker, file and clipboard reads", async () => {
+  let picks = 0, reads = 0, finishPaste, finishPick, rejectRead;
+  const save = name => JSON.stringify({ trainer: { name }, mons: [] });
+  const handle = { getFile() {
+    if (++reads === 1) return Promise.resolve(save("local"));
+    return new Promise((_, reject) => { rejectRead = reject; });
+  } };
+  const { window, byId } = bootAppSandbox("", "", {
+    FileReader: class { readAsText(file) { this.result = file; this.onload(); } },
+    showOpenFilePicker() {
+      if (++picks === 1) return Promise.resolve([handle]);
+      return new Promise(resolve => { finishPick = resolve; });
+    },
+    navigator: { clipboard: { readText: () => new Promise(resolve => { finishPaste = resolve; }) } }
+  });
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const api = window.__POKECATCH_UI_API;
+  const refresh = () => byId.get("header-refresh-save-btn").click();
+  refresh();
+  await tick();
+  assert.match(api.getState().importedSave.trainerName, /^local#/);
+  refresh();
+  api.applySaveText(save("second"), { source: "clipboard" }, true);
+  rejectRead(new Error("old handle unavailable"));
+  await tick();
+  assert.equal(picks, 1);
+  refresh();
+  assert.equal(picks, 2);
+  assert.equal(reads, 2);
+  byId.get("save-paste-btn").click();
+  byId.get("save-clear-btn").click();
+  finishPaste(save("late"));
+  finishPick([handle]);
+  await tick();
+  assert.equal(reads, 2);
+  assert.equal(api.getState().importedSave, null);
+});
+
+test("worldShieldState does not coerce empty day or edition strings to 0 and falsely mark active rounds stale", () => {
+  class FixedDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [FixedDate.now()])); }
+    static now() { return Date.parse("2026-12-31T16:59:00Z"); }
+  }
+  const { window, byId } = bootAppSandbox("", "", { Date: FixedDate });
+  const api = window.__POKECATCH_UI_API;
+  // shieldDate = 2026-12-30, first = 2026-12-29 -> days = 1 (days % 7 === 1 < SHIELD_DAYS).
+  // Previously Number("") === 0 !== 1 falsely marked s2 stale and ignored used/n/type.
+  const save = {
+    trainer: {},
+    mons: [{ id: 25, level: 100, uid: "a" }, { id: 26, level: 100, uid: "b" }],
+    wb: {
+      fight: { first: Date.parse("2026-12-29T17:00:00Z") },
+      s2: { ed: "", day: "", used: { b: 1 }, n: 2, type: "water" }
+    }
+  };
+  api.applySaveText(JSON.stringify(save), {}, true, false, true);
+  api.switchWorkspace("optimizer", "world", false);
+  byId.get("opt-pool").value = "save";
+  byId.get("opt-target").value = "shield_r5";
+  api.renderOptimizer();
+  assert.match(byId.get("opt-summary").innerHTML, /二阶段.*已计克制/);
+  assert.match(byId.get("opt-summary").innerHTML, /1 队/);
+  assert.equal(byId.get("opt-table-body").innerHTML.includes("雷丘"), false);
+});

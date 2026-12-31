@@ -542,13 +542,65 @@ test('ns-client: F.blocked() yields to underground priority (unless globalPause)
   assert.equal(w.__PCC_MUTEX__.owner(), null);
 });
 
+test('ns-client discards delayed cross-tab grants and aborts after a failed mutex renewal', async () => {
+  const save = { trainer: { id: 'tr1', since: 100 } };
+  let grant;
+  const { w, getNow, advanceNow } = createQolSandbox({
+    save, sendMessage: () => new Promise(resolve => { grant = resolve; })
+  });
+  run(w, 'allinone/src/ns-client.js');
+  await tick();
+  const F = w.PCC.fusion;
+  advanceNow(5001);
+  F.intercept = true;
+  grant({ granted: true });
+  await tick();
+  assert.equal(F.leader, false);
+  assert.equal(F.intercept, false);
+  F.leader = true;
+  F.until = getNow() + 4500;
+  w.__PCC_MUTEX__ = { ...w.__PCC_MUTEX__, touch: () => false };
+  let attempts = 0;
+  await assert.rejects(F.exclusive('shiny-steer', () => { attempts++; }), /操作权变化/);
+  assert.equal(attempts, 0);
+  assert.equal(F.pending, false);
+  assert.equal(w.__PCC_MUTEX__.owner(), null);
+});
+
+test('shiny-engine isolates sequence lookups from the live road and landing cache', async () => {
+  const { w, chrome, getNow } = createQolSandbox();
+  chrome.runtime.onMessage = { addListener: noop };
+  const F = w.PCC.fusion = {
+    Q: w.PCG_QOL, poll: noop, account: 'tr1/100', ids: [25],
+    save: { wildN: 50, adv: { chapter: 1, node: 2 } },
+    prefs: { huntMode: 'pilot', shinyAuto: true },
+    call: async (op, a) => {
+      const n = a.n ?? F.save.wildN;
+      return op === 'road' ? { n, plan: { n } } : { n };
+    }
+  };
+  w.PCC.now = getNow;
+  run(w, 'allinone/src/shiny-engine.js');
+  const live = await F.predict();
+  assert.equal((await F.predict('road', { n: 99 })).n, 99);
+  assert.equal(F.road, live);
+  assert.equal(await F.predict('land'), live.plan);
+  assert.equal((await F.predict('land', { n: 77 })).n, 77);
+  assert.equal(await F.predict('land'), live.plan);
+  const stale = F.predict();
+  F.save.wildN++;
+  await stale;
+  assert.equal(F.road, live);
+  assert.equal((await F.predict('land')).n, 51);
+});
+
 test('shiny-steer: yields on underground priority or disabledActions and does not increment tries on ugPreempted', async () => {
   const save = {
     trainer: { id: 'tr1', since: 100 },
     wildN: 50,
     adv: { chapter: 1, node: 2, nodes: [0, 1, 2, 3, 4, 5], league: false, paused: false, pending: false }
   };
-  const { w, chrome, getNow, advanceNow } = createQolSandbox({
+  const { w, chrome, getNow, advanceNow, setSave } = createQolSandbox({
     save,
     qolPrefs: { huntOwner: 'tr1/100', shinyAuto: true, huntIds: [25], huntMode: 'pilot', globalPause: false }
   });
@@ -634,6 +686,20 @@ test('shiny-steer: yields on underground priority or disabledActions and does no
 
   // Re-enable shiny_steer via storage onChanged
   await chrome.storage.local.set({ 'pcgComp.prefs.100-tr1': { disabledActions: [] } });
+
+  // The saved route or target queue can change while the engine predicts a move.
+  predictHook = () => { void w.PCG_QOL.setPrefs({ huntIds: [4] }); };
+  F.intercept = true;
+  await shinyTick();
+  assert.equal(F.intercept, false);
+  await w.PCG_QOL.setPrefs({ huntIds: [25] });
+  predictHook = () => setSave({ ...save, adv: { ...save.adv, node: 3 } });
+  F.intercept = true;
+  await shinyTick();
+  assert.equal(F.intercept, false);
+  assert.equal(travelCalls, 0);
+  setSave(save);
+  predictHook = null;
 
   // D. Mid-flight ugPreempted must clear F.intercept and NOT increment tries (even after 4+ consecutive preemptions)
   travelHandler = async (check) => {
@@ -1271,6 +1337,239 @@ async function createPilotSandbox(opts = {}) {
     setSleepFxOpen: (v) => { sleepFxOpen = Boolean(v); }
   };
 }
+
+test('content-sync retries interrupted saves and ignores stale push, pull and HUD replies', async () => {
+  const replies = [];
+  const { w, chrome, setSave } = createQolSandbox({
+    save: { lastTick: 1 },
+    sendMessage: (m, cb) => { if (m.type === 'PCG_SYNC_SAVE') replies.push(cb); }
+  });
+  let handle, hudReply;
+  chrome.runtime.onMessage = { addListener: fn => { handle = fn; } };
+  const get = chrome.storage.local.get;
+  chrome.storage.local.get = (keys, cb) => {
+    if (Array.isArray(keys) && keys.includes('pcgComp.hudEnabled')) hudReply = cb;
+    else return get(keys, cb);
+  };
+  run(w, 'allinone/companion/content-sync.js');
+  const { syncIfChanged } = w.PcgContentSync;
+  assert.equal(replies.length, 1);
+  assert.equal(syncIfChanged(), false);
+  chrome.runtime.lastError = { message: 'The message port closed before a response was received.' };
+  replies[0]();
+  chrome.runtime.lastError = null;
+  assert.equal(syncIfChanged(), true);
+  setSave({ lastTick: 2 });
+  assert.equal(syncIfChanged(), true);
+  replies[1]();
+  assert.equal(syncIfChanged(), false);
+  handle({ type: 'PCG_FORCE_READ_SAVE' }, {}, noop);
+  replies[2]();
+  assert.equal(syncIfChanged(), false);
+  await chrome.storage.local.set({ 'pcgComp.hudEnabled': false });
+  w.document.createElement = () => assert.fail('HUD was disabled during initial read');
+  hudReply({ 'pcgComp.hudEnabled': true });
+});
+
+test('invalidated watchdog and content-sync leave no timers or listeners running', () => {
+  const { w, chrome } = createQolSandbox({ save: { lastTick: 1 } });
+  const timers = new Set();
+  w.setInterval = fn => { timers.add(fn); return fn; };
+  w.clearInterval = fn => { timers.delete(fn); };
+  let sends = 0;
+  chrome.runtime.sendMessage = (_m, cb) => {
+    sends++;
+    chrome.runtime.lastError = { message: 'Extension context invalidated.' };
+    cb();
+    chrome.runtime.lastError = null;
+  };
+  run(w, 'allinone/src/watchdog.js');
+  run(w, 'allinone/companion/content-sync.js');
+  assert.equal(w.PcgContentSync.isAlive(), false);
+  assert.equal(timers.size, 0);
+  assert.equal(sends, 2);
+  w.dispatchEvent(new Event('online'));
+  w.document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(sends, 2);
+  assert.equal(timers.size, 0);
+});
+
+test('companion tab lookup and injection probe accept only matching HTTPS game domains', async () => {
+  const { w, chrome } = createQolSandbox();
+  chrome.runtime.onMessage = { addListener: noop };
+  chrome.scripting = { executeScript: async ({ func, args }) => [{ result: func(...args) }] };
+  run(w, 'allinone/companion/bg-companion.js');
+  const bg = w.PcgCompanionBackground;
+  for (const [url, match] of [
+    ['https://pokecatch-online.app/', true],
+    ['https://a.b.pokecatch-online.netlify.app/', true],
+    ['https://a.b.pokecatch-online.pages.dev/', true],
+    ['https://a.pokecatch-online.app.example.org/', false],
+    ['http://a.pokecatch-online.app/', false]
+  ]) {
+    w.location = new URL(url);
+    assert.equal(bg.isGameTabUrl(url), match);
+    assert.equal((await bg.probeTabRuntimeState(1)).notGameUrl, !match);
+  }
+});
+
+test('addon and auto-lineup ignore stale preference reads after storage changes', async () => {
+  const { w, P, save, chrome } = await createPilotSandbox();
+  run(w, 'allinone/src/mega-dex-addon/addon-state.js');
+  await tick();
+  const deferred = [];
+  chrome.storage.local.get = (_keys, cb) => deferred.push(cb);
+  run(w, 'allinone/companion/addon-bridge.js');
+  run(w, 'allinone/companion/auto-lineup.js');
+  await tick();
+  const { bridge, state } = P.mdAddon;
+  state.putCfg(save, { mode: 'guide' });
+  const prefs = (enabled, pin) => ({
+    'pcgComp.alertPrefs': { enabled },
+    'pcgComp.autoLineup': { enabled },
+    'pcgComp.prefs.100-tr1': { pinnedTargets: [pin] }
+  });
+  await chrome.storage.local.set(prefs(false, 'new'));
+  assert.ok(deferred.length >= 3);
+  for (const cb of deferred) cb(prefs(true, 'old'));
+  assert.equal(w.__PCG_AUTO_LINEUP__.getState().prefs.enabled, false);
+  assert.equal(bridge.isCompanionAlertsEnabled(), false);
+  assert.equal(bridge.getAutoLineupPrefs().enabled, false);
+  assert.deepEqual(plain(state.getCfg(save).pinnedTargets), ['new']);
+});
+
+test('daily59 invalidates candy estimates after stopping, XP changes and candy tower entry', async () => {
+  const { w, P, save } = await createPilotSandbox();
+  P.queues = { choice: () => '', btn: () => '' };
+  P.ui.actions = {};
+  P.views = {};
+  P.titles = {};
+  P.dex.itemName = key => key;
+  P.engine.call = async (_op, args) => ({ planned: [], spent: { candy: args.limit } });
+  P.pilot.state.active = false;
+  const cfg = P.pilot.load(save);
+  Object.assign(cfg, { upPolicy: 'economy', upList: [{ uid: 'm1' }], upLimit: 5 });
+  Object.assign(P.pilot.state, { active: true, sessionCandies: 2 });
+  save.mons[0].level = 20;
+  run(w, 'allinone/src/daily59.js');
+  const preview = () => P.daily59.sweets(cfg);
+  await P.ui.actions.budget59();
+  assert.match(preview(), /candy ×3/);
+  P.pilot.halt();
+  assert.doesNotMatch(preview(), /candy ×/);
+  await P.ui.actions.budget59();
+  assert.match(preview(), /candy ×5/);
+  save.mons[0].xp = 20;
+  assert.doesNotMatch(preview(), /candy ×/);
+  await P.ui.actions.budget59();
+  save.candy = { run: { mons: [{ src: 'm1' }] } };
+  assert.doesNotMatch(preview(), /candy ×/);
+  let finish;
+  const call = P.engine.call;
+  P.engine.call = () => new Promise(resolve => { finish = resolve; });
+  const stale = P.ui.actions.budget59();
+  await tick();
+  cfg.upLimit = 8;
+  P.engine.call = call;
+  await P.ui.actions.budget59();
+  finish({ planned: [], spent: { candy: 5 } });
+  await stale;
+  assert.match(preview(), /candy ×8/);
+});
+
+test('recovery keeps the userscript binding across a reload but rejects a copied opener token', async () => {
+  const session = new Map();
+  let seq = 0;
+  async function load(nav) {
+    const { w, P, save, chrome } = await createPilotSandbox();
+    P.pilot.state.active = false;
+    P.ops = {};
+    P.save = { read: () => save };
+    chrome.runtime.id = 'pcc-allinone-userscript';
+    chrome.runtime.sendMessage = (_m, cb) => cb({ token: 'transient-' + ++seq });
+    w.crypto = { randomUUID: () => 'tab-' + ++seq };
+    w.performance = { getEntriesByType: () => [{ type: nav }] };
+    w.sessionStorage = { getItem: k => session.get(k), setItem: (k,v) => session.set(k,v) };
+    run(w, 'allinone/src/recovery.js');
+    await P.recovery.tab;
+    return P.recovery.ctx.binding;
+  }
+  const first = await load('navigate');
+  assert.ok(first);
+  assert.equal(await load('reload'), first);
+  assert.notEqual(await load('navigate'), first);
+});
+
+test('recovery releases tab protection even if stopped while the hold request is pending', async () => {
+  const { w, P, save, chrome } = await createPilotSandbox();
+  P.pilot.state.active = false;
+  P.ops = {};
+  P.save = { read: () => save };
+  const holds = [];
+  let grant;
+  chrome.runtime.sendMessage = (m, cb) => {
+    if (m.op === 'identify') return cb({ token: 'tab-1' });
+    holds.push(m.on);
+    if (m.on) grant = () => cb({ held: true });
+    else cb({ held: false });
+  };
+  run(w, 'allinone/src/recovery.js');
+  await tick();
+  P.pilot.put('keepPage', true);
+  P.pilot.state.active = true;
+  P.recovery.started(null);
+  await tick();
+  assert.deepEqual(holds, [true]);
+  P.pilot.state.active = false;
+  P.recovery.clear();
+  await tick();
+  grant();
+  await tick();
+  assert.deepEqual(holds, [true, false]);
+  assert.equal(P.recovery.ctx.held, false);
+});
+
+test('pilot discards cancelled lock requests and releases a late grant before allowing a fresh start', async () => {
+  const {w,P} = await createPilotSandbox();
+  const pilot=P.pilot;
+  pilot.halt();
+  pilot.put('take',true);
+  let grant;
+  w.navigator.locks={request:(_key,_opts,cb)=>new Promise(resolve=>{grant=()=>resolve(cb({}));})};
+  const pending=pilot.start();
+  pilot.detach();
+  grant();
+  await pending;
+  assert.equal(pilot.state.active,false);
+  w.navigator.locks.request=()=>{throw Error('storage denied');};
+  await pilot.start();
+  assert.equal(pilot.state.active,false);
+  w.navigator.locks.request=(_key,_opts,cb)=>cb({});
+  await pilot.start();
+  assert.equal(pilot.state.active,true);
+  pilot.halt();
+  P.recovery.tab=Promise.resolve();
+  const early=pilot.start();
+  pilot.halt();
+  await early;
+  assert.equal(pilot.state.active,false);
+});
+
+test('pilot releases its mutex on setup errors and skips mutations after a lease expires', async () => {
+  const {w,P,advanceNow,calls,analyzeState} = await createPilotSandbox();
+  P.pilot.put('take',true);
+  analyzeState.runs=[{id:'r',ready:true,done:true,lootFinal:{geodes:[]}}];
+  P.engine.ensure=async()=>advanceNow(61000);
+  await P.pilot.tick();
+  assert.equal(calls.take,0);
+  assert.equal(P.pilot.state.busy,false);
+  advanceNow(1000);
+  P.returnScreen.begin=()=>{throw Error('setup failed');};
+  await P.pilot.tick();
+  assert.equal(P.pilot.state.busy,false);
+  assert.equal(w.__PCC_MUTEX__.owner(),null);
+  assert.match(P.pilot.state.status,/setup failed/);
+});
 
 test('pilot (P1-2): isUndergroundUrgent returns false when usable mons < need even with state.batch or tail81 set', async () => {
   const { P, save, analyzeState } = await createPilotSandbox({
@@ -2150,6 +2449,22 @@ test('under-plan (P2-4b): stagePlan() preempts shiny-steer within 1600ms and imm
   assert.equal(P.underPlan.staging, false);
   await w.PCG_QOL.setPrefs({ globalPause: false });
   mutex.release('shiny-steer');
+
+  for (const interrupt of [
+    () => w.PCG_QOL.setPrefs({globalPause:true}),
+    () => { advanceNow(120001); assert.equal(mutex.acquire('ug-dispatch', 10000),true); }
+  ]) {
+    P.pilotSteps.dismissOfflineRecap = async () => interrupt();
+    await assert.rejects(P.planner.stagePlan(),/暂停或控制权/);
+    assert.equal(stageBayCalls,1);
+    assert.equal(P.underPlan.staging,false);
+    await w.PCG_QOL.setPrefs({globalPause:false});
+  }
+  assert.equal(mutex.owner(),'ug-dispatch');
+  const [a,b]=save.mons;
+  a.id=49300;
+  b.id=493;
+  assert.match(P.planner.planIssue({ok:true,slots:[{team:[a,b]}]},save),/多只阿尔宙斯/);
 });
 
 test('qol-embed-underground (P2-4b): uses PCG_EMBED_UG_STAGING checked by qol-core without clobbering PCC.underPlan.staging', async () => {
@@ -2341,6 +2656,48 @@ test('qol-embed-underground (P2-4b): uses PCG_EMBED_UG_STAGING checked by qol-co
   assert.equal(w.PCC.underPlan.staging, true, 'popEmbedStagingFlag must NOT clobber external PCC.underPlan.staging === true');
   w.PCG_EMBED_UG.destroy();
   assert.equal(w.PCC.underPlan.staging, true, 'teardown must NOT clobber external PCC.underPlan.staging === true');
+});
+
+test('Mega/Dex hosted restore borrows the pilot lock, standalone restore respects intervening pause and expiry', async () => {
+  const {w,P,save,advanceNow}=await createPilotSandbox();
+  run(w,'allinone/src/mega-dex-addon/addon-state.js');
+  run(w,'allinone/src/mega-dex-addon/addon-exec.js');
+  await tick();
+  const {state,exec}=P.mdAddon, mutex=w.__PCC_MUTEX__;
+  state.putCfg(save,{mode:'assist',pinnedOnly:false,autoSpot:true});
+  save.adv.chapter=1;
+  state.saveSnapshot(save);
+  save.adv.chapter=2;
+  state.session.pendingRestore=true;
+  P.pilot.state.busy=true;
+  assert.ok(mutex.acquire('pilot',60000));
+  let moved=0;
+  const result=await exec.step({s:save,state:P.pilot.state,c:{},note:noop,check:noop,
+    read:()=>save,act:{travel:async dest=>{
+      assert.equal(mutex.owner(),'pilot');
+      assert.equal(dest.ch,1);
+      moved++;
+      return true;
+    }}});
+  assert.equal(result.acted,true,result.why);
+  assert.equal(moved,1);
+  assert.equal(P.pilot.state.pending,null);
+  assert.equal(mutex.owner(),'pilot');
+  mutex.release('pilot');
+  Object.assign(P.pilot.state,{busy:false,active:false});
+  for(const interrupt of [()=>w.PCG_QOL.setPrefs({globalPause:true}),()=>advanceNow(15001)]){
+    P.pilotSteps.actions=check=>({travel:async()=>{
+      assert.equal(mutex.owner(),'mega-dex');
+      await interrupt();
+      check();
+      moved++;
+    }});
+    const stopped=await exec.runOnceNow(save);
+    assert.match(stopped.why,/操作权/);
+    assert.equal(moved,1);
+    assert.equal(mutex.owner(),null);
+    await w.PCG_QOL.setPrefs({globalPause:false});
+  }
 });
 
 test('addon-exec: yields in checkSafetyGuards, standaloneTick, and buildStandaloneCtx check() with positive and negative runtime controls', async () => {

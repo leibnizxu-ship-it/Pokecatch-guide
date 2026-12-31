@@ -226,7 +226,7 @@
     for (const key of Object.keys(DEFAULT_PREFS)) {
       if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
       if (typeof DEFAULT_PREFS[key] === "boolean") {
-        out[key] = Boolean(src[key]);
+        out[key] = DEFAULT_PREFS[key] ? Boolean(src[key]) : src[key] === true || src[key] === 1;
       } else if (typeof DEFAULT_PREFS[key] === "number") {
         const n = Number(src[key]);
         out[key] = Number.isFinite(n) && n >= 0 ? Math.floor(n) : DEFAULT_PREFS[key];
@@ -274,8 +274,9 @@
     }
     return new Promise((resolve) => {
       try {
+        const initial = currentPrefs;
         chrome.storage.local.get([PREFS_STORAGE_KEY], (items) => {
-          if (chrome.runtime && chrome.runtime.lastError) {
+          if (chrome.runtime?.lastError || currentPrefs !== initial) {
             prefsLoaded = true;
             resolve(Object.assign({}, currentPrefs));
             return;
@@ -307,6 +308,7 @@
   }
 
   function setPrefs(patch) {
+    if (!prefsLoaded) return readyPromise.then(() => setPrefs(patch));
     if (!patch || typeof patch !== "object") {
       return Promise.resolve(getPrefs());
     }

@@ -303,8 +303,9 @@ test("Team legality helpers, mon.ban move filtering, Ditto #132 Transform, and B
   assert.ok(scGround && scGround.survTurns < 100, `Expected Zapdos fallback riposte against Ground immunity, got survTurns=${scGround?.survTurns}`);
 });
 
-test("Full-dex combatDexIds, NO_SHINY_IDS (90225), and R5 Shiny Legendary stats & optimization", () => {
-  assert.deepEqual(engine.NO_SHINY_IDS, [90225]);
+test("Full-dex combatDexIds, NO_SHINY_IDS (90125, 90225), and R5 Shiny Legendary stats & optimization", () => {
+  assert.deepEqual(engine.NO_SHINY_IDS, [90125, 90225]);
+  assert.equal(engine.canBeShiny(90125), false);
   assert.equal(engine.canBeShiny(90225), false);
   assert.equal(engine.canBeShiny(90025), true);
   assert.equal(engine.canBeShiny(71502), true);
@@ -320,11 +321,11 @@ test("Full-dex combatDexIds, NO_SHINY_IDS (90225), and R5 Shiny Legendary stats 
   const mmy20 = engine.computeStats({ id: 71502, level: 100, rank: 5, shiny: true, shinyBonus: 0.2 });
   assert.ok(mmy20.spa > mmy10.spa && mmy10.spa > mmy0.spa);
 
-  // Full dex coverage: all 909 dex entries, all 50 Megas & all 95 l===1 entries in combatDexIds & viableOnly
+  // Full dex coverage: all 910 dex entries, all 50 Megas & all 95 l===1 entries in combatDexIds & viableOnly
   const allIds = engine.allDexIds();
   const combatIds = engine.combatDexIds();
   const viableIds = engine.combatDexIds({ viableOnly: true });
-  assert.equal(allIds.length, 909);
+  assert.equal(allIds.length, 910);
   assert.ok(combatIds.length >= 850);
   assert.ok(viableIds.length >= 500 && viableIds.length < combatIds.length);
   for (const megaId of global.POKECATCH_MODEL.mega) {
@@ -1826,3 +1827,26 @@ test("Underground turbo engine parity: O(1) prefix ugExpectedLoot, Ditto #132 fo
 });
 
 
+
+test("v0.6.40 both engines use identical wall and guard weights in all eight underground bands", () => {
+  const vm = require("node:vm"), fs = require("node:fs");
+  const ctx = vm.createContext({});
+  for (const file of ["model-data.js", "sim-engine.js"]) {
+    vm.runInContext(fs.readFileSync(require.resolve("../allinone/companion/engine/" + file), "utf8"), ctx);
+  }
+  const expected = engine.UG_LOOT, actual = ctx.POKECATCH_SIM_ENGINE.UG_LOOT;
+  assert.deepEqual(expected.BANDS, [1, 25, 50, 75, 100, 150, 200, 250]);
+  for (const field of ["BANDS", "GUARD_ROLLS", "GUARD_MULT", "GUARD_SHARDS", "WALL_ROLLS"]) {
+    assert.deepEqual(structuredClone(actual[field]), expected[field], field);
+  }
+  assert.equal(actual.ITEMS.length, 18);
+  assert.deepEqual(Array.from(actual.ITEMS, item => item.id), expected.ITEMS.map(item => item.id));
+  for (const [i, item] of expected.ITEMS.entries()) {
+    const other = actual.ITEMS[i];
+    assert.equal(Boolean(other.guard), Boolean(item.guard), item.id);
+    assert.equal(item.w.length, 8);
+    if (item.g) assert.equal(item.g.length, 8);
+    assert.deepEqual([...other.w], item.w, item.id + " wall");
+    assert.deepEqual(other.g && [...other.g], item.g, item.id + " guard");
+  }
+});

@@ -13,6 +13,54 @@ const workerMod = require("../ug-worker.js");
 const clientMod = require("../ug-worker-client.js");
 const SIM = require("../sim-engine.js");
 
+test("a failed shared worker rescues every channel, including requests without a timeout", async () => {
+  for (const failure of ["boot", "post", "timeout", "messageerror"]) {
+    let worker;
+    class FailingWorker {
+      constructor() { worker = this; }
+      postMessage(msg) {
+        if (msg.reqId === 2 && failure === "post") throw new Error("post failed");
+      }
+      terminate() {}
+    }
+    const client = clientMod.createUndergroundWorkerClient({
+      WorkerCtor: FailingWorker,
+      timeoutMs: 0,
+      getSimEngine: () => ({ optimizeUndergroundBatch: (_, o) => o.tag })
+    });
+    const first = client.optimizeBatchAsync([], { tag: 1 }, { channel: "a" });
+    const second = client.optimizeBatchAsync([], { tag: 2 }, { channel: "b", timeoutMs: failure === "timeout" ? 5 : 0 });
+    if (failure === "boot") worker.onmessage({ data: { reqId: 2, ok: false, bootError: true } });
+    if (failure === "messageerror") worker.onmessageerror({});
+    if (failure === "timeout") await new Promise(resolve => setTimeout(resolve, 15));
+    // A late event from the dead worker must not race the queued fallback.
+    worker.onmessage({ data: { reqId: 1, ok: true, result: "old" } });
+    await Promise.resolve();
+    assert.equal(client.getStats().pendingCount, 0, failure);
+    assert.deepEqual((await Promise.all([first, second])).map(r => [r.via, r.result]), [["fallback", 1], ["fallback", 2]]);
+  }
+});
+
+test("save invalidation drops worker replies and queued main-thread jobs without refilling the cache", async () => {
+  let worker;
+  class DeferredWorker {
+    constructor() { worker = this; }
+    postMessage() {}
+  }
+  for (const WorkerCtor of [DeferredWorker, null]) {
+    const client = clientMod.createUndergroundWorkerClient({ WorkerCtor, getSimEngine: () => SIM });
+    let rendered = false;
+    const old = client.optimizeBatchAsync([], {}, { latestWins: false, onResult: () => { rendered = true; } });
+    client.clearCache();
+    if (WorkerCtor) worker.onmessage({ data: { reqId: 1, ok: true, result: {} } });
+    assert.equal((await old).stale, true);
+    assert.equal(rendered, false);
+    assert.equal(client.getStats().cacheSize, 0);
+  }
+  const broken = clientMod.createUndergroundWorkerClient({ WorkerCtor: null, getSimEngine() { throw new Error("SIM unavailable"); } });
+  assert.match((await broken.ping()).error.message, /SIM unavailable/);
+});
+
 function makeSampleSpecs() {
   const ids = [384, 383, 382, 150, 249, 250, 483, 484, 487];
   return ids.map((id, idx) => ({

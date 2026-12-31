@@ -1146,3 +1146,106 @@ test("extractGameModules remains backward compatible with legacy __pcgH handlers
   assert.equal(untouched.code, legacySnippet);
 });
 
+
+function offlineModules(){
+  return {
+    CONFIG:{PENSION:{SHINY_LOCK:[490,99]}},
+    Game:{
+      S:{lastTick:1}, teamMons(){return [{}]},
+      pensionTick(){
+        return [
+          {type:"egg",egg:{id:25,so:0,k:1,shiny:true,two:{k:2,so:1}}},
+          {type:"egg",egg:{id:490,so:1,k:3}},
+          {type:"egg",egg:{id:99,k:4}},
+          {type:"geode",t:1,n:2},{type:"money",n:90}
+        ];
+      },
+      fixedRoll(){return 0},eggRate(){return 1}
+    },
+    Adventure:{offline(){return {sum:{door:"door-1"},done:true,progress:1}}}
+  };
+}
+
+function assertPensionResult(result){
+  assert.equal(result.elapsed,8*3600000);
+  assert.equal(result.door,"door-1");
+  assert.equal(result.pension.eggs,4);
+  assert.equal(result.pension.twinEggs,1);
+  assert.equal(result.pension.shinyEggs,1);
+  assert.deepEqual(Array.from(result.pension.supports),["罕见晶洞×2","+90₽"]);
+}
+
+test("MV3 sandbox ignores unrelated windows and enforces the 8h cap, twin egg rolls, lock, support and door output",async()=>{
+  const replies=[];
+  let handle;
+  const parent={postMessage(msg){replies.push(msg)}};
+  const ctx=vm.createContext({parent,performance,setTimeout,clearTimeout,addEventListener(type,fn){if(type==="message") handle=fn}});
+  ctx.window=ctx;
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"../allinone/companion/viewer/offline-sandbox.js"),"utf8"),ctx);
+  replies.length=0;
+  const data={type:"OFFPRED_SANDBOX_PING"};
+  handle({source:{postMessage(msg){replies.push(msg)}},data});
+  assert.equal(replies.length,0);
+  handle({source:parent,data});
+  assert.equal(replies[0].type,"OFFPRED_SANDBOX_READY");
+  const req={reqId:1,saveJson:'{"lastTick":1}',opts:{horizonMs:9*3600000},appCode:"__pccEnv.ns=("+offlineModules.toString()+")()"};
+  const result=await ctx.PcgOfflineSandbox.runOfflineSimulation(req,()=>{});
+  assertPensionResult(result);
+});
+
+test("both offline predictors preserve literal save names, cancel pending frame loads and match MV3 pension output",async()=>{
+  for(const file of ["../offline-predictor.js","../allinone/companion/viewer/assets/offline-predictor.js"]){
+    const requests=[],frames=[];
+    const document={getElementById:()=>null,body:{appendChild(frame){frames.push(frame)}},createElement(){
+      const api=offlineModules();
+      const contentWindow={Date:class extends Date {},performance:{now:()=>1},clearInterval(){},clearTimeout(){},
+        __pcgH:[{get:(_,key)=>api[key]}]};
+      return {contentWindow,style:{},setAttribute(){},remove(){this.removed=true}};
+    }};
+    const ctx=vm.createContext({location:{protocol:"https:"},document,performance,setTimeout,clearTimeout,
+      fetch:()=>new Promise(resolve=>requests.push(resolve))});
+    ctx.window=ctx;
+    vm.runInContext(fs.readFileSync(path.join(__dirname,file),"utf8"),ctx);
+    const api=ctx.PokecatchOfflinePredictor;
+    const response={ok:true,text:async()=>"<head></head>"};
+    assert.equal(api.syncSave({lastTick:1,trainer:{name:"$&-Name"}}),true);
+    const old=api.runPrediction();
+    api.syncSave("");
+    assert.equal(api.getState().phase,"nosave");
+    requests.shift()(response);
+    await old;
+    assert.equal(frames.length,0);
+    api.syncSave({lastTick:2,trainer:{name:"$&-Name"}});
+    const next=api.runPrediction();
+    requests.shift()(response);
+    await next;
+    assert.equal(api.getState().phase,"done",api.getState().err);
+    assert.ok(frames[0].srcdoc.includes("$&-Name"));
+    assert.equal(frames[0].removed,true);
+    assertPensionResult(api.getState().result);
+  }
+});
+
+test("offline-viewer prioritizes object save updates and deletion over stale extension storage reads",async()=>{
+  const applied=[];
+  let onChange,reply;
+  const live="pcgComp.live";
+  const ctx=vm.createContext({
+    document:{documentElement:{style:{},dataset:{}},getElementById(){return null},addEventListener(){}},
+    addEventListener(){},location:{origin:"chrome-extension://test"},localStorage:{getItem(){return null}},
+    chrome:{runtime:{},storage:{
+      local:{get(key,cb){if(key===live) reply=cb; else cb({})}},
+      onChanged:{addListener(fn){onChange=fn}}
+    }},
+    PokecatchOfflinePredictor:{syncSave(raw){applied.push(raw);return !!raw}}
+  });
+  ctx.window=ctx.parent=ctx;
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"../allinone/companion/viewer/assets/offline-viewer.js"),"utf8"),ctx);
+  await new Promise(setImmediate);
+  onChange({[live]:{newValue:{save:{lastTick:2}}}},"local");
+  reply({[live]:{saveRaw:'{"lastTick":1}'}});
+  await new Promise(setImmediate);
+  assert.deepEqual(applied,['{"lastTick":2}']);
+  onChange({[live]:{oldValue:{save:{lastTick:2}}}},"local");
+  assert.deepEqual(applied,['{"lastTick":2}',""]);
+});

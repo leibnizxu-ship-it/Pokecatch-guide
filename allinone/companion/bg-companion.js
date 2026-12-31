@@ -45,7 +45,7 @@
     "https://pokecatch-online.pages.dev/*",
     "https://*.pokecatch-online.pages.dev/*"
   ]);
-  const GAME_URL_RE = /^https:\/\/(?:[a-z0-9-]+\.)?pokecatch-online\.(?:app|netlify\.app|pages\.dev)(?:\/|$|\?|#)/i;
+  const GAME_URL_RE = /^https:\/\/(?:[a-z0-9-]+\.)*pokecatch-online\.(?:app|netlify\.app|pages\.dev)(?:\/|$|\?|#)/i;
   // Strictly match genuine missing-receiver errors; never re-inject on "message port closed"
   // (which means a content script IS already active) or "No tab with id".
   const MISSING_RECEIVER_RE = /Receiving end does not exist|Could not establish connection/i;
@@ -203,19 +203,19 @@
     };
   }
 
-  function storageGet(keys) {
+  function storageGet(keys, strict = false) {
     return new Promise((resolve) => {
       try {
         if (!chrome || !chrome.storage || !chrome.storage.local) {
-          resolve({});
+          resolve(strict ? null : {});
           return;
         }
         chrome.storage.local.get(keys, (res) => {
-          void (chrome.runtime && chrome.runtime.lastError);
-          resolve(res || {});
+          const error = chrome.runtime && chrome.runtime.lastError;
+          resolve(strict && (error || !res) ? null : (res || {}));
         });
       } catch (err) {
-        resolve({});
+        resolve(strict ? null : {});
       }
     });
   }
@@ -228,8 +228,7 @@
           return;
         }
         chrome.storage.local.set(items, () => {
-          void (chrome.runtime && chrome.runtime.lastError);
-          resolve(true);
+          resolve(!chrome.runtime?.lastError);
         });
       } catch (err) {
         resolve(false);
@@ -464,7 +463,7 @@
     const out = {};
     for (const k of QOL_BOOL_KEYS) {
       if (src[k] !== undefined) {
-        out[k] = Boolean(src[k]);
+        out[k] = DEFAULT_QOL_PREFS[k] ? Boolean(src[k]) : src[k] === true || src[k] === 1;
       } else if (fallback[k] !== undefined) {
         out[k] = Boolean(fallback[k]);
       } else {
@@ -494,6 +493,9 @@
     out.huntIds = Array.isArray(out.huntIds)
       ? [...new Set(out.huntIds.filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 100) : [];
     if (!["pilot", "queue", "elite", "chapter", "items", "steps"].includes(out.huntMode)) out.huntMode = "pilot";
+    if (!out.expAnimSpeed) {
+      out.expAnimSkipCutscene = out.expAnimAutoSlotStop = out.expAnimAutoConfirm = false;
+    }
     return out;
   }
 
@@ -514,17 +516,7 @@
     );
   }
 
-  function extractBackupMetrics(unpacked, fallback) {
-    const fb = fallback && typeof fallback === "object" ? fallback : null;
-    if (fb && Number.isFinite(Number(fb.dexCount))) {
-      return {
-        dexCount: Math.max(0, Math.floor(Number(fb.dexCount) || 0)),
-        shinyDexCount: Math.max(0, Math.floor(Number(fb.shinyDexCount) || 0)),
-        badges: Math.max(0, Math.floor(Number(fb.badges) || 0)),
-        battles: Math.max(0, Math.floor(Number(fb.battles) || 0)),
-        megaCount: Math.max(0, Math.floor(Number(fb.megaCount) || 0))
-      };
-    }
+  function extractBackupMetrics(unpacked) {
     let dexCount = 0;
     let shinyDexCount = 0;
     if (unpacked && unpacked.dex && typeof unpacked.dex === "object") {
@@ -626,7 +618,7 @@
   }
 
   function normalizeBackupMap(raw) {
-    const map = {};
+    const map = Object.create(null);
     if (Array.isArray(raw)) {
       for (const item of raw) {
         const rec = normalizeBackupRecord(item, "");
@@ -1317,7 +1309,7 @@
       typeof location !== "undefined" && location && location.href
         ? String(location.href)
         : "";
-    const gameUrlRe = /^https:\/\/(?:[a-z0-9-]+\.)?pokecatch-online\.(?:app|netlify\.app|pages\.dev)(?:\/|$|\?|#)/i;
+    const gameUrlRe = /^https:\/\/(?:[a-z0-9-]+\.)*pokecatch-online\.(?:app|netlify\.app|pages\.dev)(?:\/|$|\?|#)/i;
     const isDocumentComplete = !readyState || readyState === "complete";
     const isGameHref = !href || gameUrlRe.test(href);
 
@@ -1961,7 +1953,20 @@
     return { ok: true, prefs };
   }
 
-  async function handleBackupSave(payload) {
+  // Tabs share one storage record. Serialize read/modify/write in this worker,
+  // and repeat the content script's progress checks against the latest record.
+  let backupWrites = Promise.resolve();
+  function queueBackupWrite(operation) {
+    const result = backupWrites.then(operation);
+    backupWrites = result.catch(() => {});
+    return result;
+  }
+
+  function handleBackupSave(payload) {
+    return queueBackupWrite(() => saveBackup(payload));
+  }
+
+  async function saveBackup(payload) {
     const opts = payload && typeof payload === "object" ? payload : {};
     let rawJson =
       typeof opts.rawJson === "string" && opts.rawJson.trim()
@@ -1978,7 +1983,8 @@
         rawJson = "";
       }
     }
-    const stored = await storageGet([STORAGE_KEYS.BACKUPS, STORAGE_KEYS.LIVE]);
+    const stored = await storageGet([STORAGE_KEYS.BACKUPS, STORAGE_KEYS.LIVE], true);
+    if (!stored) return { ok: false, error: "读取已有备份失败，已取消写入" };
     const live = stored[STORAGE_KEYS.LIVE] || null;
     if (!rawJson && live && typeof live.saveRaw === "string") {
       rawJson = live.saveRaw;
@@ -1989,6 +1995,9 @@
 
     const { Overlay } = getCore();
     const unpacked = Overlay && typeof Overlay.unpackSave === "function" ? Overlay.unpackSave(rawJson) : null;
+    if (!unpacked?.trainer || !Array.isArray(unpacked.mons)) {
+      return { ok: false, error: "备份存档格式无效" };
+    }
     const derivedWho =
       (typeof opts.who === "string" && opts.who.trim()) ||
       (unpacked ? deriveWhoKey(unpacked, opts) : "") ||
@@ -2010,6 +2019,9 @@
     let existingKey = "";
     let existing = null;
     for (const [k, item] of Object.entries(map)) {
+      // Short ids and display names are not unique. Never merge two explicit
+      // account identities, or replace one with a name-only emergency snapshot.
+      if (/^(?:local|cloud)_/.test(item.accountKey) && item.accountKey !== accountKey) continue;
       if (
         k === slotKey ||
         k === accountKey ||
@@ -2024,9 +2036,11 @@
         break;
       }
     }
-    const canonicalKey = slotKey || existingKey || accountKey || derivedWho;
-    if (existingKey && existingKey !== canonicalKey) {
-      delete map[existingKey];
+    let canonicalKey = existingKey || slotKey || accountKey || derivedWho;
+    if (map[canonicalKey] && canonicalKey !== existingKey) {
+      let suffix = 2;
+      while (map[slotKey + "_" + suffix]) suffix++;
+      canonicalKey = slotKey + "_" + suffix;
     }
 
     let trainerName = typeof opts.trainerName === "string" ? opts.trainerName.trim() : "";
@@ -2035,7 +2049,11 @@
     }
     if (!trainerName) trainerName = (existing && existing.trainerName) || derivedWho;
 
-    const metrics = extractBackupMetrics(unpacked, opts.metrics);
+    const metrics = extractBackupMetrics(unpacked);
+    if (existing && (nowMs < existing.lastBackupAt ||
+        Object.keys(metrics).some(field => !Number.isFinite(metrics[field]) || metrics[field] < existing.metrics[field]))) {
+      return { ok: false, error: "存档时间或进度回退，已保留原备份" };
+    }
     const monsCount = isValidNum(opts.monsCount)
       ? Math.max(0, Math.floor(Number(opts.monsCount)))
       : unpacked && Array.isArray(unpacked.mons)
@@ -2093,7 +2111,9 @@
       }
     }
 
-    await storageSet({ [STORAGE_KEYS.BACKUPS]: map });
+    if (!await storageSet({ [STORAGE_KEYS.BACKUPS]: map })) {
+      return { ok: false, error: "备份写入失败，请检查可用存储空间" };
+    }
     return {
       ok: true,
       key: canonicalKey,
@@ -2120,12 +2140,17 @@
     };
   }
 
-  async function handleBackupDelete(payload) {
+  function handleBackupDelete(payload) {
+    return queueBackupWrite(() => deleteBackup(payload));
+  }
+
+  async function deleteBackup(payload) {
     const opts = payload && typeof payload === "object" ? payload : {};
-    const stored = await storageGet([STORAGE_KEYS.BACKUPS]);
+    const stored = await storageGet([STORAGE_KEYS.BACKUPS], true);
+    if (!stored) return { ok: false, error: "读取已有备份失败，已取消删除" };
     const map = normalizeBackupMap(stored[STORAGE_KEYS.BACKUPS]);
     if (opts.all === true) {
-      await storageSet({ [STORAGE_KEYS.BACKUPS]: {} });
+      if (!await storageSet({ [STORAGE_KEYS.BACKUPS]: {} })) return { ok: false, error: "清空备份失败" };
       return { ok: true, clearedAll: true, backups: [], summary: buildBackupsSummary({}) };
     }
     const targetId = String(opts.key || opts.slotKey || opts.accountKey || opts.who || opts.id || "").trim();
@@ -2152,7 +2177,7 @@
     if (existed) {
       delete map[matchedKey];
     }
-    await storageSet({ [STORAGE_KEYS.BACKUPS]: map });
+    if (!await storageSet({ [STORAGE_KEYS.BACKUPS]: map })) return { ok: false, error: "删除备份失败" };
     const list = Object.values(map)
       .sort((a, b) => (Number(b.lastBackupAt || b.updatedAt) || 0) - (Number(a.lastBackupAt || a.updatedAt) || 0))
       .map((item) => formatBackupResponseSlot(item, true));

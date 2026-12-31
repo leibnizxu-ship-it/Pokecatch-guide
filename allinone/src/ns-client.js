@@ -63,8 +63,7 @@ SOFTWARE.
         const check=()=>{
           if(Q.isUndergroundPriorityActive?.()){this.intercept=false;throw Object.assign(new Error('地下洞窟自动派遣优先执行，领航暂让'),{ugPreempted:true});}
           if(this.account!==owner||!this.leader||!(this.until>Date.now())||this.prefs.globalPause||document.hidden||
-             mutex.owner()!==name||this.probe().lost||Q.isPilotBusy())throw Error('操作权变化，已暂停');
-          mutex.touch(name,20000);
+             mutex.owner()!==name||this.probe().lost||Q.isPilotBusy()||mutex.touch(name,20000)===false)throw Error('操作权变化，已暂停');
         };
         check();return await act(check);
       }finally{this.pending=false;mutex.release(name)}
@@ -97,8 +96,10 @@ SOFTWARE.
     if(last!==account){F.intercept=false;F.leader=false;F.note='待命';F.road=null;F.ug=null;last=account}
     const ok=account&&!document.hidden&&!F.probe().lost;
     if(!ok){F.leader=false;F.intercept=false;return}
+    // A delayed message must not extend the worker's five-second grant.
+    const until=Date.now()+4500;
     const res=await chrome.runtime.sendMessage({type:'PCC21_LEASE',owner:account});
-    F.leader=res?.granted===true&&F.account===account&&!document.hidden;F.until=Date.now()+4500;
+    F.leader=res?.granted===true&&F.account===account&&!document.hidden&&Date.now()<until;F.until=until;
     if(!F.leader)F.intercept=false;
   },1800,false,true);
   addEventListener('visibilitychange',()=>{if(document.hidden){F.leader=false;F.intercept=false}});

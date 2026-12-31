@@ -1152,7 +1152,7 @@
             finishPrefsLoad();
             return;
           }
-          if (res && Object.prototype.hasOwnProperty.call(res, PREFS_STORAGE_KEY)) {
+          if (!prefsLoaded && res && Object.prototype.hasOwnProperty.call(res, PREFS_STORAGE_KEY)) {
             prefs = normalizePrefs(res[PREFS_STORAGE_KEY]);
           }
         } finally {
@@ -1218,7 +1218,7 @@
 
   function isArceusSpeciesId(id) {
     const n = Number(id);
-    return n === 493 || (n >= 49301 && n <= 49317);
+    return n === 493 || (Number.isInteger(n) && n >= 49300 && n <= 49317);
   }
 
   function collectArceusUids(liveSave) {
@@ -1259,8 +1259,9 @@
     } else if (!rawTier) {
       const wb = liveSave?.wb;
       const e493 = liveSave?.elite?.[493];
-      const edition = wb?.s2?.ed ?? wb?.ed;
-      const current = record => record && (edition == null || record.ed == null || record.ed === edition);
+      const second = currentWbSecond(wb);
+      const edition = wb?.ed ?? second?.ed;
+      const current = record => record && (edition == null || record.ed == null || Number(record.ed) === Number(edition));
       const progress = current(e493) ? e493 : null;
       const cleared = Math.floor(Number(progress?.r?.t ?? progress?.t) || 0);
       const cx = progress?.cxf?.[bossId] ?? progress?.cx;
@@ -1268,7 +1269,7 @@
       if (chroma && cx.uid) rawTier = 0;
       else if (cleared >= 5 || chroma) rawTier = 6;
       else if (cleared > 0) rawTier = cleared + 1;
-      else if (wb?.s2 || (progress?.ed != null && progress.ed === edition && !progress.mc)) rawTier = 1;
+      else if (wb?.two || second || (progress?.ed != null && edition != null && !progress.mc)) rawTier = 1;
     }
     return { bossId, tier: rawTier, rawTier };
   }
@@ -1553,7 +1554,27 @@
     return { parisDay, run };
   }
 
-  function detectWbBoost(doc, liveSave) {
+  function currentWbSecond(wb) {
+    const second = wb?.s2;
+    return second && typeof second === "object" &&
+      (wb.ed == null || second.ed == null || Number(wb.ed) === Number(second.ed)) ? second : null;
+  }
+
+  function shieldFields(doc, liveSave) {
+    const wb = liveSave?.wb, second = currentWbSecond(wb);
+    const two = Boolean(wb?.two || second);
+    const record = second || wb;
+    const done = Math.max(0, Math.floor(Number(record?.n) || 0));
+    return {
+      two,
+      bossType: two ? record.type ?? record.bossType ?? null : null,
+      teamIndex: Math.min(2, done),
+      attacksLeft: Math.max(0, 3 - done),
+      boost: detectWbBoost(doc, record)
+    };
+  }
+
+  function detectWbBoost(doc, record) {
     if (doc && typeof doc.querySelectorAll === "function") {
       const els = doc.querySelectorAll("#wb-root .wb-boost, .wb-boost");
       for (let i = 0; i < els.length; i++) {
@@ -1569,7 +1590,7 @@
         }
       }
     }
-    const saveBoost = Number(liveSave && liveSave.wb && liveSave.wb.boost);
+    const saveBoost = Number(record?.boost);
     if (Number.isFinite(saveBoost) && saveBoost >= 1 && saveBoost <= 5) {
       return saveBoost;
     }
@@ -1830,9 +1851,6 @@
 
     // 2. World Boss — Shield Attack Phase (#evt-pick-head .evt-leg.wb-leg)
     if (head && head.querySelector(".evt-leg.wb-leg")) {
-      const wbAttacksDone = Math.max(0, Math.floor(Number(liveSave?.wb?.n) || 0));
-      const attacksLeft = Math.max(1, 3 - wbAttacksDone);
-      const teamIndex = Math.max(0, Math.min(2, wbAttacksDone));
       return makeContext({
         mode: "wb_shield",
         key: "wb",
@@ -1841,9 +1859,7 @@
         tier: 0,
         rawTier: 0,
         reg: "sinnoh",
-        teamIndex,
-        attacksLeft,
-        boost: detectWbBoost(doc, liveSave),
+        ...shieldFields(doc, liveSave),
         disallowArceus: true,
         excludeUids: dedupeStrings(collectArceusUids(liveSave)),
         lockedUids
@@ -5200,7 +5216,7 @@
       if (!curCtx || !curCtx.mode) return;
       const teamUids = readDomTeamUids(doc);
       const sig = JSON.stringify([curCtx.mode, curCtx.bossId, curCtx.tier, curCtx.rawTier,
-        curCtx.reg, curCtx.theme, curCtx.taste, curCtx.day, curCtx.run, curCtx.boost, curCtx.fromFloor, curCtx.night, teamUids]);
+        curCtx.reg, curCtx.theme, curCtx.taste, curCtx.day, curCtx.run, curCtx.boost, curCtx.two, curCtx.bossType, curCtx.fromFloor, curCtx.night, teamUids]);
       if (!runForce && sig === winRateLastSig) return;
       winRateLastSig = sig;
       const mySeq = ++winRateEvalSeq;
@@ -5531,9 +5547,6 @@
 
     // 6. World Boss — Shield Attack ([data-wb-pick])
     if (d.wbPick != null || (typeof triggerEl.hasAttribute === "function" && triggerEl.hasAttribute("data-wb-pick"))) {
-      const wbAttacksDone = Math.max(0, Math.floor(Number(liveSave?.wb?.n) || 0));
-      const attacksLeft = Math.max(1, 3 - wbAttacksDone);
-      const teamIndex = Math.max(0, Math.min(2, wbAttacksDone));
       return makeContext({
         mode: "wb_shield",
         key: "wb",
@@ -5542,9 +5555,7 @@
         tier: 0,
         rawTier: 0,
         reg: "sinnoh",
-        teamIndex,
-        attacksLeft,
-        boost: detectWbBoost(doc, liveSave),
+        ...shieldFields(doc, liveSave),
         disallowArceus: true,
         excludeUids: dedupeStrings(collectArceusUids(liveSave))
       });
@@ -5615,7 +5626,8 @@
       ctx.typeKey || "",
       ctx.taste || "",
       ctx.run != null ? String(ctx.run) : "",
-      ctx.boost != null ? String(ctx.boost) : ""
+      ctx.boost != null ? String(ctx.boost) : "",
+      ctx.two ?? "", ctx.bossType ?? "", ctx.attacksLeft ?? ""
     ].join("|");
   }
 
@@ -7203,6 +7215,7 @@
     if (areaName !== "local" || !changes) return;
     if (Object.prototype.hasOwnProperty.call(changes, PREFS_STORAGE_KEY)) {
       prefs = normalizePrefs(changes[PREFS_STORAGE_KEY].newValue);
+      if (!prefsLoaded) finishPrefsLoad();
       renderBar();
       refreshDetailPillForPrefsChange();
     }

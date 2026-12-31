@@ -22,7 +22,7 @@ const HOST_PATTERNS = [
 function isAllowedGameOrigin(origin) {
   if (!origin || typeof origin !== 'string') return false;
   if (HOST_ORIGINS.includes(origin)) return true;
-  return /^https:\/\/(?:[a-z0-9-]+\.)?pokecatch-online\.(?:app|netlify\.app|pages\.dev)$/i.test(origin);
+  return /^https:\/\/(?:[a-z0-9-]+\.)*pokecatch-online\.(?:app|netlify\.app|pages\.dev)$/i.test(origin);
 }
 const STALE_MS = 180000;        // 心跳超过 3 分钟没回来，认为页面已死
 const ALARM_PERIOD_MIN = 0.5;   // 每 30 秒查一次
@@ -57,7 +57,7 @@ async function check() {
     const id = tab.id;
     if (id == null) continue;
     // 浏览器已把标签页从内存里卸载 / 冻结：等它被打开时自己重载，这里不动
-    if (tab.discarded || tab.frozen || tab.status === 'unloaded') { beat.delete(id); continue; }
+    if (tab.discarded || tab.frozen || tab.status === 'unloaded') { beat.delete(id); seen.delete(id); continue; }
     const errPage = /^chrome-error:\/\//.test(tab.url || '');
     const last = beat.get(id);
     let stale = false;
@@ -157,6 +157,8 @@ const tabSerial=new Map();
 function withTab(id,fn){
   const task=(tabSerial.get(id)||Promise.resolve()).catch(()=>{}).then(fn);
   tabSerial.set(id,task);
+  const release=()=>{if(tabSerial.get(id)===task)tabSerial.delete(id);};
+  task.then(release,release);
   return task;
 }
 async function tabState(message,tab){
@@ -188,17 +190,18 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   return true;
 });
 if(chrome.tabs?.onRemoved)chrome.tabs.onRemoved.addListener(id=>{
-  tabSerial.delete(id);
-  if(sessionStore)sessionStore.set({[tabKey(id)]:null}).catch(()=>{});
+  // Queue removal after any outstanding identify/hold write so it cannot resurrect a closed tab.
+  if(sessionStore)withTab(id,()=>sessionStore.remove(tabKey(id))).catch(()=>{});
 });
 if(chrome.tabs?.onUpdated&&sessionStore)chrome.tabs.onUpdated.addListener((id,change)=>{
-  if(!change.url||!/^https?:/.test(change.url))return;
-  const site=new URL(change.url).origin;
+  if(!change.url||/^chrome-error:/.test(change.url))return;
+  let site;
+  try{site=new URL(change.url).origin;}catch{return;}
   withTab(id,async()=>{
     const k=tabKey(id),entry=(await sessionStore.get(k))[k];
     if(!entry||entry.site===site)return;
     if(entry.held&&entry.was)await chrome.tabs.update(id,{autoDiscardable:true}).catch(()=>{});
-    await sessionStore.set({[k]:null});
+    await sessionStore.remove(k);
   }).catch(()=>{});
 });
 
@@ -214,12 +217,14 @@ function parseAllowedGameScriptUrl(raw) {
   return u;
 }
 async function fetchGameScript(msg, sender) {
-  if (chrome.runtime?.id && sender?.id != null && sender.id !== chrome.runtime.id) {
+  if (chrome.runtime?.id && sender?.id !== chrome.runtime.id) {
     return { ok: false, error: '非法来源' };
   }
   let senderAllowed = false;
   try {
-    senderAllowed = !!(sender && sender.tab && isAllowedGameOrigin(new URL(sender.tab.url || '').origin));
+    const site = new URL(sender.tab.url).origin;
+    senderAllowed = isAllowedGameOrigin(site) && (sender.frameId == null || sender.frameId === 0) &&
+      (sender.origin == null || sender.origin === site) && (sender.url == null || new URL(sender.url).origin === site);
   } catch (_) {
     senderAllowed = false;
   }
@@ -237,7 +242,7 @@ async function fetchGameScript(msg, sender) {
   const timer = ctrl && typeof setTimeout === 'function' ? setTimeout(() => ctrl.abort(), 20000) : 0;
   try {
     const res = await fetch(u.href, opts);
-    if (res.url && !parseAllowedGameScriptUrl(res.url)) {
+    if (res.url && parseAllowedGameScriptUrl(res.url)?.pathname !== u.pathname) {
       return { ok: false, error: '游戏脚本重定向无效' };
     }
     if (!res.ok) return { ok: false, error: 'HTTP ' + res.status };

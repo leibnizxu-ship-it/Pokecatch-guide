@@ -800,3 +800,57 @@ test("v0.6.40 gemUsable follows regional dex keys, fusion and the owned plate ru
     for (const owned of [[], [{id:49301}]]) assert.equal(ctx.GuideModels.gemUsable(key, owned), expected, key);
   }
 });
+
+test("v0.6.40 normal Arceus alias, world boss ban and FriendLend bonuses agree in both engines", () => {
+  const vm = require("node:vm"), fs = require("node:fs");
+  for (const base of ["../", "../allinone/companion/engine/"]) {
+    const ctx = vm.createContext({});
+    for (const file of ["model-data.js", "sim-engine.js", "guide-models.js"]) {
+      vm.runInContext(fs.readFileSync(require.resolve(base + file), "utf8"), ctx);
+    }
+    const sim = ctx.POKECATCH_SIM_ENGINE, guide = ctx.GuideModels;
+    const all = [493,...Array.from({length:18},(_,i)=>49300+i)].map(id => ({id,uid:String(id),rank:5}));
+    assert.equal(sim.countArceusR5Forms(all), 18);
+    assert.equal(sim.countArceusR5Forms([...all.slice(0,2), {...all[2],activity:"trade"}]), 1);
+    assert.equal(sim.monInfo(49300), sim.monInfo(493));
+    assert.equal(sim.zoneInfo(49300), sim.zoneInfo(493));
+    assert.equal(sim.allDexIds().length, 910);
+    const moves = new Set();
+    for (const id of sim.allDexIds()) {
+      const info = sim.monInfo(id);
+      assert.equal(JSON.stringify(info), JSON.stringify(engine.monInfo(id)), "species " + id);
+      for (const [,move] of info.m) moves.add(move);
+    }
+    for (const move of moves) {
+      assert.ok(sim.getMove(move), "missing " + move);
+      assert.deepEqual(structuredClone(sim.getMove(move)), engine.getMove(move), move);
+    }
+    assert.equal(sim.getMove("hyperspace-fury").p, 105);
+    assert.equal(sim.UG_THEMES.length, 12);
+    for (const theme of sim.UG_THEMES) for (const maxWildDex of [151,251,386,493,649,721]) {
+      assert.equal(JSON.stringify(sim.ugThemePool(theme, {maxWildDex})),
+                   JSON.stringify(engine.ugThemePool(theme, {maxWildDex})), theme + " at " + maxWildDex);
+    }
+    for (const god of all) {
+      assert.equal(sim.scoreMonForBoss(49317, 2, god), null);
+      assert.equal(sim.simulateBossSquad(god.id, 0, [{id:49300}], 1).valid, false);
+      assert.equal(guide.budget(god.id, 0, 5).price, null);
+    }
+    assert.deepEqual(sim.simulateBossSquad(49300, 6, [{id:150}], 3),
+                     sim.simulateBossSquad(493, 6, [{id:150}], 3));
+    const copies = [0, 14, 51, null].map(sb => ({id:150,shiny:true,sb}));
+    const save = {mons:[...all.slice(0,3), {id:90125,shiny:true}], fl:{copies},
+                  pension:{mons:[{sup:1,mon:{id:132}}]}};
+    const col = guide.collection(save, regions);
+    assert.equal(col.pensionMons[0].sup,true);
+    assert.equal(col.mons[0].godStat,.02);
+    assert.equal(col.mons[3].shiny,false);
+    assert.deepEqual(Array.from(col.borrowedMons, x => x.shinyBonus), [0,.14,.2,.1]);
+    const lent = {id:150,level:100,shiny:true,lent:{},shinyBonus:.2,sb:0};
+    assert.deepEqual(sim.computeStats(lent), sim.computeStats({...lent,shiny:false}));
+    const extra = JSON.parse('{"__proto__":{"rank":5}}');
+    const unpacked = guide.unpack({fmt:2,mz:{m:[["abc",25,1,0,null,null,null,extra]]},dex:extra});
+    assert.equal(unpacked.mons[0].rank,undefined);
+    assert.equal(unpacked.dex.rank,undefined);
+  }
+});

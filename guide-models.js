@@ -5,6 +5,19 @@
   const mega = new Set(M.mega);
   const excluded = new Set([...M.legend, ...M.ONLINE_TRADE.QUEST]);
   const baseOf = id => mega.has(id) ? Math.floor((id - 70000) / 10) : id >= 90000 ? 25 : id > 1000 ? Math.floor(id / 100) : id;
+  const NO_SHINY_IDS = new Set([90125, 90225]);
+  function canBeShiny(id) {
+    const n = Number(id);
+    if (NO_SHINY_IDS.has(n) || M.specials?.[n]?.noShiny) return false;
+    const engine = root.POKECATCH_SIM_ENGINE;
+    return typeof engine?.canBeShiny === "function" ? engine.canBeShiny(n) : true;
+  }
+  function parseLentSb(raw) {
+    if (!raw || raw.sb == null || raw.sb === "") return null;
+    const v = Number(raw.sb);
+    if (!Number.isFinite(v) || v < 0) return null;
+    return Math.min(M.SHINY_DEX?.MAX ?? 0.2, v / 100);
+  }
   // Restore fmt:2 compressed saves matching live SaveWire.unpack while preserving unknown fields.
   function unpack(raw) {
     if (raw?.fmt !== 2 || !Array.isArray(raw.mz?.m)) return raw;
@@ -17,11 +30,11 @@
       if (Number.isSafeInteger(dt) && typeof uid === "string" && /^[0-9a-z]{8}/.test(uid)) {
         mon.caughtAt = parseInt(uid.slice(0, 8), 36) + dt;
       }
-      if (extra && typeof extra === "object") Object.assign(mon, extra);
+      if (extra && typeof extra === "object") return { ...mon, ...extra };
       return mon;
     });
-    const dex = {};
-    for (const [id, value] of Object.entries(raw.dex || {})) {
+    const dex = { ...(raw.dex || {}) };
+    for (const [id, value] of Object.entries(dex)) {
       if (dx === 1 && Array.isArray(value)) {
         const entry = {};
         if (value[0] != null) entry.caught = value[0];
@@ -35,8 +48,6 @@
         if (value[3] != null) entry.shiny = value[3];
         if (value[4] != null) entry.n = value[4];
         dex[id] = entry;
-      } else {
-        dex[id] = value;
       }
     }
     const seen = { ...(raw.seen || {}) };
@@ -174,7 +185,8 @@
         id: Number(raw.id),
         level: Math.max(1, Math.min(100, Math.floor(+raw.level || 1))),
         rank: Math.max(0, Math.min(5, Math.floor(+raw.rank || 0))),
-        ...meta
+        ...meta,
+        sup: Boolean(entry?.sup)
       });
     }
 
@@ -200,19 +212,20 @@
     for (const { raw, activityMeta } of rawPool) {
       if (!raw || raw.lent || raw.borrowed || activityMeta?.activity === "trade") continue;
       const mid = Number(raw.id);
-      if ((mid === 493 || (mid >= 49301 && mid <= 49317)) && Math.floor(+raw.rank || 0) >= 5) arceusR5Forms.add(mid);
+      if ((mid === 493 || (mid >= 49300 && mid <= 49317)) && Math.floor(+raw.rank || 0) >= 5) arceusR5Forms.add(mid === 49300 ? 493 : mid);
     }
     const arceusR5Count = arceusR5Forms.size;
     const arceusGodStat = arceusR5Count >= 18 ? (M.ARCEUS_ALL_STAT ?? 0.2) : arceusR5Count * (M.ARCEUS_FORM_STAT ?? 0.01);
 
     const mons = rawPool.map(({ raw, activityMeta }) => {
       const id = Number(raw.id), base = baseOf(id);
-      const isShiny = Boolean(raw.shiny) && id !== 90225;
+      const isShiny = Boolean(raw.shiny) && canBeShiny(id);
       const region = regions.find(r => base >= r.start && base <= r.end);
-      const shinyBonus = isShiny ? (region && raw.uid ? shinyProgress[region.id].bonus : M.combat.SHINY_STAT_BONUS) : 0;
+      const shinyBonus = isShiny ? (region && raw.uid && !raw.lent && !raw.borrowed
+        ? shinyProgress[region.id].bonus : (parseLentSb(raw) ?? M.combat.SHINY_STAT_BONUS)) : 0;
       const level = Math.max(1, Math.min(100, Math.floor(+raw.level || 1)));
       const rank = Math.max(0, Math.min(5, Math.floor(+raw.rank || 0)));
-      const isOwnedArceus = activityMeta?.activity !== "trade" && !raw.lent && !raw.borrowed && (id === 493 || (id >= 49301 && id <= 49317));
+      const isOwnedArceus = activityMeta?.activity !== "trade" && !raw.lent && !raw.borrowed && (id === 493 || (id >= 49300 && id <= 49317));
       const mon = activityMeta ? { ...raw, ...activityMeta, id, level, rank, shiny: isShiny, shinyBonus } : { ...raw, id, level, rank, shiny: isShiny, shinyBonus };
       if (isOwnedArceus && arceusGodStat > 0) mon.godStat = arceusGodStat;
       const prev = ownedById.get(id);
@@ -273,10 +286,9 @@
     if (flCopies) {
       for (const [copyKey, raw] of Object.entries(flCopies)) {
         if (!raw || !Number.isInteger(Number(raw.id))) continue;
-        const id = Number(raw.id), base = baseOf(id);
-        const isShiny = Boolean(raw.shiny) && id !== 90225;
-        const region = regions.find(r => base >= r.start && base <= r.end);
-        const shinyBonus = isShiny ? (region ? shinyProgress[region.id].bonus : M.combat.SHINY_STAT_BONUS) : 0;
+        const id = Number(raw.id);
+        const isShiny = Boolean(raw.shiny) && canBeShiny(id);
+        const shinyBonus = isShiny ? (parseLentSb(raw) ?? M.combat.SHINY_STAT_BONUS) : 0;
         const level = Math.max(1, Math.min(100, Math.floor(+raw.level || 1)));
         const rank = Math.max(0, Math.min(5, Math.floor(+raw.rank || 0)));
         const uid = raw.uid != null ? String(raw.uid) : String(copyKey);

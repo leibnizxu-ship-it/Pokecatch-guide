@@ -88,9 +88,19 @@ SOFTWARE.
    if(!enabled&&!custom&&!hold){F.intercept=false;F.note='原版 P0–P4';return}
    if(F.pending)return;
    if(a.zone||a.tower||a.event||a.paused||a.pending||R.modal()||P.returnScreen?.interrupted()){F.intercept=false;return}
+   const targets=F.ids.join(',');
+   const configChanged=()=>{
+     const next=F.prefs;
+     return F.account!==owner||next.huntOwner!==owner||next.huntMode!==mode||next.shinyAuto!==pref.shinyAuto||
+       next.replaySteps!==pref.replaySteps||next.enhancedBerry!==pref.enhancedBerry||next.fastWrite!==pref.fastWrite||F.ids.join(',')!==targets;
+   };
+   const valid=()=>{
+     const live=F.save,b=live?.adv;
+     return !!b&&b.chapter===a.chapter&&b.node===a.node&&live.wildN===s.wildN&&!b.paused&&!b.pending&&!b.zone&&!b.event&&!b.tower;
+   };
    let p;
    try{p=!enabled&&hold?{}:await F.predict('land')}catch(e){F.intercept=false;throw e}
-   if(document.hidden||!F.leader||!(F.until>Date.now())||F.account!==owner||F.prefs.globalPause||F.prefs.huntOwner!==owner||F.prefs.huntMode!==mode||F.prefs.shinyAuto!==pref.shinyAuto||F.save?.wildN!==s.wildN||F.save?.adv?.chapter!==a.chapter)return;
+   if(document.hidden||!F.leader||!(F.until>Date.now())||F.prefs.globalPause||configChanged()||!valid()){F.intercept=false;return;}
    if(Q.isUndergroundPriorityActive?.()){F.intercept=false;F.note='等待地下洞窟自动派遣完成';return;}
    if(isShinySteerDisabledByOrder(F.save||s)){F.intercept=false;F.note='首页优先排程已停用闪光领航';return;}
    const success=hold&&((s.wildN>hold.n+1)||((s.wildN>hold.n)&&!a.battle)||!enabled);
@@ -127,7 +137,7 @@ SOFTWARE.
      const check=()=>{
        guard();
        if(isShinySteerDisabledByOrder(F.save)){F.intercept=false;throw Error('首页优先排程已停用闪光领航');}
-       if(F.account!==owner||F.prefs.huntOwner!==owner||F.prefs.huntMode!==mode||F.prefs.shinyAuto!==pref.shinyAuto)throw Error('配置已更改');
+       if(configChanged()){F.intercept=false;throw Error('配置已更改');}
      };
      const act=R.actions(check,msg=>{F.note=msg});check();
      if(key&&pref.enhancedBerry&&P.pilot.state.active&&P.pilot.config.snackOn&&P.pilot.config.snackList.includes(key)){
@@ -142,16 +152,12 @@ SOFTWARE.
        }
      }
      if(!dest||(!Number.isInteger(dest.ch)&&zone==null))return;
-     const sig=[owner,mode,a.chapter,s.wildN,a.node,zone,dest.ch,dest.cx].join(':');
+     const sig=[owner,mode,targets,a.chapter,s.wildN,a.node,zone,dest.ch,dest.cx].join(':');
      if(stamp===sig&&tries>=3){
        tries=0;stamp='';F.intercept=false;await savePark(null);
        await F.update({huntMode:'pilot',shinyAuto:false});throw Error('连续 3 次无进展，已停止领航');
      }
      const attempted=()=>{tries=stamp===sig?tries+1:1;stamp=sig;lastMove=Date.now()};
-     const valid=()=>{
-       const live=F.save,b=live?.adv;
-       return b?.chapter===a.chapter&&live.wildN===s.wildN&&!b.paused&&!b.pending&&!b.zone&&!b.event&&!b.tower;
-     };
      const changing=zone!=null||dest.ch!==a.chapter;
      let moved=false,ugPreempted=false;
      try{

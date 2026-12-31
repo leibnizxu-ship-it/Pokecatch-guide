@@ -66,7 +66,7 @@ function createSharedGmEnv(opts = {}) {
   };
 }
 
-function mountUserscriptTab({ url, gmEnv, localStorageData = {}, hasGuideBtn = false }) {
+function mountUserscriptTab({ url, gmEnv, localStorageData = {}, hasGuideBtn = false, viewerPage, hasViewerBtn = false }) {
   const parsedUrl = new URL(url);
   const ls = new Map(Object.entries(localStorageData));
   const winListeners = new Map();
@@ -77,7 +77,7 @@ function mountUserscriptTab({ url, gmEnv, localStorageData = {}, hasGuideBtn = f
   const appendedNodes = [];
 
   const body = {
-    dataset: {},
+    dataset: { page: viewerPage },
     appendChild(node) {
       appendedNodes.push(node);
       return node;
@@ -87,12 +87,13 @@ function mountUserscriptTab({ url, gmEnv, localStorageData = {}, hasGuideBtn = f
   const documentElement = { dataset: {} };
 
   const document = {
-    title: hasGuideBtn ? "Poke'Catch 攻略百科" : "Poke'Catch",
+    title: hasGuideBtn ? "Poke'Catch 攻略百科" : hasViewerBtn ? "功能入口 · Pokecatch 查看器" : "Poke'Catch",
     visibilityState: "visible",
     documentElement,
     body,
     getElementById(id) {
       if (hasGuideBtn && id === "header-refresh-save-btn") return { id };
+      if (hasViewerBtn && id === "importBtn") return { id };
       return appendedNodes.find((n) => n.id === id) || null;
     },
     createElement(tag) {
@@ -181,6 +182,13 @@ function mountUserscriptTab({ url, gmEnv, localStorageData = {}, hasGuideBtn = f
     postedMessages,
     documentElement,
     localStorage: ls,
+    dispatchWindowEvent(type) {
+      for (const fn of winListeners.get(type) || []) fn();
+    },
+    setVisibility(state) {
+      document.visibilityState = state;
+      for (const fn of docListeners.get("visibilitychange") || []) fn();
+    },
     dispatchPageMessage(data, msgOrigin = origin) {
       const fns = winListeners.get("message") || [];
       for (const fn of fns) fn({ origin: msgOrigin, data, source: {} });
@@ -202,6 +210,95 @@ test("userscript v1.3.0 header includes MV3 async GM grants, update URLs, and br
   assert.match(SCRIPT_SRC, /@grant\s+GM\.setValue/);
   assert.match(SCRIPT_SRC, /@updateURL\s+https:\/\/leibnizxu-ship-it\.github\.io\/Pokecatch-guide\/pokecatch-guide-sync\.user\.js/);
   assert.match(SCRIPT_SRC, /@downloadURL\s+https:\/\/leibnizxu-ship-it\.github\.io\/Pokecatch-guide\/pokecatch-guide-sync\.user\.js/);
+});
+
+test("sync metadata and actual game-side storage cover every MV3 host pattern", async (t) => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "allinone", "manifest.json"), "utf8"));
+  const matches = new Set(Array.from(SCRIPT_SRC.matchAll(/@match\s+(\S+)/g), m => m[1]));
+  for (const pattern of manifest.host_permissions) {
+    assert.ok(matches.has(pattern), pattern);
+    const gmEnv = createSharedGmEnv();
+    const url = pattern.replace("*.", "preview.").replace("/*", "/play");
+    const tab = mountUserscriptTab({ url, gmEnv, localStorageData: { "gachamon-save-v1": "save" } });
+    t.after(() => tab.cleanup());
+    await new Promise(setImmediate);
+    assert.equal(gmEnv.store.get("pokecatch_guide_synced_save_v1"), "save", url);
+  }
+});
+
+test("generic local pages do not receive a save by filename or data-page, real standalone viewers still do", async (t) => {
+  const gmEnv = createSharedGmEnv();
+  const tabs = [
+    { url: "file:///tmp/Pokecatch-notes.html" },
+    { url: "http://localhost:5173/", viewerPage: "home" },
+    { url: "file:///tmp/viewer/home.html", viewerPage: "home", hasViewerBtn: true }
+  ].map(opts => mountUserscriptTab({ ...opts, gmEnv }));
+  t.after(() => tabs.forEach(tab => tab.cleanup()));
+  gmEnv.apiForTab().GM_setValue("pokecatch_guide_synced_save_v1", "save");
+  await new Promise(setImmediate);
+  assert.deepEqual(tabs.map(tab => tab.localStorage.get("pokecatch_guide_cached_save_v1")), [undefined, undefined, "save"]);
+  assert.deepEqual(tabs.map(tab => tab.postedMessages.some(m => m.data.type === "pokecatch-save-sync")), [false, false, true]);
+  assert.equal(tabs[2].postedMessages.at(-1).data.reqId, "");
+});
+
+test("only the active request ACK can force a sync despite old write failures and unrelated background saves", async (t) => {
+  const gmEnv = createSharedGmEnv();
+  const api = gmEnv.apiForTab();
+  let reject;
+  const promise = new Promise((_, fail) => { reject = fail; });
+  const set = api.GM.setValue;
+  api.GM.setValue = (key, value) => value === "old" ? promise : set(key, value);
+  const guide = mountUserscriptTab({ url: "http://localhost/", gmEnv: { apiForTab: () => api }, hasGuideBtn: true });
+  t.after(() => guide.cleanup());
+  for (const reqId of ["old", "new"]) guide.dispatchPageMessage({ type: "pokecatch-request-sync", reqId });
+  reject(new Error("Delayed failure"));
+  await new Promise(setImmediate);
+  api.GM_setValue("pokecatch_guide_synced_save_v1", "unrelated");
+  api.GM_setValue("pokecatch_guide_pull_ack_v1", "old:ok");
+  api.GM_setValue("pokecatch_guide_pull_ack_v1", "new:empty");
+  await new Promise(setImmediate);
+  assert.ok(!guide.postedMessages.some(m => m.data.reqId));
+  api.GM_setValue("pokecatch_guide_synced_save_v1", "fresh");
+  api.GM_setValue("pokecatch_guide_pull_ack_v1", "new:ok:2026-12-31T01:23:45Z");
+  await new Promise(setImmediate);
+  const [sync] = guide.postedMessages.filter(m => m.data.reqId);
+  assert.equal(sync.data.reqId, "new");
+  assert.equal(sync.data.saveJson, "fresh");
+  assert.equal(sync.data.syncedAt, "2026-12-31T01:23:45Z");
+  assert.equal(sync.data.force, true);
+});
+
+test("a restored game tab retries a failed pagehide write", async (t) => {
+  const gmEnv = createSharedGmEnv();
+  const api = gmEnv.apiForTab();
+  api.GM_setValue = () => { throw new Error("Quota exceeded"); };
+  const tab = mountUserscriptTab({
+    url: "https://pokecatch-online.app/",
+    gmEnv: { apiForTab: () => api },
+    localStorageData: { "gachamon-save-v1": "original" }
+  });
+  t.after(() => tab.cleanup());
+  await new Promise(setImmediate);
+  tab.localStorage.set("gachamon-save-v1", "new");
+  tab.dispatchWindowEvent("pagehide");
+  assert.equal(gmEnv.store.get("pokecatch_guide_synced_save_v1"), "original");
+  tab.setVisibility("visible");
+  await new Promise(setImmediate);
+  assert.equal(gmEnv.store.get("pokecatch_guide_synced_save_v1"), "new");
+});
+
+test("slow focus reads cannot post an older save after a new live notification", async (t) => {
+  const gmEnv = createSharedGmEnv();
+  const api = gmEnv.apiForTab();
+  let resolveRead;
+  api.GM.getValue = () => new Promise(resolve => { resolveRead = resolve; });
+  const tab = mountUserscriptTab({ url: "http://localhost/", gmEnv: { apiForTab: () => api }, hasGuideBtn: true });
+  t.after(() => tab.cleanup());
+  tab.dispatchWindowEvent("focus");
+  api.GM_setValue("pokecatch_guide_synced_save_v1", "fresh");
+  resolveRead("stale");
+  await new Promise(setImmediate);
+  assert.deepEqual(tab.postedMessages.filter(m => m.data.type === "pokecatch-save-sync").map(m => m.data.saveJson), ["fresh"]);
 });
 
 test("game tab awaits STORAGE_KEY commit before PULL_ACK_KEY and delivers fresh save even when sync GM_getValue is stale", async () => {
@@ -276,6 +373,7 @@ test("storage write error reports pokecatch-sync-error and does not poison lastR
     );
     assert.ok(errMsg, "guide tab must receive pokecatch-sync-error on write failure");
     assert.match(errMsg.data.message, /QuotaExceededError/);
+    assert.equal(gmEnv.store.has("pokecatch_guide_synced_at_v1"), false, "failed save must not advance the cache timestamp");
 
     // Subsequent pull with same save succeeds because lastRaw was not poisoned
     guideTab.dispatchPageMessage({ type: "pokecatch-request-sync", reqId: "req_ok_2" }, "null");

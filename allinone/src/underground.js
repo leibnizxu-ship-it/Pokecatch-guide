@@ -261,10 +261,10 @@
 
   function isArceus(id) {
     const n = +id;
-    return n === 493 || (n >= 49301 && n <= 49317);
+    return n === 493 || (Number.isInteger(n) && n >= 49300 && n <= 49317);
   }
 
-  /* Underground.godRest：同色阿尔宙斯（493 / 49301..49317）每日仅可出发一次，且不可同时在途 */
+  /* Underground.godRest：同色阿尔宙斯（493 / 49300..49317）每日仅可出发一次，且不可同时在途 */
   function godRest(s, m, now = PCC.now()) {
     if (!s || !m || !isArceus(m.id)) return null;
     const q = quota(s, now);

@@ -14,13 +14,14 @@ function rolls(trainer){
   const prefix=(trainer.since??'')+':'+(trainer.id??'')+'|';
   return (mode,index,draw=0)=>fraction([prefix+mode,index,draw].join('|'));
 }
+const viewerList=value=>Array.isArray(value)?value:[];
 function upcoming(roll,mode,start,rate,count,eggs){
   const rows=[];
   const twinRate=mode==='egg'?eggs?.twinRate||0:0;
   const parents=eggs?.parents||[];
   const oneOnly=eggs?.oneOnly||[17201];
   const spiky=eggs?.spiky||{parents:[25,26],form:17201,rate:0.01};
-  let k=start;
+  let k=Number.isSafeInteger(+start)&&+start>=0?+start:0;
   for(let i=0;i<500000 && rows.length<count;i++){
     let step=1;
     if(twinRate>0 && roll('two',k)*100<twinRate){
@@ -62,7 +63,7 @@ const SLOT_EV=18485/8000;
 const SLOT_COIN_VAL=2500/SLOT_EV;
 function slots(roll,sq,budget,mult){
   const key=mult+'x3',start=Math.max(0,Math.floor(+sq?.[key]||0));
-  const spins=Math.floor(budget/(2500*mult));
+  const spins=Number.isFinite(+budget)&&mult>0&&Number.isFinite(+mult)?Math.max(0,Math.floor(budget/(2500*mult))):0;
   let pay=0;
   for(let offset=0;offset<spins;offset++){
     const n=start+offset;
@@ -78,10 +79,10 @@ function slots(roll,sq,budget,mult){
 function slotPlan(money,{budget,mult,spins}){
   const amount=typeof money==='string' && money.trim()!=='' ? Number(money) : money;
   const wallet=Number.isFinite(amount) && amount>=0 ? Math.floor(amount) : null;
-  const principal=budget==='wallet' ? (wallet??0) : budget;
+  const principal=budget==='wallet' ? (wallet??0) : (Number.isFinite(+budget)?Math.max(0,Math.floor(+budget)):0);
   const bet=2500*mult;
-  const affordable=Math.floor(principal/bet);
-  const actualSpins=Math.min(2000,affordable,spins==='max'?affordable:spins);
+  const affordable=bet>0?Math.floor(principal/bet):0;
+  const actualSpins=Math.min(2000,affordable,spins==='max'?affordable:Math.max(0,Math.floor(+spins||0)));
   return {wallet,principal,bet,affordable,actualSpins};
 }
 function slotTrace(roll,sq,mult,spins){
@@ -200,7 +201,7 @@ function mystTick(o,s,now) {
   const base=id=>globalThis.POKECATCH_MODEL.baseOf[id]||id;
   const have=new Set(), src=o.mon, pivot=base(src.id), cfg=WT_SHINY_MYST;
   if(!mat[pivot])return;
-  for(const m of [...(s.mons||[]),...(s.pension?.mons||[]).map(x=>x.mon),...(s.under?.slots||[]).flatMap(x=>x.mons||[]),src]){
+  for(const m of [...viewerList(s.mons),...viewerList(s.pension?.mons).map(x=>x?.mon),...viewerList(s.under?.slots).flatMap(x=>viewerList(x?.mons)),src]){
     if(!m?.shiny)continue;
     const id=base(m.id);
     for(let p=id;p;p=mat[p]?.[3])have.add(p);
@@ -236,7 +237,7 @@ function resolveWorldTrade(offer,s={},now=Date.now()){
   const one=o=>{const x={...o};if(x.myst)mystTick(x,s,now);return {...tradeBase(x),anyId:x.anyId}};
   if(!offer)return {no:false,ready:null};
   const r=one(offer);
-  if(!offer.mon?.shiny||!r.ready||r.no||!s.worldOuts?.some(o=>o.id===offer.id))return r;
+  if(!offer.mon?.shiny||!r.ready||r.no||!viewerList(s.worldOuts).some(o=>o&&(o===offer||(offer.id!=null&&o.id===offer.id))))return r;
   const fmt=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Paris"});
   const day=t=>fmt.format(Math.max(now,t)), today=day(now);
   const caps=[2+["Maître Johto","Maître Sinnoh","Maître Kalos"].filter(b=>s.adv?.badges?.includes(b)).length,2,1];
@@ -246,7 +247,7 @@ function resolveWorldTrade(offer,s={},now=Date.now()){
     const m=globalThis.POKECATCH_MODEL, id=m?.baseOf?.[o.mon.id]||o.mon.id;
     const tier=Math.min(2,m?.market?.[id]?.[2]??m?.tiers?.[id]??0), key=d+"."+tier;
     const n=left.get(key)??(caps[tier]-(d===today?used?.[tier]||0:0));
-    if(o.id===offer.id)return {...r,cap:n<=0,no:n<=0};
+    if(o===offer||(offer.id!=null&&o.id===offer.id))return {...r,cap:n<=0,no:n<=0};
     left.set(key,Math.max(0,n-1));
   }
   return r;
@@ -289,10 +290,18 @@ const SHINY_DITTO_MULT=[1.03,1.05,1.08,1.12,1.18,1.25,1.3];
 const HATCH_SUPPORT_IDS=[113,440,242];
 const HATCH_TWIN_RATES=[5,7,10,13,16,20,25];
 const HATCH_MIN_TABLE=[265,260,250,240,230,210,210];
+// Story gifts are queued before breeding. Ignore empty slots and non-gift IDs.
+const GIFT_EGG_IDS=new Set([175,172,173,174,236,238,239,240,447,490,636]);
+function waitingGiftCount(p){
+  return viewerList(p?.wait).filter(entry=>{
+    const ids=[].concat(entry?.id??[]);
+    return ids.length&&ids.every(id=>GIFT_EGG_IDS.has(+id));
+  }).length;
+}
 function eggNextIndex(save){
   const p=save?.pension||{};
   const existing=Array.isArray(p.eggs)?p.eggs:[];
-  const gifts=Array.isArray(p.wait)?p.wait.length:0;
+  const gifts=waitingGiftCount(p);
   const base=Number.isSafeInteger(p.laid)&&p.laid>=0?p.laid:Math.max(0,Math.floor(+save?.stats?.hatched||0))+existing.length;
   return base+gifts;
 }
@@ -334,4 +343,42 @@ function eggIsShiny(roll,e,rates={},shinyLock=EGG_SHINY_LOCK){
   return value<rate;
 }
 
-if(typeof module!=='undefined') module.exports={fraction,rolls,candy,threshold,slots,upcoming,slotPlan,slotTrace,slotBestByBudget,SLOT_MULTS,SLOT_EV,SLOT_COIN_VAL,worldTradeMood,worldTradeSpeed,tradeTickRoll,resolveWorldTrade,EGG_SHINY_LOCK,SHINY_DITTO_MULT,HATCH_SUPPORT_IDS,HATCH_TWIN_RATES,HATCH_MIN_TABLE,eggNextIndex,eggTwinOf,eggPensionSupports,eggIsShiny};
+const SPECIAL_BASE_MAP={
+  90025:25,90125:25,90225:25,
+  71001:710,71002:710,71003:710,
+  71101:711,71102:711,71103:711,
+  72001:720
+};
+function baseOf(id){
+  const n=Number(id);
+  if(!Number.isFinite(n)||n<=0) return null;
+  const k=Math.floor(n);
+  if(SPECIAL_BASE_MAP[k]!=null) return SPECIAL_BASE_MAP[k];
+  if(k>=1&&k<=721) return k;
+  if(k>=90000&&k<91000){
+    const sp=k%100;
+    if(sp>=1&&sp<=721) return sp;
+    const sp3=k%1000;
+    if(sp3>=1&&sp3<=721) return sp3;
+  }
+  if((k>=71001&&k<=71009)||(k>=71101&&k<=71109)||(k>=72001&&k<=72009)){
+    return Math.floor(k/100);
+  }
+  if(k>=70000&&k<90000){
+    const sp=Math.floor((k-70000)/10);
+    if(sp>=1&&sp<=721) return sp;
+  }
+  const sp=Math.floor(k/100);
+  if(sp>=1&&sp<=721) return sp;
+  return null;
+}
+function wildCaptureProb(id,mult,model){
+  const baseId=baseOf(id)??id;
+  const base=model?.capture?.[id]??model?.capture?.[baseId];
+  if(!Number.isFinite(base)) return null;
+  const isLegend=Boolean(model?.legend?.includes(id)||model?.legend?.includes(baseId));
+  const prob=(isLegend?3/255:Math.min(.6,base*.6/255))*mult;
+  return {baseId,base,isLegend,prob};
+}
+
+if(typeof module!=='undefined') module.exports={baseOf,wildCaptureProb,fraction,rolls,candy,threshold,slots,upcoming,slotPlan,slotTrace,slotBestByBudget,SLOT_MULTS,SLOT_EV,SLOT_COIN_VAL,worldTradeMood,worldTradeSpeed,tradeTickRoll,resolveWorldTrade,EGG_SHINY_LOCK,SHINY_DITTO_MULT,HATCH_SUPPORT_IDS,HATCH_TWIN_RATES,HATCH_MIN_TABLE,eggNextIndex,eggTwinOf,eggPensionSupports,eggIsShiny};
