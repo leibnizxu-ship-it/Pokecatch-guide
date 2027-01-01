@@ -776,3 +776,123 @@ test('Pillar 3, 4, 5: Side Panel renders Underground Full Auto (both tabs), Snap
   assert.equal(mainEl.scrollTop, 184, 'cockpitMain.scrollTop must compensate +64px so #autoUpPickerCard stays stationary');
   assert.equal(queueBox.scrollTop, 480, '.up-queue-list must auto-scroll to bottom to reveal newly added item');
 });
+
+test('Live Audit Regressions: shiny capture modal auto-dismisses without blocking, at most one Mega pin marked running, away snapshot member resolves species name, UG auto derives live bay counts', async () => {
+  // 1. Shiny capture .dexcard-modal (not .oc-modal/.nw-modal) recognized by isBenignCaptureNoticeModal & dismissed in step()
+  const { save, state, exec, setModal } = createBaseAddonSandbox();
+  state.putCfg(save, { mode: 'assist', pinnedOnly: true, pinnedTargets: ['banettite', 'swampertite'], stopBeforeShiny: 0 });
+
+  let capClicked = 0;
+  const makeCardModal = (classes = ['modal', 'dexcard-modal']) => {
+    const clsSet = new Set(classes);
+    const btn = {
+      disabled: false,
+      isConnected: true,
+      getAttribute: () => null,
+      matches: (sel) => sel === '.gold:not(.danger)',
+      getClientRects: () => [{ width: 80, height: 30 }],
+      click: () => { capClicked++; setModal(null); }
+    };
+    return {
+      classList: { contains: (c) => clsSet.has(c) },
+      matches: (sel) => {
+        if (sel.includes('.gf-modal:not(')) return clsSet.has('gf-modal');
+        if (sel.includes(':not(.gf-modal):not(.mon-modal):not(.up-modal):not(.oc-modal)')) {
+          return clsSet.has('dexcard-modal') && !clsSet.has('gf-modal') && !clsSet.has('oc-modal') && !clsSet.has('nw-modal') && !clsSet.has('mon-modal');
+        }
+        return false;
+      },
+      querySelector: (sel) => (sel === '.modal-actions button.gold:not(.danger)' ? btn : null),
+      querySelectorAll: (sel) => (sel === '.modal-actions button' ? [btn] : [])
+    };
+  };
+
+  assert.equal(exec.isBenignCaptureNoticeModal(makeCardModal(['modal', 'dexcard-modal', 'oc-modal'])), false, 'must NOT touch .oc-modal offline recap');
+  assert.equal(exec.isBenignCaptureNoticeModal(makeCardModal(['modal', 'dexcard-modal', 'nw-modal'])), false, 'must NOT touch .nw-modal patch notes');
+  const shinyCapModal = makeCardModal(['modal', 'dexcard-modal']);
+  assert.equal(exec.isBenignCaptureNoticeModal(shinyCapModal), true, 'single-button shiny capture card must be recognized');
+  setModal(shinyCapModal);
+  const res = await exec.step({
+    s: save,
+    now: Date.now(),
+    c: { stopShiny: false },
+    state: { active: true, busy: false, lastMap: 0, task: '', pending: null },
+    check: noop,
+    read: () => save,
+    note: noop,
+    act: { travel: async () => true, changeTeam: async () => true }
+  });
+  assert.equal(res.acted, true);
+  assert.equal(capClicked, 1, 'shiny capture card must be dismissed automatically in step()');
+
+  // 2. Dual "刷取中" bug fixed: when activeTargetKey='swampertite' and #1 banettite becomes runnable, ONLY swampertite is status='running'!
+  state.session.holding = true;
+  state.session.activeTargetKey = 'swampertite';
+  state.session.activeTarget = 'p1:wild_mega:swampertite';
+  state.session.standaloneActive = true;
+  state.session.paused = false;
+  const dualPlan = {
+    megas: {
+      isChampion: true,
+      byKey: {
+        banettite: { key: 'banettite', stoneName: '诅咒娃娃进化石', category: 'spot', normalOwned: false, shinyOwned: false, status: 'ready', windowOpenNow: true, cooldownLeft: 0, partyUids: ['u_gengar'] },
+        swampertite: { key: 'swampertite', stoneName: '巨沼怪进化石', category: 'wild', when: 'rain', normalOwned: false, shinyOwned: false, status: 'ready', windowOpenNow: true }
+      },
+      items: []
+    },
+    dex: { missing: { wildNow: [], all: [] } },
+    world: { activeRaids: {}, upcomingWindows: [] },
+    tasks: [
+      { id: 'p0:spot:banettite', tier: 'P0', kind: 'golden_spot', title: '诅咒娃娃进化石', targetKey: 'banettite', chapter: 4, autoAllowed: true, advisoryOnly: false, pinned: true, meta: { key: 'banettite', partyUids: ['u_gengar'] } },
+      { id: 'p1:wild_mega:swampertite', tier: 'P1', kind: 'timed_wild_mega', title: '巨沼怪进化石', targetKey: 'swampertite', chapter: 4, autoAllowed: true, advisoryOnly: false, pinned: true, meta: { key: 'swampertite' } }
+    ]
+  };
+  const classified = exec.classifyPinnedTargets(dualPlan, save, state.getCfg(save));
+  const runningItems = classified.items.filter((x) => x.status === 'running');
+  assert.equal(runningItems.length <= 1, true, 'at most ONE pinned target may be marked running at a time');
+  if (runningItems.length === 1) {
+    assert.equal(runningItems[0].key, 'swampertite', 'explicit activeTargetKey must be the sole running item');
+  }
+
+  // 3. Snapshot away member in s.under.slots resolves real species name & awayTag='探险中' instead of raw #uid
+  save.under = {
+    slots: [{ bay: 0, end: Date.now() - 1000, mons: [{ uid: 'u_ug_away', id: 248, level: 100, shiny: true }] }]
+  };
+  state.updateSnapshot(save, { team: ['u1', 'u_ug_away'], chapter: 4 });
+  const stSnap = exec.getStatus(save).snapshot;
+  const awayEntry = stSnap.teamMembers.find((m) => m.uid === 'u_ug_away');
+  assert.equal(awayEntry.missing, true);
+  assert.equal(awayEntry.name, '班基拉斯', 'away underground member must display real species name');
+  assert.equal(awayEntry.shiny, true);
+  assert.equal(awayEntry.awayTag, '探险中');
+
+  // 4. Side Panel UG auto card derives live readyClaimCount / activeRunsCount from state.save.under.slots & exposes notice toggle
+  const sp = loadSidepanelExports();
+  const now = Date.now();
+  const ugHtml = sp.renderUndergroundAutoCardHtml({
+    now,
+    save: {
+      under: {
+        sent: 8,
+        slots: [
+          { bay: 0, end: now + 3600000 },
+          { bay: 1, end: now - 60000 }, // finished -> claimable!
+          { bay: 2, end: now + 1800000 },
+          { bay: 3, end: now + 1200000 }
+        ]
+      }
+    },
+    userPrefs: { disabledActions: [] },
+    ugPlan: sp.defaultUgPlan(),
+    addonRuntime: { connected: true, pilotSummary: { active: true, take: true, send: true, status: '等待处理游戏弹窗。不会代选其他确认项。' } },
+    pilotConfig: {
+      active: true,
+      cfg: { take: true, send: true, dress70: false, tripCap: 0, capturePopup: false, gemPopup: false },
+      ugAuto: { active: true, running: true, take: true, send: true, readyClaimCount: 0, activeRunsCount: 4, daySent: 8, dayPerDay: 10, dayLeft: 2, status: 'stale' }
+    }
+  });
+  assert.ok(ugHtml.includes('可领取 1 洞'), 'must derive live claimable count (1) from state.save even if pilotConfig.ugAuto is stale');
+  assert.ok(ugHtml.includes('在途 3 洞'), 'must derive live active count (3) from state.save');
+  assert.ok(ugHtml.includes('data-pilot-notice="1"'), 'must expose notice popup auto-confirm toggle');
+  assert.ok(ugHtml.includes('data-action="enable-pilot-notices"'), 'must show quick-fix banner when blocked by game modal');
+});

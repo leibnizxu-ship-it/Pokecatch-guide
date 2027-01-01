@@ -807,9 +807,39 @@
     return true;
   }
 
+  function isBenignCaptureNoticeModal(dialog) {
+    if (!dialog) return false;
+    if (
+      typeof dialog.matches !== 'function' ||
+      !dialog.matches('#modal-root .modal.dexcard-modal:not(.gf-modal):not(.mon-modal):not(.up-modal):not(.oc-modal):not(.ug-back):not(.dp-modal):not(.mkc-modal):not(.nw-modal)')
+    ) {
+      return false;
+    }
+    if (dialog.querySelector?.('.rel-btn,.dc-candy,[data-price],.danger,input,select,.evo-recap')) return false;
+    const all = dialog.querySelectorAll ? dialog.querySelectorAll('.modal-actions button') : [];
+    const yes = all[0];
+    if (all.length !== 1 || !yes || yes.disabled || yes.isConnected === false || yes.getAttribute?.('aria-disabled') === 'true') {
+      return false;
+    }
+    if (typeof yes.matches === 'function' && !yes.matches('.gold:not(.danger)')) return false;
+    if (typeof yes.getClientRects === 'function' && yes.getClientRects().length === 0) return false;
+    if (typeof root.getComputedStyle === 'function') {
+      try {
+        if (root.getComputedStyle(yes)?.visibility === 'hidden') return false;
+      } catch (e) { /* ignore */ }
+    }
+    return true;
+  }
+
+  function isBenignNoticeModal(dialog) {
+    return isBenignMegaGemModal(dialog) || isBenignCaptureNoticeModal(dialog);
+  }
+
   async function dismissBenignMegaGemModal(ctx) {
     const dialog = P.pilotSteps?.modal?.();
-    if (!isBenignMegaGemModal(dialog)) return false;
+    const isGem = isBenignMegaGemModal(dialog);
+    const isCap = !isGem && isBenignCaptureNoticeModal(dialog);
+    if (!isGem && !isCap) return false;
     const yes = dialog.querySelector?.('.modal-actions button.gold:not(.danger)') || dialog.querySelectorAll?.('.modal-actions button')?.[0];
     if (!yes || typeof yes.click !== 'function') return false;
     const domReady = checkDomReady();
@@ -822,11 +852,13 @@
     }
     if (P.pilotSteps?.modal?.() !== dialog) {
       await delayMs(120);
+      const statusMsg = isGem ? '已自动确认超级石获得弹窗' : '已自动确认新捕获/异色图鉴提示弹窗';
+      const logMsg = isGem ? '已自动确认超级石获得提示（.gf-modal）' : '已自动确认新捕获/异色图鉴卡片（.dexcard-modal）';
       if (State) {
-        State.session.status = '已自动确认超级石获得弹窗';
-        State.pushLog('已自动确认超级石获得提示（.gf-modal）');
+        State.session.status = statusMsg;
+        State.pushLog(logMsg);
       }
-      if (typeof ctx?.note === 'function') ctx.note('已确认超级石获得提示', true);
+      if (typeof ctx?.note === 'function') ctx.note(statusMsg, true);
       return true;
     }
     return false;
@@ -2063,11 +2095,13 @@
         }
 
         if (matchedCand) {
+          const hasExplicitActive = Boolean(activeTargetKey || activeTargetId);
           const isThisRunning = Boolean(
             runningNow && (
-              (activeTargetKey && (activeTargetKey === stoneKey || activeTargetKey === key)) ||
-              (activeTargetId && activeTargetId === matchedCand.task.id) ||
-              (sessionHolding && topCand && topCand.task.id === matchedCand.task.id)
+              hasExplicitActive
+                ? ((activeTargetKey && (activeTargetKey === stoneKey || activeTargetKey === key)) ||
+                   (activeTargetId && activeTargetId === matchedCand.task.id))
+                : (sessionHolding && topCand && topCand.task.id === matchedCand.task.id)
             )
           );
           runnableNow++;
@@ -2232,11 +2266,13 @@
         }
 
         if (matchedCand) {
+          const hasExplicitActive = Boolean(activeTargetKey || activeTargetId);
           const isThisRunning = Boolean(
             runningNow && (
-              (activeTargetKey && (activeTargetKey === String(spId) || activeTargetKey === key)) ||
-              (activeTargetId && activeTargetId === matchedCand.task.id) ||
-              (sessionHolding && topCand && topCand.task.id === matchedCand.task.id)
+              hasExplicitActive
+                ? ((activeTargetKey && (activeTargetKey === String(spId) || activeTargetKey === key)) ||
+                   (activeTargetId && activeTargetId === matchedCand.task.id))
+                : (sessionHolding && topCand && topCand.task.id === matchedCand.task.id)
             )
           );
           runnableNow++;
@@ -2799,10 +2835,10 @@
 
     const inMegaChapterZone = isMegaChapterZone(s.adv?.zone);
 
-    // Auto-dismiss benign single-button Mega Stone acquired popup (.gf-modal) before safety guards
-    // so Mega Raid drops and Golden Spot pickups NEVER deadlock transitions!
+    // Auto-dismiss benign single-button Mega Stone (.gf-modal) or new/shiny capture (.dexcard-modal) popup
+    // before safety guards so neither Mega drops nor wild shiny capture cards ever deadlock transitions!
     if (
-      isBenignMegaGemModal(P.pilotSteps?.modal?.()) &&
+      isBenignNoticeModal(P.pilotSteps?.modal?.()) &&
       !P.underPlan?.staging &&
       !P.planner?.busy &&
       !root.PCG_QOL?.isUndergroundPriorityActive?.() &&
@@ -3298,7 +3334,7 @@
     }
 
     const readSave = () => (P.pilotSteps?.read ? P.pilotSteps.read() : (P.save ? P.save.read() : s)) || s;
-    if (isBenignMegaGemModal(P.pilotSteps?.modal?.())) {
+    if (isBenignNoticeModal(P.pilotSteps?.modal?.())) {
       await dismissBenignMegaGemModal({ note: (msg) => { if (State && msg) State.session.status = String(msg); } });
     }
     const liveSave = readSave();
@@ -3629,33 +3665,59 @@
             teamCount: Array.isArray(snap.team) ? snap.team.length : 0,
             team: Array.isArray(snap.team) ? snap.team.map(String) : [],
             teamMembers: Array.isArray(snap.team)
-              ? snap.team.map((u) => {
-                  const uid = String(u);
-                  const m = lookupMon(s, uid);
-                  if (m) {
-                    const name = P.dex?.name
-                      ? P.dex.name(m.id)
-                      : (getOverlay()?.speciesName?.(m.id) || ('#' + m.id));
+              ? (() => {
+                  const combined = P.rotation && typeof P.rotation.combine === 'function' ? P.rotation.combine(s) : null;
+                  const findAwayMon = (uid) => {
+                    if (combined && combined.has(uid)) return combined.get(uid);
+                    for (const sl of arr(s?.under?.slots)) {
+                      const hit = arr(sl?.mons).find((x) => eq(x?.uid, uid));
+                      if (hit) return hit;
+                    }
+                    const penHit = arr(s?.pension?.mons).find((x) => eq(x?.mon?.uid, uid));
+                    if (penHit?.mon) return penHit.mon;
+                    return null;
+                  };
+                  const resolveAwayTag = (uid) => {
+                    if (arr(s?.under?.slots).some((sl) => arr(sl?.mons).some((x) => eq(x?.uid, uid)))) return '探险中';
+                    if (arr(s?.pension?.mons).some((x) => eq(x?.mon?.uid, uid))) return '寄放中';
+                    const trading = [s?.tradeOut?.mon, ...arr(s?.worldOuts).map((x) => x?.mon), s?.tradeIn?.mon, ...arr(s?.mktOut).map((x) => x?.mon)];
+                    if (trading.some((x) => eq(x?.uid, uid))) return '交易中';
+                    return '不在电脑';
+                  };
+                  return snap.team.map((u) => {
+                    const uid = String(u);
+                    const m = lookupMon(s, uid);
+                    if (m) {
+                      const name = P.dex?.name
+                        ? P.dex.name(m.id)
+                        : (getOverlay()?.speciesName?.(m.id) || ('#' + m.id));
+                      return {
+                        uid,
+                        id: Number(m.id),
+                        name,
+                        shiny: Boolean(m.shiny),
+                        level: Number(m.level) || 1,
+                        missing: false,
+                        awayTag: '',
+                        awayReason: '',
+                      };
+                    }
+                    const awayMon = findAwayMon(uid);
+                    const awayName = awayMon
+                      ? (P.dex?.name ? P.dex.name(awayMon.id) : (getOverlay()?.speciesName?.(awayMon.id) || ('#' + awayMon.id)))
+                      : ('#' + uid.slice(0, 6));
                     return {
                       uid,
-                      id: Number(m.id),
-                      name,
-                      shiny: Boolean(m.shiny),
-                      level: Number(m.level) || 1,
-                      missing: false,
-                      awayReason: '',
+                      id: awayMon ? Number(awayMon.id) : 0,
+                      name: awayName,
+                      shiny: Boolean(awayMon?.shiny),
+                      level: awayMon ? (Number(awayMon.level) || 1) : 0,
+                      missing: true,
+                      awayTag: resolveAwayTag(uid),
+                      awayReason: locateUnavailableMonReason(s, uid),
                     };
-                  }
-                  return {
-                    uid,
-                    id: 0,
-                    name: '#' + uid.slice(0, 6),
-                    shiny: false,
-                    level: 0,
-                    missing: true,
-                    awayReason: locateUnavailableMonReason(s, uid),
-                  };
-                })
+                  });
+                })()
               : [],
             hadAutoUp: Boolean(snap.hadAutoUp),
             targetKey: snap.targetKey || null,
@@ -3971,6 +4033,8 @@
     isTeamLiveOnRoad,
     isSpotPartyLiveOnRoad,
     isBenignMegaGemModal,
+    isBenignCaptureNoticeModal,
+    isBenignNoticeModal,
     dismissBenignMegaGemModal,
     resolveMegaRaidZoneId,
     enterMegaChapterRaid,

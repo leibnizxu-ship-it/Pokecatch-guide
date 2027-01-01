@@ -1750,6 +1750,19 @@
       rank: idx
     }));
 
+    // Enforce at most ONE item marked 'running' at any time (strictly prefer explicit runtime activeTargetKey)
+    const runningItems = items.filter((it) => it && it.status === "running");
+    if (runningItems.length > 1) {
+      const preferred = runningItems.find((it) => activeKeys.has(it.key) || (it.mRef?.megaId != null && activeKeys.has(String(it.mRef.megaId)))) || runningItems[0];
+      for (const it of runningItems) {
+        if (it !== preferred) {
+          it.status = "runnable";
+          it.statusLabel = it.kind === "mega_wait_pickup" ? "待拾取" : "可立即刷";
+          it.statusCls = "chip-teal";
+        }
+      }
+    }
+
     let autoFarmable = 0;
     let runnableNow = 0;
     let waiting = 0;
@@ -1957,7 +1970,7 @@
       ? `<div class="snap-member-chips">${members.map((m) => `
           <span class="snap-member-chip ${m.missing ? "is-missing" : ""}" title="${escHtml(m.missing ? (m.awayReason || "暂不在电脑中") : `${m.name} Lv.${m.level || "?"}`)}">
             <span>${m.shiny ? "★ " : ""}${escHtml(m.name || m.uid)}</span>
-            ${m.missing ? `<small>不在电脑</small>` : (m.level ? `<small class="num">Lv.${m.level}</small>` : "")}
+            ${m.missing ? `<small>${escHtml(m.awayTag || "不在电脑")}</small>` : (m.level ? `<small class="num">Lv.${m.level}</small>` : "")}
           </span>
         `).join("")}</div>`
       : "";
@@ -1991,20 +2004,42 @@
     const take = Boolean(ugAuto ? ugAuto.take : (pc?.cfg?.take ?? pSum?.take));
     const send = Boolean(ugAuto ? ugAuto.send : (pc?.cfg?.send ?? pSum?.send));
     const dress70 = Boolean(ugAuto ? ugAuto.dress70 : (pc?.cfg?.dress70 ?? pSum?.dress70));
+    const capturePopup = Boolean(ugAuto ? ugAuto.capturePopup : (pc?.cfg?.capturePopup ?? pSum?.capturePopup));
+    const gemPopup = Boolean(ugAuto ? ugAuto.gemPopup : (pc?.cfg?.gemPopup ?? pSum?.gemPopup));
+    const autoNoticesOn = Boolean(capturePopup && gemPopup);
     const tripCap = Number(ugAuto ? ugAuto.tripCap : (pc?.cfg?.tripCap ?? pSum?.tripCap ?? 0)) || 0;
     const cadence81 = String(ugAuto?.cadence81 || normalizeUgPlan(st.ugPlan).config?.cadence81 || "free");
     const pilotActive = Boolean(ugAuto ? ugAuto.active : (pc?.active ?? pSum?.active ?? rt.pilotActive));
     const running = Boolean(ugAuto ? ugAuto.running : (pilotActive && (take || send) && !disabledByOrder));
     const sessionSent = Number(ugAuto?.sessionSent ?? pSum?.sessionSent ?? 0) || 0;
     const sessionTake = Number(ugAuto?.sessionTake ?? pSum?.sessionTake ?? 0) || 0;
-    const daySent = ugAuto?.daySent ?? null;
+    const daySent = ugAuto?.daySent ?? (isValidNum(st.save?.under?.sent) ? Math.floor(Number(st.save.under.sent)) : null);
     const dayPerDay = ugAuto?.dayPerDay ?? 10;
-    const dayLeft = ugAuto?.dayLeft ?? null;
-    const readyClaimCount = Number(ugAuto?.readyClaimCount || 0);
-    const activeRunsCount = Number(ugAuto?.activeRunsCount || 0);
-    const freeBaysCount = Number(ugAuto?.freeBaysCount || 0);
+    const dayLeft = ugAuto?.dayLeft ?? (daySent != null ? Math.max(0, dayPerDay - daySent) : null);
+
+    // Derive live claimable/active counts directly from st.save.under.slots so counts stay 100% in sync with 当前挖矿实况!
+    const liveSlots = Array.isArray(st.save?.under?.slots) ? st.save.under.slots : null;
+    const nowMs = isValidNum(st.nowOverride) ? Number(st.nowOverride) : (isValidNum(st.now) ? Number(st.now) : Date.now());
+    let readyClaimCount = Number(ugAuto?.readyClaimCount || 0);
+    let activeRunsCount = Number(ugAuto?.activeRunsCount || 0);
+    if (liveSlots) {
+      let liveReady = 0;
+      let liveActive = 0;
+      for (const sl of liveSlots) {
+        if (!sl) continue;
+        const done = Boolean(sl.recalledAt || (isValidNum(sl.end) && Number(sl.end) <= nowMs));
+        if (done) liveReady++;
+        else liveActive++;
+      }
+      readyClaimCount = liveReady;
+      activeRunsCount = liveActive;
+    }
+    const freeBaysCount = liveSlots
+      ? Math.max(0, 4 - liveSlots.length)
+      : Number(ugAuto?.freeBaysCount || 0);
     const batchSlots = Array.isArray(ugAuto?.batchSlots) ? ugAuto.batchSlots : [];
-    const statusText = String(ugAuto?.status || pc?.status || pSum?.status || "未启动");
+    const statusText = String(pSum?.status || ugAuto?.status || pc?.status || "未启动");
+    const blockedByModal = /等待处理游戏弹窗/.test(statusText);
 
     const badgeHtml = disabledByOrder
       ? `<span class="chip chip-red">优先页已停用</span>`
@@ -2061,6 +2096,14 @@
         <div class="ug-auto-status-line" role="status">
           状态：${escHtml(statusText)}${ugAuto?.wait80Label ? `（暂缓：${escHtml(ugAuto.wait80Label)}）` : ""}
         </div>
+        ${blockedByModal && !autoNoticesOn ? `
+          <div class="addon-status-banner is-warn">
+            <div class="addon-banner-title">⚠️ 游戏弹出新捕获/异色/超级石祝贺卡片阻塞了自动领取</div>
+            <div class="btn-row mt-6">
+              <button type="button" class="btn btn-sm btn-teal" data-action="enable-pilot-notices">一键开启弹窗自动确认并继续</button>
+            </div>
+          </div>
+        ` : ""}
         ${batchPreviewHtml}
 
         <div class="toggle-row">
@@ -2083,6 +2126,13 @@
             <div class="toggle-desc">仅装配背包未使用的超级石，绝不从其他宝可梦身上拆石。</div>
           </div>
           <label class="switch"><input type="checkbox" data-pilot-bool="dress70" ${dress70 ? "checked" : ""}><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <div class="toggle-title">自动确认新捕获/超级石提示弹窗</div>
+            <div class="toggle-desc">自动点掉异色/新图鉴及超级石单按钮祝贺卡（「太棒了！」），避免阻塞自动领回。</div>
+          </div>
+          <label class="switch"><input type="checkbox" data-pilot-notice="1" ${autoNoticesOn ? "checked" : ""}><span class="slider"></span></label>
         </div>
 
         <div class="ug-auto-param-row">
@@ -2216,8 +2266,8 @@
         ${Array.isArray(rt.session?.log) && rt.session.log.length > 0 ? `
           <div class="hardban-box" style="margin-top:8px;">
             <div class="hardban-title">最近执行记录（共 ${rt.session.log.length} 条）</div>
-            <ul class="hardban-list">
-              ${rt.session.log.slice(0, 6).map((item) => `<li><span class="num">${escHtml(item.t || "")}</span> · ${escHtml(item.msg || "")}</li>`).join("")}
+            <ul class="hardban-list" style="max-height:150px;overflow-y:auto;padding-right:4px;">
+              ${rt.session.log.slice(0, 12).map((item) => `<li><span class="num">${escHtml(item.t || "")}</span> · ${escHtml(item.msg || "")}</li>`).join("")}
             </ul>
           </div>
         ` : ""}
@@ -11485,7 +11535,15 @@
           if (disabledSet.has("underground")) {
             await toggleActionCategory("underground", true);
           }
-          await savePilotConfigPatch({ take: true, send: true }, { autoStart: true, toast: "已开启地下洞窟完全自动化（自动领取 + 计算 + 出发）" });
+          await savePilotConfigPatch(
+            { take: true, send: true, capturePopup: true, gemPopup: true },
+            { autoStart: true, toast: "已开启地下洞窟完全自动化（自动领取 + 计算 + 出发 + 自动确认祝贺弹窗）" }
+          );
+        } else if (action === "enable-pilot-notices") {
+          await savePilotConfigPatch(
+            { capturePopup: true, gemPopup: true },
+            { toast: "已开启新捕获与超级石提示弹窗自动确认" }
+          );
         } else if (action === "ug-auto-stop") {
           await savePilotConfigPatch({ take: false, send: false }, { toast: "已暂停地下洞窟自动领取与自动出发" });
         } else if (action === "enable-ug-order") {
@@ -11768,6 +11826,12 @@
           state.upPickerLimit = 24;
           state._resetUpPickerScroll = true;
           renderActiveTab();
+        } else if (t.hasAttribute("data-pilot-notice")) {
+          const checked = Boolean(t.checked);
+          await savePilotConfigPatch(
+            { capturePopup: checked, gemPopup: checked },
+            { toast: checked ? "已开启新捕获/超级石提示弹窗自动确认" : "已关闭提示弹窗自动确认" }
+          );
         } else if (t.hasAttribute("data-pilot-bool")) {
           const pKey = t.getAttribute("data-pilot-bool");
           const checked = Boolean(t.checked);
@@ -12542,7 +12606,11 @@
       }
       if (hasExtensionRuntime()) {
         refreshAddonRuntime();
-        if (state.activeTab === "autofarm" && (state.autofarmSubTab === "snacks" || state.autofarmSubTab === "autoup")) {
+        if (
+          state.activeTab === "underground" ||
+          state.activeTab === "priority" ||
+          (state.activeTab === "autofarm" && state.autofarmSubTab !== "pinned")
+        ) {
           refreshPilotConfig(true);
         }
       }

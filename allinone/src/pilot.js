@@ -390,7 +390,15 @@
     if(!dialog)return true;
     if(typeof dialog.matches!=='function'||!dialog.matches('#modal-root .modal.dexcard-modal:not(.mon-modal):not(.up-modal)'))return false;
     const gem=Boolean(dialog.classList?.contains?.('gf-modal'));
-    if(!(gem?cfg.gemPopup:cfg.capturePopup))return false;
+    const isOfflineOrSystem=Boolean(
+      dialog.classList?.contains?.('oc-modal')||
+      dialog.classList?.contains?.('ug-back')||
+      dialog.classList?.contains?.('dp-modal')||
+      dialog.classList?.contains?.('mkc-modal')||
+      dialog.classList?.contains?.('nw-modal')
+    );
+    const allowCapture=Boolean(cfg.capturePopup||(!isOfflineOrSystem&&(cfg.take||cfg.send)));
+    if(!(gem?cfg.gemPopup:allowCapture))return false;
     const all=dialog.querySelectorAll?dialog.querySelectorAll('.modal-actions button'):[];
     const yes=all[0];
     if(all.length!==1||!yes||yes.disabled||yes.isConnected===false||yes.getAttribute?.('aria-disabled')==='true')return false;
