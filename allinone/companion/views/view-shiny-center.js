@@ -727,6 +727,23 @@ window.FusionUI=(()=>{
 
     const listCard=card(p);
     const list=el(listCard,'div');
+    let shownLimit=0;
+    const gridTilesById=new Map();
+
+    function syncGridTileBadge(tile,id,title,got,star){
+      const rk=rankOf(id);
+      tile.className='fdex-tile'+(star?' is-got':(got?' is-owned-plain':' is-missing'))+(rk?' is-queued':'');
+      tile.title=`#${id} ${title} · `+(star?'✦ 已拥有异色':got?'已拥有普通':'尚未收录')+(rk?` · 追踪队列 #${rk}（点击移出）`:'（点击加入追踪队列）');
+      const oldTag=tile.querySelector('.fdex-tag');
+      if(oldTag)oldTag.remove();
+      if(rk){
+        const tag=document.createElement('span');tag.className='fdex-tag rank';tag.textContent='#'+rk;tile.prepend(tag);
+      }else if(star){
+        const tag=document.createElement('span');tag.className='fdex-tag star';tag.textContent='✦';tile.prepend(tag);
+      }else if(got){
+        const tag=document.createElement('span');tag.className='fdex-tag owned';tag.textContent='✓';tile.prepend(tag);
+      }
+    }
 
     async function toggleQueue(id){
       const idx=queueIds.indexOf(id);
@@ -734,11 +751,21 @@ window.FusionUI=(()=>{
       const next=idx>=0?queueIds.filter(x=>x!==id):[...queueIds,id];
       await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
       queueIds=next;
-      paint();
+      if(viewMode==='grid'&&gridTilesById.size){
+        for(const [tid,meta] of gridTilesById.entries()){
+          syncGridTileBadge(meta.tile,tid,meta.title,meta.got,meta.star);
+        }
+      }else{
+        paint({preserveShown:true});
+      }
     }
 
-    function paint(){
+    function paint(opts={}){
+      const preserveShown=Boolean(opts&&opts.preserveShown);
+      const mainEl=document.getElementById('cockpitMain');
+      const savedScroll=preserveShown&&mainEl?mainEl.scrollTop:null;
       list.replaceChildren();
+      gridTilesById.clear();
       const q=input.value.trim().toLowerCase();
       const regDef=ALL_DEX_REGIONS.find(r=>r[0]===regFilter)||ALL_DEX_REGIONS[0];
       const a=data.filter(([id,title,got,star])=>{
@@ -755,42 +782,48 @@ window.FusionUI=(()=>{
         row(list,'没有符合当前筛选条件的精灵','fmuted');
         return;
       }
-      let n=0;
       const pageSize=viewMode==='grid'?90:60;
+      const targetCount=preserveShown&&shownLimit>pageSize?Math.min(a.length,shownLimit):Math.min(a.length,pageSize);
+      shownLimit=targetCount;
+      let n=0;
       const container=viewMode==='grid'?el(list,'div',null,'fdex-grid'):el(list,'div');
-      function more(){
-        for(const [id,title,got,star] of a.slice(n,n+pageSize)){
+      function renderSlice(batchEnd){
+        for(const [id,title,got,star] of a.slice(n,batchEnd)){
           const rk=rankOf(id);
           if(viewMode==='grid'){
             const tile=document.createElement('button');
             tile.type='button';
-            tile.className='fdex-tile'+(star?' is-got':(got?' is-owned-plain':' is-missing'))+(rk?' is-queued':'');
-            tile.title=`#${id} ${title} · `+(star?'✦ 已拥有异色':got?'已拥有普通':'尚未收录')+(rk?` · 追踪队列 #${rk}（点击移出）`:'（点击加入追踪队列）');
-            if(rk)el(tile,'span','#'+rk,'fdex-tag rank');
-            else if(star)el(tile,'span','✦','fdex-tag star');
-            else if(got)el(tile,'span','✓','fdex-tag owned');
             sprite(tile,id,{shiny:!!star});
             el(tile,'span',title,'fdex-name');
             el(tile,'span','#'+id,'fdex-id');
+            syncGridTileBadge(tile,id,title,got,star);
             tile.onclick=async()=>{
               tile.disabled=true;
               try{await toggleQueue(id)}catch(e){message(listCard,e.message)}finally{tile.disabled=false}
             };
             container.append(tile);
+            gridTilesById.set(id,{tile,title,got,star});
           }else{
             monRow(container,id,star?'已拥有异色':got?'已拥有普通':got===false?'图鉴缺口':'',{
               shiny:!!star,
               badge:star?'✦ 异色':got?'已有':got===false?'缺口':'',
               badgeCls:star?'gold':got?'teal':'',
               inQueue:rk>0,
-              onQueueChange:async()=>{const info=await api('info').catch(()=>null);if(info?.ids)queueIds=[...info.ids];paint()}
+              onQueueChange:async()=>{const info=await api('info').catch(()=>null);if(info?.ids)queueIds=[...info.ids];paint({preserveShown:true})}
             });
           }
         }
-        n+=pageSize;
-        if(n<a.length)button(list,`显示更多（剩余 ${a.length-n} 项）`,b=>{b.remove();more()});
+        n=batchEnd;
+        shownLimit=Math.max(shownLimit,n);
+        if(n<a.length){
+          button(list,`显示更多（剩余 ${a.length-n} 项）`,b=>{
+            b.remove();
+            renderSlice(Math.min(a.length,n+pageSize));
+          });
+        }
       }
-      more();
+      renderSlice(targetCount);
+      if(savedScroll!==null&&mainEl)mainEl.scrollTop=savedScroll;
     }
     input.oninput=()=>{clearBtn.hidden=!input.value.trim();paint()};
     paint();

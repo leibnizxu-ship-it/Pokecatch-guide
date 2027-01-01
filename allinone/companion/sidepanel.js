@@ -1227,13 +1227,39 @@
     });
   }
 
-  function buildAutoUpClipboardText(plan, regionFilter) {
-    if (!plan || !plan.dex) return "";
+  function matchesDexSearchQuery(x, rawQuery) {
+    const q = String(rawQuery || "").trim().toLowerCase();
+    if (!q) return true;
+    if (/^#\d+$/.test(q)) {
+      const numStr = q.slice(1);
+      return [x.id, x.targetId, x.needsBaseId].some((v) => v != null && String(v) === numStr);
+    }
+    const idTokens = [x.id, x.targetId, x.needsBaseId]
+      .filter((v) => v != null && v !== "")
+      .flatMap((v) => [String(v), `#${v}`]);
+    const hay = [
+      ...idTokens,
+      x.name, x.fromName, x.needsBaseName, x.region,
+      x.route?.routeKey, x.note, x.itemZh, x.item, x.missingItem, x.badge
+    ].filter(Boolean).join(" ").toLowerCase();
+    return hay.includes(q);
+  }
+
+  function getFilteredNeedXpEvo(plan, regionFilter, queryFilter) {
+    if (!plan || !plan.dex) return [];
     const all = Array.isArray(plan.dex.missing?.needXpEvo) ? plan.dex.missing.needXpEvo : [];
-    const list = regionFilter ? all.filter((e) => e.region === regionFilter) : all;
+    const byReg = regionFilter ? all.filter((e) => e.region === regionFilter) : all;
+    return queryFilter ? byReg.filter((e) => matchesDexSearchQuery(e, queryFilter)) : byReg;
+  }
+
+  function buildAutoUpClipboardText(plan, regionFilter, queryFilter) {
+    if (!plan || !plan.dex) return "";
+    const list = getFilteredNeedXpEvo(plan, regionFilter, queryFilter);
     if (list.length === 0) return "";
     const regName = regionFilter ? (plan.dex.regions?.[regionFilter]?.name || regionFilter) : "全国";
-    const lines = [`Poke'Catch 待升级进化 Auto-up 队列（${regName} · 共 ${list.length} 只）`];
+    const qTrim = String(queryFilter || "").trim();
+    const scope = qTrim ? `${regName} · 搜索「${qTrim}」` : regName;
+    const lines = [`Poke'Catch 待升级进化 Auto-up 队列（${scope} · 共 ${list.length} 只）`];
     list.forEach((e, idx) => {
       const uidTxt = e.uid ? e.uid : "-";
       lines.push(
@@ -2065,7 +2091,7 @@
           </div>
         </div>
 
-        <details class="hardban-box">
+        <details class="hardban-box" data-keep-open="addon-hardban">
           <summary class="hardban-title" style="cursor:pointer;">安全禁区（硬编码保护）</summary>
           <ul class="hardban-list" style="margin-top:6px;">
             <li>不自动拆装超级石、不放生精灵</li>
@@ -2220,11 +2246,25 @@
     }
 
     const cfg = pc.cfg || {};
-    const snacks = Array.isArray(pc.snacks) ? pc.snacks : [];
+    const rawSnacks = Array.isArray(pc.snacks) ? pc.snacks : [];
+    const enhanced = Boolean(normalizeQolPrefs(st.qolPrefs).enhancedBerry);
+    // Normalize displayed selection cleanly against live enhancedBerry toggle
+    // (when enhancedBerry is turned OFF, only the last selected rare berry stays active in normal mode).
+    const activeRareKey = !enhanced
+      ? [...(Array.isArray(cfg.snackList) ? cfg.snackList : [])].reverse().find((k) => {
+          const item = rawSnacks.find((b) => b.key === k);
+          return item && item.family === "rare";
+        }) || null
+      : null;
+    const snacks = rawSnacks.map((b) => {
+      if (!enhanced && b.family === "rare" && b.selected && activeRareKey && b.key !== activeRareKey) {
+        return Object.assign({}, b, { selected: false, ready: false });
+      }
+      return b;
+    });
     const selectedList = snacks.filter((b) => b.selected);
     const faultItems = snacks.filter((b) => b.fault);
     const nowMs = pc.now || st.now || Date.now();
-    const enhanced = Boolean(pc.enhancedBerry || normalizeQolPrefs(st.qolPrefs).enhancedBerry);
 
     const warnBanners = [];
     if (pc.snacksDisabledByOrder) {
@@ -2425,7 +2465,7 @@
               }).join("")}
             </div>
             ${Array.isArray(upPlan.paths) && upPlan.paths.length > 0 ? `
-              <details class="compact-details mt-6">
+              <details class="compact-details mt-6" data-keep-open="up-paths">
                 <summary>查看候选章节收益（${upPlan.paths.length} 章）</summary>
                 <div class="up-paths-list">
                   ${upPlan.paths.map((p) => `
@@ -2488,7 +2528,7 @@
         ` : ""}
         <div class="btn-row mt-8">
           <button type="button" class="btn btn-sm btn-primary" data-action="up-preview-run" ${upPlan?.pending || !upList.length ? "disabled" : ""}>${upPlan?.pending ? "⏳ 试算中…" : "🎯 试算阵容与路线"}</button>
-          ${needXpCount > 0 ? `<button type="button" class="btn btn-sm btn-teal" data-action="push-autoup">📥 推入图鉴待进化 (${needXpCount})</button>` : ""}
+          ${needXpCount > 0 ? `<button type="button" class="btn btn-sm btn-teal" data-action="push-autoup" data-push-scope="all">📥 推入图鉴待进化 (${needXpCount})</button>` : ""}
           ${upList.length > 0 ? `<button type="button" class="btn btn-sm" data-action="up-sync-goal">同步目标至全队</button>` : ""}
           ${upList.length > 0 ? `<button type="button" class="btn btn-sm" data-action="up-clean-done">移出已达标</button>` : ""}
         </div>
@@ -2630,7 +2670,7 @@
     // Card 4: Advanced Settings (Buddy, Candy, Restore)
     const advCard = `
       <div class="card">
-        <details class="compact-details">
+        <details class="compact-details" data-keep-open="up-adv">
           <summary>进阶设置（伙伴 · 练级用糖 · 完成后还原）</summary>
           <div class="mt-8">
             <div class="toggle-row">
@@ -2663,10 +2703,10 @@
             </div>
             ${cfg.upBag || cfg.upRare ? `
               <div class="snack-settings-grid mt-6">
-                <label class="guard-param-item"><span class="guard-param-label">用糖总限额</span><input type="number" class="guard-param-input num" min="0" max="999" data-pilot-num="upLimit" value="${Number(cfg.upLimit || 10)}"></label>
-                ${cfg.upBag ? `<label class="guard-param-item"><span class="guard-param-label">经验糖留存</span><input type="number" class="guard-param-input num" min="0" max="9999" data-pilot-num="upKeep" value="${Number(cfg.upKeep || 1)}"></label>` : ""}
-                ${cfg.upRare ? `<label class="guard-param-item"><span class="guard-param-label">神奇糖起用等级</span><input type="number" class="guard-param-input num" min="1" max="100" data-pilot-num="upRareFrom" value="${Number(cfg.upRareFrom || 95)}"></label>` : ""}
-                ${cfg.upRare ? `<label class="guard-param-item"><span class="guard-param-label">神奇糖留存</span><input type="number" class="guard-param-input num" min="0" max="9999" data-pilot-num="upRareKeep" value="${Number(cfg.upRareKeep || 3)}"></label>` : ""}
+                <label class="guard-param-item"><span class="guard-param-label">用糖总限额</span><input type="number" class="guard-param-input num" min="0" max="999" data-pilot-num="upLimit" value="${Number.isFinite(Number(cfg.upLimit)) ? Math.max(0, Math.floor(Number(cfg.upLimit))) : 10}"></label>
+                ${cfg.upBag ? `<label class="guard-param-item"><span class="guard-param-label">经验糖留存</span><input type="number" class="guard-param-input num" min="0" max="9999" data-pilot-num="upKeep" value="${Number.isFinite(Number(cfg.upKeep)) ? Math.max(0, Math.floor(Number(cfg.upKeep))) : 1}"></label>` : ""}
+                ${cfg.upRare ? `<label class="guard-param-item"><span class="guard-param-label">神奇糖起用等级</span><input type="number" class="guard-param-input num" min="1" max="100" data-pilot-num="upRareFrom" value="${Number.isFinite(Number(cfg.upRareFrom)) ? Math.max(1, Math.min(100, Math.floor(Number(cfg.upRareFrom)))) : 95}"></label>` : ""}
+                ${cfg.upRare ? `<label class="guard-param-item"><span class="guard-param-label">神奇糖留存</span><input type="number" class="guard-param-input num" min="0" max="9999" data-pilot-num="upRareKeep" value="${Number.isFinite(Number(cfg.upRareKeep)) ? Math.max(0, Math.floor(Number(cfg.upRareKeep))) : 3}"></label>` : ""}
               </div>
             ` : ""}
             <div class="toggle-row mt-6">
@@ -2797,8 +2837,9 @@
       : "legend";
     const previewMode = validPreviewMode;
     const preview = state.lastLineupPreview || null;
+    const activeModeMeta = LINEUP_PREVIEW_MODES.find((m) => m.key === previewMode) || LINEUP_PREVIEW_MODES[0];
     const modeOptions = LINEUP_PREVIEW_MODES.map((m) => `
-      <option value="${escHtml(m.key)}" ${previewMode === m.key ? "selected" : ""}>${escHtml(m.label)} (${escHtml(m.desc)})</option>
+      <option value="${escHtml(m.key)}" ${previewMode === m.key ? "selected" : ""}>${escHtml(m.label)}</option>
     `).join("");
 
     // Context-specific target controls so PCG_SOLVE_BATTLE_TEAM receives real bossId / theme / reg / tier
@@ -2924,12 +2965,13 @@
         <div class="card-title-row">
           <h2 class="card-title">变化技禁招 Diff 预览</h2>
         </div>
-        <div class="qol-inline-row">
-          <select id="lineupPreviewMode" class="qol-select" aria-label="选择配队预览模式" style="flex:1;min-width:160px;">
+        <div class="qol-inline-row lineup-mode-row">
+          <select id="lineupPreviewMode" class="qol-select" aria-label="选择配队预览模式" style="flex:1 1 220px;min-width:0;">
             ${modeOptions}
           </select>
           <button type="button" class="btn btn-sm btn-primary" data-action="preview-lineup-diff">求解 &amp; 预览禁招</button>
         </div>
+        ${activeModeMeta?.desc ? `<div class="card-sub mt-4">${escHtml(activeModeMeta.label)} · ${escHtml(activeModeMeta.desc)}</div>` : ""}
         ${targetRowHtml}
         ${bodyHtml}
       </div>
@@ -3064,6 +3106,7 @@
             <h2 class="card-title">多账号备份</h2>
             <div class="utility-group">
               <span class="chip ${qol.backupEnabled ? "chip-teal" : ""} num">${qol.backupEnabled ? "已开启" : "已关闭"} · ${backups.length}/12</span>
+              <button type="button" class="card-action-btn" data-action="backup-now">立即备份</button>
               <button type="button" class="card-action-btn" data-action="backup-refresh">刷新</button>
             </div>
           </div>
@@ -3875,9 +3918,9 @@
   ]);
 
   const UG_PRECISION_OPTIONS = Object.freeze([
-    { key: "standard", label: "⚖️ 标准（完整顺序优化 · 推荐）" },
-    { key: "fast", label: "⚡ 极速（跳过顺序精排）" },
-    { key: "precise", label: "🎯 精算（192次抽样复核）" }
+    { key: "standard", label: "⚖️ 标准（完整顺序优化 · 约 20–90 秒）" },
+    { key: "fast", label: "⚡ 极速（跳过顺序精排 · 约 3–10 秒）" },
+    { key: "precise", label: "🎯 精算（192次抽样复核 · 较慢）" }
   ]);
   const UG_PRECISION_SET = new Set(UG_PRECISION_OPTIONS.map((x) => x.key));
   const UG_PRECISION_DEFAULTS = Object.freeze({
@@ -7060,137 +7103,163 @@
     return `<div class="section-stack">${heroHtml}${renderMegaStandbyCountdownHtml(plan)}${prefsBarHtml}${filtersHtml}${cardsHtml}</div>`;
   }
 
-  function renderQuestsHtml(dex, stateObj) {
+  function getFilteredQuestEntries(dex, rawQuery) {
     const qp = dex.questProgress;
+    const entries = [
+      { key: "spiritomb", id: 442, name: "花岩怪", region: "sinnoh", hay: "#442 442 花岩怪 神奥 灵魂之塔 幽灵 灵魂 夜晚", data: qp.spiritomb },
+      { key: "rotom", id: 479, name: "洛托姆", region: "sinnoh", hay: `#479 479 洛托姆 神奥 森之洋馆 电视 家电 ${(qp.rotom?.appliances || []).map((a) => `${a.name} ${a.routeZh || ""}`).join(" ")}`, data: qp.rotom },
+      { key: "axew", id: 610, name: "牙牙", region: "unova", hay: "#610 610 牙牙 合众 吹寄洞穴 牙牙之牙", data: qp.axew },
+      { key: "larvesta", id: 636, name: "燃烧虫", region: "unova", hay: "#636 636 燃烧虫 合众 荒野名胜区 晴天 赠蛋", data: qp.larvesta },
+      { key: "manaphy", id: 490, name: "玛纳霏", region: "sinnoh", hay: "#490 490 #489 489 玛纳霏 霏欧纳 神奥 水路 孵蛋", data: qp.manaphy },
+      { key: "zygarde", id: 718, name: "基格尔德", region: "kalos", hay: "#718 718 #716 716 #717 717 基格尔德 卡洛斯 终结洞窟 哲尔尼亚斯 伊裴尔塔尔 细胞", data: qp.zygarde }
+    ];
+    const q = String(rawQuery || "").trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter((e) => {
+      if (e.hay.toLowerCase().includes(q)) return true;
+      if (/^#\d+$/.test(q) && String(e.id) === q.slice(1)) return true;
+      return false;
+    });
+  }
+
+  function renderQuestsHtml(dex, stateObj, queryFilter) {
     const st = stateObj || state;
+    const matched = getFilteredQuestEntries(dex, queryFilter);
+    if (matched.length === 0) {
+      return `<div class="card muted-empty">没有匹配搜索词的支线任务</div>`;
+    }
     const cards = [];
 
-    const sp = qp.spiritomb;
-    cards.push(`
-      <div class="quest-card ${sp.done ? "is-done" : (sp.readyToTrigger ? "is-ready" : "")}">
-        <div class="quest-card-top">
-          ${renderMonAvatarHtml(442, { name: "花岩怪", state: st })}
-          <div class="quest-card-head">
-            <div class="card-title-row">
-              <div class="card-title">#442 花岩怪</div>
-              <span class="chip ${sp.done ? "chip-teal" : (sp.readyToTrigger ? "chip-teal" : "chip-gold")}">
-                ${sp.done ? "已完成" : (sp.readyToTrigger ? "可立即触发！" : "进行中")}
-              </span>
+    for (const entry of matched) {
+      if (entry.key === "spiritomb") {
+        const sp = entry.data;
+        cards.push(`
+          <div class="quest-card ${sp.done ? "is-done" : (sp.readyToTrigger ? "is-ready" : "")}">
+            <div class="quest-card-top">
+              ${renderMonAvatarHtml(442, { name: "花岩怪", state: st })}
+              <div class="quest-card-head">
+                <div class="card-title-row">
+                  <div class="card-title">#442 花岩怪</div>
+                  <span class="chip ${sp.done ? "chip-teal" : (sp.readyToTrigger ? "chip-teal" : "chip-gold")}">
+                    ${sp.done ? "已完成" : (sp.readyToTrigger ? "可立即触发！" : "进行中")}
+                  </span>
+                </div>
+                <div class="dex-detail">神奥 · 灵魂之塔（夜晚触发）</div>
+              </div>
             </div>
-            <div class="dex-detail">神奥 · 灵魂之塔（夜晚触发）</div>
-          </div>
-        </div>
-        <div class="chip-row mt-6">
-          <span class="chip ${sp.ghostsOwned >= sp.ghostsNeed ? "chip-teal" : ""} num">幽灵图鉴 ${sp.ghostsOwned}/${sp.ghostsNeed}</span>
-          <span class="chip ${sp.soulsOwned >= sp.soulsNeed ? "chip-teal" : ""} num">灵魂道具 ${sp.soulsOwned}/${sp.soulsNeed}</span>
-        </div>
-      </div>
-    `);
-
-    const rt = qp.rotom;
-    cards.push(`
-      <div class="quest-card ${rt.done ? "is-done" : (rt.readyToTrigger ? "is-ready" : "")}">
-        <div class="quest-card-top">
-          ${renderMonAvatarHtml(479, { name: "洛托姆", state: st })}
-          <div class="quest-card-head">
-            <div class="card-title-row">
-              <div class="card-title">#479 洛托姆</div>
-              <span class="chip ${rt.done ? "chip-teal" : "chip-cobalt"} num">
-                本体 ${rt.baseDone ? "✓" : "✗"} · 家电 ${rt.appliancesDone}/${rt.appliancesTotal}
-              </span>
+            <div class="chip-row mt-6">
+              <span class="chip ${sp.ghostsOwned >= sp.ghostsNeed ? "chip-teal" : ""} num">幽灵图鉴 ${sp.ghostsOwned}/${sp.ghostsNeed}</span>
+              <span class="chip ${sp.soulsOwned >= sp.soulsNeed ? "chip-teal" : ""} num">灵魂道具 ${sp.soulsOwned}/${sp.soulsNeed}</span>
             </div>
-            <div class="dex-detail">神奥 · 森之洋馆（夜晚触发电视）后解锁 5 家电形态</div>
           </div>
-        </div>
-        <div class="chip-row mt-6">
-          ${rt.appliances.map((ap) => `
-            <span class="chip ${ap.done ? "chip-teal" : ""}" title="${escHtml(ap.routeZh)} (${escHtml(formatWhen(ap.when))})">
-              ${escHtml(ap.name)} ${ap.done ? "✓" : "✗"}
-            </span>
-          `).join("")}
-        </div>
-      </div>
-    `);
-
-    const ax = qp.axew;
-    cards.push(`
-      <div class="quest-card ${ax.done ? "is-done" : (ax.readyToTrigger ? "is-ready" : "")}">
-        <div class="quest-card-top">
-          ${renderMonAvatarHtml(610, { name: "牙牙", state: st })}
-          <div class="quest-card-head">
-            <div class="card-title-row">
-              <div class="card-title">#610 牙牙</div>
-              <span class="chip ${ax.done ? "chip-teal" : (ax.readyToTrigger ? "chip-teal" : "chip-gold")} num">
-                ${ax.done ? "已完成" : `牙牙之牙 ${ax.fangsOwned}/${ax.fangsNeed}`}
-              </span>
+        `);
+      } else if (entry.key === "rotom") {
+        const rt = entry.data;
+        cards.push(`
+          <div class="quest-card ${rt.done ? "is-done" : (rt.readyToTrigger ? "is-ready" : "")}">
+            <div class="quest-card-top">
+              ${renderMonAvatarHtml(479, { name: "洛托姆", state: st })}
+              <div class="quest-card-head">
+                <div class="card-title-row">
+                  <div class="card-title">#479 洛托姆</div>
+                  <span class="chip ${rt.done ? "chip-teal" : "chip-cobalt"} num">
+                    本体 ${rt.baseDone ? "✓" : "✗"} · 家电 ${rt.appliancesDone}/${rt.appliancesTotal}
+                  </span>
+                </div>
+                <div class="dex-detail">神奥 · 森之洋馆（夜晚触发电视）后解锁 5 家电形态</div>
+              </div>
             </div>
-            <div class="dex-detail">合众 · 吹寄洞穴（10% 掉落牙牙之牙，集齐 10 颗触发）</div>
-          </div>
-        </div>
-      </div>
-    `);
-
-    const lv = qp.larvesta;
-    cards.push(`
-      <div class="quest-card ${lv.done ? "is-done" : (lv.readyToTrigger ? "is-ready" : "")}">
-        <div class="quest-card-top">
-          ${renderMonAvatarHtml(636, { name: "燃烧虫", state: st })}
-          <div class="quest-card-head">
-            <div class="card-title-row">
-              <div class="card-title">#636 燃烧虫</div>
-              <span class="chip ${lv.done ? "chip-teal" : (lv.readyToTrigger ? "chip-teal" : "chip-gold")}">
-                ${lv.done ? "已完成" : (lv.readyToTrigger ? "晴天可触发！" : (lv.unovaChampion ? "等待荒野名胜区晴天" : "需合众冠军徽章"))}
-              </span>
+            <div class="chip-row mt-6">
+              ${rt.appliances.map((ap) => `
+                <span class="chip ${ap.done ? "chip-teal" : ""}" title="${escHtml(ap.routeZh)} (${escHtml(formatWhen(ap.when))})">
+                  ${escHtml(ap.name)} ${ap.done ? "✓" : "✗"}
+                </span>
+              `).join("")}
             </div>
-            <div class="dex-detail">合众 · 荒野名胜区（晴天触发赠蛋）</div>
           </div>
-        </div>
-      </div>
-    `);
-
-    const mn = qp.manaphy;
-    cards.push(`
-      <div class="quest-card ${mn.done ? "is-done" : (mn.readyToTrigger ? "is-ready" : "")}">
-        <div class="quest-card-top">
-          ${renderMonAvatarHtml(490, { name: "玛纳霏", state: st })}
-          <div class="quest-card-head">
-            <div class="card-title-row">
-              <div class="card-title">#490 玛纳霏</div>
-              <span class="chip ${mn.done ? "chip-teal" : (mn.readyToTrigger ? "chip-teal" : "chip-gold")} num">
-                ${mn.done ? "已完成" : `孵蛋 ${mn.hatchesCount}/${mn.hatchesNeed}`}
-              </span>
+        `);
+      } else if (entry.key === "axew") {
+        const ax = entry.data;
+        cards.push(`
+          <div class="quest-card ${ax.done ? "is-done" : (ax.readyToTrigger ? "is-ready" : "")}">
+            <div class="quest-card-top">
+              ${renderMonAvatarHtml(610, { name: "牙牙", state: st })}
+              <div class="quest-card-head">
+                <div class="card-title-row">
+                  <div class="card-title">#610 牙牙</div>
+                  <span class="chip ${ax.done ? "chip-teal" : (ax.readyToTrigger ? "chip-teal" : "chip-gold")} num">
+                    ${ax.done ? "已完成" : `牙牙之牙 ${ax.fangsOwned}/${ax.fangsNeed}`}
+                  </span>
+                </div>
+                <div class="dex-detail">合众 · 吹寄洞穴（10% 掉落牙牙之牙，集齐 10 颗触发）</div>
+              </div>
             </div>
-            <div class="dex-detail">神奥 · 220/223/226 号水路 · 神奥冠军 ${mn.sinnohChampion ? "✓" : "✗"}（获得后培育屋可孵 #489 霏欧纳）</div>
           </div>
-        </div>
-      </div>
-    `);
-
-    const zy = qp.zygarde;
-    const zyPct = Math.min(100, Math.round((zy.cellsOwned / zy.cellsNeed) * 100));
-    cards.push(`
-      <div class="quest-card ${zy.done ? "is-done" : (zy.readyToTrigger ? "is-ready" : "")}">
-        <div class="quest-card-top">
-          ${renderMonAvatarHtml(718, { name: "基格尔德", state: st })}
-          <div class="quest-card-head">
-            <div class="card-title-row">
-              <div class="card-title">#718 基格尔德</div>
-              <span class="chip ${zy.done ? "chip-teal" : (zy.readyToTrigger ? "chip-teal" : "chip-purple")} num">
-                ${zy.done ? "已完成" : `细胞 ${zy.cellsOwned}/${zy.cellsNeed}`}
-              </span>
+        `);
+      } else if (entry.key === "larvesta") {
+        const lv = entry.data;
+        cards.push(`
+          <div class="quest-card ${lv.done ? "is-done" : (lv.readyToTrigger ? "is-ready" : "")}">
+            <div class="quest-card-top">
+              ${renderMonAvatarHtml(636, { name: "燃烧虫", state: st })}
+              <div class="quest-card-head">
+                <div class="card-title-row">
+                  <div class="card-title">#636 燃烧虫</div>
+                  <span class="chip ${lv.done ? "chip-teal" : (lv.readyToTrigger ? "chip-teal" : "chip-gold")}">
+                    ${lv.done ? "已完成" : (lv.readyToTrigger ? "晴天可触发！" : (lv.unovaChampion ? "等待荒野名胜区晴天" : "需合众冠军徽章"))}
+                  </span>
+                </div>
+                <div class="dex-detail">合众 · 荒野名胜区（晴天触发赠蛋）</div>
+              </div>
             </div>
-            <div class="dex-detail">卡洛斯 · 终结洞窟（需哲尔尼亚斯 + 伊裴尔塔尔 + 100 细胞）</div>
           </div>
-        </div>
-        <div class="chip-row mt-6">
-          <span class="chip ${zy.hasXerneas ? "chip-teal" : "chip-red"}">#716 哲尔尼亚斯 ${zy.hasXerneas ? "✓" : "✗"}</span>
-          <span class="chip ${zy.hasYveltal ? "chip-teal" : "chip-red"}">#717 伊裴尔塔尔 ${zy.hasYveltal ? "✓" : "✗"}</span>
-        </div>
-        <div class="bar-wrap mt-6">
-          <div class="bar-track"><div class="bar-fill fill-purple" style="width:${zyPct}%"></div></div>
-        </div>
-      </div>
-    `);
+        `);
+      } else if (entry.key === "manaphy") {
+        const mn = entry.data;
+        cards.push(`
+          <div class="quest-card ${mn.done ? "is-done" : (mn.readyToTrigger ? "is-ready" : "")}">
+            <div class="quest-card-top">
+              ${renderMonAvatarHtml(490, { name: "玛纳霏", state: st })}
+              <div class="quest-card-head">
+                <div class="card-title-row">
+                  <div class="card-title">#490 玛纳霏</div>
+                  <span class="chip ${mn.done ? "chip-teal" : (mn.readyToTrigger ? "chip-teal" : "chip-gold")} num">
+                    ${mn.done ? "已完成" : `孵蛋 ${mn.hatchesCount}/${mn.hatchesNeed}`}
+                  </span>
+                </div>
+                <div class="dex-detail">神奥 · 220/223/226 号水路 · 神奥冠军 ${mn.sinnohChampion ? "✓" : "✗"}（获得后培育屋可孵 #489 霏欧纳）</div>
+              </div>
+            </div>
+          </div>
+        `);
+      } else if (entry.key === "zygarde") {
+        const zy = entry.data;
+        const zyPct = Math.min(100, Math.round((zy.cellsOwned / zy.cellsNeed) * 100));
+        cards.push(`
+          <div class="quest-card ${zy.done ? "is-done" : (zy.readyToTrigger ? "is-ready" : "")}">
+            <div class="quest-card-top">
+              ${renderMonAvatarHtml(718, { name: "基格尔德", state: st })}
+              <div class="quest-card-head">
+                <div class="card-title-row">
+                  <div class="card-title">#718 基格尔德</div>
+                  <span class="chip ${zy.done ? "chip-teal" : (zy.readyToTrigger ? "chip-teal" : "chip-purple")} num">
+                    ${zy.done ? "已完成" : `细胞 ${zy.cellsOwned}/${zy.cellsNeed}`}
+                  </span>
+                </div>
+                <div class="dex-detail">卡洛斯 · 终结洞窟（需哲尔尼亚斯 + 伊裴尔塔尔 + 100 细胞）</div>
+              </div>
+            </div>
+            <div class="chip-row mt-6">
+              <span class="chip ${zy.hasXerneas ? "chip-teal" : "chip-red"}">#716 哲尔尼亚斯 ${zy.hasXerneas ? "✓" : "✗"}</span>
+              <span class="chip ${zy.hasYveltal ? "chip-teal" : "chip-red"}">#717 伊裴尔塔尔 ${zy.hasYveltal ? "✓" : "✗"}</span>
+            </div>
+            <div class="bar-wrap mt-6">
+              <div class="bar-track"><div class="bar-fill fill-purple" style="width:${zyPct}%"></div></div>
+            </div>
+          </div>
+        `);
+      }
+    }
 
     return `<div class="cards-grid quest-list">${cards.join("")}</div>`;
   }
@@ -7208,15 +7277,7 @@
     const regFilter = state.dexRegion;
     const q = String(state.dexQuery || "").trim().toLowerCase();
     const byRegion = (arr) => (!regFilter ? arr : arr.filter((x) => x.region === regFilter));
-    const matchQuery = (x) => {
-      if (!q) return true;
-      const hay = [
-        x.id, x.targetId, x.name, x.fromName, x.needsBaseName, x.region,
-        x.route?.routeKey, x.note, x.itemZh, x.item, x.missingItem, x.badge
-      ].filter(Boolean).join(" ").toLowerCase();
-      return hay.includes(q);
-    };
-    const filterList = (arr) => byRegion(arr).filter(matchQuery);
+    const filterList = (arr) => byRegion(arr).filter((x) => matchesDexSearchQuery(x, q));
 
     const readyAllCount = byRegion(dex.missing.readyEvo).length;
     const xpAllCount = byRegion(dex.missing.needXpEvo).length;
@@ -7232,10 +7293,10 @@
           <div class="bar-track"><div class="bar-fill fill-teal" style="width:${overallPct}%"></div></div>
         </div>
         <div class="dex-kpi-strip mt-8">
-          <div class="dex-kpi-cell">
+          <button type="button" class="dex-kpi-cell is-btn" data-action="dex-reset-filters" title="清除地区与搜索筛选并回到图鉴缺口总览">
             <span class="dex-kpi-v num">${dex.summary.missing}</span>
             <span class="dex-kpi-k">总缺口</span>
-          </div>
+          </button>
           <button type="button" class="dex-kpi-cell is-btn" data-dex-sub="readyEvo">
             <span class="dex-kpi-v num is-teal">${readyAllCount}</span>
             <span class="dex-kpi-k">立即可进化</span>
@@ -7298,7 +7359,7 @@
       wildNow: filterList(dex.missing.wildNow).length,
       wildTimed: filterList(dex.missing.wildTimed).length,
       breed_fossil: filterList(dex.missing.nursery).length + filterList(dex.missing.fossil).length,
-      quest: 6,
+      quest: getFilteredQuestEntries(dex, q).length,
       casino_roamer: filterList(dex.missing.casino).length + filterList(dex.missing.roamer).length
     };
 
@@ -7499,7 +7560,7 @@
         </div>
       `;
     } else if (sub === "quest") {
-      bodyHtml = renderQuestsHtml(dex, state);
+      bodyHtml = renderQuestsHtml(dex, state, q);
     } else if (sub === "casino_roamer") {
       const casinoList = filterList(dex.missing.casino);
       const roamers = filterList(dex.missing.roamer);
@@ -8458,12 +8519,85 @@
     }
   }
 
+  const lastRenderedTabHtml = Object.create(null);
+  const KEEP_SCROLL_SELECTORS = Object.freeze([".up-picker-list", ".up-queue-list"]);
+
+  function focusNoScroll(el, start, end) {
+    if (!el || typeof el.focus !== "function") return;
+    try {
+      el.focus({ preventScroll: true });
+    } catch (_) {
+      el.focus();
+    }
+    if (start != null && typeof el.setSelectionRange === "function") {
+      try { el.setSelectionRange(start, end ?? start); } catch (_) { /* ignore */ }
+    }
+  }
+
+  function patchTabRootHtml(root, html, opts) {
+    if (!root) return false;
+    const o = opts || {};
+    const rootKey = root.id || "";
+    const hasLiveChildren = Boolean(root.childNodes && root.childNodes.length > 0);
+    if (!o.force && rootKey && hasLiveChildren && lastRenderedTabHtml[rootKey] === html) {
+      return false;
+    }
+
+    const mainEl = typeof document !== "undefined" && typeof document.getElementById === "function"
+      ? document.getElementById("cockpitMain")
+      : null;
+    const savedMainScroll = mainEl && Number.isFinite(mainEl.scrollTop) ? mainEl.scrollTop : null;
+    const resetSet = new Set(Array.isArray(o.resetInnerScroll) ? o.resetInnerScroll : []);
+
+    const savedInnerScrolls = [];
+    if (typeof root.querySelector === "function") {
+      for (const sel of KEEP_SCROLL_SELECTORS) {
+        if (resetSet.has(sel)) continue;
+        const box = root.querySelector(sel);
+        if (box && Number.isFinite(box.scrollTop) && box.scrollTop > 0) {
+          savedInnerScrolls.push([sel, box.scrollTop]);
+        }
+      }
+    }
+
+    const openDetailsKeys = new Set();
+    if (typeof root.querySelectorAll === "function") {
+      root.querySelectorAll("details[data-keep-open], details[data-ug-keep]").forEach((det) => {
+        if (!det.open) return;
+        const k = det.getAttribute("data-keep-open") || det.getAttribute("data-ug-keep");
+        if (k) openDetailsKeys.add(k);
+      });
+    }
+
+    root.innerHTML = html;
+    if (rootKey) lastRenderedTabHtml[rootKey] = html;
+
+    if (openDetailsKeys.size > 0 && typeof root.querySelectorAll === "function") {
+      root.querySelectorAll("details[data-keep-open], details[data-ug-keep]").forEach((det) => {
+        const k = det.getAttribute("data-keep-open") || det.getAttribute("data-ug-keep");
+        if (k && openDetailsKeys.has(k)) det.open = true;
+      });
+    }
+
+    if (savedInnerScrolls.length > 0 && typeof root.querySelector === "function") {
+      for (const [sel, top] of savedInnerScrolls) {
+        const box = root.querySelector(sel);
+        if (box) box.scrollTop = top;
+      }
+    }
+
+    if (mainEl && savedMainScroll !== null && !o.resetMainScroll) {
+      mainEl.scrollTop = savedMainScroll;
+    }
+    return true;
+  }
+
   function renderActiveTab() {
     if (!panelAwake()) return;
     if (typeof document === "undefined") return;
     if (state.activeTab === "priority") {
       const root = document.getElementById("priorityRoot");
-      if (root) root.innerHTML = renderPriorityTabHtml(state);
+      if (root) patchTabRootHtml(root, renderPriorityTabHtml(state));
     } else if (state.activeTab === "autofarm") {
       const root = document.getElementById("autofarmRoot");
       if (root) {
@@ -8478,57 +8612,39 @@
           }
           return null;
         })();
-        root.innerHTML = renderAutoFarmTabHtml(state);
-        if (focusMeta) {
+        const resetPicker = Boolean(state._resetUpPickerScroll);
+        state._resetUpPickerScroll = false;
+        const changed = patchTabRootHtml(root, renderAutoFarmTabHtml(state), {
+          resetInnerScroll: resetPicker ? [".up-picker-list"] : null
+        });
+        if (changed && focusMeta) {
           const nextInput = root.querySelector(focusMeta.sel);
           if (nextInput) {
             if (focusMeta.val != null && nextInput.value !== focusMeta.val) nextInput.value = focusMeta.val;
-            nextInput.focus();
-            if (focusMeta.start != null && nextInput.setSelectionRange) {
-              try { nextInput.setSelectionRange(focusMeta.start, focusMeta.start); } catch (_) { /* ignore */ }
-            }
+            focusNoScroll(nextInput, focusMeta.start);
           }
         }
       }
     } else if (state.activeTab === "underground") {
       if (!isValidNum(state.nowOverride)) state.now = Date.now();
       const root = document.getElementById("undergroundRoot");
-      if (root) {
-        const openKeepKeys = new Set();
-        if (typeof root.querySelectorAll === "function") {
-          root.querySelectorAll("details[data-ug-keep]").forEach((det) => {
-            if (det.open) openKeepKeys.add(det.getAttribute("data-ug-keep"));
-          });
-        }
-        root.innerHTML = renderUndergroundTabHtml(state);
-        if (openKeepKeys.size > 0 && typeof root.querySelectorAll === "function") {
-          root.querySelectorAll("details[data-ug-keep]").forEach((det) => {
-            if (openKeepKeys.has(det.getAttribute("data-ug-keep"))) det.open = true;
-          });
-        }
-      }
+      if (root) patchTabRootHtml(root, renderUndergroundTabHtml(state));
     } else if (state.activeTab === "autolineup") {
       const root = document.getElementById("autolineupRoot");
-      if (root) root.innerHTML = renderAutoLineupTabHtml(state);
+      if (root) patchTabRootHtml(root, renderAutoLineupTabHtml(state));
     } else if (state.activeTab === "predict") {
       selectPredictViewer(state.predictView);
     } else if (state.activeTab === "tools") {
       const root = document.getElementById("toolsRoot");
-      if (root) root.innerHTML = renderToolsTabHtml(state);
+      if (root) patchTabRootHtml(root, renderToolsTabHtml(state));
     } else if (state.activeTab === "megas") {
       const root = document.getElementById("megasRoot");
       if (root) {
         const hadFocus = document.activeElement && document.activeElement.id === "megaSearchInput";
         const selStart = hadFocus ? document.activeElement.selectionStart : null;
-        root.innerHTML = renderMegasTabHtml(state);
-        if (hadFocus) {
-          const nextInput = document.getElementById("megaSearchInput");
-          if (nextInput) {
-            nextInput.focus();
-            if (selStart != null && nextInput.setSelectionRange) {
-              nextInput.setSelectionRange(selStart, selStart);
-            }
-          }
+        const changed = patchTabRootHtml(root, renderMegasTabHtml(state));
+        if (changed && hadFocus) {
+          focusNoScroll(document.getElementById("megaSearchInput"), selStart);
         }
       }
     } else if (state.activeTab === "dex") {
@@ -8537,15 +8653,9 @@
         const activeEl = typeof document !== "undefined" ? document.activeElement : null;
         const hadDexFocus = Boolean(activeEl && activeEl.id === "dexSearchInput");
         const selStart = hadDexFocus ? activeEl.selectionStart : null;
-        root.innerHTML = renderDexTabHtml(state);
-        if (hadDexFocus && typeof document.getElementById === "function") {
-          const nextInput = document.getElementById("dexSearchInput");
-          if (nextInput && typeof nextInput.focus === "function") {
-            nextInput.focus();
-            if (selStart != null && typeof nextInput.setSelectionRange === "function") {
-              try { nextInput.setSelectionRange(selStart, selStart); } catch (_) { /* ignore */ }
-            }
-          }
+        const changed = patchTabRootHtml(root, renderDexTabHtml(state));
+        if (changed && hadDexFocus && typeof document.getElementById === "function") {
+          focusNoScroll(document.getElementById("dexSearchInput"), selStart);
         }
       }
     } else if (state.activeTab === "settings") {
@@ -8556,16 +8666,13 @@
         const hadPasteFocus = Boolean(prevPaste && document.activeElement === prevPaste);
         const selStart = hadPasteFocus ? prevPaste.selectionStart : null;
         const selEnd = hadPasteFocus ? prevPaste.selectionEnd : null;
-        root.innerHTML = renderSettingsTabHtml(state);
-        if (savedPasteText || hadPasteFocus) {
+        const changed = patchTabRootHtml(root, renderSettingsTabHtml(state));
+        if (changed && (savedPasteText || hadPasteFocus)) {
           const nextPaste = document.getElementById("jsonPasteInput");
           if (nextPaste) {
             if (savedPasteText) nextPaste.value = savedPasteText;
             if (hadPasteFocus) {
-              nextPaste.focus();
-              if (selStart != null && nextPaste.setSelectionRange) {
-                try { nextPaste.setSelectionRange(selStart, selEnd ?? selStart); } catch (_) { /* ignore */ }
-              }
+              focusNoScroll(nextPaste, selStart, selEnd);
             }
           }
         }
@@ -8623,11 +8730,19 @@
     }
   }
 
-  function syncPredictViewerSave() {
+  let lastPredictSync = { src: "", raw: undefined, at: 0 };
+
+  function syncPredictViewerSave(opts) {
     if (typeof document === "undefined") return false;
     const frame = document.getElementById("predictViewerFrame");
     if (!frame || !frame.contentWindow) return false;
     const raw = extractPredictSaveRaw();
+    const curSrc = String(state.predictLoadedSrc || "");
+    const force = Boolean(opts && opts.force);
+    const now = Date.now();
+    if (!force && lastPredictSync.src === curSrc && lastPredictSync.raw === raw && (now - lastPredictSync.at) < 400) {
+      return false;
+    }
     const targetOrigin = (typeof global.location !== "undefined" && global.location.origin && global.location.origin !== "null")
       ? global.location.origin
       : "*";
@@ -8637,6 +8752,7 @@
       } else {
         frame.contentWindow.postMessage({ type: "pokecatch-save-clear" }, targetOrigin);
       }
+      lastPredictSync = { src: curSrc, raw, at: now };
       return true;
     } catch (_) {
       return false;
@@ -8665,6 +8781,7 @@
     if (state.predictLoadedSrc !== viewer.src) {
       state.predictLoadedSrc = viewer.src;
       state.predictLastTheme = "";
+      lastPredictSync = { src: "", raw: undefined, at: 0 };
       frame.setAttribute("src", buildPredictViewerSrc(viewer.src, currentTheme));
     } else {
       postThemeToPredictViewer(currentTheme);
@@ -9379,8 +9496,9 @@
 
   async function refreshPilotConfig(silent = true) {
     if (!hasExtensionRuntime()) return state.pilotConfig;
+    const isSilent = (typeof silent === "object" && silent !== null) ? silent.silent !== false : silent !== false;
     state.pilotLoading = true;
-    if (!silent && state.activeTab === "autofarm") renderActiveTab();
+    if (!isSilent && state.activeTab === "autofarm") renderActiveTab();
     try {
       const res = await sendAddonRpc("getPilotConfig", {});
       const rawRt = extractAddonRpcRuntime(res);
@@ -9392,7 +9510,7 @@
         state.pilotError = "";
       } else {
         state.pilotError = String((res && res.error) || "未连接到活跃游戏页");
-        if (!silent) showToast(state.pilotError);
+        if (!isSilent) showToast(state.pilotError);
       }
     } catch (err) {
       state.pilotError = String((err && err.message) || err);
@@ -9490,13 +9608,15 @@
     await savePilotConfigPatch({ upList: curList }, { toast: idx >= 0 ? "已更新该精灵 Auto-up 目标等级" : `已加入 Auto-up 队列（共 ${curList.length} 只）` });
   }
 
-  async function pushAutoUpQueue() {
+  async function pushAutoUpQueue(opts) {
     if (!state.plan || !state.plan.dex) {
       showToast("当前暂无已同步存档");
       return { ok: false };
     }
-    const all = Array.isArray(state.plan.dex.missing?.needXpEvo) ? state.plan.dex.missing.needXpEvo : [];
-    const list = state.dexRegion ? all.filter((e) => e.region === state.dexRegion) : all;
+    const useAll = Boolean(opts && opts.scope === "all");
+    const reg = useAll ? "" : state.dexRegion;
+    const query = useAll ? "" : state.dexQuery;
+    const list = getFilteredNeedXpEvo(state.plan, reg, query);
     if (list.length === 0) {
       showToast("当前筛选范围内暂无待升级进化体");
       return { ok: false, empty: true };
@@ -9507,7 +9627,7 @@
       const res = await sendRuntimeMessage({
         type: "PCG_ADDON_RPC",
         method: "enqueueAutoUp",
-        args: { uids, region: state.dexRegion || "" }
+        args: { uids, region: reg || "" }
       });
       if (res && res.ok && !res.offline) {
         const addedCount = Array.isArray(res.data?.added) ? res.data.added.length : Number(res.data?.addedCount || 0);
@@ -9524,7 +9644,7 @@
     }
 
     // Graceful fallback to clipboard copy when no live game tab is open (or local preview)
-    const clipText = buildAutoUpClipboardText(state.plan, state.dexRegion);
+    const clipText = buildAutoUpClipboardText(state.plan, reg, query);
     const copied = await copyTextToClipboard(clipText);
     if (copied) {
       showToast(`未检测到活跃游戏页，已自动复制 ${list.length} 只 Auto-up 队列到剪贴板`);
@@ -9551,8 +9671,13 @@
   }
 
   async function saveQolPrefs(patch, toastMsg) {
+    const prevEnhanced = Boolean(normalizeQolPrefs(state.qolPrefs).enhancedBerry);
     const merged = normalizeQolPrefs(Object.assign({}, state.qolPrefs, patch || {}));
+    const enhancedChanged = Object.prototype.hasOwnProperty.call(patch || {}, "enhancedBerry") && prevEnhanced !== Boolean(merged.enhancedBerry);
     state.qolPrefs = merged;
+    if (enhancedChanged && state.pilotConfig && typeof state.pilotConfig === "object") {
+      state.pilotConfig = Object.assign({}, state.pilotConfig, { enhancedBerry: Boolean(merged.enhancedBerry) });
+    }
     if (!hasExtensionRuntime()) {
       persistLocalPreviewState();
       renderActiveTab();
@@ -9569,7 +9694,11 @@
     } else {
       await setChromeStorage({ [STORAGE_KEYS.QOL_PREFS]: state.qolPrefs });
     }
-    renderActiveTab();
+    if (enhancedChanged) {
+      await refreshPilotConfig(true);
+    } else {
+      renderActiveTab();
+    }
     if (toastMsg) showToast(toastMsg);
     return { ok: true, prefs: state.qolPrefs };
   }
@@ -9684,7 +9813,10 @@
     return res || { ok: false };
   }
 
+  let lineupPreviewSeq = 0;
+
   async function previewLineupWithBans(modeKey) {
+    const reqSeq = ++lineupPreviewSeq;
     const mode = modeKey || state.lineupPreviewMode || "legend";
     state.lineupPreviewMode = mode;
 
@@ -9719,6 +9851,7 @@
 
     const built = buildLineupPreviewRequest(state, mode);
     if (!hasExtensionRuntime()) {
+      if (reqSeq !== lineupPreviewSeq) return state.lastLineupPreview;
       state.lastLineupPreview = {
         ok: false,
         _targetLabel: built.targetLabel,
@@ -9731,6 +9864,7 @@
       type: "PCG_SOLVE_BATTLE_TEAM",
       req: built.req
     });
+    if (reqSeq !== lineupPreviewSeq) return state.lastLineupPreview;
     state.lastLineupPreview = res && typeof res === "object"
       ? Object.assign({}, res, { _targetLabel: built.targetLabel })
       : { ok: false, _targetLabel: built.targetLabel, error: "求解器无响应" };
@@ -10073,7 +10207,10 @@
         }
       }
       state.alertPrefs = res.alertPrefs || JSON.parse(JSON.stringify(DEFAULT_ALERT_PREFS));
-      state.userPrefs = normalizeUserPrefs(res.userPrefs);
+      const incomingUserPrefsTs = Number(res.userPrefs && res.userPrefs.updatedAt) || 0;
+      if (userPrefsPendingWrites === 0 && (incomingUserPrefsTs === 0 || incomingUserPrefsTs >= lastLocalUserPrefsTs)) {
+        state.userPrefs = normalizeUserPrefs(res.userPrefs);
+      }
       state.hudEnabled = res.hudEnabled === true;
       state.manualContext = res.manualContext || { weather: "", activeRaids: [] };
       state.alertState = res.alertState || null;
@@ -10342,19 +10479,35 @@
     sendRuntimeMessage({ type: "PCG_EVALUATE_NOW" });
   }
 
+  let userPrefsWriteChain = Promise.resolve();
+  let userPrefsPendingWrites = 0;
+  let lastLocalUserPrefsTs = 0;
+
   async function persistUserPrefs() {
-    state.userPrefs = normalizeUserPrefs(state.userPrefs);
+    const snap = normalizeUserPrefs(state.userPrefs);
+    state.userPrefs = snap;
     const who = (state.live && state.live.who) || "default";
-    const payloadPrefs = Object.assign({}, state.userPrefs, { updatedAt: Date.now() });
+    const ts = Math.max(Date.now(), lastLocalUserPrefsTs + 1);
+    lastLocalUserPrefsTs = ts;
+    const payloadPrefs = Object.assign({}, snap, { updatedAt: ts });
     if (hasExtensionRuntime()) {
-      const patch = {};
-      patch[prefsStorageKey(who)] = payloadPrefs;
-      await setChromeStorage(patch);
       renderAll();
-      await sendRuntimeMessage({
-        type: "PCG_SET_USER_PREFS",
-        payload: { who, prefs: state.userPrefs }
+      userPrefsPendingWrites++;
+      const op = userPrefsWriteChain.then(async () => {
+        try {
+          const patch = {};
+          patch[prefsStorageKey(who)] = payloadPrefs;
+          await setChromeStorage(patch);
+          await sendRuntimeMessage({
+            type: "PCG_SET_USER_PREFS",
+            payload: { who, prefs: payloadPrefs, updatedAt: ts }
+          });
+        } finally {
+          userPrefsPendingWrites = Math.max(0, userPrefsPendingWrites - 1);
+        }
       });
+      userPrefsWriteChain = op.catch(() => {});
+      await op;
     } else {
       persistLocalPreviewState();
       renderAll();
@@ -10736,7 +10889,7 @@
     if (predictFrame) {
       predictFrame.addEventListener("load", () => {
         postThemeToPredictViewer();
-        syncPredictViewerSave();
+        syncPredictViewerSave({ force: true });
       });
     }
     if (typeof global.addEventListener === "function") {
@@ -10749,18 +10902,18 @@
         if (!msg || typeof msg !== "object") return;
         if (msg.type === "pokecatch-viewer-ready") {
           postThemeToPredictViewer();
-          syncPredictViewerSave();
+          syncPredictViewerSave({ force: true });
         } else if (msg.type === "pokecatch-viewer-action") {
           if (msg.action === "sync") {
             await pullSaveFromGameTab();
-            syncPredictViewerSave();
+            syncPredictViewerSave({ force: true });
           } else if (msg.action === "overview") {
             switchTab("priority");
           }
         } else if (msg.type === "pokecatch-viewer-save-import" && msg.raw) {
           const rawStr = typeof msg.raw === "string" ? msg.raw : JSON.stringify(msg.raw);
           await importJsonText(rawStr, msg.fileName || "viewer-import.json", { stayOnTab: true });
-          syncPredictViewerSave();
+          syncPredictViewerSave({ force: true });
         }
       });
     }
@@ -10827,12 +10980,14 @@
         if (el.hasAttribute("data-up-tab")) {
           state.upPickerTab = el.getAttribute("data-up-tab") === "upLeads" ? "upLeads" : "upList";
           state.upPickerLimit = 24;
+          state._resetUpPickerScroll = true;
           renderActiveTab();
           return;
         }
         if (el.hasAttribute("data-up-filter")) {
           state.upPickerFilter = el.getAttribute("data-up-filter") || "train";
           state.upPickerLimit = 24;
+          state._resetUpPickerScroll = true;
           renderActiveTab();
           return;
         }
@@ -11016,7 +11171,7 @@
           await openGuideTab(state.lastGuideRoute);
         } else if (action === "predict-sync-save") {
           await pullSaveFromGameTab();
-          syncPredictViewerSave();
+          syncPredictViewerSave({ force: true });
         } else if (action === "toggle-quick-launch") {
           state.quickLaunchExpanded = !state.quickLaunchExpanded;
           renderActiveTab();
@@ -11114,6 +11269,12 @@
         } else if (action === "dex-clear-query") {
           state.dexQuery = "";
           renderActiveTab();
+        } else if (action === "dex-reset-filters") {
+          state.dexRegion = "";
+          state.dexQuery = "";
+          state.dexSubFilter = "readyEvo";
+          renderActiveTab();
+          showToast("已重置地区与搜索筛选");
         } else if (action === "goto-shiny-steer") {
           const shinyNavBtn = typeof document !== "undefined"
             ? Array.from(document.querySelectorAll("#panel-dex .fnav button")).find((b) => String(b.textContent || "").includes("异色图鉴"))
@@ -11188,15 +11349,16 @@
         } else if (action === "reset-alerts") {
           await resetAlertsNow();
         } else if (action === "push-autoup") {
-          await pushAutoUpQueue();
+          const scope = el.getAttribute("data-push-scope") || "filtered";
+          await pushAutoUpQueue({ scope });
         } else if (action === "copy-autoup") {
-          const text = buildAutoUpClipboardText(state.plan, state.dexRegion);
+          const filtered = getFilteredNeedXpEvo(state.plan, state.dexRegion, state.dexQuery);
+          const text = buildAutoUpClipboardText(state.plan, state.dexRegion, state.dexQuery);
           if (!text) {
-            showToast("当前暂无待升级 Auto-up 队列");
+            showToast("当前筛选范围内暂无待升级 Auto-up 队列");
           } else {
             const ok = await copyTextToClipboard(text);
-            const cnt = (state.plan?.dex?.missing?.needXpEvo || []).filter((e) => !state.dexRegion || e.region === state.dexRegion).length;
-            showToast(ok ? `已复制 ${cnt} 只待升级 Auto-up 队列` : "复制失败，请检查剪贴板权限");
+            showToast(ok ? `已复制 ${filtered.length} 只待升级 Auto-up 队列` : "复制失败，请检查剪贴板权限");
           }
         } else if (action === "copy-priority-plan") {
           const text = buildPriorityClipboardText(state.plan);
@@ -11213,6 +11375,24 @@
           } else {
             const ok = await copyTextToClipboard(text);
             showToast(ok ? "已复制当前存档 JSON" : "复制失败，请检查剪贴板权限");
+          }
+        } else if (action === "backup-now") {
+          const res = await triggerQolAction("backupNow", {}, "");
+          await refreshBackups();
+          if (res && res.ok) {
+            const payload = res.response && typeof res.response === "object" ? res.response : res;
+            const reason = String(payload.reason || "");
+            if (payload.saved || payload.triggered) {
+              showToast(`已创建新备份（共 ${normalizeBackupList(state.backups).length} 个槽位）`);
+            } else if (reason === "unchanged") {
+              showToast("当前存档与最近一次备份完全一致，无需重复写入");
+            } else if (reason === "empty_save" || reason === "regressed" || reason === "protected") {
+              showToast(`防误覆盖护栏已拦截备份（${reason}）`);
+            } else if (payload.message || payload.status) {
+              showToast(String(payload.message || payload.status));
+            } else {
+              showToast(`已完成备份检查（共 ${normalizeBackupList(state.backups).length} 个槽位）`);
+            }
           }
         } else if (action === "backup-refresh") {
           await refreshBackups();
@@ -11239,6 +11419,7 @@
         } else if (ev.target && ev.target.id === "upPickerSearchInput") {
           state.upPickerQuery = ev.target.value || "";
           state.upPickerLimit = 24;
+          state._resetUpPickerScroll = true;
           renderActiveTab();
         } else if (ev.target && ev.target.id === "dexSearchInput") {
           state.dexQuery = ev.target.value || "";
@@ -11276,6 +11457,7 @@
         } else if (t.id === "upPickerOrderSelect") {
           state.upPickerOrder = t.value || "auto";
           state.upPickerLimit = 24;
+          state._resetUpPickerScroll = true;
           renderActiveTab();
         } else if (t.hasAttribute("data-pilot-bool")) {
           const pKey = t.getAttribute("data-pilot-bool");
@@ -11307,7 +11489,7 @@
             const curList = Array.isArray(pc.cfg?.snackList) ? pc.cfg.snackList.slice() : [];
             const meta = (pc.snacks || []).find((x) => x.key === bKey);
             const fam = meta ? meta.family : "";
-            const multiRare = Boolean((pc.enhancedBerry || normalizeQolPrefs(state.qolPrefs).enhancedBerry) && fam === "rare");
+            const multiRare = Boolean(normalizeQolPrefs(state.qolPrefs).enhancedBerry && fam === "rare");
             const famByKey = new Map((pc.snacks || []).map((x) => [x.key, x.family]));
             const nextList = curList.filter((k) => checked ? (multiRare ? k !== bKey : famByKey.get(k) !== fam) : k !== bKey);
             if (checked) nextList.push(bKey);
@@ -11329,25 +11511,41 @@
           state.megaSort = t.value || "prng_asc";
           renderActiveTab();
         } else if (t.id === "lineupPreviewMode") {
+          lineupPreviewSeq++;
           state.lineupPreviewMode = t.value || "legend";
           state.lastLineupPreview = null;
           renderActiveTab();
         } else if (t.id === "lineupPreviewBoss") {
+          lineupPreviewSeq++;
           const m = state.lineupPreviewMode || "legend";
           if (m === "megaraid") state.lineupPreviewMegaRaidId = Number(t.value) || 71501;
           else if (m === "megachapter") state.lineupPreviewMegaChapterId = Number(t.value) || 70801;
           else if (m === "shiny_raid") state.lineupPreviewShinyRaidBossId = Number(t.value) || 150;
           else if (m === "bloc") state.lineupPreviewBlocBossId = t.value || "";
           else state.lineupPreviewBossId = Number(t.value) || 150;
+          state.lastLineupPreview = null;
+          renderActiveTab();
         } else if (t.id === "lineupPreviewTier") {
+          lineupPreviewSeq++;
           const parsedTier = Number(t.value);
           if (Number.isFinite(parsedTier)) state.lineupPreviewTier = Math.floor(parsedTier);
+          state.lastLineupPreview = null;
+          renderActiveTab();
         } else if (t.id === "lineupPreviewReg") {
+          lineupPreviewSeq++;
           state.lineupPreviewReg = t.value || "kanto";
+          state.lastLineupPreview = null;
+          renderActiveTab();
         } else if (t.id === "lineupPreviewTheme") {
+          lineupPreviewSeq++;
           state.lineupPreviewTheme = t.value || "flooded";
+          state.lastLineupPreview = null;
+          renderActiveTab();
         } else if (t.id === "lineupPreviewWbMode") {
+          lineupPreviewSeq++;
           state.lineupPreviewWbMode = LINEUP_PREVIEW_WB_SUBMODES.some((w) => w.key === t.value) ? t.value : "wb_capture";
+          state.lastLineupPreview = null;
+          renderActiveTab();
         } else if (t.id === "ugGoalSelect") {
           await updateUgPlanConfig({ goal: t.value || "legend" });
         } else if (t.id === "ugPrecisionSelect") {
@@ -11906,7 +12104,13 @@
             renderActiveTab();
           }
           if (Object.prototype.hasOwnProperty.call(changes, STORAGE_KEYS.QOL_PREFS)) {
+            const prevEnh = Boolean(normalizeQolPrefs(state.qolPrefs).enhancedBerry);
             state.qolPrefs = normalizeQolPrefs(changes[STORAGE_KEYS.QOL_PREFS].newValue);
+            const nextEnh = Boolean(state.qolPrefs.enhancedBerry);
+            if (prevEnh !== nextEnh && state.pilotConfig) {
+              state.pilotConfig = Object.assign({}, state.pilotConfig, { enhancedBerry: nextEnh });
+              if (state.activeTab === "autofarm") refreshPilotConfig(true);
+            }
             if (
               state.activeTab === "settings"
               || state.activeTab === "tools"
@@ -11926,8 +12130,10 @@
             applyDexUi();
             if (state.activeTab === "settings") renderActiveTab();
           }
-          if (keys.some((k) => k.startsWith("pcgComp.") && k !== STORAGE_KEYS.AUTO_LINEUP && k !== STORAGE_KEYS.DEX_UI && k !== STORAGE_KEYS.QOL_PREFS && k !== STORAGE_KEYS.BACKUPS)) {
-            refreshStateFromBackground();
+          const changedCompKeys = keys.filter((k) => k.startsWith("pcgComp.") && k !== STORAGE_KEYS.AUTO_LINEUP && k !== STORAGE_KEYS.DEX_UI && k !== STORAGE_KEYS.QOL_PREFS && k !== STORAGE_KEYS.BACKUPS);
+          if (changedCompKeys.length > 0) {
+            const onlyOwnPrefsEcho = userPrefsPendingWrites > 0 && changedCompKeys.every((k) => k.startsWith("pcgComp.prefs."));
+            if (!onlyOwnPrefsEcho) refreshStateFromBackground();
           }
           if (keys.some((k) => k.startsWith("pcc.mdAddon."))) {
             refreshAddonRuntime();
@@ -12020,7 +12226,7 @@
       if (hasExtensionRuntime()) {
         refreshAddonRuntime();
         if (state.activeTab === "autofarm" && (state.autofarmSubTab === "snacks" || state.autofarmSubTab === "autoup")) {
-          refreshPilotConfig({ silent: true });
+          refreshPilotConfig(true);
         }
       }
     }, panelDelay(30000));
@@ -12102,6 +12308,8 @@
     getMegaPrefTarget,
     extractActiveRaids,
     filterUpcomingForecastWindows,
+    matchesDexSearchQuery,
+    getFilteredNeedXpEvo,
     buildAutoUpClipboardText,
     buildPriorityClipboardText,
     buildSaveExportText,
@@ -12171,6 +12379,7 @@
     clearUserPrefs,
     recomputePlan,
     renderAll,
+    renderActiveTab,
     switchTab,
     syncPredictViewerSave,
     selectPredictViewer,

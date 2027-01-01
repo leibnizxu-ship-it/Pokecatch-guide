@@ -839,10 +839,10 @@
         upWait73: Boolean(cfg.upWait73),
         upBag: Boolean(cfg.upBag),
         upRare: Boolean(cfg.upRare),
-        upKeep: Math.max(0, Math.floor(+cfg.upKeep || 0)),
-        upRareKeep: Math.max(0, Math.floor(+cfg.upRareKeep || 0)),
-        upRareFrom: Math.max(1, Math.min(100, Math.floor(+cfg.upRareFrom || 95))),
-        upLimit: Math.max(0, Math.floor(+cfg.upLimit || 10)),
+        upKeep: Number.isFinite(Number(cfg.upKeep)) ? Math.max(0, Math.floor(Number(cfg.upKeep))) : 1,
+        upRareKeep: Number.isFinite(Number(cfg.upRareKeep)) ? Math.max(0, Math.floor(Number(cfg.upRareKeep))) : 3,
+        upRareFrom: Number.isFinite(Number(cfg.upRareFrom)) ? Math.max(1, Math.min(100, Math.floor(Number(cfg.upRareFrom)))) : 95,
+        upLimit: Number.isFinite(Number(cfg.upLimit)) ? Math.max(0, Math.floor(Number(cfg.upLimit))) : 10,
         upPolicy: String(cfg.upPolicy || "classic"),
         upBack: cfg.upBack !== false,
         upBuddyBack: cfg.upBuddyBack !== false,
@@ -857,7 +857,11 @@
       snacks,
       snacksNext: snacksNext ? { ready: Boolean(snacksNext.ready), key: snacksNext.key || "", text: String(snacksNext.text || "") } : null,
       snacksDisabledByOrder: Boolean(root.PCG_QOL?.isActionDisabledByOrder?.("snacks", save)),
-      enhancedBerry: Boolean(P.fusion?.prefs?.enhancedBerry || root.PCG_QOL?.getPref?.("enhancedBerry")),
+      enhancedBerry: (root.PCG_QOL && typeof root.PCG_QOL.getPref === "function")
+        ? Boolean(root.PCG_QOL.getPref("enhancedBerry"))
+        : (root.PCG_QOL && root.PCG_QOL.prefs && typeof root.PCG_QOL.prefs.enhancedBerry === "boolean"
+          ? root.PCG_QOL.prefs.enhancedBerry
+          : Boolean(P.fusion?.prefs?.enhancedBerry)),
       upPlan,
       upBackup,
       party,

@@ -1793,13 +1793,36 @@
     return { ok: true, who };
   }
 
-  async function handleSetUserPrefs(payload) {
+  let userPrefsWriteChain = Promise.resolve();
+
+  function handleSetUserPrefs(payload) {
+    const task = userPrefsWriteChain.then(() => handleSetUserPrefsImpl(payload));
+    userPrefsWriteChain = task.catch(() => {});
+    return task;
+  }
+
+  async function handleSetUserPrefsImpl(payload) {
     const stored = await storageGet([STORAGE_KEYS.LIVE]);
     const live = stored[STORAGE_KEYS.LIVE];
     const who = (payload && payload.who) || (live && live.who) || "default";
     const pKey = prefsStorageKey(who);
     const prevStored = await storageGet([pKey]);
-    const prevPrefs = normalizeUserPrefs(prevStored[pKey]);
+    const prevRaw = prevStored[pKey];
+    const prevPrefs = normalizeUserPrefs(prevRaw);
+    const prevUpdatedAt = Number(prevRaw && prevRaw.updatedAt) || 0;
+    const incomingUpdatedAt = Number(
+      (payload && payload.updatedAt)
+      || (payload && payload.prefs && payload.prefs.updatedAt)
+      || 0
+    ) || 0;
+    if (incomingUpdatedAt > 0 && prevUpdatedAt > incomingUpdatedAt) {
+      return {
+        ok: true,
+        stale: true,
+        who,
+        userPrefs: prevPrefs
+      };
+    }
     const patch =
       payload && payload.prefs && typeof payload.prefs === "object"
         ? payload.prefs
@@ -1826,7 +1849,7 @@
       ignoredTargets: normalized.ignoredTargets,
       actionOrder: normalized.actionOrder,
       disabledActions: normalized.disabledActions,
-      updatedAt: Date.now()
+      updatedAt: Math.max(Date.now(), incomingUpdatedAt, prevUpdatedAt)
     };
     const batch = {};
     batch[pKey] = userPrefs;

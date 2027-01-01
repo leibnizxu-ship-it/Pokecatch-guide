@@ -604,3 +604,222 @@ test('view-shiny-center.js includes regional search in Shiny Dex and visual grid
   assert.match(src, /切换图鉴网格\/列表视图/);
   assert.match(src, /fdex-grid/);
 });
+
+test('sidepanel.js preserves .up-picker-list and #cockpitMain scrollTop across background re-renders and list updates', () => {
+  let innerWriteCount = 0;
+  let pickerBox = { scrollTop: 0 };
+  const cockpitMain = { scrollTop: 185 };
+  const autofarmRoot = {
+    id: 'autofarmRoot',
+    childNodes: [],
+    _html: '',
+    get innerHTML() { return this._html; },
+    set innerHTML(v) {
+      innerWriteCount++;
+      this._html = v;
+      this.childNodes = [{}];
+      // Simulate browser recreating inner DOM with scrollTop reset to 0
+      pickerBox = { scrollTop: 0 };
+    },
+    querySelector(sel) {
+      if (sel === '.up-picker-list') return pickerBox;
+      return null;
+    },
+    querySelectorAll() { return []; }
+  };
+
+  const ctx = vm.createContext({
+    console, URL, URLSearchParams, Date, Math, Number, String, Array, Object, Set, Map, JSON,
+    setTimeout: () => 0, clearTimeout: noop, setInterval: () => 0, clearInterval: noop,
+    document: {
+      hidden: false,
+      readyState: 'loading',
+      activeElement: null,
+      addEventListener: noop,
+      getElementById(id) {
+        if (id === 'autofarmRoot') return autofarmRoot;
+        if (id === 'cockpitMain') return cockpitMain;
+        return null;
+      },
+      querySelector: () => null,
+      querySelectorAll: () => []
+    }
+  });
+  ctx.window = ctx.self = ctx;
+  run(ctx, 'allinone/companion/sidepanel.js');
+  const sp = ctx.PcgSidePanel;
+
+  sp.state.activeTab = 'autofarm';
+  sp.state.autofarmSubTab = 'autoup';
+  sp.state.pilotConfig = {
+    now: Date.now(),
+    active: false,
+    status: '未启动',
+    session: { snacks: 0, candies: 0, sent: 0, take: 0 },
+    cfg: { up: false, upGoal: 100, upRoute: 'smart', upCh: -1, upList: [], upLeads: [] },
+    snacks: [],
+    party: [],
+    pcMons: Array.from({ length: 40 }, (_, i) => ({
+      uid: `m${i}`, id: i + 1, num: i + 1, name: `精灵${i}`, level: 10 + i, rank: 0, shiny: true, bst: 400, types: ['火'], inTeam: false, teamSlot: -1, inPc: true, status: '电脑中'
+    })),
+    chapters: []
+  };
+
+  // 1. Initial render writes DOM once
+  sp.renderActiveTab();
+  assert.equal(innerWriteCount, 1);
+
+  // User scrolls down inside .up-picker-list and #cockpitMain
+  pickerBox.scrollTop = 240;
+  cockpitMain.scrollTop = 310;
+
+  // 2. Background save sync with unchanged HTML skips innerHTML completely -> scrollTop stays 240/310!
+  sp.renderActiveTab();
+  assert.equal(innerWriteCount, 1);
+  assert.equal(pickerBox.scrollTop, 240);
+  assert.equal(cockpitMain.scrollTop, 310);
+
+  // 3. Changing list (e.g. clicking "再显示 30 只" or adding a mon) rewrites DOM but restores scrollTop!
+  sp.state.upPickerLimit = 54;
+  sp.renderActiveTab();
+  assert.equal(innerWriteCount, 2);
+  assert.equal(pickerBox.scrollTop, 240);
+  assert.equal(cockpitMain.scrollTop, 310);
+
+  // 4. Explicit filter change sets _resetUpPickerScroll -> resets pickerBox.scrollTop to 0!
+  sp.state.upPickerFilter = 'all';
+  sp.state._resetUpPickerScroll = true;
+  sp.renderActiveTab();
+  assert.equal(innerWriteCount, 3);
+  assert.equal(pickerBox.scrollTop, 0);
+});
+
+test('QA v2.2.11 regressions: H1 filtered push/copy, M1 CSS, M3 zero candy, M4 enhancedBerry off, M5/M6/M7, L1/L2 search, U1-U3', async () => {
+  const sp = loadSidepanelExports();
+
+  // H1 + L1: #id search & filtered needXpEvo for both push & clipboard copy
+  const mockPlan = {
+    dex: {
+      summary: { owned: 10, total: 721, missing: 711, pct: 10 / 721 },
+      dexOwnedSet: new Set([201]),
+      regions: { kanto: { name: '关都' }, johto: { name: '城都' } },
+      regionList: [{ key: 'kanto', name: '关都', owned: 5, total: 151, missingCount: 146, pct: 5 / 151, complete: false, nearDone: false, shinyBonus: 0 }],
+      berryRec: [],
+      missing: {
+        readyEvo: [],
+        waitingEvo: [],
+        needItemEvo: [],
+        needXpEvo: [
+          { id: 4, fromName: '小火龙', targetId: 5, name: '火恐龙', region: 'kanto', uid: 'd4', curLv: 14, goalLv: 16, levelsNeeded: 2 },
+          { id: 1, fromName: '妙蛙种子', targetId: 2, name: '妙蛙草', region: 'kanto', uid: 'd1', curLv: 12, goalLv: 16, levelsNeeded: 4 },
+          { id: 152, fromName: '菊草叶', targetId: 153, name: '月桂叶', region: 'johto', uid: 'd152', curLv: 7, goalLv: 16, levelsNeeded: 9 },
+          { id: 16, fromName: '波波', targetId: 17, name: '比比鸟', region: 'kanto', uid: 'd16', curLv: 5, goalLv: 18, levelsNeeded: 13 }
+        ],
+        wildNow: [],
+        wildTimed: [],
+        nursery: [],
+        fossil: [],
+        casino: [],
+        roamer: [],
+        legendary: []
+      },
+      questProgress: {
+        spiritomb: { done: false, readyToTrigger: false, ghostsOwned: 10, ghostsNeed: 30, soulsOwned: 3, soulsNeed: 10 },
+        rotom: { done: false, readyToTrigger: false, baseDone: false, appliancesDone: 0, appliancesTotal: 5, appliances: [] },
+        axew: { done: false, readyToTrigger: false, fangsOwned: 0, fangsNeed: 10 },
+        larvesta: { done: false, readyToTrigger: false, unovaChampion: false },
+        manaphy: { done: false, readyToTrigger: false, hatchesCount: 0, hatchesNeed: 100, sinnohChampion: false },
+        zygarde: { done: false, readyToTrigger: false, cellsOwned: 0, cellsNeed: 100, hasXerneas: false, hasYveltal: false }
+      }
+    }
+  };
+
+  assert.deepEqual(
+    Array.from(sp.getFilteredNeedXpEvo(mockPlan, '', '小火龙'), (x) => x.uid),
+    ['d4']
+  );
+  assert.deepEqual(
+    Array.from(sp.getFilteredNeedXpEvo(mockPlan, '', '#5'), (x) => x.uid),
+    ['d4']
+  );
+  // Exact #id must NOT prefix-match #51
+  assert.equal(sp.matchesDexSearchQuery({ id: 50, targetId: 51, name: '三地鼠' }, '#5'), false);
+  assert.equal(sp.matchesDexSearchQuery({ id: 50, targetId: 51, name: '三地鼠' }, '#51'), true);
+  const clip = sp.buildAutoUpClipboardText(mockPlan, '', '小火龙');
+  assert.match(clip, /共 1 只/);
+  assert.match(clip, /小火龙/);
+  assert.doesNotMatch(clip, /妙蛙种子/);
+  assert.doesNotMatch(clip, /菊草叶/);
+
+  // L2: quest tab respects dexQuery + count badge updates
+  const questHtml = sp.renderDexTabHtml(Object.assign({}, sp.state, {
+    save: { mons: [] },
+    plan: mockPlan,
+    dexRegion: '',
+    dexSubFilter: 'quest',
+    dexQuery: '花岩怪'
+  }));
+  assert.match(questHtml, /#442 花岩怪/);
+  assert.doesNotMatch(questHtml, /#479 洛托姆/);
+  assert.match(questHtml, /data-action="dex-reset-filters"/); // U2 clickable total gap KPI
+
+  // M3: Auto-up candy params keep explicit 0 (not reverting to 10/1/3)
+  const upZeroHtml = sp.renderAutoUpConsoleHtml(Object.assign({}, sp.state, {
+    pilotConfig: {
+      now: Date.now(),
+      active: false,
+      status: '未启动',
+      session: { snacks: 0, candies: 0, sent: 0, take: 0 },
+      cfg: { up: true, upGoal: 100, upRoute: 'smart', upCh: -1, upList: [], upLeads: [], upBag: true, upRare: true, upLimit: 0, upKeep: 0, upRareFrom: 95, upRareKeep: 0 },
+      snacks: [],
+      party: [],
+      pcMons: [],
+      chapters: []
+    }
+  }));
+  assert.match(upZeroHtml, /data-pilot-num="upLimit" value="0"/);
+  assert.match(upZeroHtml, /data-pilot-num="upKeep" value="0"/);
+  assert.match(upZeroHtml, /data-pilot-num="upRareKeep" value="0"/);
+
+  // M4: turning enhancedBerry OFF immediately renders single-select even if stale pc.enhancedBerry was true
+  const snackOffHtml = sp.renderSnacksConsoleHtml(Object.assign({}, sp.state, {
+    qolPrefs: Object.assign({}, sp.DEFAULT_QOL_PREFS, { enhancedBerry: false }),
+    pilotConfig: {
+      now: Date.now(),
+      active: false,
+      status: '未启动',
+      session: { snacks: 0, candies: 0, sent: 0, take: 0 },
+      enhancedBerry: true, // stale snapshot
+      cfg: { snackOn: false, snackList: ['cheri-berry', 'bluk-berry'], snackHold: {}, snackAhead: 0, snackMax: 0, snackFirst: true },
+      snacks: [
+        { key: 'cheri-berry', name: '樱子果', family: 'rare', groupLabel: '出没种类', effect: '常见', selected: true, stock: 5, hold: 0, live: false, until: 0, ready: false, text: '', fault: false },
+        { key: 'bluk-berry', name: '墨莓果', family: 'rare', groupLabel: '出没种类', effect: '少见', selected: true, stock: 5, hold: 0, live: false, until: 0, ready: false, text: '', fault: false }
+      ],
+      party: [],
+      pcMons: [],
+      chapters: []
+    }
+  }));
+  assert.match(snackOffHtml, /已选 1 种/);
+  assert.match(snackOffHtml, /同组单选/);
+  assert.doesNotMatch(snackOffHtml, /增强模式可多选/);
+
+  // U3: manual backup button present in Tools tab
+  const toolsHtml = sp.renderToolsTabHtml(Object.assign({}, sp.state, { backups: [] }));
+  assert.match(toolsHtml, /data-action="backup-now"/);
+
+  // M1 + U1 + Obs 4/5: CSS regression checks
+  const css = read('allinone/companion/sidepanel.css');
+  assert.match(css, /\.dex-row:not\(\.dex-card-row\) > div:first-child/);
+  assert.doesNotMatch(css, /\.pd-ver-pill\s*\{\s*display:\s*none;/);
+
+  // M7: qol-badge-polish polishBadges action returns immediate started ack without awaiting full polish loop
+  const bpSrc = read('allinone/companion/qol/qol-badge-polish.js');
+  assert.match(bpSrc, /function beginPolishRun\(\)/);
+  assert.match(bpSrc, /started:\s*true/);
+
+  // M5: view-shiny-center preserves pagination & updates grid tiles in-place
+  const scSrc = read('allinone/companion/views/view-shiny-center.js');
+  assert.match(scSrc, /syncGridTileBadge/);
+  assert.match(scSrc, /preserveShown/);
+});

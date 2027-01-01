@@ -274,8 +274,8 @@
     }
   }
 
-  async function runNow() {
-    if (running) return { ok: false, error: "already_running" };
+  function beginPolishRun() {
+    if (running) return { ok: false, error: "already_running", message: "正在擦拭徽章中，请在游戏页查看进度或点击停止" };
     if (root.document?.hidden) return { ok: false, error: "tab_hidden" };
     if (QOL.isPilotBusy()) {
       flashStatus("挂机忙碌中，已跳过", "warn");
@@ -302,7 +302,7 @@
     if (!plan.length) {
       QOL.mutex.release(MUTEX_OWNER);
       flashStatus("徽章均已擦亮", "ok");
-      return { ok: true, polished: 0, message: "徽章均已擦亮" };
+      return { ok: true, polished: 0, total: 0, done: true, message: "徽章均已擦亮" };
     }
     if (root.document?.querySelector?.(".dexcard-modal")) {
       QOL.mutex.release(MUTEX_OWNER);
@@ -322,90 +322,107 @@
     running = true;
     statusTone = "";
     const totalBadges = plan.reduce((acc, r) => acc + r.targets.length, 0);
-    let doneBadges = 0;
     statusText = `停止擦拭 0/${totalBadges}`;
     syncPolishButtons();
 
-    let completedAll = false;
-    let timedOutCard = false;
-    try {
-      if (!existingTc) {
-        trainerBtn.click();
-        openedModalByPolish = true;
-      }
-      const cardModal = existingTc || (await waitForSelector(".tc-modal", token, 5000));
-      if (!cardModal) {
-        timedOutCard = true;
-        return { ok: false, error: "card_timeout" };
-      }
+    const promise = (async () => {
+      let doneBadges = 0;
+      let completedAll = false;
+      let timedOutCard = false;
+      try {
+        if (!existingTc) {
+          trainerBtn.click();
+          openedModalByPolish = true;
+        }
+        const cardModal = existingTc || (await waitForSelector(".tc-modal", token, 5000));
+        if (!cardModal) {
+          timedOutCard = true;
+          return { ok: false, error: "card_timeout" };
+        }
 
-      for (const regionItem of plan) {
-        if (shouldAbort(token)) break;
-        const boxTrigger = await waitForSelector(`.tc-modal [data-box="${regionItem.reg}"]`, token, 5000);
-        if (!boxTrigger) break;
-        await waitMs(Math.round(randomBetween(260, 520)));
-        if (shouldAbort(token)) break;
-        boxTrigger.click();
-        const velvet = await waitForSelector(".bs-modal .bs-velvet", token, 5000);
-        if (!velvet) break;
-
-        for (const item of regionItem.targets) {
+        for (const regionItem of plan) {
           if (shouldAbort(token)) break;
-          const slotEl = velvet.querySelectorAll(".bs-slot")[item.idx];
-          if (!slotEl || slotEl.classList.contains("empty")) continue;
-          let canvasEl = null;
-          const waitStart = Date.now();
-          while (Date.now() - waitStart < 5000) {
+          const boxTrigger = await waitForSelector(`.tc-modal [data-box="${regionItem.reg}"]`, token, 5000);
+          if (!boxTrigger) break;
+          await waitMs(Math.round(randomBetween(260, 520)));
+          if (shouldAbort(token)) break;
+          boxTrigger.click();
+          const velvet = await waitForSelector(".bs-modal .bs-velvet", token, 5000);
+          if (!velvet) break;
+
+          for (const item of regionItem.targets) {
             if (shouldAbort(token)) break;
-            canvasEl = slotEl.querySelector("canvas.bs-cv");
-            if (canvasEl) break;
-            await waitMs(80);
+            const slotEl = velvet.querySelectorAll(".bs-slot")[item.idx];
+            if (!slotEl || slotEl.classList.contains("empty")) continue;
+            let canvasEl = null;
+            const waitStart = Date.now();
+            while (Date.now() - waitStart < 5000) {
+              if (shouldAbort(token)) break;
+              canvasEl = slotEl.querySelector("canvas.bs-cv");
+              if (canvasEl) break;
+              await waitMs(80);
+            }
+            if (!canvasEl) continue;
+            const goalShine = Math.min(100, 98 + Math.random() * 2);
+            const ok = await rubCanvasToTarget(canvasEl, item.name, goalShine, token);
+            if (!ok || shouldAbort(token)) break;
+            doneBadges++;
+            statusText = `停止擦拭 ${doneBadges}/${totalBadges}`;
+            syncPolishButtons();
+            if (shouldAbort(token)) break;
+            await waitMs(Math.round(randomBetween(600, 1500)));
           }
-          if (!canvasEl) continue;
-          const goalShine = Math.min(100, 98 + Math.random() * 2);
-          const ok = await rubCanvasToTarget(canvasEl, item.name, goalShine, token);
-          if (!ok || shouldAbort(token)) break;
-          doneBadges++;
-          statusText = `停止擦拭 ${doneBadges}/${totalBadges}`;
-          syncPolishButtons();
-          if (shouldAbort(token)) break;
-          await waitMs(Math.round(randomBetween(600, 1500)));
-        }
 
-        const closeBoxBtn = root.document?.querySelector?.(".bs-modal .dc-x");
-        if (closeBoxBtn && token === runToken) {
-          closeBoxBtn.click();
-          await waitMs(Math.round(randomBetween(420, 760)));
+          const closeBoxBtn = root.document?.querySelector?.(".bs-modal .dc-x");
+          if (closeBoxBtn && token === runToken) {
+            closeBoxBtn.click();
+            await waitMs(Math.round(randomBetween(420, 760)));
+          }
+        }
+        if (token === runToken && doneBadges >= totalBadges) {
+          completedAll = true;
+        }
+        return { ok: completedAll, polished: doneBadges, total: totalBadges };
+      } finally {
+        if (openedModalByPolish && token === runToken) {
+          const closeBoxBtn = root.document?.querySelector?.(".bs-modal .dc-x");
+          if (closeBoxBtn) {
+            closeBoxBtn.click();
+            await waitMs(260);
+          }
+          root.document?.querySelector?.(".tc-modal .dc-x")?.click();
+          openedModalByPolish = false;
+        }
+        if (token === runToken) {
+          running = false;
+          QOL.mutex.release(MUTEX_OWNER);
+          if (completedAll) {
+            flashStatus(`已擦亮 ${doneBadges} 枚徽章`, "ok", 2600);
+          } else if (timedOutCard) {
+            flashStatus("未找到名片窗口", "warn", 2400);
+          } else {
+            statusText = "";
+            statusTone = "";
+            syncPolishButtons();
+          }
         }
       }
-      if (token === runToken && doneBadges >= totalBadges) {
-        completedAll = true;
-      }
-      return { ok: completedAll, polished: doneBadges, total: totalBadges };
-    } finally {
-      if (openedModalByPolish && token === runToken) {
-        const closeBoxBtn = root.document?.querySelector?.(".bs-modal .dc-x");
-        if (closeBoxBtn) {
-          closeBoxBtn.click();
-          await waitMs(260);
-        }
-        root.document?.querySelector?.(".tc-modal .dc-x")?.click();
-        openedModalByPolish = false;
-      }
-      if (token === runToken) {
-        running = false;
-        QOL.mutex.release(MUTEX_OWNER);
-        if (completedAll) {
-          flashStatus(`已擦亮 ${doneBadges} 枚徽章`, "ok", 2600);
-        } else if (timedOutCard) {
-          flashStatus("未找到名片窗口", "warn", 2400);
-        } else {
-          statusText = "";
-          statusTone = "";
-          syncPolishButtons();
-        }
-      }
-    }
+    })();
+
+    return {
+      ok: true,
+      started: true,
+      total: totalBadges,
+      status: `已开始擦拭 ${totalBadges} 枚徽章（可在游戏页随时点击停止）`,
+      message: `已开始擦拭 ${totalBadges} 枚徽章（可在游戏页随时点击停止）`,
+      promise
+    };
+  }
+
+  async function runNow() {
+    const started = beginPolishRun();
+    if (!started.started) return started;
+    return started.promise;
   }
 
   // ---------------------------------------------------------------------------
@@ -508,7 +525,14 @@
     }
   });
 
-  const unsubPolish = QOL.onAction("polishBadges", () => runNow());
+  const unsubPolish = QOL.onAction("polishBadges", () => {
+    const res = beginPolishRun();
+    if (res.started && res.promise) {
+      res.promise.catch(() => {});
+      return { ok: true, started: true, total: res.total, status: res.status, message: res.message };
+    }
+    return res;
+  });
   const unsubStopPolish = QOL.onAction("stopPolishBadges", () => {
     stop(true);
     return { ok: true };

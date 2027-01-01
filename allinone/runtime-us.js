@@ -12705,7 +12705,12 @@ summary:hover{color:var(--text)}
  const count=(n,cap=9999)=>Math.min(cap,Math.max(0,Math.floor(+n||0)));
  const defaults={snackOn:false,snackList:[],snackHold:{},snackMax:0,snackAhead:0,snackFirst:true};
  const effect=k=>known(k)?effects[k]+(defs()[k].mult>1?' ×'+defs()[k].mult:''):'';
- const isEnhanced=()=>Boolean(P.fusion?.prefs?.enhancedBerry||globalThis.PCG_QOL?.prefs?.enhancedBerry);
+ const isEnhanced=()=>{
+   const qol=globalThis.PCG_QOL;
+   if(qol&&typeof qol.getPref==='function')return Boolean(qol.getPref('enhancedBerry'));
+   if(qol?.prefs&&typeof qol.prefs.enhancedBerry==='boolean')return qol.prefs.enhancedBerry;
+   return Boolean(P.fusion?.prefs?.enhancedBerry);
+ };
  const selection=c=>{
    const map=new Map();
    for(const k of arr(c?.snackList))if(known(k))map.set(family(k),k);
@@ -30676,10 +30681,10 @@ summary:hover{color:var(--text)}
         upWait73: Boolean(cfg.upWait73),
         upBag: Boolean(cfg.upBag),
         upRare: Boolean(cfg.upRare),
-        upKeep: Math.max(0, Math.floor(+cfg.upKeep || 0)),
-        upRareKeep: Math.max(0, Math.floor(+cfg.upRareKeep || 0)),
-        upRareFrom: Math.max(1, Math.min(100, Math.floor(+cfg.upRareFrom || 95))),
-        upLimit: Math.max(0, Math.floor(+cfg.upLimit || 10)),
+        upKeep: Number.isFinite(Number(cfg.upKeep)) ? Math.max(0, Math.floor(Number(cfg.upKeep))) : 1,
+        upRareKeep: Number.isFinite(Number(cfg.upRareKeep)) ? Math.max(0, Math.floor(Number(cfg.upRareKeep))) : 3,
+        upRareFrom: Number.isFinite(Number(cfg.upRareFrom)) ? Math.max(1, Math.min(100, Math.floor(Number(cfg.upRareFrom)))) : 95,
+        upLimit: Number.isFinite(Number(cfg.upLimit)) ? Math.max(0, Math.floor(Number(cfg.upLimit))) : 10,
         upPolicy: String(cfg.upPolicy || "classic"),
         upBack: cfg.upBack !== false,
         upBuddyBack: cfg.upBuddyBack !== false,
@@ -30694,7 +30699,11 @@ summary:hover{color:var(--text)}
       snacks,
       snacksNext: snacksNext ? { ready: Boolean(snacksNext.ready), key: snacksNext.key || "", text: String(snacksNext.text || "") } : null,
       snacksDisabledByOrder: Boolean(root.PCG_QOL?.isActionDisabledByOrder?.("snacks", save)),
-      enhancedBerry: Boolean(P.fusion?.prefs?.enhancedBerry || root.PCG_QOL?.getPref?.("enhancedBerry")),
+      enhancedBerry: (root.PCG_QOL && typeof root.PCG_QOL.getPref === "function")
+        ? Boolean(root.PCG_QOL.getPref("enhancedBerry"))
+        : (root.PCG_QOL && root.PCG_QOL.prefs && typeof root.PCG_QOL.prefs.enhancedBerry === "boolean"
+          ? root.PCG_QOL.prefs.enhancedBerry
+          : Boolean(P.fusion?.prefs?.enhancedBerry)),
       upPlan,
       upBackup,
       party,
@@ -45826,8 +45835,8 @@ summary:hover{color:var(--text)}
     }
   }
 
-  async function runNow() {
-    if (running) return { ok: false, error: "already_running" };
+  function beginPolishRun() {
+    if (running) return { ok: false, error: "already_running", message: "正在擦拭徽章中，请在游戏页查看进度或点击停止" };
     if (root.document?.hidden) return { ok: false, error: "tab_hidden" };
     if (QOL.isPilotBusy()) {
       flashStatus("挂机忙碌中，已跳过", "warn");
@@ -45854,7 +45863,7 @@ summary:hover{color:var(--text)}
     if (!plan.length) {
       QOL.mutex.release(MUTEX_OWNER);
       flashStatus("徽章均已擦亮", "ok");
-      return { ok: true, polished: 0, message: "徽章均已擦亮" };
+      return { ok: true, polished: 0, total: 0, done: true, message: "徽章均已擦亮" };
     }
     if (root.document?.querySelector?.(".dexcard-modal")) {
       QOL.mutex.release(MUTEX_OWNER);
@@ -45874,90 +45883,107 @@ summary:hover{color:var(--text)}
     running = true;
     statusTone = "";
     const totalBadges = plan.reduce((acc, r) => acc + r.targets.length, 0);
-    let doneBadges = 0;
     statusText = `停止擦拭 0/${totalBadges}`;
     syncPolishButtons();
 
-    let completedAll = false;
-    let timedOutCard = false;
-    try {
-      if (!existingTc) {
-        trainerBtn.click();
-        openedModalByPolish = true;
-      }
-      const cardModal = existingTc || (await waitForSelector(".tc-modal", token, 5000));
-      if (!cardModal) {
-        timedOutCard = true;
-        return { ok: false, error: "card_timeout" };
-      }
+    const promise = (async () => {
+      let doneBadges = 0;
+      let completedAll = false;
+      let timedOutCard = false;
+      try {
+        if (!existingTc) {
+          trainerBtn.click();
+          openedModalByPolish = true;
+        }
+        const cardModal = existingTc || (await waitForSelector(".tc-modal", token, 5000));
+        if (!cardModal) {
+          timedOutCard = true;
+          return { ok: false, error: "card_timeout" };
+        }
 
-      for (const regionItem of plan) {
-        if (shouldAbort(token)) break;
-        const boxTrigger = await waitForSelector(`.tc-modal [data-box="${regionItem.reg}"]`, token, 5000);
-        if (!boxTrigger) break;
-        await waitMs(Math.round(randomBetween(260, 520)));
-        if (shouldAbort(token)) break;
-        boxTrigger.click();
-        const velvet = await waitForSelector(".bs-modal .bs-velvet", token, 5000);
-        if (!velvet) break;
-
-        for (const item of regionItem.targets) {
+        for (const regionItem of plan) {
           if (shouldAbort(token)) break;
-          const slotEl = velvet.querySelectorAll(".bs-slot")[item.idx];
-          if (!slotEl || slotEl.classList.contains("empty")) continue;
-          let canvasEl = null;
-          const waitStart = Date.now();
-          while (Date.now() - waitStart < 5000) {
+          const boxTrigger = await waitForSelector(`.tc-modal [data-box="${regionItem.reg}"]`, token, 5000);
+          if (!boxTrigger) break;
+          await waitMs(Math.round(randomBetween(260, 520)));
+          if (shouldAbort(token)) break;
+          boxTrigger.click();
+          const velvet = await waitForSelector(".bs-modal .bs-velvet", token, 5000);
+          if (!velvet) break;
+
+          for (const item of regionItem.targets) {
             if (shouldAbort(token)) break;
-            canvasEl = slotEl.querySelector("canvas.bs-cv");
-            if (canvasEl) break;
-            await waitMs(80);
+            const slotEl = velvet.querySelectorAll(".bs-slot")[item.idx];
+            if (!slotEl || slotEl.classList.contains("empty")) continue;
+            let canvasEl = null;
+            const waitStart = Date.now();
+            while (Date.now() - waitStart < 5000) {
+              if (shouldAbort(token)) break;
+              canvasEl = slotEl.querySelector("canvas.bs-cv");
+              if (canvasEl) break;
+              await waitMs(80);
+            }
+            if (!canvasEl) continue;
+            const goalShine = Math.min(100, 98 + Math.random() * 2);
+            const ok = await rubCanvasToTarget(canvasEl, item.name, goalShine, token);
+            if (!ok || shouldAbort(token)) break;
+            doneBadges++;
+            statusText = `停止擦拭 ${doneBadges}/${totalBadges}`;
+            syncPolishButtons();
+            if (shouldAbort(token)) break;
+            await waitMs(Math.round(randomBetween(600, 1500)));
           }
-          if (!canvasEl) continue;
-          const goalShine = Math.min(100, 98 + Math.random() * 2);
-          const ok = await rubCanvasToTarget(canvasEl, item.name, goalShine, token);
-          if (!ok || shouldAbort(token)) break;
-          doneBadges++;
-          statusText = `停止擦拭 ${doneBadges}/${totalBadges}`;
-          syncPolishButtons();
-          if (shouldAbort(token)) break;
-          await waitMs(Math.round(randomBetween(600, 1500)));
-        }
 
-        const closeBoxBtn = root.document?.querySelector?.(".bs-modal .dc-x");
-        if (closeBoxBtn && token === runToken) {
-          closeBoxBtn.click();
-          await waitMs(Math.round(randomBetween(420, 760)));
+          const closeBoxBtn = root.document?.querySelector?.(".bs-modal .dc-x");
+          if (closeBoxBtn && token === runToken) {
+            closeBoxBtn.click();
+            await waitMs(Math.round(randomBetween(420, 760)));
+          }
+        }
+        if (token === runToken && doneBadges >= totalBadges) {
+          completedAll = true;
+        }
+        return { ok: completedAll, polished: doneBadges, total: totalBadges };
+      } finally {
+        if (openedModalByPolish && token === runToken) {
+          const closeBoxBtn = root.document?.querySelector?.(".bs-modal .dc-x");
+          if (closeBoxBtn) {
+            closeBoxBtn.click();
+            await waitMs(260);
+          }
+          root.document?.querySelector?.(".tc-modal .dc-x")?.click();
+          openedModalByPolish = false;
+        }
+        if (token === runToken) {
+          running = false;
+          QOL.mutex.release(MUTEX_OWNER);
+          if (completedAll) {
+            flashStatus(`已擦亮 ${doneBadges} 枚徽章`, "ok", 2600);
+          } else if (timedOutCard) {
+            flashStatus("未找到名片窗口", "warn", 2400);
+          } else {
+            statusText = "";
+            statusTone = "";
+            syncPolishButtons();
+          }
         }
       }
-      if (token === runToken && doneBadges >= totalBadges) {
-        completedAll = true;
-      }
-      return { ok: completedAll, polished: doneBadges, total: totalBadges };
-    } finally {
-      if (openedModalByPolish && token === runToken) {
-        const closeBoxBtn = root.document?.querySelector?.(".bs-modal .dc-x");
-        if (closeBoxBtn) {
-          closeBoxBtn.click();
-          await waitMs(260);
-        }
-        root.document?.querySelector?.(".tc-modal .dc-x")?.click();
-        openedModalByPolish = false;
-      }
-      if (token === runToken) {
-        running = false;
-        QOL.mutex.release(MUTEX_OWNER);
-        if (completedAll) {
-          flashStatus(`已擦亮 ${doneBadges} 枚徽章`, "ok", 2600);
-        } else if (timedOutCard) {
-          flashStatus("未找到名片窗口", "warn", 2400);
-        } else {
-          statusText = "";
-          statusTone = "";
-          syncPolishButtons();
-        }
-      }
-    }
+    })();
+
+    return {
+      ok: true,
+      started: true,
+      total: totalBadges,
+      status: `已开始擦拭 ${totalBadges} 枚徽章（可在游戏页随时点击停止）`,
+      message: `已开始擦拭 ${totalBadges} 枚徽章（可在游戏页随时点击停止）`,
+      promise
+    };
+  }
+
+  async function runNow() {
+    const started = beginPolishRun();
+    if (!started.started) return started;
+    return started.promise;
   }
 
   // ---------------------------------------------------------------------------
@@ -46060,7 +46086,14 @@ summary:hover{color:var(--text)}
     }
   });
 
-  const unsubPolish = QOL.onAction("polishBadges", () => runNow());
+  const unsubPolish = QOL.onAction("polishBadges", () => {
+    const res = beginPolishRun();
+    if (res.started && res.promise) {
+      res.promise.catch(() => {});
+      return { ok: true, started: true, total: res.total, status: res.status, message: res.message };
+    }
+    return res;
+  });
   const unsubStopPolish = QOL.onAction("stopPolishBadges", () => {
     stop(true);
     return { ok: true };
@@ -87108,13 +87141,36 @@ SOFTWARE.
     return { ok: true, who };
   }
 
-  async function handleSetUserPrefs(payload) {
+  let userPrefsWriteChain = Promise.resolve();
+
+  function handleSetUserPrefs(payload) {
+    const task = userPrefsWriteChain.then(() => handleSetUserPrefsImpl(payload));
+    userPrefsWriteChain = task.catch(() => {});
+    return task;
+  }
+
+  async function handleSetUserPrefsImpl(payload) {
     const stored = await storageGet([STORAGE_KEYS.LIVE]);
     const live = stored[STORAGE_KEYS.LIVE];
     const who = (payload && payload.who) || (live && live.who) || "default";
     const pKey = prefsStorageKey(who);
     const prevStored = await storageGet([pKey]);
-    const prevPrefs = normalizeUserPrefs(prevStored[pKey]);
+    const prevRaw = prevStored[pKey];
+    const prevPrefs = normalizeUserPrefs(prevRaw);
+    const prevUpdatedAt = Number(prevRaw && prevRaw.updatedAt) || 0;
+    const incomingUpdatedAt = Number(
+      (payload && payload.updatedAt)
+      || (payload && payload.prefs && payload.prefs.updatedAt)
+      || 0
+    ) || 0;
+    if (incomingUpdatedAt > 0 && prevUpdatedAt > incomingUpdatedAt) {
+      return {
+        ok: true,
+        stale: true,
+        who,
+        userPrefs: prevPrefs
+      };
+    }
     const patch =
       payload && payload.prefs && typeof payload.prefs === "object"
         ? payload.prefs
@@ -87141,7 +87197,7 @@ SOFTWARE.
       ignoredTargets: normalized.ignoredTargets,
       actionOrder: normalized.actionOrder,
       disabledActions: normalized.disabledActions,
-      updatedAt: Date.now()
+      updatedAt: Math.max(Date.now(), incomingUpdatedAt, prevUpdatedAt)
     };
     const batch = {};
     batch[pKey] = userPrefs;
@@ -88921,7 +88977,7 @@ SOFTWARE.
 }
 };
 if (r && typeof r === 'object') {
-  try { r.__PCC_US_RUNTIME__ = { version: "2.2.11", tag: "34518665682e3918", modules: m }; } catch (_) {}
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.12", tag: "6f7e1e7063040f70", modules: m }; } catch (_) {}
 }
 return m;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))

@@ -11,7 +11,12 @@
  const count=(n,cap=9999)=>Math.min(cap,Math.max(0,Math.floor(+n||0)));
  const defaults={snackOn:false,snackList:[],snackHold:{},snackMax:0,snackAhead:0,snackFirst:true};
  const effect=k=>known(k)?effects[k]+(defs()[k].mult>1?' ×'+defs()[k].mult:''):'';
- const isEnhanced=()=>Boolean(P.fusion?.prefs?.enhancedBerry||globalThis.PCG_QOL?.prefs?.enhancedBerry);
+ const isEnhanced=()=>{
+   const qol=globalThis.PCG_QOL;
+   if(qol&&typeof qol.getPref==='function')return Boolean(qol.getPref('enhancedBerry'));
+   if(qol?.prefs&&typeof qol.prefs.enhancedBerry==='boolean')return qol.prefs.enhancedBerry;
+   return Boolean(P.fusion?.prefs?.enhancedBerry);
+ };
  const selection=c=>{
    const map=new Map();
    for(const k of arr(c?.snackList))if(known(k))map.set(family(k),k);
