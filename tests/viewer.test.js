@@ -290,7 +290,7 @@ test('viewer/老虎机.html and common.js render visible heading, footer, and em
   assert.match(commonJs,/pokecatch-viewer-save-import/);
 });
 
-test('v0.6.40 both viewers count twin rolls as one laying event and skip ONE_ONLY',()=>{
+test('v0.6.41 both viewers count twin rolls as one laying event and skip ONE_ONLY',()=>{
   for(const dir of ['../viewer','../allinone/companion/viewer']){
     const core=require(dir+'/assets/core.js');
     const save={pension:{mons:[{sup:1,mon:{id:132,shiny:true,rank:5}},{sup:1,mon:{id:494}}]}};
@@ -308,6 +308,41 @@ test('v0.6.40 both viewers count twin rolls as one laying event and skip ONE_ONL
 });
 
 const viewerDirs=['../viewer','../allinone/companion/viewer'];
+
+test('v0.6.41 both viewers separate pairing from Shiny Ditto and ignore Mega supports',()=>{
+  const lay={sup:1,lay:1,mon:{id:132,shiny:false,rank:4}};
+  const shiny={sup:1,mon:{id:132,shiny:true,rank:5}};
+  const lift={sup:1,mon:{id:494}};
+  for(const dir of viewerDirs){
+    const core=require(dir+'/assets/core.js');
+    const support=(...mons)=>core.eggPensionSupports({pension:{mons}});
+    assert.deepEqual(core.SHINY_DITTO_MULT,[1.05,1.08,1.1,1.15,1.2,1.25,1.3]);
+    assert.deepEqual(core.HATCH_TWIN_RATES,[10,12,14,16,18,20,25]);
+    assert.deepEqual(core.HATCH_MIN_TABLE,[260,250,240,230,220,210,210]);
+    const normal=support(lay);
+    assert.equal(normal.ditto,lay.mon);
+    assert.deepEqual([normal.dittoShiny,normal.dittoRank,normal.dittoMult],[false,0,1]);
+    assert.equal(support(shiny).ditto,shiny.mon);
+    assert.equal(support(shiny).dittoMult,1.25);
+    for(const both of [support(lay,shiny),support(shiny,lay)]){
+      assert.equal(both.ditto,lay.mon);
+      assert.equal(both.shinyDitto,shiny.mon);
+      assert.deepEqual([both.dittoShiny,both.dittoRank,both.dittoEffRank,both.dittoMult],[true,5,5,1.25]);
+    }
+    assert.equal(support(lay,shiny,lift).dittoMult,1.3);
+    const hatch=support(lay,{sup:1,mon:{id:113,rank:2}},lift);
+    assert.deepEqual([hatch.twinRate,hatch.hatchMin],[16,230]);
+    const mega=support(lay,shiny,{sup:1,mon:{id:71151,rank:5}});
+    assert.deepEqual([mega.hasLift,mega.dittoMult,mega.twinRate,mega.hatchMin],[false,1.25,0,270]);
+    const page=viewerPage(dir,'eggs');
+    page.get('count').value='1';
+    page.ctx.load(JSON.stringify({trainer:{id:1},mons:[],pension:{mons:[lay,shiny]}}),'manual');
+    assert.match(page.get('eggSupportNote').textContent,/配对专位：普通百变怪.*闪光百变怪 R5.*×1\.25/);
+    const shinyLay={sup:1,lay:1,mon:{id:132,shiny:true,rank:5}};
+    page.ctx.load(JSON.stringify({trainer:{id:1},mons:[],pension:{mons:[shinyLay]}}),'manual');
+    assert.match(page.get('eggSupportNote').textContent,/配对专位：异色百变怪（不加闪率）/);
+  }
+});
 
 test('both viewers use snapshot form IDs, numeric wild counters and eligible queued gift eggs',()=>{
   const model=require('../allinone/companion/engine/model-data.js');

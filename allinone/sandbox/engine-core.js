@@ -333,13 +333,8 @@
         shinyBerry: P.SHINY_BERRY, berryMult: P.SHINY_BERRY_MULT, berryMax: P.SHINY_BERRY_MAX || 1,
         shinyCandyMult: P.SHINY_CANDY_MULT || 0, duplicateCandies: P.DUPLICATE_CANDIES || 0,
         support: P.SUPPORT || 0, levels: P.LEVELS || [], points: P.POINTS || null,
-        supports: P.SUPPORTS ? Object.fromEntries(Object.entries(P.SUPPORTS).map(([k, sv]) => [k, {
-          mons: sv.mons || [],
-          ...(sv.v != null ? { v: sv.v } : {}),
-          ...(sv.two ? { two: sv.two } : {}),
-          ...(sv.of ? { of: sv.of } : {}),
-          ...(sv.myth ? { myth: 1 } : {}),
-        }])) : null,
+        // 保留整张支援表，包括各自的锁定时长 hold、糖果规格 size 和产出规则。
+        supports: P.SUPPORTS || null,
         shinyLock: P.SHINY_LOCK || [490], oneOnly: P.ONE_ONLY || [17201],
         noEgg: P.NO_EGG || [], questEgg: P.QUEST_EGG || [],
         noEggForms:P.NO_EGG_FORMS||[], spiky:P.SPIKY_PICHU||null, nurse:ns.Mega?.NURSE||0, nurseQuota:ns.Mega?.NURSE_EGGS||0,

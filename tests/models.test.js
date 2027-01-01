@@ -9,11 +9,11 @@ require("../dex-data.js");
 const regions = global.POKECATCH_DEX_DATA.regions;
 
 test("client snapshot covers all six generations, forms, status and multi-hit metadata", () => {
-  assert.equal(model.build,"4e68b45bee");
-  assert.equal(model.version,"0.6.40");
+  assert.equal(model.build,"8d943327fc");
+  assert.equal(model.version,"0.6.41");
   assert.equal(model.date,"2026-12-31");
-  assert.match(model.source,/\/bundle\/app\.89f6c77a6f\.js$/);
-  assert.ok(model.sha256.startsWith("89f6c77a6f"));
+  assert.match(model.source,/\/bundle\/app\.b24eef4629\.js$/);
+  assert.ok(model.sha256.startsWith("b24eef4629"));
   assert.equal(model.CANDY_RUN.SB_DAY,Infinity);
   assert.equal(model.CANDY_RUN.SB_SLOW,30);
   assert.equal(model.CANDY_RUN.SB_SLOW_EVERY,20);
@@ -591,7 +591,7 @@ test("scoreMonForBoss & optimizeBossSquad reflect Normal Boss Aura advantage and
   assert.ok(!optT5.squad.some((m) => m.uid === "norm_644"), "Elite maxLeg=1 must not include both copies");
 });
 
-test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.40 Chroma stats", () => {
+test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.41 Chroma stats", () => {
   const invalid = engine.simulateBossSquad(71502, 6, [], 10);
   assert.equal(invalid.valid, false);
   assert.equal(invalid.avgBossHpLeft, 1);
@@ -602,7 +602,7 @@ test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.40 Chroma stats
   assert.equal(easySim.winRate, 100);
   assert.equal(easySim.avgBossHpLeft, 0);
 
-  // Exact live v0.6.40 Mega Mewtwo Y (71502) Elite V vs Chroma stats (+15% via ELITE.CHROMA.STAT, ELITE_CHROMA [0.782, 0.916])
+  // Exact live v0.6.41 Mega Mewtwo Y (71502) Elite V vs Chroma stats (+15% via ELITE.CHROMA.STAT, ELITE_CHROMA [0.782, 0.858])
   const probe = [{ id: 248, level: 100, rank: 5, shiny: true }];
   const e5Sim = engine.simulateBossSquad(71502, 5, probe, 5);
   const e6Sim = engine.simulateBossSquad(71502, 6, probe, 5);
@@ -618,20 +618,20 @@ test("simulateBossSquad tracks avgBossHpLeft and exact live v0.6.40 Chroma stats
   const mewtwoE5 = engine.simulateBossSquad(150, 5, probe, 5);
   const mewtwoC6 = engine.simulateBossSquad(150, 6, probe, 5);
   assert.equal(mewtwoE5.bossHp, 14110);
-  assert.equal(mewtwoC6.bossHp, 12851); // [0.792, 0.935] * shiny +15%
+  assert.equal(mewtwoC6.bossHp, 12851); // [0.792, 0.861] * shiny +15%
   assert.equal(mewtwoC6.bossStats.spe, 612);
 
   const xerneasE5 = engine.simulateBossSquad(716, 5, probe, 5);
   const xerneasC6 = engine.simulateBossSquad(716, 6, probe, 5);
   assert.equal(xerneasE5.bossHp, 16385);
-  assert.equal(xerneasC6.bossHp, 15071); // [0.8, 0.88] * shiny +15%
+  assert.equal(xerneasC6.bossHp, 15071); // [0.8, 0.849] * shiny +15%
 
-  // Genesect Drives (64901..64904) inherit chromaOf: 649 => [0.807, 0.87] matching live v0.6.40 LegendZones.eliteKnobs
+  // All Drives share Genesect HP. Douse Drive has a distinct Chroma power multiplier.
   const g649C6 = engine.simulateBossSquad(649, 6, probe, 5);
   for (const driveId of [64901, 64902, 64903, 64904]) {
-    assert.deepEqual(engine.ELITE_CHROMA[engine.zoneInfo(driveId).chromaOf], [0.807, 0.87]);
+    assert.equal(engine.zoneInfo(driveId).knobs[6].power, 1.678 * (driveId === 64901 ? 0.429 : 0.809));
     const driveC6 = engine.simulateBossSquad(driveId, 6, probe, 5);
-    assert.equal(driveC6.bossHp, g649C6.bossHp, `Genesect Drive ${driveId} must inherit 649 ELITE_CHROMA [0.807, 0.87]`);
+    assert.equal(driveC6.bossHp, g649C6.bossHp, `Genesect Drive ${driveId} must share Genesect Chroma HP`);
   }
 });
 
@@ -716,15 +716,15 @@ test("71502 Mega Mewtwo Y 14-mon save repro: Chroma tier 6 never collapses to 0%
     assert.ok(!e6.squad.some((m) => m.id === 609), `sb=${sb}: E6opt must not load fragile Chandelure 609`);
   }
 
-  // Under v0.6.40 ELITE_CHROMA [0.782, 0.916], local search with useStatus=false must still find a competitive Mega squad without fragile Chandelure 609
+  // Under v0.6.41 ELITE_CHROMA [0.782, 0.858], local search with useStatus=false must still find a competitive Mega squad without fragile Chandelure 609
   const specs14 = buildSpecs(0.14, 0.15);
   const e6NoStatus = engine.optimizeBossSquad(71502, 6, specs14, { maxLeg: 1, useStatus: false });
-  assert.ok(e6NoStatus.sim.winRate >= 41, `Local search with useStatus=false must match the 41% baseline under v0.6.40 (got ${e6NoStatus.sim.winRate}%)`);
+  assert.ok(e6NoStatus.sim.winRate >= 41, `Local search with useStatus=false must match the 41% baseline under v0.6.41 (got ${e6NoStatus.sim.winRate}%)`);
   assert.ok(e6NoStatus.squad.some((m) => m.id === 72481 || m.id === 72821), "Local search must retain a high-WR Mega (72481 or 72821)");
   assert.ok(!e6NoStatus.squad.some((m) => m.id === 609), "Local search must not load fragile Chandelure 609");
 });
 
-test("v0.6.40 Arceus uses Supreme gems in every ranking and has no shard price", () => {
+test("v0.6.41 Arceus uses Supreme gems in every ranking and has no shard price", () => {
   require("../data.js");
   const d = global.POKECATCH_GUIDE_DATA;
   const groups = [
@@ -750,7 +750,7 @@ test("v0.6.40 Arceus uses Supreme gems in every ranking and has no shard price",
   for (const rows of [d.baseStatsList, d.optimizerRoster]) assert.equal(rows.find(x => x.id === 493).tier, "至尊");
 });
 
-test("v0.6.40 both simulators reject paralysis for Electric types in battle and underground", () => {
+test("v0.6.41 both simulators reject paralysis for Electric types in battle and underground", () => {
   const fs = require("node:fs"), vm = require("node:vm");
   for (const base of ["../", "../allinone/companion/engine/"]) {
     const source = fs.readFileSync(require.resolve(base + "sim-engine.js"), "utf8");
@@ -770,7 +770,7 @@ test("v0.6.40 both simulators reject paralysis for Electric types in battle and 
   }
 });
 
-test("v0.6.40 godStat ignores R5 Arceus held by all four trade channels", () => {
+test("v0.6.41 godStat ignores R5 Arceus held by all four trade channels", () => {
   const vm = require("node:vm"), fs = require("node:fs");
   const ctx = { POKECATCH_MODEL: model, POKECATCH_SIM_ENGINE: engine };
   vm.runInNewContext(fs.readFileSync(require.resolve("../allinone/companion/engine/guide-models.js"), "utf8"), ctx);
@@ -785,7 +785,7 @@ test("v0.6.40 godStat ignores R5 Arceus held by all four trade channels", () => 
   }
 });
 
-test("v0.6.40 gemUsable follows regional dex keys, fusion and the owned plate rule", () => {
+test("v0.6.41 gemUsable follows regional dex keys, fusion and the owned plate rule", () => {
   const vm = require("node:vm"), fs = require("node:fs");
   const ctx = { POKECATCH_MODEL: model, POKECATCH_SIM_ENGINE: engine };
   vm.runInNewContext(fs.readFileSync(require.resolve("../allinone/companion/engine/guide-models.js"), "utf8"), ctx);
@@ -801,7 +801,7 @@ test("v0.6.40 gemUsable follows regional dex keys, fusion and the owned plate ru
   }
 });
 
-test("v0.6.40 normal Arceus alias, world boss ban and FriendLend bonuses agree in both engines", () => {
+test("v0.6.41 normal Arceus alias, world boss ban and FriendLend bonuses agree in both engines", () => {
   const vm = require("node:vm"), fs = require("node:fs");
   for (const base of ["../", "../allinone/companion/engine/"]) {
     const ctx = vm.createContext({});
@@ -840,9 +840,11 @@ test("v0.6.40 normal Arceus alias, world boss ban and FriendLend bonuses agree i
                      sim.simulateBossSquad(493, 6, [{id:150}], 3));
     const copies = [0, 14, 51, null].map(sb => ({id:150,shiny:true,sb}));
     const save = {mons:[...all.slice(0,3), {id:90125,shiny:true}], fl:{copies},
-                  pension:{mons:[{sup:1,mon:{id:132}}]}};
+                  pension:{mons:[{sup:1,lay:1,mon:{id:132}},{sup:1,mon:{id:132,shiny:true}}]}};
     const col = guide.collection(save, regions);
     assert.equal(col.pensionMons[0].sup,true);
+    assert.equal(col.pensionMons[0].lay,true);
+    assert.equal(col.pensionMons[1].lay,false);
     assert.equal(col.mons[0].godStat,.02);
     assert.equal(col.mons[3].shiny,false);
     assert.deepEqual(Array.from(col.borrowedMons, x => x.shinyBonus), [0,.14,.2,.1]);

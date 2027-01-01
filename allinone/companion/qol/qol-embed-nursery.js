@@ -1376,6 +1376,8 @@
   // ---------------------------------------------------------------------------
   // 5. Rendering
   // ---------------------------------------------------------------------------
+  const pairingAndSupports = a => a.layDitto ? [a.layDitto, ...(a.supports || [])] : (a.supports || []);
+
   function buildRenderKey(a, s, searchVal) {
     if (!a || !a.ready) {
       return `unready|${a?.why || ""}|${folded ? 1 : 0}`;
@@ -1390,8 +1392,8 @@
     const resSig = a.residents
       .map((r) => `${r.mon.uid}:${r.mon.id}:${r.shiny ? 1 : 0}:${r.eggMaker ? 1 : 0}:${r.lays ? 1 : 0}:${r.why || ""}`)
       .join(";");
-    const supSig = (a.supports || [])
-      .map((r) => `${r.mon.uid}:${r.mon.id}:${r.shiny ? 1 : 0}:${r.rank || 0}`)
+    const supSig = pairingAndSupports(a)
+      .map((r) => `${r.lay ? 1 : 0}:${r.mon.uid}:${r.mon.id}:${r.shiny ? 1 : 0}:${r.rank || 0}`)
       .join(";");
     const giftsSig = (a.gifts || []).map((g) => `${g.k}:${g.id}:${g.shiny ? 1 : 0}`).join(",");
     return [
@@ -1625,10 +1627,10 @@
       `<i class="pn-pip${i < a.bxCount ? " is-on" : ""}"></i>`
     ).join("");
 
-    // v0.6.40: ml() allows feeding Belue berry whenever Ditto is in Support and bxCount < bxMax
+    // Ditto in either the pairing slot or a regular support slot enables feeding.
     const canFeed = a.hasDitto && a.shinyBerry > 0 && a.bxCount < a.bxMax;
     let feedTip = "点击向游戏内培育屋喂 1 颗靛莓果";
-    if (!a.hasDitto) feedTip = "培育屋支援位里需要先放入百变怪";
+    if (!a.hasDitto) feedTip = "请先将普通百变怪放入专位，或将异色百变怪放入支援位";
     else if (a.shinyBerry <= 0) feedTip = "背包里没有靛莓果";
     else if (a.bxCount >= a.bxMax) feedTip = `靛莓覆盖已达上限 (${a.bxCount}/${a.bxMax})`;
 
@@ -1648,13 +1650,14 @@
 
     // Supports & Residents quick-locate strip + clear search button
     let resHtml = "";
-    const sups = a.supports || [];
+    const sups = pairingAndSupports(a);
     if (a.residents.length || sups.length || searchVal) {
       const supChips = sups.map((r) => {
         const spr = spriteUrl(r.mon.id, r.shiny);
-        const roleTag = r.eggMaker ? (r.shiny && sd > 1 ? `援·×${sd}` : "援·配对") : "支援";
+        const roleTag = r.lay ? "专·配对" : r.mega ? "无支援效果" :
+          r.ditto && r.shiny ? `援·×${sd}` : r.eggMaker ? "援·配对" : "支援";
         const cls = r.shiny ? " is-shiny" : "";
-        const tip = `${r.name}（支援位${r.lifted ? " · 比克提尼+1阶" : ""}）· 点击在下方电脑搜索同类`;
+        const tip = `${r.name}（${r.lay ? "配对专位" : "支援位"}${r.lifted ? " · 比克提尼+1阶" : ""}）· 点击在下方电脑搜索同类`;
         return `<button type="button" class="pn-res-chip${cls}" data-act="search-species" data-name="${esc(r.name)}" title="${esc(tip)}">` +
           (spr ? `<img src="${esc(spr)}" alt="" draggable="false">` : "") +
           (r.shiny ? `<span class="pn-res-star">✦</span>` : "") +
@@ -1683,7 +1686,7 @@
         : "";
 
       resHtml = `<div class="pn-res-bar">` +
-        `<span class="pn-res-label">住客/支援:</span>` +
+        `<span class="pn-res-label">培育屋成员</span>` +
         (supChips + chips || `<span class="pn-sec-sub">培育屋暂无成员</span>`) +
         clearBtn +
       `</div>`;
@@ -1738,7 +1741,7 @@
 
     const modeHint = hasLayers
       ? `按当前住客预测品种 · 点卡片可在电脑速查`
-      : `在支援位放入百变怪与住客后可预测具体品种`;
+      : `放入住客和百变怪后可预测品种（普通百变怪放专位，异色百变怪放支援位）`;
 
     return `<section class="pn-sec">` +
       `<div class="pn-sec-head">` +

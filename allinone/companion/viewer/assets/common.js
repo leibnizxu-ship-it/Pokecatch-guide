@@ -293,12 +293,13 @@ function eggs(){
   const dittoSel=$('eggDitto')?.value||'auto';
   const sdMult=dittoSel==='auto'?sup.dittoMult:(Number(dittoSel)||1);
   const supParts=[];
+  if(sup.layDitto) supParts.push(sup.layDitto.shiny?'配对专位：异色百变怪（不加闪率）':'配对专位：普通百变怪');
   if(sup.dittoShiny){
     supParts.push('存档支援：闪光百变怪 R'+sup.dittoRank+(sup.hasLift?' + 比克提尼':'')+'（×'+sup.dittoMult.toFixed(2)+'）');
-  }else if(sup.ditto){
+  }else if(!sup.ditto){
+    supParts.push('培育屋未检测到百变怪（×1.00）');
+  }else if(!sup.layDitto){
     supParts.push('存档支援：普通百变怪（×1.00）');
-  }else{
-    supParts.push('存档支援：未检测到支援位百变怪（×1.00）');
   }
   if(dittoSel!=='auto') supParts.push('预览覆盖：×'+sdMult.toFixed(2));
   if(sup.hatchMon){

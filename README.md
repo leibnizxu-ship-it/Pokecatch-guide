@@ -1,6 +1,8 @@
 # Pokecatch-guide
 
-Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.40](https://pokecatch-online.app/bundle/app.89f6c77a6f.js)，构建号 `4e68b45bee`，更新日志日期为 2026-12-31。完整校验值见 [model-data.js](model-data.js)。
+Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.41](https://pokecatch-online.app/bundle/app.b24eef4629.js)，构建号 `8d943327fc`，更新日志日期为 2026-12-31。完整校验值见 [model-data.js](model-data.js)。
+
+本次同步包含 v0.6.401 的修正。精英 V 与异色首领已按新系数重算，盖诺赛克特的水流卡带形态（#64901）使用独立的异色系数。培育屋新增普通百变怪专位，可与支援位的异色百变怪同时生效。Mega 无法提供支援，基拉祈的每日心愿已独立于培育屋。
 
 [攻略站](https://leibnizxu-ship-it.github.io/Pokecatch-guide/) · [游戏](https://pokecatch-online.app/) · [主线速推图](images/main-story-guide.png)
 
@@ -25,7 +27,7 @@ Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.4
 
 ## AllInOne 全能助手
 
-扩展和[油猴入口](pokecatch-allinone.user.js)均为 v2.2.9，安装与权限说明见 [使用说明](allinone/使用说明.md)。仅需同步存档时可使用独立的[攻略站同步脚本](pokecatch-guide-sync.user.js)。共用浏览器配置时，多个游戏标签页共享最近一次同步的存档，请核对训练师。
+扩展和[油猴入口](pokecatch-allinone.user.js)均为 v2.2.10，安装与权限说明见 [使用说明](allinone/使用说明.md)。仅需同步存档时可使用独立的[攻略站同步脚本](pokecatch-guide-sync.user.js)。共用浏览器配置时，多个游戏标签页共享最近一次同步的存档，请核对训练师。
 
 ## 更新与验证
 

@@ -1024,3 +1024,113 @@ test('offline/HTML auto update check degrades silently and load failure includes
   assert.deepEqual(plain(failedEnv.openedTabs), [[base + entry, {active: true}]]);
 });
 
+test('panel engine transport transfers MessagePort across bridge, hosts Worker on Pages origin, and rejects forged messages', async () => {
+  const store = new Map();
+  const token = 'cd'.repeat(16);
+  const createdWorkers = [];
+  const revokedUrls = [];
+  function makeRealm(url) {
+    const handlers = {};
+    const env = {
+      URL: Object.assign(function(u, b) { return new URL(u, b); }, {
+        createObjectURL: () => 'blob:https://leibnizxu-ship-it.github.io/test-worker',
+        revokeObjectURL: u => revokedUrls.push(u)
+      }),
+      URLSearchParams, Blob, console, crypto: webcrypto, structuredClone, location: new URL(url),
+      setTimeout, clearTimeout, setInterval, clearInterval, document: {},
+      addEventListener(name, fn) {
+        const prev = handlers[name];
+        handlers[name] = prev ? e => { prev(e); fn(e); } : fn;
+      },
+      handlers
+    };
+    env.window = env.self = env.top = env.parent = env;
+    return vm.createContext(env);
+  }
+  const host = makeRealm('https://pokecatch-online.app/');
+  const child = makeRealm(base + panel + '?v=' + manifest().version + '#token=' + token);
+  child.parent = host;
+  child.document.referrer = 'https://pokecatch-online.app/';
+  child.document.currentScript = {dataset: {manifest: encodeURIComponent(JSON.stringify(manifest()))}};
+  child.Worker = class FakePanelWorker {
+    constructor(u) {
+      this.url = u;
+      this.terminated = false;
+      createdWorkers.push(this);
+    }
+    postMessage(msg, ports) {
+      const p = ports && ports[0];
+      assert.equal(msg.type, 'pcc-port');
+      assert.ok(p);
+      p.onmessage = (ev) => {
+        if (ev.data?.cmd === 'ping') p.postMessage({id: ev.data.id, ok: true, result: 'pong-from-panel'});
+      };
+      p.postMessage({hello: 'panel-worker'});
+    }
+    terminate() { this.terminated = true; }
+  };
+  for (const [to, from] of [[host, child], [child, host]]) {
+    to.postMessage = (data, targetOrigin, transfer) => {
+      assert.equal(targetOrigin, to.location.origin);
+      const ports = Array.isArray(transfer) ? transfer : [];
+      const event = {source: from, origin: from.location.origin, data: structuredClone(data), ports};
+      queueMicrotask(() => to.handlers.message(event));
+    };
+  }
+  Object.assign(host, {
+    GM_getValue: k => structuredClone(store.get(k)), GM_setValue: (k, v) => store.set(k, structuredClone(v)),
+    GM_deleteValue: k => store.delete(k), GM_listValues: () => [...store.keys()]
+  });
+  vm.runInContext(read(shim), host);
+  let engineResetCount = 0;
+  const bridge = host.createPccChrome({manifest: manifest(), channelToken: token, frame: () => child});
+  // Install a tiny module to grab content.__PCC_US_PANEL_ENGINE__ and simulate a failed PCC.engine
+  let panelEngine = null;
+  const modName = manifest().content_scripts[1].js[0];
+  bridge.startContent(Object.fromEntries(manifest().content_scripts[1].js.map(f => [f, function() {
+    if (f === modName) {
+      panelEngine = this.__PCC_US_PANEL_ENGINE__;
+      this.PCC = { engine: { status: 'failed', reset() { engineResetCount++; this.status = 'idle'; } } };
+    }
+  }])));
+  assert.ok(panelEngine);
+  assert.equal(panelEngine.available(), false);
+
+  // Connect panel -> triggers ready -> resets previously failed engine!
+  vm.runInContext(read(shim), child);
+  await new Promise(r => setTimeout(r, 15));
+  assert.equal(panelEngine.available(), true);
+  assert.equal(engineResetCount, 1);
+
+  // Forged engine-connect with wrong channelToken must be ignored.
+  child.handlers.message({
+    source: host, origin: host.location.origin,
+    data: {kind: 'engine-connect', channelToken: '00'.repeat(16), token: 'bad', sources: ['x']},
+    ports: []
+  });
+  assert.equal(createdWorkers.length, 0);
+
+  // Genuine connect transfers port2 -> child spawns Worker -> hello + ping/pong over direct MessagePort!
+  const ch = new MessageChannel();
+  const helloP = new Promise(resolve => {
+    ch.port1.onmessage = ev => resolve(ev.data);
+  });
+  panelEngine.connect('tok-1', false, ['/* engine */'], ch.port2, () => {});
+  const hello = await helloP;
+  assert.deepEqual(hello, {hello: 'panel-worker'});
+  assert.equal(createdWorkers.length, 1);
+
+  const pong = await new Promise(resolve => {
+    ch.port1.onmessage = ev => resolve(ev.data);
+    ch.port1.postMessage({id: 7, cmd: 'ping'});
+  });
+  assert.deepEqual(pong, {id: 7, ok: true, result: 'pong-from-panel'});
+
+  // Dispose terminates remote Worker and revokes blob URL.
+  panelEngine.dispose('tok-1');
+  await new Promise(r => setTimeout(r, 15));
+  assert.equal(createdWorkers[0].terminated, true);
+  assert.equal(revokedUrls.length, 1);
+  ch.port1.close();
+});
+

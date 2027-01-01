@@ -91,11 +91,13 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
     };
   }
 
-  function send(packet) {
+  function send(packet, transfer) {
     const target = peer();
     if (!target || target.closed) throw new Error('Side panel unavailable');
     // MAIN can observe every message delivered to the parent window.
-    target.postMessage(panel ? packet : {...packet, channelToken}, origin);
+    const msg = panel ? packet : {...packet, channelToken};
+    if (Array.isArray(transfer) && transfer.length) target.postMessage(msg, origin, transfer);
+    else target.postMessage(msg, origin);
   }
   function request(method, args) {
     return new Promise((resolve, reject) => {
@@ -222,6 +224,128 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
     for (const op of ops) handlers.set(group + '.' + op, input => storage(name, op, input));
     return methods(group, ops);
   }
+  let hostedEngine = null;
+  function disposeHostedEngine(expectedToken) {
+    if (!hostedEngine) return;
+    if (expectedToken && hostedEngine.token !== expectedToken) return;
+    const prev = hostedEngine;
+    hostedEngine = null;
+    try { prev.stop(); } catch {}
+  }
+  function startHostedEngine(token, isMobileEngine, sources, remotePort) {
+    disposeHostedEngine();
+    if (!remotePort || typeof token !== 'string' || !token ||
+        !Array.isArray(sources) || !sources.length || !sources.every(s => typeof s === 'string')) {
+      try { remotePort?.close?.(); } catch {}
+      try { send({kind:'engine-error', token, error:'伴侣窗口引擎参数无效'}); } catch {}
+      return;
+    }
+    const notifyErr = msg => {
+      disposeHostedEngine(token);
+      try { send({kind:'engine-error', token, error:msg}); } catch {}
+    };
+    if (typeof Worker === 'function' && typeof Blob === 'function' && URL?.createObjectURL) {
+      let blobUrl = '';
+      try {
+        const prelude = 'self.__PCC_TOKEN=' + JSON.stringify(token) + ';self.__PCC_MOBILE__=' + Boolean(isMobileEngine) + ';';
+        blobUrl = URL.createObjectURL(new Blob([prelude, sources.join('\n;\n')], {type:'text/javascript'}));
+        const engWorker = new Worker(blobUrl);
+        hostedEngine = {
+          token,
+          stop() {
+            engWorker.onerror = null;
+            try { engWorker.terminate(); } catch {}
+            if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch {} blobUrl = ''; }
+          }
+        };
+        engWorker.onerror = () => notifyErr('伴侣窗口 Worker 启动失败');
+        engWorker.postMessage({type:'pcc-port', token}, [remotePort]);
+        return;
+      } catch {
+        if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch {} blobUrl = ''; }
+      }
+    }
+    if (typeof document === 'undefined' || !document.createElement) {
+      try { remotePort.close?.(); } catch {}
+      notifyErr('伴侣窗口不支持沙盒引擎');
+      return;
+    }
+    try {
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:fixed!important;left:-9999px!important;top:-9999px!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;border:0!important;';
+      frame.setAttribute('aria-hidden', 'true');
+      frame.tabIndex = -1;
+      const frameUrl = new URL(getURL('sandbox/engine.html'));
+      let transferred = false;
+      hostedEngine = {
+        token,
+        stop() {
+          if (!transferred) { try { remotePort.close?.(); } catch {} }
+          try { frame.remove(); } catch {}
+        }
+      };
+      frame.addEventListener('load', () => {
+        if (!hostedEngine || hostedEngine.token !== token) return;
+        try {
+          transferred = true;
+          frame.contentWindow.postMessage({type:'pcc-port', token}, frameUrl.origin, [remotePort]);
+        } catch (err) {
+          notifyErr('伴侣窗口沙盒握手失败：' + String(err?.message || err));
+        }
+      }, {once:true});
+      frame.addEventListener('error', () => notifyErr('伴侣窗口沙盒加载失败'), {once:true});
+      frame.src = frameUrl.href + '#' + token;
+      (document.body || document.documentElement).appendChild(frame);
+    } catch (err) {
+      try { remotePort.close?.(); } catch {}
+      notifyErr('伴侣窗口沙盒创建失败：' + String(err?.message || err));
+    }
+  }
+  if (panel) {
+    window.addEventListener('pagehide', () => {
+      const tok = hostedEngine?.token;
+      disposeHostedEngine();
+      if (tok) { try { send({kind:'engine-error', token:tok, error:'伴侣窗口已关闭'}); } catch {} }
+    });
+  }
+
+  let panelEngineToken = '';
+  let panelEngineGone = null;
+  let panelEngineWatch = 0;
+  function clearPanelEngineWatch() {
+    if (panelEngineWatch) { clearInterval(panelEngineWatch); panelEngineWatch = 0; }
+  }
+  const panelEngine = panel ? null : Object.freeze({
+    available: () => Boolean(ready && hasPeer()),
+    connect(token, isMobileEngine, sources, port2, onGone) {
+      if (!(ready && hasPeer())) throw new Error('独立全能助手窗口未打开');
+      clearPanelEngineWatch();
+      panelEngineToken = String(token || '');
+      panelEngineGone = typeof onGone === 'function' ? onGone : null;
+      send({kind:'engine-connect', token:panelEngineToken, mobile:Boolean(isMobileEngine), sources}, [port2]);
+      panelEngineWatch = setInterval(() => {
+        if (!panelEngineToken) { clearPanelEngineWatch(); return; }
+        if (!hasPeer()) {
+          const cb = panelEngineGone;
+          panelEngineToken = '';
+          panelEngineGone = null;
+          clearPanelEngineWatch();
+          try { cb?.(new Error('伴侣窗口已关闭')); } catch {}
+        }
+      }, 1500);
+    },
+    dispose(token) {
+      if (token && panelEngineToken && token !== panelEngineToken) return;
+      const tok = token || panelEngineToken;
+      panelEngineToken = '';
+      panelEngineGone = null;
+      clearPanelEngineWatch();
+      if (tok && ready && hasPeer()) {
+        try { send({kind:'engine-dispose', token:tok}); } catch {}
+      }
+    }
+  });
+
   window.addEventListener('message', async e => {
     const packet = e.data;
     if (e.isTrusted === false || e.origin !== origin || !e.source || e.source !== peer() ||
@@ -231,7 +355,24 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
     if (kind === 'ready' && !panel) {
       ready = true;
       if (toggle) send({kind:'panel-visibility', visible:panelVisible});
+      try { if (content?.PCC?.engine?.status === 'failed') content.PCC.engine.reset?.(); } catch {}
       onPanelReady?.();
+    }
+    if (kind === 'engine-connect' && panel) {
+      startHostedEngine(packet.token, packet.mobile, packet.sources, e.ports?.[0]);
+      return;
+    }
+    if (kind === 'engine-dispose' && panel) {
+      disposeHostedEngine(packet.token);
+      return;
+    }
+    if (kind === 'engine-error' && !panel && packet.token && packet.token === panelEngineToken) {
+      const cb = panelEngineGone;
+      panelEngineToken = '';
+      panelEngineGone = null;
+      clearPanelEngineWatch();
+      try { cb?.(new Error(String(packet.error || '伴侣窗口实战引擎已断开'))); } catch {}
+      return;
     }
     if (kind === 'panel-visibility' && panel && typeof packet.visible === 'boolean') setPanelVisible(packet.visible);
     if (kind === 'change' && panel) changed.emit(packet.delta, packet.area);
@@ -364,7 +505,7 @@ function createPccChrome({manifest, channelToken, frame, parentOrigin, toggle, p
   }
   content = scopeFor(chrome);
   // Never resolve privileged hooks via the page-facing proxy fallback.
-  Object.assign(content, {__PCC_PERF__:perf, __PCC_US_ENGINE_LOADER__:engineLoader, __PCC_GM_FETCH__:gameFetch});
+  Object.assign(content, {__PCC_PERF__:perf, __PCC_US_ENGINE_LOADER__:engineLoader, __PCC_US_PANEL_ENGINE__:panelEngine, __PCC_GM_FETCH__:gameFetch});
   function startBackground(modules) {
     const runtime = Object.create(chrome.runtime);
     runtime.onMessage = background;

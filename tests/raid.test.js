@@ -117,20 +117,20 @@ test("Shiny Legendaries & Shiny Mega Legendaries work in World Shield (+10% fixe
   assert.ok(r20.damage > r10.damage && r10.damage > r0.damage, `Expected +20% (${r20.damage}) > +10% (${r10.damage}) > non-shiny (${r0.damage})`);
 });
 
-test("v0.6.40 ELITE_CHROMA includes all 8 Legendary Mega Raids with exact capture multipliers", () => {
+test("v0.6.41 ELITE_CHROMA includes all 8 Legendary Mega Raids with exact capture multipliers", () => {
   const expected = {
-    71501: [0.785, 0.927],
-    71502: [0.782, 0.916],
-    73801: [0.779, 0.928],
-    73811: [0.786, 0.937],
-    73821: [0.793, 0.91],
-    73831: [0.789, 0.895],
-    73841: [0.78, 0.918],
-    77191: [0.786, 0.892]
+    71501: [0.785, 0.846],
+    71502: [0.782, 0.858],
+    73801: [0.779, 0.866],
+    73811: [0.786, 0.855],
+    73821: [0.793, 0.837],
+    73831: [0.789, 0.859],
+    73841: [0.78, 0.851],
+    77191: [0.786, 0.834]
   };
   for (const [idStr, adj] of Object.entries(expected)) {
     const id = Number(idStr);
-    assert.deepEqual(engine.ELITE_CHROMA[id], adj, `ELITE_CHROMA[${id}] must match v0.6.40 live values`);
+    assert.deepEqual(engine.ELITE_CHROMA[id], adj, `ELITE_CHROMA[${id}] must match v0.6.41 live values`);
     const simE5 = engine.simulateBossSquad(id, 5, squad.slice(0, 6), 2, { seed: 7 });
     const simC6 = engine.simulateBossSquad(id, 6, squad.slice(0, 6), 2, { seed: 7 });
     assert.ok(simC6.bossHp < simE5.bossHp, `Mega Raid ${id} Capture ✨ HP (${simC6.bossHp}) must be lower than Elite V (${simE5.bossHp}) due to chroma HP adjustment`);

@@ -2191,7 +2191,13 @@ function eggRead() {
       .map((k) => regions.find((r) => r.key === k)?.dex).filter((d) => Array.isArray(d) && d.length === 2);
     const mons = eggArr(p.mons).filter((x) => x && !x.sup && x.mon).map((x) => x.mon).filter((m) => typeof m === 'object' && eggIsId(m.id));
     const sd = (() => {
-      try { return NS.Game.pensionDitto?.()?.shiny ? (+NS.Game.support?.('eggs') || 1) : 1; } catch { return 1; }
+      try {
+        const G = NS.Game;
+        // pensionDitto() prefers the normal Ditto in the dedicated laying slot.
+        const shiny = (G.penSupports?.() || []).some(x => x?.mon?.id === 132 && x.mon.shiny)
+          || G.pensionDitto?.()?.shiny;
+        return shiny ? (+G.support?.('eggs') || 1) : 1;
+      } catch { return 1; }
     })();
     const twinRate = (() => {
       try {

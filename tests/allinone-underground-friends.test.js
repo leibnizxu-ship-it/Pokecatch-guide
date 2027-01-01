@@ -907,7 +907,7 @@ test('GM worker uses stored UG switch for a preview request with no explicit fri
   }
 });
 
-test('v0.6.40 world boss keeps each plate, Elite I–V and Chroma in solve and evaluation', () => {
+test('v0.6.41 world boss keeps each plate, Elite I–V and Chroma in solve and evaluation', () => {
   const s = save(1);
   const labels = ['世界首领捕获','精英 I','精英 II','精英 III','精英 IV','精英 V','★ 异色捕获'];
   for (const bossId of [493, ...Array.from({length:18}, (_,i) => 49300+i), 999]) {
@@ -927,7 +927,7 @@ test('v0.6.40 world boss keeps each plate, Elite I–V and Chroma in solve and e
   }
 });
 
-test('v0.6.40 previews, validation and evaluation ban all Arceus without excludeUids', () => {
+test('v0.6.41 previews, validation and evaluation ban all Arceus without excludeUids', () => {
   const s = save(1);
   const gods = [493,...Array.from({length:18},(_,i)=>49300+i)].map(id => ({uid:'a'+id,id,rank:5,level:100}));
   s.mons.push(...gods);
@@ -944,7 +944,7 @@ test('v0.6.40 previews, validation and evaluation ban all Arceus without exclude
   assert.equal(solver.solveBattleTeam(only,{...req,disallowArceus:true}).ok,false);
 });
 
-test('v0.6.40 godRest checks the box and active bays, excluding pension residents', () => {
+test('v0.6.41 godRest checks the box and active bays, excluding pension residents', () => {
   const s=save(), god={id:49301,uid:'a'}, target={id:493};
   const ug=content(s).PCC.underground;
   s.pension={mons:[{mon:god}]};
@@ -961,7 +961,7 @@ test('v0.6.40 godRest checks the box and active bays, excluding pension resident
   assert.equal(ug.godRest(s,{...target,shiny:true},now),null);
 });
 
-test('v0.6.40 world capture detects DOM, active zone, current edition and second phase', () => {
+test('v0.6.41 world capture detects DOM, active zone, current edition and second phase', () => {
   const w=browser(), s=save(), doc=element();
   run(w,'companion/auto-lineup.js');
   const auto=w.__PCG_AUTO_LINEUP__;
@@ -1001,7 +1001,7 @@ test('v0.6.40 world capture detects DOM, active zone, current edition and second
   assert.equal(detail().tier,0);
 });
 
-test('v0.6.40 shield uses the current phase ledger and explicit type in picker, solve, cache and evaluation', () => {
+test('v0.6.41 shield uses the current phase ledger and explicit type in picker, solve, cache and evaluation', () => {
   const s=save(2), w=browser(s), {dom}=picker(w,'');
   run(w,'companion/auto-lineup.js');
   dom.querySelector('#evt-pick-head').querySelector=sel=>sel==='.evt-leg.wb-leg' ? {} : null;
@@ -1045,7 +1045,7 @@ test('v0.6.40 shield uses the current phase ledger and explicit type in picker, 
   assert.equal(solve(s,req).meta.bossType,null);
 });
 
-test('v0.6.40 UG solver applies same-colour godRest across forms, daily rollover and projected bays', () => {
+test('v0.6.41 UG solver applies same-colour godRest across forms, daily rollover and projected bays', () => {
   const s=save(2);
   const god={id:493,uid:'g',rank:5,level:100}, plate={id:49301,uid:'p',rank:5,level:100};
   s.mons.push(god,plate);
@@ -1070,7 +1070,7 @@ test('v0.6.40 UG solver applies same-colour godRest across forms, daily rollover
   assert.deepEqual(batch.under.used,{});
 });
 
-test('v0.6.40 solver and live evaluation keep the owned Arceus stat bonus and invalidate on support rank changes', () => {
+test('v0.6.41 solver and live evaluation keep the owned Arceus stat bonus and invalidate on support rank changes', () => {
   const s=save(2), samples=[];
   s.mons.push({id:493,uid:'g',rank:5,level:100});
   s.pension={mons:[{mon:{id:49303,uid:'p',rank:4}}]};
@@ -1098,7 +1098,7 @@ test('raid cache distinguishes automatic boss weather from explicit clear skies'
   assert.equal(solve(s,{...req,weather:null}).meta.weather,null);
 });
 
-test('v0.6.40 Mega selection discards stale click tier and prefers the active boss', () => {
+test('v0.6.41 Mega selection discards stale click tier and prefers the active boss', () => {
   const w=browser(), s=save(), {dom}=picker(w,'');
   vm.runInContext(read('companion/auto-lineup.js').replace('  boot();',
     '  root.capture = onDocumentClickCapture; root.clickState = () => lastClick;'),w);
@@ -1123,7 +1123,7 @@ test('v0.6.40 Mega selection discards stale click tier and prefers the active bo
   assert.equal(identify().bossId,71502);
 });
 
-test('v0.6.40 offline boss detection caches only identical save strings and ignores the add-on version', () => {
+test('v0.6.41 offline boss detection caches only identical save strings and ignores the add-on version', () => {
   const w=browser();
   let count=0;
   w.PCC={app:{version:'2.2.7'}};
@@ -1135,7 +1135,7 @@ test('v0.6.40 offline boss detection caches only identical save strings and igno
   assert.equal(check(raw),false);
   assert.equal(check(raw),false);
   assert.equal(count,1);
-  w.PCC.data={build:{version:'0.6.40'}};
+  w.PCC.data={build:{version:'0.6.41'}};
   assert.equal(check(raw),true);
   assert.equal(check('{"adv":{}}'),false);
   assert.equal(count,2);
@@ -1151,7 +1151,7 @@ function nurseryFixture() {
   return w;
 }
 
-test('v0.6.40 nursery levels, legacy points, support rank lift and berry feeding', () => {
+test('v0.6.41 nursery levels, legacy points, support rank lift and berry feeding', () => {
   const w=nurseryFixture(), N=w.PCC.nursery;
   const levels=[0,60,800,2500,6000,13000,25000,44000];
   const caps=[[1,1,1],[2,1,1],[2,2,1],[2,2,2],[3,2,2],[3,3,2],[4,3,2],[4,4,2]];
@@ -1164,7 +1164,7 @@ test('v0.6.40 nursery levels, legacy points, support rank lift and berry feeding
   assert.equal(N.analyze({pension:{open:{eggs:4}}},now).penLevel.lv,8);
   const ditto={id:132,uid:'d',shiny:true};
   assert.equal(N.analyze({pension:{mons:[{mon:ditto}]}},now).hasDitto,false);
-  for (const [rank,mult] of [1.03,1.05,1.08,1.12,1.18,1.25,1.30].entries()) {
+  for (const [rank,mult] of [1.05,1.08,1.1,1.15,1.2,1.25,1.30].entries()) {
     const mons=[{sup:1,mon:{...ditto,rank:Math.min(rank,5)}}];
     if (rank===6) mons.push({sup:1,mon:{id:494,uid:'victini'}});
     const a=N.analyze({pension:{mons},items:{'belue-berry':1}},now);
@@ -1173,7 +1173,7 @@ test('v0.6.40 nursery levels, legacy points, support rank lift and berry feeding
   }
 });
 
-test('v0.6.40 SHINY_LOCK respects fixed shinies, so, stored sd and twin outcomes', () => {
+test('v0.6.41 SHINY_LOCK respects fixed shinies, so, stored sd and twin outcomes', () => {
   const w=nurseryFixture(), N=w.PCC.nursery, s=save();
   assert.deepEqual(plain(w.PCC.data.pension.shinyLock),[490]);
   assert.deepEqual(plain(w.PCC.data.pension.oneOnly),[17201]);
@@ -1183,10 +1183,10 @@ test('v0.6.40 SHINY_LOCK respects fixed shinies, so, stored sd and twin outcomes
     [{id:25,so:0,two:{so:1}},true]]) assert.equal(N.eggShiny(s,egg),expected);
 });
 
-test('v0.6.40 nursery queue and species count twin events and respect ONE_ONLY past the embedded preview', () => {
+test('v0.6.41 nursery queue and species count twin events and respect ONE_ONLY past the embedded preview', () => {
   const w=nurseryFixture(), N=w.PCC.nursery;
   const make = id => ({...save(),travel:{to:['johto']},pension:{laid:10,bx:2,mons:[{mon:{id,uid:'parent'}},
-    {sup:1,mon:{id:132,uid:'d'}},{sup:1,mon:{id:113,uid:'h',rank:5}}]}});
+    {sup:1,lay:1,mon:{id:132,uid:'d'}},{sup:1,mon:{id:113,uid:'h',rank:5}}]}});
   const s=make(1);
   w.PCC.rng.roll=(_,mode,k,sub)=>mode==='two' ? 0 : sub ? 0.5 : k===12 ? 0 : 0.8;
   const a=N.analyze(s,now), fc=N.forecast(a,3,3);
@@ -1208,7 +1208,93 @@ test('v0.6.40 nursery queue and species count twin events and respect ONE_ONLY p
   assert.deepEqual(plain(w.getForecastData(pikachu,state).normalNextNoBerry),{n:14,k:23});
 });
 
-test('v0.6.40 sandbox egg tiers scan by laying event and preserve fixed locked outcomes', () => {
+test('v0.6.41 pairing slot coexists with Shiny Ditto without occupying a support or guest slot', () => {
+  const w=nurseryFixture(), P=w.PCC;
+  run(w,'src/rotation.js');
+  P.ui={actions:{},sprite:()=>''};
+  run(w,'src/views.js');
+  const guest={mon:{id:1,uid:'parent'}};
+  const lay={sup:1,lay:1,mon:{id:132,uid:'pair',shiny:false}};
+  const shiny={sup:1,mon:{id:132,uid:'shiny',shiny:true,rank:5}};
+  const lift={sup:1,mon:{id:494,uid:'lift'}};
+  const withMembers=(...mons)=>({...save(),pension:{mons:[guest,...mons]}});
+  const analyze=(...mons)=>P.nursery.analyze(withMembers(...mons),now);
+  const normal=analyze(lay);
+  assert.equal(normal.layDitto.mon,lay.mon);
+  assert.deepEqual([normal.breeding,normal.dittoShinyMult,normal.supports.length,normal.supportOpen],[true,1,0,1]);
+  const alone=analyze(shiny);
+  assert.deepEqual([alone.breeding,alone.layDitto,alone.dittoShinyMult,alone.supports.length],[true,null,1.25,1]);
+  assert.equal(analyze({...lay,lay:0}).dittoShinyMult,1);
+  for(const both of [analyze(lay,shiny),analyze(shiny,lay)]){
+    assert.equal(both.layDitto.eggMaker,true);
+    assert.equal(both.supports[0].eggMaker,false);
+    assert.deepEqual([both.supports.length,both.supportOpen,both.residents.length],[1,1,1]);
+    assert.deepEqual([both.breeding,both.dittoShinyMult,both.row(0).sd],[true,1.25,1.25]);
+  }
+  const s=withMembers(lay,shiny,lift), a=P.nursery.analyze(s,now);
+  assert.deepEqual([a.supports.length,a.supportOpen,a.dittoShinyMult],[2,2,1.3]);
+  assert.deepEqual(plain(P.rotation.supports(s)),[shiny.mon,lift.mon]);
+  assert.deepEqual(plain(P.rotation.guests(s)),[guest.mon]);
+  assert.deepEqual(plain(P.rotation.residents(s)),[guest.mon,lay.mon,shiny.mon,lift.mon]);
+  assert.equal(P.rotation.combine(s).get('pair'),lay.mon);
+  P.app={save:s}; P.store={settings:{}};
+  assert.match(P.views.nursery(),/支援<\/span> <small>2\/2<\/small>.*配对专位.*闪率 ×1\.3/);
+});
+
+test('v0.6.41 nursery support effects ignore Mega base species and use current fallback tables', () => {
+  const w=nurseryFixture(), P=w.PCC;
+  const analyze=(...ids)=>P.nursery.analyze({pension:{mons:ids.map((id,i)=>({sup:1,mon:{uid:i,id,rank:1,shiny:true}}))}},now);
+  const baseOf=P.dex.baseOf;
+  // Kangaskhan has a real Mega. Simulate Mega aliases for the other effects too.
+  assert.equal(baseOf(71151),115);
+  P.dex.baseOf=id=>({71131:113,74941:494,71321:132}[id]??baseOf(id));
+  for(const fallback of [false,true]){
+    if(fallback) delete P.data.pension.supports;
+    const base=analyze(113,115);
+    assert.deepEqual([base.twinRate,base.hatchLevel],[12,20]);
+    const megas=analyze(71131,71151);
+    assert.deepEqual([megas.twinRate,megas.hatchLevel],[0,0]);
+    assert.equal(analyze(71321).hasDitto,false);
+    const noLift=analyze(132,74941);
+    assert.deepEqual([noLift.dittoShinyMult,noLift.supports[0].lifted],[1.08,false]);
+    assert.equal(analyze(132,494).dittoShinyMult,1.1);
+    assert.equal(analyze(113,494).twinRate,14);
+    assert.equal(analyze(115,494).hatchLevel,30);
+  }
+});
+
+test('v0.6.41 nursery bySpecies excludes Dittos occupying dedicated lay and support slots', () => {
+  const w = nurseryFixture(), P = w.PCC;
+  const baseSave = {
+    ...save(),
+    mons: [{ uid: 'p1', id: 25, shiny: false }],
+    pension: {
+      laid: 0,
+      mons: [
+        { sup: 1, lay: 1, candy: 0, mon: { uid: 'd1', id: 132, shiny: false } },
+        { sup: 1, candy: 0, mon: { uid: 'd2', id: 132, shiny: true, rank: 5 } },
+      ],
+      eggs: [],
+    },
+    items: {},
+  };
+  const a1 = P.nursery.analyze(baseSave, now);
+  const bothLocked = P.nursery.bySpecies(baseSave, a1, 5);
+  assert.equal(bothLocked.list.some(g => g.egg === 132), false);
+  assert.equal(bothLocked.list.some(g => g.egg === 172 || g.egg === 25), true);
+
+  const withExtraDitto = {
+    ...baseSave,
+    mons: [...baseSave.mons, { uid: 'd3', id: 132, shiny: false }],
+  };
+  const a2 = P.nursery.analyze(withExtraDitto, now);
+  const extra = P.nursery.bySpecies(withExtraDitto, a2, 5);
+  const dittoGroup = extra.list.find(g => g.egg === 132);
+  assert.ok(dittoGroup);
+  assert.equal(dittoGroup.shinyParent, false);
+});
+
+test('v0.6.41 sandbox egg tiers scan by laying event and preserve fixed locked outcomes', () => {
   const src=read('sandbox/battle-port-adapter.js');
   const Game={S:{pension:{laid:10,mons:[{mon:{id:1}}],eggs:[{id:490,shiny:true,so:0},{id:25,shiny:true,so:0}]}},
     sandbox:(_,fn)=>fn(),canLay:()=>true,penSupports:()=>[{mon:{id:113}}],supportKey:()=>'hatch',twinRate:()=>25,
@@ -1228,7 +1314,7 @@ test('v0.6.40 sandbox egg tiers scan by laying event and preserve fixed locked o
   assert.equal(ctx.eggView().later[0].k,11);
 });
 
-test('v0.6.40 actual sidebar requests apply the Elite legend cap and change the battle', () => {
+test('v0.6.41 actual sidebar requests apply the Elite legend cap and change the battle', () => {
   const w=browser(), s=save(0);
   vm.runInContext(read('companion/sidepanel.js').replace('global.PcgSidePanel = Object.freeze({',
     'global.PcgSidePanel = Object.freeze({buildLineupPreviewRequest,'), w);
@@ -1254,7 +1340,7 @@ test('v0.6.40 actual sidebar requests apply the Elite legend cap and change the 
   assert.doesNotMatch(elite.summary,/捕获率/);
 });
 
-test('v0.6.40 auto-lineup filters Arceus from stale responses including shield waves', async () => {
+test('v0.6.41 auto-lineup filters Arceus from stale responses including shield waves', async () => {
   const s=save(1);
   s.mons.push({id:49317,uid:'god'});
   const w=browser(s);

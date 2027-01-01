@@ -40,8 +40,11 @@
     try {
       return Compile('scope', 'with(scope){return function(' + params.join(',') + '){\n' + source + '\n}}')(bindings);
     } catch (e) {
-      if (e.name === 'EvalError' || /unsafe-eval|CSP|content security policy/i.test(e.message))
-        throw new Error('页面 CSP 禁止 eval，无法编译 inline 引擎', {cause:e});
+      if (e.name === 'EvalError' || /unsafe-eval|CSP|content security policy/i.test(e.message)) {
+        const err = new Error('页面 CSP 禁止 eval，无法编译 inline 引擎', {cause:e});
+        err.cspBlocked = true;
+        throw err;
+      }
       throw e;
     }
   }
@@ -58,6 +61,7 @@
   // 兼容旧工具箱内嵌的引擎源码。
   const embed = (() => { try { return root.PCC_EMBED && Array.isArray(root.PCC_EMBED.engine) ? root.PCC_EMBED : null; } catch (e) { return null; } })();
   const loader = root.__PCC_US_ENGINE_LOADER__;
+  const panelEngine = root.__PCC_US_PANEL_ENGINE__ || null;
   let interacted = !loader;
   const activate = () => { interacted = true; };
   if (loader) {
@@ -286,7 +290,14 @@
     retry() { if (engine.status === 'loading') engine.dispose(); engine.reset(); return engine.ensure().catch(() => null); },
     ensure() {
       if (!engine.supported) return Promise.reject(new Error('当前环境没有实战引擎'));
-      if (engine.status === 'ready') { touch(); return Promise.resolve(engine.info); }
+      if (engine.status === 'ready') {
+        if (engine.transport === 'panel' && !panelEngine?.available?.()) {
+          engine.dispose();
+        } else {
+          touch();
+          return Promise.resolve(engine.info);
+        }
+      }
       if (booting) return booting;
       if (engine.status === 'failed' && (Date.now() < engine.retryAt || engine.tries >= engine.maxTries)) {
         return Promise.reject(new Error('实战引擎没有起来（' + engine.error + '）' + (engine.tries >= engine.maxTries ? '，自动重试用完了，在面板顶上点「重试引擎」' : '，' + Math.ceil((engine.retryAt - Date.now()) / 1000) + ' 秒后自动再试')));
@@ -430,22 +441,35 @@
   function connect(kind, sources) {
     const token = randToken();
     const channel = new Channel();
-    let worker, host, url, inline, timer, settled = false;
+    let worker, host, url, inline, timer, panelToken = '', onCsp = null, settled = false;
     function revoke() {
       if (url) { revokeURL(url); url = ''; }
+    }
+    function detachCsp() {
+      if (onCsp) {
+        try { doc?.removeEventListener?.('securitypolicyviolation', onCsp); } catch (_) {}
+        onCsp = null;
+      }
     }
     return new Promise((resolve, reject) => {
       const fail = error => {
         if (settled) return;
         settled = true;
+        detachCsp();
         reject(error);
       };
       const stop = disconnect = () => {
         fail(new Error('引擎已关闭'));
         root.clearTimeout(timer);
+        detachCsp();
         channel.port1.onmessage = null;
         channel.port1.close();
         channel.port2.close();
+        if (panelToken) {
+          const tok = panelToken;
+          panelToken = '';
+          try { panelEngine?.dispose?.(tok); } catch (_) {}
+        }
         if (worker) { worker.onerror = null; worker.terminate(); }
         inline?.__PCC_DISPOSE__?.();
         host?.remove();
@@ -458,6 +482,7 @@
         if (!msg.hello) return;
         settled = true;
         root.clearTimeout(timer);
+        detachCsp();
         revoke();
         port = channel.port1;
         engine.transport = kind;
@@ -465,6 +490,25 @@
       };
       const hello = {type:'pcc-port', token};
       timer = root.setTimeout(() => fail(new Error(kind + ' 握手超时')), loader ? 12000 : 15000);
+      if (kind === 'panel') {
+        if (!panelEngine || !panelEngine.available?.()) {
+          fail(new Error('独立全能助手窗口未打开'));
+          return;
+        }
+        panelToken = token;
+        try {
+          panelEngine.connect(token, mobile, sources, channel.port2, (err) => {
+            if (disconnect !== stop) return;
+            if (!settled) fail(err || new Error('伴侣窗口实战引擎启动失败'));
+            else if (engine.status === 'loading') closeFrame();
+            else engine.dispose();
+          });
+        } catch (err) {
+          panelToken = '';
+          fail(err);
+        }
+        return;
+      }
       if (kind === 'inline') {
         // Only verified engine sources enter this private namespace. No page script injection.
         inline = Object.assign(Object.create(null), builtins, {
@@ -478,6 +522,19 @@
         return;
       }
       if (kind === 'worker') {
+        if (typeof doc?.addEventListener === 'function') {
+          onCsp = (e) => {
+            if (settled || disconnect !== stop) return;
+            const dir = String(e?.effectiveDirective || e?.violatedDirective || '');
+            const uri = String(e?.blockedURI || '');
+            if (/^(?:worker|child|script|default)-src/i.test(dir) && (!uri || uri === 'blob' || uri.startsWith('blob:'))) {
+              const err = new Error('页面 CSP 禁止 Worker（' + dir + '）');
+              err.cspBlocked = true;
+              fail(err);
+            }
+          };
+          try { doc.addEventListener('securitypolicyviolation', onCsp); } catch (_) { onCsp = null; }
+        }
         const prelude = 'self.__PCC_TOKEN=' + JSON.stringify(token) + ';self.__PCC_MOBILE__=' + mobile + ';';
         url = makeURL(new Blob([prelude, sources.join('\n;\n')], {type:'text/javascript'}));
         worker = new Worker(url);
@@ -499,6 +556,23 @@
       iframe.setAttribute('aria-hidden', 'true');
       iframe.tabIndex = -1;
       const frameURL = kind === 'iframe' ? new URL(loader ? runtime.getURL('sandbox/engine.html') : extensionUrl('sandbox/engine.html')) : null;
+      if (typeof doc?.addEventListener === 'function') {
+        onCsp = (e) => {
+          if (settled || disconnect !== stop) return;
+          const dir = String(e?.effectiveDirective || e?.violatedDirective || '');
+          const uri = String(e?.blockedURI || '');
+          if (frameURL && /^(?:frame|child|default)-src/i.test(dir) && (uri.includes(frameURL.origin) || uri.includes('engine.html'))) {
+            const err = new Error('页面 CSP 禁止加载沙盒框架（' + dir + '）');
+            err.cspBlocked = true;
+            fail(err);
+          } else if (!frameURL && /^(?:frame|child|script|default)-src/i.test(dir) && (!uri || uri === 'inline' || uri.includes('srcdoc'))) {
+            const err = new Error('页面 CSP 禁止 srcdoc 沙盒（' + dir + '）');
+            err.cspBlocked = true;
+            fail(err);
+          }
+        };
+        try { doc.addEventListener('securitypolicyviolation', onCsp); } catch (_) { onCsp = null; }
+      }
       // MV3 sandbox pages and srcdoc have opaque origins. The engine checks parent + URL token.
       const targetOrigin = frameURL && loader ? frameURL.origin : '*';
       if (!frameURL) iframe.setAttribute('sandbox', 'allow-scripts');
@@ -513,7 +587,14 @@
       }
       iframe.addEventListener('load', () => {
         if (disconnect !== stop || settled) return;
-        try { iframe.contentWindow.postMessage(hello, targetOrigin, [channel.port2]); } catch (e) { fail(e); }
+        try {
+          iframe.contentWindow.postMessage(hello, targetOrigin, [channel.port2]);
+          // Parser-blocking scripts inside srcdoc have already run by load; if CSP blocked inline scripts, fail fast.
+          if (!frameURL && !settled) {
+            root.clearTimeout(timer);
+            timer = root.setTimeout(() => fail(new Error(kind + ' 握手超时')), 2500);
+          }
+        } catch (e) { fail(e); }
       }, {once:true});
       iframe.addEventListener('error', () => fail(new Error('引擎沙盒加载失败')), {once:true});
       shadow.appendChild(iframe);
@@ -522,11 +603,14 @@
   }
 
   async function startEngine(myBoot, sources, args) {
-    const kinds = loader ? ['worker','srcdoc', ...(runtime ? ['iframe'] : []),'inline']
+    const hasPanel = Boolean(loader && panelEngine?.available?.());
+    const kinds = loader ? ['worker', ...(hasPanel ? ['panel'] : []), 'srcdoc', ...(runtime ? ['iframe'] : []), 'inline']
       : !runtime ? ['srcdoc']
       : mobile ? ['iframe','worker','srcdoc','inline'] : ['iframe','worker','srcdoc'];
     // Load once per boot, only if needed. A failed local read must not block the native frame.
     let localSources;
+    let primaryErr = null;
+    let sawCsp = false;
     for (const kind of kinds) {
       let timer;
       try {
@@ -547,8 +631,21 @@
         // A valid game error is independent of the transport. Avoid parsing a broken bundle four times.
         const gameError = port && /^这个版本的游戏结构变了：找不到模块表入口/.test(error.message);
         const fatalExt = error && error.message === RELOAD_EXT_MSG;
+        const msg = String((error && error.message) || error || '');
+        const isCspErr = Boolean(error && (error.cspBlocked || /CSP|Content Security Policy|unsafe-eval|violates/i.test(msg)));
+        if (isCspErr) sawCsp = true;
+        else if (!primaryErr && kind === 'iframe') primaryErr = error;
         closeFrame();
-        if (gameError || fatalExt || kind === kinds.at(-1)) throw error;
+        if (gameError || fatalExt) throw error;
+        if (kind === kinds.at(-1)) {
+          if (loader && sawCsp && panelEngine && !panelEngine.available?.()) {
+            throw new Error('当前游戏页 CSP 限制了页内引擎，请先点击右侧全能助手「在新窗口打开全能助手」后再试');
+          }
+          if (!loader && runtime && primaryErr && (isCspErr || /握手超时|Worker 启动失败/.test(msg))) {
+            throw primaryErr;
+          }
+          throw error;
+        }
       } finally { root.clearTimeout(timer); }
     }
   }

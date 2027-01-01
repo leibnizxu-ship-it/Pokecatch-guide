@@ -2316,6 +2316,9 @@
       const wantFriends = Boolean(
         opts.useFriends ?? opts.considerFriends ?? planner.getState?.()?.useFriends ?? false
       );
+      if (P.engine && P.engine.status === "failed" && typeof P.engine.reset === "function") {
+        P.engine.reset();
+      }
       if (typeof planner.compute === "function") {
         // Trigger compute asynchronously so RPC replies immediately while live progress streams via PCG_UG_PLAN_SYNC
         Promise.resolve(planner.compute(opts)).catch((err) => {

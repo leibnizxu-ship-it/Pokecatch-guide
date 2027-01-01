@@ -344,12 +344,13 @@ function bootAppSandbox(initialHash = "", initialSearch = "", extraWin = null) {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.40 / 4e68b45bee / v1.3, standalone Cave nav, eager viewer mounting, and unified ?v=20261231 cache-busting", () => {
+test("index.html uses v0.6.41 / 8d943327fc / v1.3, standalone Cave nav, eager viewer mounting, and unified ?v=20261231 cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.doesNotMatch(HTML, /一键安装 v1\.[12]/);
-  assert.match(HTML, /v0\.6\.40/);
-  assert.match(HTML, /4e68b45bee/);
+  assert.match(HTML, /v0\.6\.41/);
+  assert.match(HTML, /8d943327fc/);
+  assert.match(HTML, /app\.b24eef4629\.js/);
   assert.match(HTML, /12 月 31 日/);
   assert.match(HTML, /油猴.*v1\.3/);
   assert.match(HTML, /href="styles\.css\?v=20261231"/);
@@ -774,11 +775,11 @@ test("save mode preserves Shiny Legendaries & Shiny Mega Legendaries in cave 72-
   assert.notEqual(sig1, sig2, "computeSaveSig must invalidate when mon rank changes");
 });
 
-test("boss tier ladder always displays monotonic enemy rank 敌 R0..R5 and v0.6.40 tier rules", () => {
+test("boss tier ladder always displays monotonic enemy rank 敌 R0..R5 and v0.6.41 tier rules", () => {
   const { window, byId } = bootAppSandbox();
   const api = window.__POKECATCH_UI_API;
   api.switchWorkspace("optimizer", "boss", false);
-  // Kyogre (#382) has historical Edison minTier = "R5" on Elite IV; ladder must show 敌 R4 and real v0.6.40 tier info
+  // Kyogre (#382) has historical Edison minTier = "R5" on Elite IV; ladder must show 敌 R4 and real v0.6.41 tier info
   byId.get("opt-target").value = "382";
   byId.get("opt-boss-tier").value = "4";
   api.renderOptimizer();
@@ -796,12 +797,12 @@ test("boss tier ladder always displays monotonic enemy rank 敌 R0..R5 and v0.6.
   assert.match(
     ladderHtml,
     /data-tier-step="4"[\s\S]*?<span class="tier-step-rank">敌 R4<\/span>\s*<span class="tier-step-sub">×1\.75 · 传说宝石<\/span>/,
-    "Elite IV must display 敌 R4 and v0.6.40 ×1.75 · 传说宝石 (not stale minTier R5)"
+    "Elite IV must display 敌 R4 and v0.6.41 ×1.75 · 传说宝石 (not stale minTier R5)"
   );
   assert.match(
     ladderHtml,
     /data-tier-step="5"[\s\S]*?<span class="tier-step-rank">敌 R5<\/span>\s*<span class="tier-step-sub">×2\.01 · 专属边框<\/span>/,
-    "Elite V must display 敌 R5 and v0.6.40 ×2.01 · 专属边框 (while step 6 displays ★ 异色抓取)"
+    "Elite V must display 敌 R5 and v0.6.41 ×2.01 · 专属边框 (while step 6 displays ★ 异色抓取)"
   );
   assert.match(
     ladderHtml,
@@ -2030,7 +2031,7 @@ test("All Legendaries (Mega + Regular + Special Forms) support Shiny Capture (ti
   const api = window.__POKECATCH_UI_API;
   const SIM = window.POKECATCH_SIM_ENGINE;
 
-  // 1) Engine exact v0.6.40 math on Mega Mewtwo Y (#71502) & Regular Mewtwo (#150)
+  // 1) Engine exact v0.6.41 math on Mega Mewtwo Y (#71502) & Regular Mewtwo (#150)
   const squad = [
     { id: 250, level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct: 0.2, tasteStat: "atk" },
     { id: 589, level: 100, rank: 5, shiny: true, shinyBonus: 0.2, tastePct: 0.2, tasteStat: "atk" },
@@ -2045,12 +2046,12 @@ test("All Legendaries (Mega + Regular + Special Forms) support Shiny Capture (ti
   assert.equal(simE5.bossStats.spe, 573, "Mega Mewtwo Y Elite V exact Spe must be 573");
   assert.equal(simE5.bossStats.spa, 790);
   assert.equal(simChroma.chroma, true);
-  assert.equal(simChroma.bossHp, 21825, "Mega Mewtwo Y Shiny Capture exact HP must be 21,825 (v0.6.40 ELITE_CHROMA [0.782, 0.916])");
+  assert.equal(simChroma.bossHp, 21825, "Mega Mewtwo Y Shiny Capture exact HP must be 21,825 (v0.6.41 ELITE_CHROMA [0.782, 0.858])");
   assert.equal(simChroma.bossStats.spe, 659, "Mega Mewtwo Y Shiny Capture exact Spe must be 659 (+15%)");
   assert.equal(simChroma.bossStats.spa, 909, "Mega Mewtwo Y Shiny Capture exact SpA must be 909 (+15%)");
   assert.equal(simChroma.winRate, 100);
 
-  // Regular Legendary (#150 Mewtwo) DOES apply ELITE_CHROMA[150] = [0.792, 0.935] + shiny +15%
+  // Regular Legendary (#150 Mewtwo) DOES apply ELITE_CHROMA[150] = [0.792, 0.861] + shiny +15%
   const mE5 = SIM.simulateBossSquad(150, 5, squad, 20);
   const mChroma = SIM.simulateBossSquad(150, 6, squad, 20);
   assert.ok(mChroma.bossHp < mE5.bossHp, "Regular Mewtwo chroma applies ELITE_CHROMA 0.792 HP adj (0.792 * 1.15 = 0.9108x)");
@@ -2075,15 +2076,15 @@ test("All Legendaries (Mega + Regular + Special Forms) support Shiny Capture (ti
   assert.match(testedHtml, /×2\.31 · 1%闪捕/);
   assert.match(testedHtml, /data-tier-step="5"[\s\S]*?<span class="tier-step-sub">×2\.01 · 至尊宝石<\/span>/, "Mega Raid Elite V should display 至尊宝石 (separate from tier 6 异色抓取)");
   assert.match(testedHtml, /data-chroma-farm="1"/, "Shiny Capture farming recommendation banner must render");
-  assert.match(testedHtml, /24,270 → 21,825 HP/, "Banner must compare Elite V HP vs Shiny Capture exact v0.6.40 HP");
+  assert.match(testedHtml, /24,270 → 21,825 HP/, "Banner must compare Elite V HP vs Shiny Capture exact v0.6.41 HP");
   assert.match(testedHtml, /573 → 659/, "Banner must compare Elite V Speed vs Shiny Capture exact Speed");
   assert.match(testedHtml, /(较精英 V 自动换阵|沿用精英 V 阵容)/, "Banner must report squad comparison vs Elite V");
   assert.doesNotMatch(testedHtml, /最脆位为[\s\S]*?存活 100%/, "Must never call a 100%-survival mon the most fragile slot");
   assert.match(sumHtml, /★ ×2\.31/);
   assert.match(sumHtml, /21,825 HP/);
   assert.match(sumHtml, /速度 659/);
-  assert.match(notesHtml, /超级团体战 · 异色抓取实机机制（v0\.6\.40）/);
-  assert.match(notesHtml, /血量 ×0\.782 \/ 威力 ×0\.916/, "Mega Raid notes must show exact v0.6.40 ELITE_CHROMA multiplier");
+  assert.match(notesHtml, /超级团体战 · 异色抓取实机机制（v0\.6\.41）/);
+  assert.match(notesHtml, /血量 ×0\.782 \/ 威力 ×0\.858/, "Mega Raid notes must show exact v0.6.41 ELITE_CHROMA multiplier");
   assert.doesNotMatch(testedHtml + sumHtml + teamHtml + notesHtml, /\bNaN\b|\bundefined\b/);
 
   // 3) Save mode also computes live save win rate on tier 6 and keeps legality
@@ -2121,8 +2122,8 @@ test("All Legendaries (Mega + Regular + Special Forms) support Shiny Capture (ti
   assert.match(mewtwoTierHtml, /tier-ladder-strip has-chroma/);
   assert.match(mewtwoTierHtml, /data-tier-step="6"[\s\S]*?存档 \d+% · [\d.]+回/);
   assert.match(mewtwoTierHtml, /data-chroma-farm="1"/);
-  assert.match(mewtwoTierHtml, /14,110 → 12,851 HP/, "Mewtwo banner must compare exact Elite V vs ELITE_CHROMA [0.792, 0.935] HP");
-  assert.match(mewtwoTierHtml, /血量 ×0\.792 \/ 威力 ×0\.935/, "Mewtwo banner must show exact ELITE_CHROMA multiplier");
+  assert.match(mewtwoTierHtml, /14,110 → 12,851 HP/, "Mewtwo banner must compare exact Elite V vs ELITE_CHROMA [0.792, 0.861] HP");
+  assert.match(mewtwoTierHtml, /血量 ×0\.792 \/ 威力 ×0\.861/, "Mewtwo banner must show exact ELITE_CHROMA multiplier");
   assert.match(mewtwoSumHtml, /12,851 HP/);
   assert.match(mewtwoSumHtml, /速度 612/);
   assert.match(byId.get("opt-bottom-notes").innerHTML, /神兽区域 · 异色抓取实机机制/);
@@ -2136,8 +2137,11 @@ test("All Legendaries (Mega + Regular + Special Forms) support Shiny Capture (ti
   assert.match(driveHtml, /data-tier-step="0"/);
   assert.match(driveHtml, /data-tier-step="6"[\s\S]*?存档 \d+% · [\d.]+回/);
   assert.match(driveHtml, /无独立精英/);
-  assert.match(driveHtml, /血量 ×0\.807 \/ 威力 ×0\.87/);
-  assert.match(byId.get("opt-bottom-notes").innerHTML, /盖诺赛克特卡带 · 异色抓取实机机制/);
+  assert.match(driveHtml, /血量 ×0\.807 \/ 威力 ×0\.429/);
+  assert.match(byId.get("opt-bottom-notes").innerHTML, /盖诺赛克特卡带 · 异色抓取实机机制.*该卡带专属.*威力 ×0\.429/);
+  byId.get("opt-target").value = "64902";
+  api.renderOptimizer();
+  assert.match(byId.get("opt-bottom-notes").innerHTML, /继承本体.*威力 ×0\.809/);
 
   // Regular Legendary cards in #gems Tab 2 also expose direct ★ 异色抓取 ↗ jump (tier 6)
   api.switchWorkspace("gems", "priority", false);
@@ -2374,7 +2378,7 @@ test("Mega Raid tier 6 (71502) seeds from Elite V via extraSeeds, preserves ladd
   SIM.simulateBossSquad = origSim;
 });
 
-test("#view-offline provides structured 4-step workflow, metric glossary, v0.6.40 offline rules matrix, FAQ, and styled offpred classes with zero undefined CSS vars", () => {
+test("#view-offline provides structured 4-step workflow, metric glossary, v0.6.41 offline rules matrix, FAQ, and styled offpred classes with zero undefined CSS vars", () => {
   const offlineMatch = HTML.match(/<section id="view-offline"[\s\S]*?<\/section>\s*<\/div>\s*<\/main>/);
   assert.ok(offlineMatch, "#view-offline section must exist in index.html");
   const offlineHtml = offlineMatch[0];
@@ -2404,8 +2408,8 @@ test("#view-offline provides structured 4-step workflow, metric glossary, v0.6.4
   assert.match(offlineHtml, /本机计算耗时/);
   assert.match(offlineHtml, /快速模式 vs 完整 8 小时/);
 
-  // C. v0.6.40 offline rules matrix
-  assert.match(offlineHtml, /v0\.6\.40 各玩法离线结算生效规则对照/);
+  // C. v0.6.41 offline rules matrix
+  assert.match(offlineHtml, /v0\.6\.41 各玩法离线结算生效规则对照/);
   assert.match(offlineHtml, /支持离线推进/);
   assert.match(offlineHtml, /Capture ✨/);
   assert.match(offlineHtml, /冻结 \/ 限制注意/);
@@ -3099,6 +3103,53 @@ test("Underground Cave Web Worker wiring: Mock Worker async render, latest-wins 
   assert.equal(window._caveBatchCache?.size || 0, 0, "Late old-epoch Worker response must NOT pollute new save cache");
 });
 
+
+test("v0.6.41 overview and companion show a separate Ditto slot alongside two supports", () => {
+  const { window, byId } = bootAppSandbox();
+  const api = window.__POKECATCH_UI_API;
+  const save = { trainer: { name: "Demo" }, mons: [], pension: { pts: 2500, mons: [
+    { mon: { id: 25, level: 20 } },
+    { sup: 1, lay: 1, mon: { id: 132, shiny: false, level: 35 } },
+    { sup: 1, mon: { id: 132, shiny: true, rank: 5, level: 50 } },
+    { sup: 1, mon: { id: 494, level: 60 } }
+  ] } };
+  api.applySaveText(JSON.stringify(save), {}, true);
+  const { pensionLay, pensionSupports } = api.getState().importedSave;
+  assert.equal(pensionLay.shiny, false);
+  assert.equal(pensionSupports.length, 2);
+  assert.equal(pensionSupports[0].shiny, true);
+  const overview = byId.get("overview-daily-cockpit").innerHTML;
+  assert.match(overview, /4 寄养/);
+  assert.match(overview, /客位 1 · 支援 2 · 百变怪专位/);
+  assert.match(overview, /闪百变 ×1\.30/);
+  const summary = byId.get("save-summary").innerHTML;
+  assert.match(summary, /Lv\.35 · 配对专位/);
+  assert.match(summary, /Lv\.50 R5 · 支援/);
+
+  const panel = { chrome: { runtime: { getManifest: () => require("../allinone/manifest.json") } } };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "allinone/companion/sidepanel.js"), "utf8"), panel);
+  const settings = panel.PcgSidePanel.renderSettingsTabHtml({ live: {}, save, qolPrefs: {}, prefs: {} });
+  assert.match(settings, /培育 Lv\.4 · 客位 1 · 支援 2 · 百变怪专位/);
+  assert.match(settings, /自动演算 \(v0\.6\.41\)/);
+
+  save.pension.mons.splice(2);
+  api.applySaveText(JSON.stringify(save), {}, true);
+  const alone = byId.get("overview-daily-cockpit").innerHTML;
+  assert.match(alone, /2 寄养/);
+  assert.match(alone, /客位 1 · 支援 0 · 百变怪专位/);
+  assert.doesNotMatch(alone, /闪百变/);
+});
+
+test("both manual egg preview menus match the seven shiny Ditto multipliers", () => {
+  const { PENSION } = require("../model-data.js");
+  for (const dir of ["viewer", "allinone/companion/viewer"]) {
+    const html = fs.readFileSync(path.join(ROOT, dir, "蛋闪.html"), "utf8");
+    const select = html.match(/<select id="eggDitto">([\s\S]*?)<\/select>/)[1];
+    const values = [...select.matchAll(/value="([\d.]+)">闪光百变怪/g)].map(m => +m[1]);
+    assert.deepEqual(values, PENSION.SUPPORTS.eggs.v);
+    assert.match(html, /10%–25% 双胞胎概率/);
+  }
+});
 
 test("nursery rows use normalized stats, preserve legacy guests and never render save HTML", () => {
   const { window, byId, storage } = bootAppSandbox();

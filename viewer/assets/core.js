@@ -401,12 +401,12 @@ function tradeTakeChance(demandBars,delayMin,now=Date.now()){
   return sum/(2*C.JITTER);
 }
 
-// v0.6.40 Eggs: SHINY_LOCK (Manaphy #490), pen.wait gift egg offset, egg.so server outcome, Shiny Ditto sd multiplier & Chansey-line twin eggs
+// v0.6.41 Eggs: normal Ditto can pair from its own slot while Shiny Ditto boosts eggs from support.
 const EGG_SHINY_LOCK=[490];
-const SHINY_DITTO_MULT=[1.03,1.05,1.08,1.12,1.18,1.25,1.3];
+const SHINY_DITTO_MULT=[1.05,1.08,1.1,1.15,1.2,1.25,1.3];
 const HATCH_SUPPORT_IDS=[113,440,242];
-const HATCH_TWIN_RATES=[5,7,10,13,16,20,25];
-const HATCH_MIN_TABLE=[265,260,250,240,230,210,210];
+const HATCH_TWIN_RATES=[10,12,14,16,18,20,25];
+const HATCH_MIN_TABLE=[260,250,240,230,220,210,210];
 // Story gifts are queued before breeding. Ignore empty slots and non-gift IDs.
 const GIFT_EGG_IDS=new Set([175,172,173,174,236,238,239,240,447,490,636]);
 function waitingGiftCount(p){
@@ -429,12 +429,14 @@ function eggTwinOf(e){
 }
 function eggPensionSupports(save){
   const mons=Array.isArray(save?.pension?.mons)?save.pension.mons:[];
-  const supports=mons.filter(x=>x&&x.sup&&x.mon);
+  const layDitto=mons.find(x=>x?.lay&&x.mon)?.mon||null;
+  const supports=mons.filter(x=>x?.sup&&!x.lay&&x.mon&&!(+x.mon.id>=70000&&+x.mon.id<90000));
   const hasLift=supports.some(x=>+x.mon.id===494);
   const clampRank=m=>Math.max(0,Math.min(5,Math.floor(+m?.rank||0)));
-  const ditto=supports.find(x=>+x.mon.id===132)?.mon||null;
-  const dittoShiny=Boolean(ditto?.shiny);
-  const dittoRank=ditto?clampRank(ditto):0;
+  const ditto=layDitto||supports.find(x=>+x.mon.id===132)?.mon||null;
+  const shinyDitto=supports.find(x=>+x.mon.id===132&&x.mon.shiny)?.mon||null;
+  const dittoShiny=Boolean(shinyDitto);
+  const dittoRank=clampRank(shinyDitto);
   const dittoEffRank=dittoShiny?Math.min(6,dittoRank+(hasLift?1:0)):0;
   const dittoMult=dittoShiny?SHINY_DITTO_MULT[dittoEffRank]:1;
   const hatchMon=supports.find(x=>HATCH_SUPPORT_IDS.includes(+x.mon.id))?.mon||null;
@@ -442,7 +444,7 @@ function eggPensionSupports(save){
   const hatchEffRank=hatchMon?Math.min(6,hatchRank+(hasLift?1:0)):0;
   const twinRate=hatchMon?HATCH_TWIN_RATES[hatchEffRank]:0;
   const hatchMin=hatchMon?HATCH_MIN_TABLE[hatchEffRank]:270;
-  return {ditto,dittoShiny,dittoRank,dittoEffRank,dittoMult,hatchMon,hatchRank,hatchEffRank,twinRate,hatchMin,hasLift};
+  return {ditto,layDitto,shinyDitto,dittoShiny,dittoRank,dittoEffRank,dittoMult,hatchMon,hatchRank,hatchEffRank,twinRate,hatchMin,hasLift};
 }
 function eggIsShiny(roll,e,rates={},shinyLock=EGG_SHINY_LOCK){
   if(!e||typeof e!=='object') return false;

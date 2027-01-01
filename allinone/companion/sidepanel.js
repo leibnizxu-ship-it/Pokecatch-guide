@@ -338,11 +338,12 @@
     if (!p) return null;
     const raw = Array.isArray(p.mons) ? p.mons : [];
     const guests = raw.filter((x) => x && !x.sup && x.mon);
-    const supports = raw.filter((x) => x && x.sup && x.mon);
+    const supports = raw.filter((x) => x && x.sup && !x.lay && x.mon);
+    const lay = raw.find((x) => x && x.lay && x.mon) || null;
     const pts = Number(p.pts) || 0;
     const level = 1 + [60, 800, 2500, 6000, 13000, 25000, 44000].filter((t) => pts >= t).length;
     const eggs = Array.isArray(p.eggs) ? p.eggs.length : 0;
-    return { guests, supports, level, eggs, pts };
+    return { guests, supports, lay, level, eggs, pts };
   }
 
   function getLineupPreviewBossOptions(mode, save) {
@@ -4576,7 +4577,7 @@
       ? `<span class="chip chip-gold">手动模拟：${escHtml(overrideMeta.icon)} ${escHtml(overrideMeta.label)}</span>
          <button type="button" class="card-action-btn" data-action="clear-weather-override">恢复自动</button>`
       : (world.isDeterministic
-          ? `<span class="chip chip-teal">自动演算 (v0.6.40)</span>`
+          ? `<span class="chip chip-teal">自动演算 (v0.6.41)</span>`
           : `<span class="chip">离线模式</span>`);
 
     const wxChips = [];
@@ -6790,10 +6791,10 @@
     const alertState = state.alertState;
     const firedCount = alertState && alertState.firedMap ? Object.keys(alertState.firedMap).length : 0;
     const lastChecked = alertState && alertState.lastCheckedAt ? formatRelTime(alertState.lastCheckedAt, state.now) : "尚未检测";
-    const meta = global.MegaDexOverlay ? global.MegaDexOverlay.META : { version: "0.6.40", bundle: "app.89f6c77a6f.js" };
+    const meta = global.MegaDexOverlay ? global.MegaDexOverlay.META : { version: "0.6.41", bundle: "app.b24eef4629.js" };
     const curWeather = state.manualContext?.weather || "";
     const weatherOptions = [
-      { v: "", l: "自动演算 (v0.6.40)" },
+      { v: "", l: "自动演算 (v0.6.41)" },
       { v: "sun", l: "模拟：烈日 (sun)" },
       { v: "rain", l: "模拟：雨天 (rain)" },
       { v: "storm", l: "模拟：雷暴 (storm)" },
@@ -6923,7 +6924,7 @@
               <span class="chip">${escHtml(live.host || live.origin || "本地")}</span>
               <span class="chip">${escHtml(live.who || "default")}</span>
               <span class="chip num">战斗 ${escHtml(state.save?.stats?.battles ?? 0)}</span>
-              ${penSum ? `<span class="chip num">培育 Lv.${penSum.level} · 客位 ${penSum.guests.length} · 支援 ${penSum.supports.length}</span>` : ""}
+              ${penSum ? `<span class="chip num">培育 Lv.${penSum.level} · 客位 ${penSum.guests.length} · 支援 ${penSum.supports.length}${penSum.lay ? " · 百变怪专位" : ""}</span>` : ""}
               ${(wbTwo || arcTier > 0) ? `<span class="chip chip-gold num">阿尔宙斯精英 ${arcTier}/5</span>` : ""}
               ${mrPick ? `<span class="chip chip-cobalt num">周二目标 #${mrPick}</span>` : ""}
             </div>
@@ -10023,7 +10024,7 @@
           renderActiveTab();
         } else if (action === "clear-weather-override") {
           await saveManualWeather("");
-          showToast("已恢复 v0.6.40 自动天气演算");
+          showToast("已恢复 v0.6.41 自动天气演算");
         } else if (action === "toggle-show-ignored") {
           state.showIgnored = !state.showIgnored;
           renderActiveTab();

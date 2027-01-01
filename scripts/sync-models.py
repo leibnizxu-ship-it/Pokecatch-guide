@@ -180,6 +180,8 @@ for group, names in groups.items():
 pen_raw = extract_braced(config, ',PENSION:{')
 data['PENSION']['LEVELS'] = js_literal(extract_braced(pen_raw, 'LEVELS:[', '[', ']'))
 data['PENSION']['SUPPORTS'] = js_literal(extract_braced(pen_raw, 'SUPPORTS:{'))
+if ',WISH:{' in config:
+    data['WISH'] = js_literal(extract_braced(config, ',WISH:{'))
 ug_raw = extract_braced(config, ',UNDERGROUND:{')
 ug_themes = numeric_object(extract_braced(ug_raw, 'THEMES:[', '[', ']'))
 data['UNDERGROUND']['THEMES'] = [{'key': t['key'], 'types': t['types']} for t in ug_themes]

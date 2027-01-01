@@ -186,7 +186,8 @@
         level: Math.max(1, Math.min(100, Math.floor(+raw.level || 1))),
         rank: Math.max(0, Math.min(5, Math.floor(+raw.rank || 0))),
         ...meta,
-        sup: Boolean(entry?.sup)
+        sup: Boolean(entry?.sup),
+        lay: Boolean(entry?.lay)
       });
     }
 
@@ -467,7 +468,7 @@
       }
       case 'egg':
         return ['至少一次异色 '+(100*(1-(1-M.PENSION.SHINY_RATE)**n)).toFixed(2)+'%',
-          '按普通亲代计算。换成异色亲代（不含百变怪）后为 '+(100*(1-(1-M.PENSION.SHINY_PARENT_RATE)**n)).toFixed(2)+'%。靛莓果可再将单次概率翻倍；支援位放入异色百变怪可叠加 ×1.03–×1.30 异色率加成，吉利蛋一家支援提供 5%–25% 双胞胎蛋概率。'];
+          '按普通亲代计算。换成异色亲代（不含百变怪）后为 '+(100*(1-(1-M.PENSION.SHINY_PARENT_RATE)**n)).toFixed(2)+'%。靛莓果可再将单次概率翻倍。普通百变怪放在配对专位，异色百变怪放在支援位，两者可同时在场。异色百变怪提供 ×1.05–×1.30 异色率加成，吉利蛋一家支援提供 10%–25% 双胞胎蛋概率。'];
       case 'mega': {
         const mc = M.MEGA_CHAPTER, pity = mc.PITY || { FROM: 30, STEP: 0.005, SHINY_FROM: 10, SHINY_STEP: 0.01 };
         let miss = 1;

@@ -599,7 +599,7 @@
          if(stale()||get()?.dataset.out||q(swapSel))stop('培育屋电脑显示与空位不一致，未进行寄放。');
          const ok=await click(get(),'寄放 '+P.dex.name(m.id),{refind:get,before:()=>valid()&&!stale()&&!get()?.dataset.out&&!q(swapSel)});
          if(!ok)return false;
-         // v0.6.40：支援候选物种点击后会进入「选择放入位置」模式，需点击住客栏位的 button[data-put="res"]
+         // 支援候选物种点击后会进入「选择放入位置」模式，需点击住客栏位的 button[data-put="res"]
          if(!isHome()){
            const findPutRes=()=>select('#pen-res button[data-put="res"],#pen-mini button[data-put="res"],#screen-pension button[data-put="res"]');
            const deadline=Date.now()+900;

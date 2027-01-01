@@ -7,7 +7,7 @@
   const defaults={};
   const residents=s=>arr(s?.pension?.mons).map(x=>x?.mon).filter(Boolean);
   const guests=s=>arr(s?.pension?.mons).filter(x=>x&&!x.sup&&x.mon).map(x=>x.mon);
-  const supports=s=>arr(s?.pension?.mons).filter(x=>x&&!!x.sup&&x.mon).map(x=>x.mon);
+  const supports=s=>arr(s?.pension?.mons).filter(x=>x&&!!x.sup&&!x.lay&&x.mon).map(x=>x.mon);
   const combine=s=>{
     const map=new Map();
     for(const m of [...arr(s?.mons),...residents(s),...arr(s?.under?.slots).flatMap(x=>arr(x.mons))])if(m?.uid!=null)map.set(String(m.uid),m);

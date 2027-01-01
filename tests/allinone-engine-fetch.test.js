@@ -78,6 +78,7 @@ function createEngineEnv(t, {
   sendMessage = null,
   useBrowserRuntimeOnly = false,
   userscriptLoader = null,
+  panelEngine = null,
   fetchImpl = null,
   onCommand = null,
   succeedTransport = 'iframe',
@@ -251,6 +252,9 @@ function createEngineEnv(t, {
   }
   if (userscriptLoader) {
     w.__PCC_US_ENGINE_LOADER__ = userscriptLoader;
+  }
+  if (panelEngine) {
+    w.__PCC_US_PANEL_ENGINE__ = panelEngine;
   }
   w.window = w.self = w.globalThis = w;
 
@@ -1082,4 +1086,158 @@ test('5c. Userscript mode (with __PCC_US_ENGINE_LOADER__) preserves worker-first
   assert.equal(info.version, 'test-worker');
   assert.equal(engine.transport, 'worker');
   assert.deepEqual(transportAttempts, ['worker']);
+});
+
+test('5d. Userscript under strict CSP boots via companion panel transport and auto-disposes on disconnect', async (t) => {
+  let panelOpen = true;
+  let disposedTokens = [];
+  let triggerGone = null;
+  const panelEngine = {
+    available: () => panelOpen,
+    connect(token, _mobile, sources, port2, onGone) {
+      assert.ok(token);
+      assert.deepEqual(sources, ['/* us engine */']);
+      triggerGone = onGone;
+      port2.onmessage = (event) => {
+        const msg = event.data || {};
+        if (msg.cmd === 'boot') {
+          port2.postMessage({ id: msg.id, ok: true, result: { version: 'test-panel', bundle: msg.args.bundle } });
+        }
+      };
+      port2.postMessage({ hello: 1 });
+    },
+    dispose(token) { disposedTokens.push(token); },
+  };
+  const { engine, transportAttempts } = createEngineEnv(t, {
+    userscriptLoader: async () => ['/* us engine */'],
+    panelEngine,
+    succeedTransport: 'none',
+    workerShouldThrow: true,
+    srcdocError: true,
+    iframeError: true,
+  });
+
+  const info = await engine.ensure();
+  assert.equal(info.version, 'test-panel');
+  assert.equal(engine.transport, 'panel');
+  assert.deepEqual(transportAttempts, ['worker'], 'must switch to panel immediately after worker CSP block without trying srcdoc/iframe');
+
+  // Closing the companion popup invalidates the active panel engine session cleanly.
+  panelOpen = false;
+  triggerGone(new Error('伴侣窗口已关闭'));
+  assert.equal(engine.status, 'idle');
+  assert.equal(engine.transport, '');
+  assert.equal(disposedTokens.length, 1);
+});
+
+test('5e. Userscript strict CSP without open companion panel gives actionable popup guidance', async (t) => {
+  const panelEngine = {
+    available: () => false,
+    connect() { throw new Error('should not connect when unavailable'); },
+    dispose() {},
+  };
+  const env = createEngineEnv(t, {
+    userscriptLoader: async () => ['throw new EvalError("unsafe-eval blocked by CSP");'],
+    panelEngine,
+    succeedTransport: 'none',
+    workerShouldThrow: true,
+    srcdocError: true,
+    iframeError: true,
+  });
+  await assert.rejects(
+    env.engine.ensure(),
+    /当前游戏页 CSP 限制了页内引擎.*在新窗口打开全能助手/
+  );
+});
+
+test('5f. Chrome Extension preserves real iframe error instead of masking behind CSP worker/srcdoc errors', async (t) => {
+  const env = createEngineEnv(t, {
+    succeedTransport: 'none',
+    iframeError: true,
+    workerShouldThrow: true,
+    srcdocError: true,
+  });
+  const origAppend = env.w.document.documentElement.appendChild;
+  env.w.document.documentElement.appendChild = (host) => {
+    const frame = host.child;
+    if (frame.srcdoc) {
+      env.w.document.dispatchEvent({ type: 'securitypolicyviolation', effectiveDirective: 'script-src', blockedURI: 'inline' });
+      return;
+    }
+    origAppend(host);
+  };
+  await assert.rejects(env.engine.ensure(), /引擎沙盒加载失败/);
+});
+
+test('5g. Manual underground planner.compute resets failed engine cooldown/maxTries before ensuring engine', async () => {
+  const underPlanSrc = read('allinone/src/under-plan.js');
+  let resetCalls = 0;
+  let ensureCalls = 0;
+  const fakeEngine = {
+    supported: true,
+    status: 'failed',
+    tries: 4,
+    maxTries: 4,
+    retryAt: Date.now() + 600000,
+    error: 'old transient error',
+    reset() {
+      resetCalls++;
+      this.tries = 0;
+      this.retryAt = 0;
+      this.status = 'idle';
+    },
+    async ensure() {
+      ensureCalls++;
+      if (this.status === 'failed') throw new Error('locked in cooldown');
+      this.status = 'ready';
+      return { version: '0.6.41' };
+    },
+    async sync() {},
+    async call() { return { ok: false, why: 'test-stop' }; },
+  };
+  const win = {
+    PCC: {
+      util: { arr: x => Array.isArray(x) ? x : [], num: (v, d) => (Number.isFinite(+v) ? +v : d), esc: s => String(s ?? ''), span: () => '1m' },
+      data: { under: { themes: [], slots: 4, perDay: 10 }, species: {}, items: {}, plateNames: {} },
+      dex: { name: id => '#' + id, baseOf: id => id },
+      store: { get: (_k, d) => d, set() {}, putMany() {}, ready: Promise.resolve() },
+      ui: { actions: {}, render() {}, section() {}, toast() {}, onChange() {}, onClick() {} },
+      views: {},
+      app: { save: { under: { slots: [], next: ['volcanic'], day: '2027-01-01', n: 0 }, mons: [] }, faults59: {} },
+      save: { read: () => win.PCC.app.save },
+      now: () => Date.now(),
+      parisDay: () => '2027-01-01',
+      engine: fakeEngine,
+      floorReview: { mode: () => true, count: () => 4, workers: () => 1, timeRule: () => ({ mode: 'off' }) },
+      underground: {
+        analyze: () => ({ ready: true, bays: [{ bay: 0, theme: 'volcanic', status: 'free' }], quota: { perDay: 10, sent: 0, starts: [1], used: {}, resetAt: Date.now() + 3600000 } }),
+        quota: () => ({ perDay: 10, sent: 0, starts: [1], used: {}, resetAt: Date.now() + 3600000 }),
+        nextRunIndex: () => 0,
+      },
+      friends: { loaded: () => false, offers: () => [], reason: () => null },
+      pilot: { state: { active: false }, config: {} },
+    },
+    dispatchEvent() {},
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    setTimeout,
+    clearTimeout,
+    Date,
+    Math,
+    JSON,
+    Object,
+    Array,
+    Number,
+    String,
+    Boolean,
+    Set,
+    Map,
+    Error,
+    Promise,
+  };
+  win.window = win.self = win.globalThis = win;
+  vm.runInNewContext(underPlanSrc, win);
+  await win.PCC.planner.compute({ useFriends: false });
+  assert.equal(resetCalls, 1, 'manual planner.compute must reset failed engine state');
+  assert.equal(ensureCalls, 1);
+  assert.equal(fakeEngine.status, 'ready');
 });

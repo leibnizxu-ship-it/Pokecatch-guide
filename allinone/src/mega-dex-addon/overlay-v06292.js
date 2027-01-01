@@ -1,4 +1,4 @@
-/* Mega-Dex Core — Live v0.6.40 (app.89f6c77a6f.js) Static Overlay & Pure Calculators
+/* Mega-Dex Core — Live v0.6.41 (app.b24eef4629.js) Static Overlay & Pure Calculators
  * Zero-DOM, UMD (Node CommonJS + Browser global window.MegaDexOverlay).
  */
 (function (root, factory) {
@@ -15,12 +15,12 @@
   const CORE_VERSION = "1.2.0";
 
   const META = Object.freeze({
-    version: "0.6.40",
+    version: "0.6.41",
     coreVersion: CORE_VERSION,
-    bundle: "app.89f6c77a6f.js",
+    bundle: "app.b24eef4629.js",
     schema: 1,
-    build: "4e68b45bee",
-    sha256: "89f6c77a6ff3642bef1512f3d337ff2ad76332e9aac483d473001febdae752c1"
+    build: "8d943327fc",
+    sha256: "b24eef46296f786b553799317c35bab96ca95d9cb3f69efde312d363ecf2bde9"
   });
 
   const PITY_CONSTANTS = Object.freeze({

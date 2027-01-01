@@ -1341,8 +1341,14 @@
         if(gen!==st.gen)return;
       }
       st.stage='准备引擎';
+      if (!byPilot && engine.status === 'failed' && typeof engine.reset === 'function') engine.reset();
+      ui.render();
+      notifyPlanUpdated('progress');
       await engine.ensure();
       if (gen !== st.gen) return;
+      st.stage='同步存档到引擎';
+      ui.render();
+      notifyPlanUpdated('progress');
       await engine.sync();
       if (gen !== st.gen) return;
       PCC.app.save=PCC.save.read();

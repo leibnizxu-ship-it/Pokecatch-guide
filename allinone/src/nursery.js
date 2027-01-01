@@ -16,12 +16,12 @@
     [].concat(entry.id).every(id=>PCC.data.giftEggIds?.includes(+id)??dex.has(+id)));
 
   const LEVELS_DEFAULT = [[60,'slots'],[800,'eggs'],[2500,'support'],[6000,'slots'],[13000,'eggs'],[25000,'slots'],[44000,'eggs']];
-  const DITTO_SD_DEFAULT = [1.03, 1.05, 1.08, 1.12, 1.18, 1.25, 1.3];
+  const DITTO_SD_DEFAULT = [1.05, 1.08, 1.1, 1.15, 1.2, 1.25, 1.3];
   const HATCH_MONS_DEFAULT = [113, 440, 242];
-  const HATCH_TWIN_DEFAULT = [5, 7, 10, 13, 16, 20, 25];
+  const HATCH_TWIN_DEFAULT = [10, 12, 14, 16, 18, 20, 25];
   const LIFT_MONS_DEFAULT = [494];
   const LEVEL_MONS_DEFAULT = [241, 115, 517, 765];
-  const LEVEL_V_DEFAULT = [10, 15, 20, 30, 40, 60, 70];
+  const LEVEL_V_DEFAULT = [10, 20, 30, 40, 50, 60, 70];
   const ONE_ONLY_DEFAULT = [17201];
   const shinyLocked = id => (cfg().shinyLock || cfg().SHINY_LOCK || [490]).includes(+id);
 
@@ -56,37 +56,42 @@
     const byPts = 1 + penLevels(P).filter(([req, k]) => k === kind && pts >= req).length;
     return Math.min(maxCap, Math.max(num(pen.open?.[kind], 1), byPts, count, 1));
   }
-  function supportRankOf(supEntries, mon, P) {
+  const isMega = id => dex.isMega?.(id) || (+id >= 70000 && +id < 90000);
+  function supportRankOf(active, mon, P) {
     if (!mon) return 0;
     const base = Math.max(0, Math.min(5, Math.floor(num(mon.rank, 0))));
     const liftMons = P.supports?.lift?.mons || P.SUPPORTS?.lift?.mons || LIFT_MONS_DEFAULT;
-    const hasLift = supEntries.some((x) => x.mon.uid === mon.uid) &&
-      supEntries.some((x) => x.mon.uid !== mon.uid && liftMons.includes(dex.baseOf(x.mon.id)));
+    const hasLift = active.some((x) => x.mon === mon) &&
+      active.some((x) => x.mon !== mon && liftMons.includes(dex.baseOf(x.mon.id)));
     return base + (hasLift ? 1 : 0);
   }
   function activeSupportMetrics(s, pen) {
     const P = cfg(), D = PCC.data;
     const penMons = arr(pen?.mons).filter((x) => x && x.mon);
-    const supEntries = penMons.filter((x) => !!x.sup);
+    const layEntry = penMons.find((x) => x.lay) || null;
+    const supEntries = penMons.filter((x) => x.sup && !x.lay);
     const guestEntries = penMons.filter((x) => !x.sup);
-    const firstDitto = (supEntries.find((x) => x.mon.id === D.ditto) || {}).mon || null;
+    // 配对优先使用专位，异色加成只看普通支援位。旧存档里的 Mega 不提供支援。
+    const firstDitto = layEntry?.mon || supEntries.find((x) => x.mon.id === D.ditto)?.mon || null;
+    const active = supEntries.filter(({mon}) => !isMega(mon.id) && (mon.id !== D.ditto || mon.shiny));
+    const shinyDitto = active.find((x) => x.mon.id === D.ditto)?.mon || null;
     const dittoVals = P.supports?.eggs?.v || P.SUPPORTS?.eggs?.v || DITTO_SD_DEFAULT;
-    const dittoShinyMult = firstDitto && firstDitto.shiny
-      ? (dittoVals[Math.min(dittoVals.length - 1, supportRankOf(supEntries, firstDitto, P))] || 1)
+    const dittoShinyMult = shinyDitto
+      ? (dittoVals[Math.min(dittoVals.length - 1, supportRankOf(active, shinyDitto, P))] || 1)
       : 1;
     const hatchMons = P.supports?.hatch?.mons || P.SUPPORTS?.hatch?.mons || HATCH_MONS_DEFAULT;
-    const hatchEntry = supEntries.find((x) => hatchMons.includes(dex.baseOf(x.mon.id))) || null;
+    const hatchEntry = active.find((x) => hatchMons.includes(dex.baseOf(x.mon.id))) || null;
     const twinVals = P.supports?.hatch?.two || P.SUPPORTS?.hatch?.two || HATCH_TWIN_DEFAULT;
     const twinRate = hatchEntry
-      ? (twinVals[Math.min(twinVals.length - 1, supportRankOf(supEntries, hatchEntry.mon, P))] || 0)
+      ? (twinVals[Math.min(twinVals.length - 1, supportRankOf(active, hatchEntry.mon, P))] || 0)
       : 0;
     const levelMons = P.supports?.level?.mons || P.SUPPORTS?.level?.mons || LEVEL_MONS_DEFAULT;
-    const levelEntry = supEntries.find((x) => levelMons.includes(dex.baseOf(x.mon.id))) || null;
+    const levelEntry = active.find((x) => levelMons.includes(dex.baseOf(x.mon.id))) || null;
     const levelVals = P.supports?.level?.v || P.SUPPORTS?.level?.v || LEVEL_V_DEFAULT;
     const hatchLevel = levelEntry
-      ? (levelVals[Math.min(levelVals.length - 1, supportRankOf(supEntries, levelEntry.mon, P))] || 0)
+      ? (levelVals[Math.min(levelVals.length - 1, supportRankOf(active, levelEntry.mon, P))] || 0)
       : 0;
-    return { penMons, supEntries, guestEntries, firstDitto, dittoShinyMult, twinRate, hatchLevel };
+    return { layEntry, supEntries, active, guestEntries, firstDitto, dittoShinyMult, twinRate, hatchLevel };
   }
 
   /* Game.eggRate：一颗蛋的异色概率（sp：亲本是否异色；bx：是否喂过靛莓果；sd：异色百变怪援助倍率） */
@@ -796,18 +801,21 @@
     let st = staticCache.base;
     if (!st || staticCache.s !== s || staticCache.data !== D || staticCache.cloud !== serverEggs) {
       const supInfo = activeSupportMetrics(s, pen);
-      const { supEntries, guestEntries, firstDitto, dittoShinyMult, twinRate, hatchLevel } = supInfo;
+      const { layEntry, supEntries, active, guestEntries, firstDitto, dittoShinyMult, twinRate, hatchLevel } = supInfo;
+      const layDitto = layEntry ? {
+        mon: layEntry.mon, name: dex.name(layEntry.mon.id), shiny: !!layEntry.mon.shiny, ditto: true, eggMaker: true, lay: true,
+      } : null;
       const residents = guestEntries.map((x, i) => ({
         mon: x.mon, pos: i + 1, name: dex.name(x.mon.id), shiny: !!x.mon.shiny, ditto: x.mon.id === D.ditto,
         eggMaker: false, lays: canLay(x.mon, s, W, false), why: whyNot(x.mon, s, W, false),
       }));
       const supports = supEntries.map((x, i) => {
         const isMaker = !!firstDitto && x.mon === firstDitto;
-        const effRank = supportRankOf(supEntries, x.mon, P);
+        const effRank = supportRankOf(active, x.mon, P);
         const baseRank = Math.max(0, Math.min(5, Math.floor(num(x.mon.rank, 0))));
         return {
           mon: x.mon, pos: i + 1, name: dex.name(x.mon.id), shiny: !!x.mon.shiny, ditto: x.mon.id === D.ditto,
-          eggMaker: isMaker, rank: effRank, lifted: effRank > baseRank,
+          eggMaker: isMaker, rank: effRank, lifted: effRank > baseRank, mega: isMega(x.mon.id),
         };
       });
       const hasDitto = !!firstDitto;
@@ -856,13 +864,13 @@
         return {id,k,shiny:eggShiny(s,{id,k})};
       });
       st = {
-        hasDitto, residents, guests: residents, supports, layers, baseEggs, capacity, slotsOpen, supportOpen,
+        hasDitto, layDitto, residents, guests: residents, supports, layers, baseEggs, capacity, slotsOpen, supportOpen,
         dittoShinyMult, twinRate, hatchLevel, penLevel,
         full, goal, breeding, nextK, berries,
         bx: bxCount > 0, bxCount, bxMax: P.berryMax || 1, waitingEggs, gifts, nextBreedK:nextK+waitingEggs, serverEggs,
         shinyBerry: Math.max(0, Math.floor(num(items[P.shinyBerry], 0))),
         canPredict: !serverEggs&&PCC.rng.hasTrainer(s),
-        why: !hasDitto ? '支援位里没有百变怪' : !layers.length ? '没有能生蛋的住客' : '',
+        why: !hasDitto ? '培育屋里没有百变怪' : !layers.length ? '没有能生蛋的住客' : '',
       };
       staticCache = { s, data: D, cloud: serverEggs, base: st };
     }
@@ -874,7 +882,7 @@
     if (st.breeding) progress = Math.min(st.goal, progress + Math.max(0, now - tick));
     const remaining = st.breeding ? Math.max(0, st.goal - progress) : null;
     const out = {
-      ready: true, hasDitto: st.hasDitto, residents: st.residents, guests: st.guests, supports: st.supports, layers: st.layers,
+      ready: true, hasDitto: st.hasDitto, layDitto: st.layDitto, residents: st.residents, guests: st.guests, supports: st.supports, layers: st.layers,
       eggs, capacity: st.capacity, slotsOpen: st.slotsOpen, supportOpen: st.supportOpen,
       dittoShinyMult: st.dittoShinyMult, twinRate: st.twinRate, hatchLevel: st.hatchLevel, penLevel: st.penLevel,
       full: st.full, breeding: st.breeding, goal: st.goal, progress, remaining,
@@ -929,7 +937,7 @@
       // 假设换成另一种亲本时的结果，用来安排阵容
       ifNormal: [r0 < rateOf(0, 0, sd), r0 < rateOf(0, 1, sd)],
       ifShiny: [r0 < rateOf(2, 0, sd), r0 < rateOf(2, 1, sd)],
-      // 住客数量变化时会选中第几位（v0.6.40 百变怪移至支援位，住客最多 P.slots = 4 位）
+      // 住客数量变化时会选中第几位（专位和支援位均不占住客名额）
       pickFor: [1, 2, 3, 4].filter((x) => x <= maxLayers).map((x) => Math.floor(r1 * x) + 1),
     };
   }
@@ -1022,12 +1030,17 @@
       if (!want.size && first.plain != null && first.sp != null) break;
       k += row.twin ? 2 : 1;
     }
-    // 手上的（队伍、电脑、培育屋、地下通道）按蛋的种类归在一起；有 ≥2 只百变怪时百变怪也能生蛋
+    // 手上的（队伍、电脑、培育屋、地下通道）按蛋的种类归在一起；位于专位/支援位的百变怪不可作为住客产蛋
     const owned = W.ownedMons();
     const dittoCount = owned.filter((m) => m.id === PCC.data.ditto).length;
+    const penSupDittoUids = new Set(
+      arr(s.pension?.mons)
+        .filter((x) => x && (x.sup || x.lay) && x.mon && x.mon.id === PCC.data.ditto)
+        .map((x) => x.mon.uid)
+    );
     const groups = new Map();
     for (const m of owned) {
-      const isMaker = m.id === PCC.data.ditto && dittoCount < 2;
+      const isMaker = m.id === PCC.data.ditto && (dittoCount < 2 || penSupDittoUids.has(m.uid));
       if (!canLay(m, s, W, isMaker)) continue;
       const egg = eggSpecies(W, m.id);
       let g = groups.get(egg);

@@ -935,9 +935,17 @@
     const sdTag = a.dittoShinyMult > 1 ? ' ' + tag('✦百变 ×' + a.dittoShinyMult, 'gold') : '';
     const twinTag = a.twinRate > 0 ? ' ' + tag('双蛋 ' + a.twinRate + '%', '') : '';
     const hlTag = a.hatchLevel > 0 ? ' ' + tag('孵Lv' + a.hatchLevel, '') : '';
+    const supportCards = (a.supports || []).map((r) => {
+      let sub = r.lifted ? '支援（比克提尼+1阶）' : '支援';
+      if (r.mega) sub = 'Mega 无支援效果';
+      else if (r.ditto && r.shiny) sub = '百变怪 · 闪率 ×' + a.dittoShinyMult;
+      else if (r.eggMaker) sub = '百变怪（配对）';
+      return [r.mon, { sub }];
+    });
+    if (a.layDitto) supportCards.unshift([a.layDitto.mon, { sub: '配对专位 · 不占支援位' }]);
     let h = '<div class="card"><div class="title"><span>支援</span> <small>' + (a.supports || []).length + '/' + (a.supportOpen || 1) + '</small><span class="sp"></span>' +
       lvTag + ' ' + (a.hasDitto ? tag('有百变怪', 'ok') : tag('没有百变怪', 'bad')) + '</div>' +
-      monCards((a.supports || []).map((r) => [{ id: r.mon.id, shiny: r.shiny, level: r.mon.level, rank: Math.floor(r.mon.rank || 0) }, { sub: r.eggMaker ? (r.shiny && a.dittoShinyMult > 1 ? '百变怪 · 闪率 ×' + a.dittoShinyMult : '百变怪（配对）') : (r.lifted ? '支援（比克提尼+1阶）' : '支援') }]), 'mini', '暂无支援宝可梦') +
+      monCards(supportCards, 'mini', '暂无支援宝可梦') +
       (sdTag || twinTag || hlTag ? '<div class="meta" style="margin-top:4px">' + sdTag + twinTag + hlTag + '</div>' : '') + '</div>';
     h += '<div class="card"><div class="title"><span>住客</span> <small>' + a.residents.length + '/' + a.slotsOpen + '</small></div>' +
       monCards(a.residents.map((r) => [{ id: r.mon.id, shiny: r.shiny, level: r.mon.level }, { sub: r.lays ? (r.ditto ? '百变怪 · ' : '') + '第 ' + (a.layers.indexOf(r) + 1) + ' 位' : '<span class="warnc">' + esc(r.why || '不能生蛋') + '</span>' }]), 'mini', '暂无住客');

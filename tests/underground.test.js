@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 global.POKECATCH_MODEL = require("../model-data.js");
 const engine = require("../sim-engine.js");
 
-test("Underground live v0.6.40 startBonus, wallFrom, wallDeep, and geode4 weights match client", () => {
+test("Underground live v0.6.41 startBonus, wallFrom, wallDeep, and geode4 weights match client", () => {
   assert.deepEqual(engine.UG_START_BONUS, { 50: 1.05, 75: 1.1, 100: 1.15, 150: 1.3 });
   assert.equal(engine.UG_WALL_MS, 30000);
   assert.deepEqual(engine.UG_WALL_FROM, { 25: 28000, 50: 25000, 75: 22000, 100: 18000, 150: 10000 });
@@ -747,7 +747,7 @@ test("optimizeUndergroundBatch completes in <500ms on real 90-mon save with zero
   }
 });
 
-test("v0.6.40 tunnels excludes #137 at cap>=251 and flooded selects the exact team for each cap and taste", () => {
+test("v0.6.41 tunnels excludes #137 at cap>=251 and flooded selects the exact team for each cap and taste", () => {
   // Live v0.6.292 parity: #137 Porygon evolves to #233 Porygon2 once Johto (cap>=251) is unlocked
   assert.equal(engine.ugThemePool("tunnels", { maxWildDex: 151 }).wild.includes(137), true);
   for (const cap of [251, 386, 493, 649, 721]) {
@@ -1828,7 +1828,7 @@ test("Underground turbo engine parity: O(1) prefix ugExpectedLoot, Ditto #132 fo
 
 
 
-test("v0.6.40 both engines use identical wall and guard weights in all eight underground bands", () => {
+test("v0.6.41 both engines use identical wall and guard weights in all eight underground bands", () => {
   const vm = require("node:vm"), fs = require("node:fs");
   const ctx = vm.createContext({});
   for (const file of ["model-data.js", "sim-engine.js"]) {
