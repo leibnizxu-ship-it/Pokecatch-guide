@@ -531,7 +531,7 @@
         if(snack.acted)return;
         waitMsg=snack.why||waitMsg;
       }
-      if(waitingForPlan){if(cfg.up)state.upWhy61='等待地下规划计算完成，再核对练级位置。';return note(waitMsg);}
+      if(waitingForPlan||planner.busy){if(cfg.up)state.upWhy61='等待地下规划计算完成，再核对练级位置。';return note(waitMsg||'等待地下规划计算完成，暂不调整队伍。');}
       /* L3 可选扩展槽位：严格位于 L0/L1/L2 之后、L4 Auto-up 之前；未启用时完全静默 */
       let addonHold=false;
       if(P.addons?.pilotSlots?.length){

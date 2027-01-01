@@ -468,24 +468,71 @@
     return snap;
   }
 
+  function resolveSnapshotChapter(s) {
+    const z = s?.adv?.zone;
+    if (z && typeof z === 'object' && Number.isInteger(z.back)) return z.back;
+    return Number.isInteger(s?.adv?.chapter) ? s.adv.chapter : 0;
+  }
+
   function saveSnapshot(s, meta) {
     const st = store();
     const w = syncOwner(s);
     const k = keyFor('snap', s);
     if (!st || !k) return null;
     const existing = getSnapshot(s);
-    if (existing && existing.owner === w) return existing;
+    if (existing && existing.owner === w) {
+      let changed = false;
+      const next = Object.assign({}, existing);
+      if (meta && meta.targetKey && next.targetKey !== meta.targetKey) {
+        next.targetKey = meta.targetKey;
+        changed = true;
+      }
+      if (meta && meta.targetKind && next.targetKind !== meta.targetKind) {
+        next.targetKind = meta.targetKind;
+        changed = true;
+      }
+      if (meta && meta.targetKind === 'golden_spot' && meta.targetKey && next.lastSpotKey !== meta.targetKey) {
+        next.lastSpotKey = meta.targetKey;
+        changed = true;
+      }
+      if (changed) st.set(k, next);
+      return next;
+    }
     const snap = {
       owner: w,
       team: arr(s?.team).map(String),
-      chapter: Number.isInteger(s?.adv?.chapter) ? s.adv.chapter : 0,
+      chapter: resolveSnapshotChapter(s),
       hadAutoUp: Boolean(P.autoUp?.backup?.(s) || P.pilot?.config?.up),
       targetKey: meta?.targetKey || null,
       targetKind: meta?.targetKind || null,
+      lastSpotKey: meta?.targetKind === 'golden_spot' ? (meta?.targetKey || null) : null,
       at: Date.now(),
     };
     st.set(k, snap);
     pushLog('已保存原队与章节快照（第 ' + (snap.chapter + 1) + ' 章 · ' + snap.team.length + ' 只）');
+    return snap;
+  }
+
+  function updateSnapshot(s, meta) {
+    const st = store();
+    const w = syncOwner(s);
+    const k = keyFor('snap', s);
+    if (!st || !k) return null;
+    const existing = getSnapshot(s);
+    const chapter = Number.isInteger(meta?.chapter) ? meta.chapter : resolveSnapshotChapter(s);
+    const team = Array.isArray(meta?.team) ? meta.team.map(String) : arr(s?.team).map(String);
+    const snap = {
+      owner: w,
+      team,
+      chapter,
+      hadAutoUp: Boolean(P.autoUp?.backup?.(s) || P.pilot?.config?.up),
+      targetKey: meta?.targetKey !== undefined ? (meta.targetKey || null) : (existing?.targetKey || null),
+      targetKind: meta?.targetKind !== undefined ? (meta.targetKind || null) : (existing?.targetKind || null),
+      lastSpotKey: meta?.lastSpotKey !== undefined ? (meta.lastSpotKey || null) : (existing?.lastSpotKey || null),
+      at: Date.now(),
+    };
+    st.set(k, snap);
+    pushLog('已更新原队与章节快照为当前队伍（第 ' + (snap.chapter + 1) + ' 章 · ' + snap.team.length + ' 只）');
     return snap;
   }
 
@@ -698,6 +745,7 @@
     clearTargetPrefs,
     getSnapshot,
     saveSnapshot,
+    updateSnapshot,
     clearSnapshot,
     getBreaker,
     recordSuccess,

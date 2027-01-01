@@ -105,7 +105,29 @@
   function mark(s,state,what){
     const b=remember(s,state);b[what]=true;P.store.set(bookKey(s),{...b});P.recovery?.save(true);
   }
-  function forget(s,state){state.upSession=null;P.store.set(bookKey(s),null);P.recovery?.save(true);}
+  function updateBackup(s,state){
+    if(!s)return null;
+    const prev=state?.upSession||backup(s);
+    const ch=Number.isInteger(s.adv?.zone?.back)?s.adv.zone.back:s.adv?.chapter;
+    const next={
+      owner:group(s),
+      team:arr(s.team).slice(),
+      chapter:ch,
+      buddy:s.buddy?.uid??null,
+      at:Date.now(),
+      formation:true,
+      partner:Boolean(s.buddy?.uid!=null||prev?.partner),
+      map:Number.isInteger(ch),
+    };
+    if(state)state.upSession=next;
+    P.store.set(bookKey(s),next);P.recovery?.save(true);
+    return next;
+  }
+  function clearBackup(s,state){
+    forget(s,state||{});
+    return true;
+  }
+  function forget(s,state){if(state)state.upSession=null;P.store.set(bookKey(s),null);P.recovery?.save(true);}
   const restoreEntry=(s,ch)=>{
     const reg=P.data.regions[P.data.chapters[ch]]?.key;
     if(!Number.isInteger(ch)||ch<0||ch>s.adv?.unlocked||!reg||!P.world(s).regionUnlocked(reg))return null;
@@ -206,6 +228,6 @@
     state.task='';
     return wait('Auto-up · '+out.train.map(k=>{const m=lookup(s,k);return P.dex.name(m.id)+' '+m.level;}).join(' / ')+(dest?' · '+dest.chapter:' · 跟随当前路线'));
   }
-  P.autoUp={defaults,info,group,backup,forget,reserved,plan,still,signature,nextMove,conflict,invalidate,step,build};
+  P.autoUp={defaults,info,group,backup,updateBackup,clearBackup,forget,reserved,plan,still,signature,nextMove,conflict,invalidate,step,build};
 })(globalThis.PCC);
 

@@ -1,0 +1,778 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const rootDir = path.resolve(__dirname, '..');
+const read = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8').replace(/\r\n/g, '\n');
+const run = (ctx, rel) => vm.runInContext(read(rel), ctx, { filename: rel });
+const noop = () => {};
+
+function createBaseAddonSandbox(opts = {}) {
+  const nowRef = { value: opts.now ?? Date.parse('2026-06-15T12:00:00Z') };
+  const kv = new Map();
+  let currentModal = opts.modal || null;
+  let currentScreen = opts.screen || 'adventure';
+
+  const save = opts.save || {
+    trainer: { id: 'tr1', since: 100 },
+    mons: [
+      { uid: 'u1', id: 150, level: 100, rank: 5, shiny: false },
+      { uid: 'u2', id: 384, level: 100, rank: 5, shiny: false },
+      { uid: 'u3', id: 483, level: 100, rank: 5, shiny: false },
+      { uid: 'u4', id: 643, level: 100, rank: 5, shiny: false },
+      { uid: 'u5', id: 716, level: 100, rank: 5, shiny: false },
+      { uid: 'u6', id: 248, level: 100, rank: 5, shiny: false },
+      { uid: 'u_gengar', id: 94, level: 80, rank: 0, shiny: false },
+      { uid: 'u_slowbro', id: 80, level: 80, rank: 0, shiny: false }
+    ],
+    team: ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'],
+    road: ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'],
+    eventTeams: {},
+    items: { 'poke-ball': 100 },
+    stats: { battles: 100 },
+    adv: {
+      chapter: 4,
+      unlocked: 101,
+      nodes: [{ type: 'wild' }, { type: 'wild' }],
+      node: 0,
+      zone: null,
+      tower: null,
+      league: false,
+      event: null,
+      pending: false,
+      paused: false,
+      battle: null
+    },
+    mega: { g: {}, s: {}, wait: {}, qb: {}, q: {}, qd: {}, r: {}, dry: {} }
+  };
+
+  const chapterNames = Array.from({ length: 110 }, (_, i) => `第 ${i + 1} 章`);
+  const chapters = Array.from({ length: 110 }, () => 0);
+
+  const ctx = vm.createContext({
+    console,
+    setTimeout: (fn, ms) => {
+      if (ms > 0) Promise.resolve().then(fn);
+      return 0;
+    },
+    clearTimeout: noop,
+    setInterval: () => 0,
+    clearInterval: noop,
+    document: {
+      body: { classList: { contains: () => false } },
+      querySelector: (sel) => (sel === '#app #tabs' ? {} : null),
+      querySelectorAll: () => []
+    },
+    PCC: {
+      now: () => nowRef.value,
+      save: { read: () => save, serial: 1 },
+      store: {
+        ready: Promise.resolve(),
+        get: (k, def) => (kv.has(k) ? kv.get(k) : def),
+        set: (k, v) => {
+          if (v === null) kv.delete(k);
+          else kv.set(k, v);
+        }
+      },
+      data: {
+        chapters,
+        chapterNames,
+        regions: [{ key: 'kanto' }],
+        forms: { single: [386, 479, 487, 492, 493, 641, 642, 645, 646, 648, 649, 720] }
+      },
+      dex: {
+        name: (id) => ({ 94: '耿鬼', 80: '呆壳兽', 150: '超梦', 384: '裂空座', 483: '帝牙卢卡', 643: '莱希拉姆', 716: '哲尔尼亚斯', 248: '班基拉斯', 70181: '超级大比鸟' }[id] || `#${id}`),
+        isMega: (id) => Number(id) >= 70000,
+        baseOf: (id) => (Number(id) >= 70000 ? Math.floor((Number(id) - 70000) / 10) : Number(id)),
+        num: (id) => (Number(id) >= 70000 ? Math.floor((Number(id) - 70000) / 10) : Number(id))
+      },
+      world: () => ({ regionUnlocked: () => true }),
+      util: { arr: (x) => (Array.isArray(x) ? x : []), esc: (x) => String(x ?? '') },
+      pilotSteps: {
+        read: () => save,
+        modal: () => currentModal,
+        getScreen: () => currentScreen,
+        actions: opts.actions || (() => ({
+          screen: async (sc) => { currentScreen = sc; },
+          travel: async () => true,
+          changeTeam: async () => true
+        }))
+      },
+      planner: { busy: false },
+      addons: {
+        reservedProviders: [],
+        pilotSlots: [],
+        register(slot) {
+          if (slot.reserved) this.reservedProviders.push(slot.reserved);
+          this.pilotSlots.push(slot);
+        }
+      }
+    }
+  });
+  ctx.window = ctx.self = ctx.globalThis = ctx;
+
+  if (opts.overlay) ctx.MegaDexOverlay = opts.overlay;
+  if (opts.plannerMock) ctx.MegaDexPlanner = opts.plannerMock;
+
+  run(ctx, 'allinone/src/mega-dex-addon/addon-state.js');
+  run(ctx, 'allinone/src/mega-dex-addon/addon-exec.js');
+
+  return {
+    w: ctx,
+    P: ctx.PCC,
+    save,
+    kv,
+    state: ctx.PCC.mdAddon.state,
+    exec: ctx.PCC.mdAddon.exec,
+    setModal: (m) => { currentModal = m; },
+    setScreen: (sc) => { currentScreen = sc; },
+    getScreen: () => currentScreen,
+    nowRef
+  };
+}
+
+function loadSidepanelExports() {
+  const ctx = vm.createContext({
+    console,
+    URL,
+    URLSearchParams,
+    Date,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    Set,
+    Map,
+    JSON,
+    setTimeout: () => 0,
+    clearTimeout: noop,
+    setInterval: () => 0,
+    clearInterval: noop
+  });
+  ctx.window = ctx.self = ctx;
+  ctx.MegaDexOverlay = {
+    speciesName: (id) => ({ 94: '耿鬼', 150: '超梦', 384: '裂空座', 448: '路卡利欧', 584: '双倍多多冰' }[id] || `#${id}`),
+    META: { version: '0.6.41', bundle: 'app.b24eef4629.js' }
+  };
+  run(ctx, 'allinone/companion/sidepanel.js');
+  return ctx.PcgSidePanel;
+}
+
+// ============================================================================
+// PILLAR 1: Mega Raid <-> Golden Spot Transition Fixes
+// ============================================================================
+
+test('Pillar 1a: S.road lag fix — same-chapter spot restart syncs s.road without 20s lock, then rolls immediately on next tick', async () => {
+  const planObj = {
+    megas: {
+      isChampion: true,
+      byKey: {
+        gengarite: {
+          key: 'gengarite',
+          stoneName: '耿鬼进化石',
+          category: 'spot',
+          normalOwned: false,
+          shinyOwned: false,
+          status: 'ready',
+          windowOpenNow: true,
+          cooldownLeft: 0,
+          partyUids: ['u_gengar'],
+          chapter: 4,
+          routeZh: 'Ch.5'
+        }
+      },
+      items: []
+    },
+    dex: { missing: { wildNow: [], all: [] } },
+    world: { activeRaids: {}, upcomingWindows: [] },
+    tasks: [
+      {
+        id: 'p0:spot:gengarite',
+        tier: 'P0',
+        kind: 'golden_spot',
+        title: '金色据点：耿鬼进化石',
+        targetKey: 'gengarite',
+        chapter: 4,
+        autoAllowed: true,
+        advisoryOnly: false,
+        pinned: true,
+        meta: { key: 'gengarite', partyUids: ['u_gengar'] }
+      }
+    ]
+  };
+
+  const { P, save, state, exec, nowRef } = createBaseAddonSandbox({
+    plannerMock: { buildPriorityPlan: () => planObj }
+  });
+
+  // Simulate post-team-swap state on Ch.5: u_gengar IS in s.team, NOT YET in s.road!
+  save.team = ['u1', 'u2', 'u3', 'u4', 'u5', 'u_gengar'];
+  save.road = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'];
+  save.adv.chapter = 4;
+
+  state.putCfg(save, { mode: 'assist', pinnedOnly: true, pinnedTargets: ['gengarite'], stopBeforeShiny: 0 });
+
+  assert.equal(exec.isSpotPartyLiveOnRoad(save, ['u_gengar']), false, 'stale s.road must report false');
+
+  const travels = [];
+  const stepState = { active: true, busy: false, lastMap: 0, task: '', pending: null };
+  const makeCtx = () => ({
+    s: save,
+    now: nowRef.value,
+    c: { stopShiny: false },
+    state: stepState,
+    check: noop,
+    read: () => save,
+    note: noop,
+    act: {
+      travel: async (dest, restart) => {
+        travels.push({ ch: dest.ch, restart });
+        // Simulate real app.js on(4): Mega.spot() runs BEFORE road updates!
+        // So first restart syncs s.road from s.team; second restart runs with live s.road!
+        if (travels.length === 1) {
+          save.road = save.team.slice();
+        }
+        return true;
+      },
+      changeTeam: async () => true
+    }
+  });
+
+  // Tick 1: Road-sync hop — must restart AND NOT set lastSpotEntryRestart!
+  const r1 = await exec.step(makeCtx());
+  assert.equal(r1.acted, true);
+  assert.deepEqual(travels[0], { ch: 4, restart: true });
+  assert.equal(state.session.lastSpotEntryRestart || null, null, 'road-sync hop must NOT set 20s lastSpotEntryRestart throttle');
+  assert.equal(exec.isSpotPartyLiveOnRoad(save, ['u_gengar']), true, 's.road now contains u_gengar');
+
+  // Tick 2 (4s later, well inside 20s window): must immediately restart again so Mega.spot() sees live s.road!
+  stepState.lastMap = 0;
+  nowRef.value += 4000;
+  const r2 = await exec.step(makeCtx());
+  assert.equal(r2.acted, true, 'must roll immediately on second tick without 20s lock');
+  assert.deepEqual(travels[1], { ch: 4, restart: true });
+  assert.equal(state.session.lastSpotEntryRestart?.key, 'gengarite', 'only actual live-road roll sets lastSpotEntryRestart');
+});
+
+test('Pillar 1b: Same-chapter restore syncs stale s.road via restart=true instead of leaving spot mon stuck on road', async () => {
+  const { save, state, exec, setScreen } = createBaseAddonSandbox();
+  save.adv.chapter = 4;
+  save.team = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'];
+  save.road = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'];
+  state.putCfg(save, { mode: 'assist', pinnedOnly: false, autoSpot: true });
+  state.saveSnapshot(save, { targetKey: 'gengarite', targetKind: 'golden_spot' });
+
+  // Team was restored back to u1..u6 on #screen-team, but s.road STILL has u_gengar!
+  save.road = ['u1', 'u2', 'u3', 'u4', 'u5', 'u_gengar'];
+  setScreen('team');
+  state.session.pendingRestore = true;
+
+  const travels = [];
+  const stepState = { active: true, busy: false, lastMap: 0, task: '', pending: null };
+  const res = await exec.step({
+    s: save,
+    now: Date.now(),
+    c: { stopShiny: false },
+    state: stepState,
+    check: noop,
+    read: () => save,
+    note: noop,
+    act: {
+      travel: async (dest, restart) => {
+        travels.push({ ch: dest.ch, restart });
+        save.road = save.team.slice();
+        setScreen('adventure');
+        return true;
+      },
+      screen: async (sc) => setScreen(sc)
+    }
+  });
+
+  assert.equal(res.acted, true);
+  assert.deepEqual(travels, [{ ch: 4, restart: true }], 'same-chapter stale s.road must trigger restart=true road sync');
+  assert.equal(exec.isTeamLiveOnRoad(save, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6']), true);
+});
+
+test('Pillar 1c: Single-button .gf-modal auto-dismisses cleanly in step() and rejects unsafe/danger modals', async () => {
+  const { save, state, exec, setModal } = createBaseAddonSandbox();
+  state.putCfg(save, { mode: 'assist', pinnedOnly: true, pinnedTargets: ['gengarite'], stopBeforeShiny: 0 });
+
+  let clicked = 0;
+  const makeGemModal = (opts = {}) => {
+    const btn = {
+      disabled: Boolean(opts.disabled),
+      isConnected: true,
+      getAttribute: () => null,
+      matches: (sel) => sel === '.gold:not(.danger)' && !opts.dangerBtn,
+      getClientRects: () => [{ width: 60, height: 24 }],
+      click: () => {
+        clicked++;
+        setModal(null);
+      }
+    };
+    const btns = opts.twoButtons ? [btn, btn] : [btn];
+    return {
+      matches: (sel) => {
+        if (sel === '#modal-root .modal.dexcard-modal.gf-modal:not(.mon-modal):not(.up-modal)') {
+          return !opts.wrongClass;
+        }
+        return false;
+      },
+      querySelector: (sel) => {
+        if (sel.includes('.rel-btn') && opts.hasDangerChild) return {};
+        if (sel === '.modal-actions button.gold:not(.danger)') return btn;
+        return null;
+      },
+      querySelectorAll: (sel) => (sel === '.modal-actions button' ? btns : [])
+    };
+  };
+
+  // Safety checks: reject non-gf-modal, danger buttons, 2-button modals, or disallowed children
+  assert.equal(exec.isBenignMegaGemModal(makeGemModal({ wrongClass: true })), false);
+  assert.equal(exec.isBenignMegaGemModal(makeGemModal({ dangerBtn: true })), false);
+  assert.equal(exec.isBenignMegaGemModal(makeGemModal({ twoButtons: true })), false);
+  assert.equal(exec.isBenignMegaGemModal(makeGemModal({ hasDangerChild: true })), false);
+
+  // Valid single-button .gf-modal -> auto-dismissed inside step() BEFORE safety guards!
+  const validModal = makeGemModal();
+  assert.equal(exec.isBenignMegaGemModal(validModal), true);
+  setModal(validModal);
+
+  const r = await exec.step({
+    s: save,
+    now: Date.now(),
+    c: { stopShiny: false },
+    state: { active: true, busy: false, lastMap: 0, task: '', pending: null },
+    check: noop,
+    read: () => save,
+    note: noop,
+    act: { travel: async () => true, changeTeam: async () => true }
+  });
+  assert.equal(r.acted, true);
+  assert.equal(clicked, 1, 'benign .gf-modal must be clicked exactly once');
+});
+
+test('Pillar 1d: Mega Raid -> Golden Spot & Restore ALWAYS exit Mega Raid FIRST before calling changeTeam', async () => {
+  const planObj = {
+    megas: {
+      isChampion: true,
+      byKey: {
+        gengarite: {
+          key: 'gengarite',
+          stoneName: '耿鬼进化石',
+          category: 'spot',
+          normalOwned: false,
+          shinyOwned: false,
+          status: 'ready',
+          windowOpenNow: true,
+          cooldownLeft: 0,
+          partyUids: ['u_gengar'],
+          chapter: 4,
+          routeZh: 'Ch.5'
+        }
+      },
+      items: []
+    },
+    dex: { missing: { wildNow: [], all: [] } },
+    world: { activeRaids: {}, upcomingWindows: [] },
+    tasks: [
+      {
+        id: 'p0:spot:gengarite',
+        tier: 'P0',
+        kind: 'golden_spot',
+        title: '金色据点：耿鬼进化石',
+        targetKey: 'gengarite',
+        chapter: 4,
+        autoAllowed: true,
+        advisoryOnly: false,
+        pinned: true,
+        meta: { key: 'gengarite', partyUids: ['u_gengar'] }
+      }
+    ]
+  };
+
+  const { save, state, exec } = createBaseAddonSandbox({
+    plannerMock: { buildPriorityPlan: () => planObj }
+  });
+
+  // Currently INSIDE a Mega Raid (zone >= 9000000) with u1..u6 (no Gengar yet)
+  save.adv.chapter = 10;
+  save.adv.zone = { id: 9070181, mch: 'pidgeotite', back: 2 };
+  state.putCfg(save, { mode: 'assist', pinnedOnly: true, pinnedTargets: ['gengarite'], stopBeforeShiny: 0 });
+
+  const ops = [];
+  const res = await exec.step({
+    s: save,
+    now: Date.now(),
+    c: { stopShiny: false },
+    state: { active: true, busy: false, lastMap: 0, task: '', pending: null },
+    check: noop,
+    read: () => save,
+    note: noop,
+    act: {
+      travel: async (dest) => {
+        ops.push(`travel:${dest.ch}`);
+        save.adv.zone = null;
+        save.adv.chapter = dest.ch;
+        return true;
+      },
+      changeTeam: async () => {
+        ops.push('changeTeam');
+        return true;
+      }
+    }
+  });
+
+  assert.equal(res.acted, true);
+  assert.deepEqual(ops, ['travel:4'], 'must exit Mega Raid directly to Ch.5 FIRST before touching #screen-team');
+  assert.equal(state.getSnapshot(save)?.chapter, 2, 'snapshot chapter captured inside raid must use zone.back (Ch.3)');
+
+  // Now verify Restore from inside a Mega Raid ALSO exits raid BEFORE swapping team!
+  save.adv.zone = { id: 9070181, mch: 'pidgeotite', back: 2 };
+  save.team = ['u1', 'u2', 'u3', 'u4', 'u5', 'u_gengar'];
+  state.session.pendingRestore = true;
+  ops.length = 0;
+
+  const rRestore = await exec.step({
+    s: save,
+    now: Date.now(),
+    c: { stopShiny: false },
+    state: { active: true, busy: false, lastMap: 0, task: '', pending: null },
+    check: noop,
+    read: () => save,
+    note: noop,
+    act: {
+      travel: async (dest) => {
+        ops.push(`travel:${dest.ch}`);
+        save.adv.zone = null;
+        save.adv.chapter = dest.ch;
+        return true;
+      },
+      changeTeam: async () => {
+        ops.push('changeTeam');
+        return true;
+      }
+    }
+  });
+  assert.equal(rRestore.acted, true);
+  assert.deepEqual(ops, ['travel:2'], 'restore from inside Mega Raid must exit raid FIRST before changeTeam');
+});
+
+test('Pillar 1e & 1f: saveSnapshot tracks lastSpotKey for keepSpot64; isPickup beats higher-rank pinned raid; 1B restores team before empty-eventTeam raid even with Auto-up', async () => {
+  const planObj = {
+    megas: {
+      isChampion: true,
+      byKey: {
+        pidgeotite: { key: 'pidgeotite', stoneName: '大比鸟进化石', category: 'raid', megaId: 70181, normalOwned: false, shinyOwned: false, windowOpenNow: true },
+        gengarite: { key: 'gengarite', stoneName: '耿鬼进化石', category: 'spot', normalOwned: false, shinyOwned: false, status: 'ready', cooldownLeft: 10, partyUids: ['u_gengar'] }
+      },
+      items: []
+    },
+    dex: { missing: { wildNow: [], all: [] } },
+    world: { activeRaids: { pidgeotite: { active: true, chapter: 10 } }, upcomingWindows: [] },
+    tasks: [
+      {
+        id: 'p0:raid:pidgeotite',
+        tier: 'P0',
+        kind: 'chapter_mega_raid',
+        title: '超级团体战：大比鸟进化石',
+        targetKey: 'pidgeotite',
+        targetId: 70181,
+        chapter: 10,
+        autoAllowed: true,
+        advisoryOnly: false,
+        pinned: true,
+        meta: { key: 'pidgeotite', megaId: 70181 }
+      },
+      {
+        id: 'p0:pickup:gengarite',
+        tier: 'P0',
+        kind: 'mega_wait_pickup',
+        title: '金色据点拾取：耿鬼进化石',
+        targetKey: 'gengarite',
+        chapter: 4,
+        autoAllowed: true,
+        advisoryOnly: false,
+        pinned: true,
+        meta: { key: 'gengarite' }
+      }
+    ]
+  };
+
+  const { P, save, state, exec } = createBaseAddonSandbox({
+    plannerMock: { buildPriorityPlan: () => planObj }
+  });
+
+  // 1. saveSnapshot started on Mega Raid, then moved to Golden Spot -> original team/chapter preserved, lastSpotKey updated -> keepSpot64 returns true!
+  state.putCfg(save, { mode: 'assist', pinnedOnly: false, autoSpot: true, spotStay64: true });
+  state.saveSnapshot(save, { targetKey: 'pidgeotite', targetKind: 'chapter_mega_raid' });
+  save.team = ['u1', 'u2', 'u3', 'u4', 'u5', 'u_gengar'];
+  const snap2 = state.saveSnapshot(save, { targetKey: 'gengarite', targetKind: 'golden_spot' });
+  assert.deepEqual(snap2.team, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'], 'original team must NOT be overwritten');
+  assert.equal(snap2.lastSpotKey, 'gengarite', 'lastSpotKey must be updated for keepSpot64');
+  assert.equal(exec.keepSpot64(save, null, snap2, state.getCfg(save), planObj), true, 'keepSpot64 must work even when session started on Mega Raid');
+
+  // 2. isPickup beats higher-rank pinned raid (#1 pidgeotite raid vs #2 gengarite pickup -> pickup wins!)
+  state.putCfg(save, { mode: 'assist', pinnedOnly: true, pinnedTargets: ['pidgeotite', 'gengarite'], stopBeforeShiny: 0 });
+  const picked = exec.selectAssistTarget(planObj, save, state.getCfg(save));
+  assert.equal(picked?.task?.kind, 'mega_wait_pickup', 'already-spawned golden ? pickup must outrank higher-pin raid');
+
+  // 3. 1B restores snap.team before entering empty-eventTeam Mega Raid EVEN WHEN autoUpActive === true!
+  planObj.tasks = [planObj.tasks[0]]; // Only pidgeotite raid remains; eventTeams['zone:9070181'] is empty!
+  P.pilot = { state: { active: true, busy: false } };
+  let swapped = false;
+  const r1b = await exec.step({
+    s: save,
+    now: Date.now(),
+    c: { up: true, stopShiny: false },
+    state: { active: true, busy: false, lastMap: 0, task: '', pending: null },
+    check: noop,
+    read: () => save,
+    note: noop,
+    act: {
+      changeTeam: async () => { swapped = true; return true; },
+      enterMegaRaid: async () => true
+    }
+  });
+  assert.equal(r1b.acted, true);
+  assert.equal(swapped, true, 'must restore snap.team before entering Mega Raid without eventTeams even when Auto-up is active');
+});
+
+// ============================================================================
+// PILLAR 2: Underground <-> Mega Farming Linkage Fixes
+// ============================================================================
+
+test('Pillar 2: PCC.planner.busy freezes addon-exec; getReservedUids protects snap.team; mega-dex is preemptable & holders deprioritize snap/raid teams', () => {
+  const { P, save, state, exec } = createBaseAddonSandbox();
+  state.putCfg(save, { mode: 'assist', pinnedOnly: false, autoSpot: true, protectSpotMons: false });
+
+  // 1. PCC.planner.busy freezes checkSafetyGuards
+  P.planner.busy = true;
+  const guardBusy = exec.checkSafetyGuards({ s: save, now: Date.now(), c: { stopShiny: false } }, state.getCfg(save));
+  assert.equal(guardBusy.ok, false);
+  assert.match(guardBusy.why, /地下洞窟规划计算中/);
+  P.planner.busy = false;
+  assert.equal(exec.checkSafetyGuards({ s: save, now: Date.now(), c: { stopShiny: false } }, state.getCfg(save)).ok, true);
+
+  // 2. getReservedUids protects snap.team even when protectSpotMons is false AND even if mode flips to 'off' while snapshot is un-restored!
+  state.saveSnapshot(save, { targetKey: 'gengarite', targetKind: 'golden_spot' });
+  save.team = ['u1', 'u2', 'u3', 'u4', 'u5', 'u_gengar']; // u6 temporarily boxed!
+  const reservedAssist = exec.getReservedUids(save);
+  assert.ok(reservedAssist.includes('u6'), 'boxed snapshot member u6 must be reserved from underground dispatch');
+
+  state.putCfg(save, { mode: 'off' });
+  const reservedPaused = exec.getReservedUids(save);
+  assert.ok(reservedPaused.includes('u6'), 'un-restored snapshot member u6 must stay protected even when paused/off');
+
+  // Once snapshot is cleared and mode is off -> completely inert []
+  state.clearSnapshot(save);
+  assert.deepEqual(Array.from(exec.getReservedUids(save)), [], 'mode=off with no snapshot must remain completely inert');
+
+  // 3. Static contract checks on under-plan.js & qol-underground-dispatch.js
+  const underPlanSrc = read('allinone/src/under-plan.js');
+  assert.match(underPlanSrc, /preemptable\s*=\s*\['shiny-steer','hunt-queue','offline-reroll','mega-dex'\]/);
+  assert.match(underPlanSrc, /Mega\/快照保护/);
+
+  const ugDispatchSrc = read('allinone/companion/qol/qol-underground-dispatch.js');
+  assert.match(ugDispatchSrc, /PREEMPTABLE_MUTEX_OWNERS\s*=\s*new Set\(\["shiny-steer", "hunt-queue", "offline-reroll", "mega-dex"\]\)/);
+  assert.match(ugDispatchSrc, /priorityPenalty/);
+
+  const ugEmbedSrc = read('allinone/companion/qol/qol-embed-underground.js');
+  assert.match(ugEmbedSrc, /isPreemptableHolder.*mega-dex/);
+});
+
+// ============================================================================
+// PILLAR 3 & 4: Underground Full Auto + Unlocked Visual Snapshots (RPC & UI)
+// ============================================================================
+
+test('Pillar 3 & 4: addon-state.updateSnapshot, auto-up.updateBackup/clearBackup, bg-companion whitelist, and content-sync RPCs', () => {
+  const { save, state, exec } = createBaseAddonSandbox();
+
+  // 1. Mega snapshot unlock & update + teamMembers preview (including missing/away detection)
+  save.adv.chapter = 4;
+  save.team = ['u1', 'u2'];
+  state.saveSnapshot(save, { targetKey: 'gengarite', targetKind: 'golden_spot' });
+  save.adv.chapter = 12;
+  save.team = ['u3', 'u4', 'u_missing'];
+  const updated = state.updateSnapshot(save);
+  assert.equal(updated.chapter, 12, 'updateSnapshot must overwrite locked chapter');
+  assert.deepEqual(updated.team, ['u3', 'u4', 'u_missing'], 'updateSnapshot must overwrite locked team');
+
+  const status = exec.getStatus(save);
+  assert.equal(status.snapshot.teamMembers.length, 3);
+  assert.equal(status.snapshot.teamMembers[0].name, '帝牙卢卡');
+  assert.equal(status.snapshot.teamMembers[0].missing, false);
+  assert.equal(status.snapshot.teamMembers[2].missing, true);
+  assert.match(status.snapshot.teamMembers[2].awayReason, /电脑/);
+
+  // 2. auto-up.js updateBackup & clearBackup
+  const kvUp = new Map();
+  const upCtx = vm.createContext({
+    console, Date, Math, Number, String, Array, Object, Set, Map, JSON,
+    PCC: {
+      util: { arr: (x) => (Array.isArray(x) ? x : []) },
+      rotation: { ids: (x) => x.map(String), combine: () => new Map() },
+      store: { get: (k) => kvUp.get(k) || null, set: (k, v) => (v == null ? kvUp.delete(k) : kvUp.set(k, v)) },
+      engine: {},
+      dex: { isMega: () => false, baseOf: (id) => id, name: (id) => `#${id}` },
+      data: { forms: { single: [] }, chapters: [0], regions: [{ key: 'kanto' }], chapterNames: ['Ch.1'] },
+      recovery: { save: noop }
+    }
+  });
+  upCtx.window = upCtx.globalThis = upCtx;
+  run(upCtx, 'allinone/src/auto-up.js');
+  const pilotState = { upSession: null };
+  const bk = upCtx.PCC.autoUp.updateBackup(save, pilotState);
+  assert.equal(bk.chapter, 12);
+  assert.equal(bk.formation, true);
+  assert.deepEqual(bk.team, ['u3', 'u4', 'u_missing']);
+  assert.deepEqual(upCtx.PCC.autoUp.backup(save).team, ['u3', 'u4', 'u_missing']);
+  upCtx.PCC.autoUp.clearBackup(save, pilotState);
+  assert.equal(upCtx.PCC.autoUp.backup(save), null);
+  assert.equal(pilotState.upSession, null);
+
+  // 3. bg-companion.js RPC whitelist & content-sync.js handlers
+  const bgSrc = read('allinone/companion/bg-companion.js');
+  for (const method of ['updateSnapshot', 'updateUpBackup', 'clearUpBackup']) {
+    assert.ok(bgSrc.includes(`"${method}"`), `bg-companion.js must whitelist ${method}`);
+  }
+  const syncSrc = read('allinone/companion/content-sync.js');
+  assert.ok(syncSrc.includes('case "updateSnapshot":'));
+  assert.ok(syncSrc.includes('case "updateUpBackup":'));
+  assert.ok(syncSrc.includes('case "clearUpBackup":'));
+  assert.ok(syncSrc.includes('"dress70"'));
+  assert.ok(syncSrc.includes('tripCap'));
+  assert.ok(syncSrc.includes('cadence81'));
+  assert.ok(syncSrc.includes('ugAuto,'));
+});
+
+test('Pillar 3, 4, 5: Side Panel renders Underground Full Auto (both tabs), Snapshot Manager (3 buttons), Capped Scroll CSS, and Zero-Jump Anchor Compensation', () => {
+  const sp = loadSidepanelExports();
+  const css = read('allinone/companion/sidepanel.css');
+
+  // Pillar 5 CSS checks
+  assert.match(css, /\.up-queue-list\s*\{[^}]*max-height:\s*220px;[^}]*overflow-y:\s*auto;/s);
+  assert.match(css, /\.pc-pin-list\s*\{[^}]*max-height:\s*300px;[^}]*overflow-y:\s*auto;/s);
+
+  const mockState = {
+    activeTab: 'autofarm',
+    autofarmSubTab: 'ugauto',
+    upQueueCollapsed: false,
+    save: { trainer: { id: 'tr1', since: 100 }, adv: { chapter: 4, unlocked: 101 }, mons: [], under: { slots: [] } },
+    userPrefs: { actionOrder: sp.DEFAULT_ACTION_ORDER.slice(), disabledActions: [], pinnedTargets: ['gengarite'], ignoredTargets: [] },
+    qolPrefs: { autoUnmegaForUnderground: false },
+    ugPlan: sp.defaultUgPlan(),
+    addonRuntime: {
+      connected: true,
+      mode: 'assist',
+      pinnedOnly: true,
+      snapshot: {
+        chapter: 4,
+        chapterName: '第 5 章',
+        teamCount: 2,
+        team: ['u1', 'u_away'],
+        teamMembers: [
+          { uid: 'u1', id: 150, name: '超梦', shiny: false, level: 100, missing: false, awayReason: '' },
+          { uid: 'u_away', id: 0, name: '#u_away', shiny: false, level: 0, missing: true, awayReason: '原队伍成员正在地下探险中，领回后再还原。' }
+        ]
+      },
+      pilotSummary: { active: true, take: true, send: true, ugRunning: true }
+    },
+    pilotConfig: {
+      active: true,
+      status: '已派第 1 趟 · 洞 1',
+      cfg: { take: true, send: true, dress70: true, tripCap: 6, up: false, upList: [{ uid: 'u1', goal: 100 }], upLeads: [], upGoal: 100, snackOn: false, snackList: [] },
+      ugAuto: { active: true, running: true, take: true, send: true, dress70: true, tripCap: 6, cadence81: 'smart', daySent: 3, dayPerDay: 10, dayLeft: 7, readyClaimCount: 1, activeRunsCount: 2, freeBaysCount: 1, sessionSent: 2, sessionTake: 1, status: '正在运行', batchSlots: [{ bay: 0, theme: 'lush', from: 75, floors: 250 }], batchNext: 0 },
+      upBackup: { chapter: 4, chapterName: '第 5 章', team: [{ uid: 'u1', id: 150, name: '超梦', level: 100, shiny: false, missing: false }] },
+      party: [],
+      pcMons: [{ uid: 'u1', id: 150, num: 150, name: '超梦', level: 50, rank: 0, shiny: false, bst: 680, status: '电脑', types: ['超能力'] }],
+      chapters: []
+    },
+    plan: {
+      megas: { items: [], summary: {} },
+      dex: { missing: { needXpEvo: [], all: [], wildNow: [], roamer: [] }, summary: {} },
+      tasks: [],
+      byTier: { P0: [], P1: [], P2: [], P3: [], P4: [] }
+    }
+  };
+
+  // Pillar 3: Underground Auto Card in BOTH 挂机->ugauto AND 洞窟 tab, plus 优先页 jump button & live chip
+  const ugAutoSubHtml = sp.renderAutoFarmTabHtml(mockState);
+  assert.ok(ugAutoSubHtml.includes('data-autofarm-sub="ugauto"'));
+  assert.ok(ugAutoSubHtml.includes('id="ugAutoConsoleCard"'));
+  assert.ok(ugAutoSubHtml.includes('data-action="ug-auto-stop"'));
+  assert.ok(ugAutoSubHtml.includes('data-pilot-bool="dress70"'));
+  assert.ok(ugAutoSubHtml.includes('data-pilot-num="tripCap"'));
+  assert.ok(ugAutoSubHtml.includes('data-pilot-select="cadence81"'));
+
+  const ugTabHtml = sp.renderUndergroundTabHtml(mockState);
+  assert.ok(ugTabHtml.includes('id="ugAutoTopCard"'), '洞窟 tab must render Underground Full Auto card at top');
+
+  const prioTabHtml = sp.renderPriorityTabHtml(mockState);
+  assert.ok(prioTabHtml.includes('data-action="goto-autofarm-ugauto"'), '优先 tab underground row must include 全自动 jump button');
+  assert.ok(prioTabHtml.includes('全自动运行中'), '优先 tab underground row must display live 全自动运行中 chip');
+
+  // Pillar 4: Mega Snapshot Manager card (member chips + missing warn + 3 buttons) & Auto-up Backup card (3 buttons)
+  const snapHtml = sp.renderMegaSnapshotCardHtml(mockState);
+  assert.ok(snapHtml.includes('超梦'));
+  assert.ok(snapHtml.includes('is-missing'));
+  assert.ok(snapHtml.includes('data-action="addon-update-snapshot"'));
+  assert.ok(snapHtml.includes('data-action="addon-restore-snapshot"'));
+  assert.ok(snapHtml.includes('data-action="addon-clear-snapshot"'));
+
+  mockState.autofarmSubTab = 'autoup';
+  const upHtml = sp.renderAutoFarmTabHtml(mockState);
+  assert.ok(upHtml.includes('data-action="up-update-backup"'));
+  assert.ok(upHtml.includes('data-action="up-toggle-restore"'));
+  assert.ok(upHtml.includes('data-action="up-clear-backup"'));
+  assert.ok(upHtml.includes('data-action="up-toggle-queue-collapse"'));
+
+  // Pillar 5: patchTabRootHtml zero-jump anchor compensation + scrollBottomSelector
+  const mainEl = { scrollTop: 120 };
+  let pickerTop = 300;
+  const queueBox = { scrollTop: 0, scrollHeight: 480 };
+  const rootEl = {
+    id: 'testAutofarmRoot',
+    childNodes: [{}],
+    _html: '',
+    set innerHTML(v) {
+      this._html = v;
+      // Simulate queue above picker growing by +64px when a new item is added!
+      pickerTop += 64;
+    },
+    get innerHTML() { return this._html; },
+    querySelector(sel) {
+      if (sel === '#autoUpPickerCard') return { getBoundingClientRect: () => ({ top: pickerTop }) };
+      if (sel === '.up-queue-list') return queueBox;
+      return null;
+    },
+    querySelectorAll: () => []
+  };
+
+  // Run patchTabRootHtml inside a VM context with document.getElementById('cockpitMain')
+  const domCtx = vm.createContext({
+    console, URL, URLSearchParams,
+    setTimeout: () => 0, clearTimeout: noop, setInterval: () => 0, clearInterval: noop,
+    document: {
+      readyState: 'loading',
+      addEventListener: noop,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getElementById: (id) => (id === 'cockpitMain' ? mainEl : null)
+    }
+  });
+  domCtx.window = domCtx.self = domCtx;
+  run(domCtx, 'allinone/companion/sidepanel.js');
+
+  domCtx.PcgSidePanel.patchTabRootHtml(rootEl, '<div>updated</div>', {
+    force: true,
+    anchorSelector: '#autoUpPickerCard',
+    scrollBottomSelector: '.up-queue-list'
+  });
+
+  assert.equal(mainEl.scrollTop, 184, 'cockpitMain.scrollTop must compensate +64px so #autoUpPickerCard stays stationary');
+  assert.equal(queueBox.scrollTop, 480, '.up-queue-list must auto-scroll to bottom to reveal newly added item');
+});

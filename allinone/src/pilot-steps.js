@@ -232,7 +232,8 @@
    const cfg=P.pilot.config;
    if(!dialog.matches('#modal-root .modal.dexcard-modal:not(.mon-modal):not(.up-modal)'))return false;
    const gem=dialog.classList.contains('gf-modal');
-   if(!(gem?cfg.gemPopup:cfg.capturePopup))return false;
+   const allowGem=Boolean(cfg.gemPopup||P.mdAddon?.state?.getCfg?.(read())?.mode==='assist');
+   if(!(gem?allowGem:cfg.capturePopup))return false;
    const all=dialog.querySelectorAll('.modal-actions button'), yes=all[0];
    if(all.length!==1||!shown(yes)||!yes.matches('.gold:not(.danger)')||
       dialog.querySelector('.rel-btn,.dc-candy,[data-price],.danger,input,select'))return false;

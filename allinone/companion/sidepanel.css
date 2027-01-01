@@ -5731,6 +5731,13 @@ details.compact-details summary {
   gap: 6px;
 }
 
+.pc-pin-list {
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-gutter: stable;
+}
+
 .pc-order-row {
   display: flex;
   align-items: center;
@@ -7107,10 +7114,104 @@ details.compact-details summary {
   gap: 6px;
 }
 
+.up-queue-list {
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-gutter: stable;
+}
+
 .up-picker-list {
   max-height: 360px;
   overflow-y: auto;
   padding-right: 2px;
+  scrollbar-gutter: stable;
+}
+
+.snap-mgr-card {
+  margin-top: 8px;
+  padding: 10px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: rgba(245, 158, 11, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.snap-mgr-card.is-empty {
+  border-color: var(--border);
+  background: var(--surface-tint);
+}
+
+.snap-mgr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.snap-mgr-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.snap-member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.snap-member-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.snap-member-chip.is-missing {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+}
+
+.snap-missing-warn {
+  font-size: 11.5px;
+  color: #fca5a5;
+  line-height: 1.4;
+}
+
+.ug-auto-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ug-auto-card.is-running {
+  border-color: rgba(20, 184, 166, 0.45);
+}
+
+.ug-auto-status-line {
+  font-size: 12px;
+  color: var(--ink-muted);
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  line-height: 1.45;
+}
+
+.ug-auto-param-row {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 8px;
 }
 
 .up-queue-row,

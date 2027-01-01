@@ -637,13 +637,31 @@
   function getReservedUids(s) {
     const State = getState();
     const Planner = getPlanner();
-    if (!s || !State || !Planner) return [];
+    if (!s || !State) return [];
     const cfg = State.getCfg(s);
-    if (cfg.mode === 'off' || !cfg.protectSpotMons) return [];
-    return Planner.getProtectedUids(s, {
-      onlyAvailable: false,
-      includePartyEvos: Boolean(cfg.protectPartyEvos),
-    });
+    const snap = State.getSnapshot(s);
+    const hasPendingSnapTeam = Boolean(
+      snap &&
+      Array.isArray(snap.team) &&
+      snap.team.length > 0 &&
+      (cfg.mode !== 'off' || !sameArr(arr(s.team).map(String), snap.team.map(String)))
+    );
+    if (cfg.mode === 'off' && !hasPendingSnapTeam) return [];
+    const out = new Set();
+    if (cfg.mode !== 'off' && cfg.protectSpotMons && Planner && typeof Planner.getProtectedUids === 'function') {
+      for (const uid of arr(Planner.getProtectedUids(s, {
+        onlyAvailable: false,
+        includePartyEvos: Boolean(cfg.protectPartyEvos),
+      }))) {
+        if (uid != null && uid !== '') out.add(String(uid));
+      }
+    }
+    if (hasPendingSnapTeam) {
+      for (const uid of snap.team) {
+        if (uid != null && uid !== '') out.add(String(uid));
+      }
+    }
+    return [...out];
   }
 
   function enqueueEvoBatchToAutoUp(s, opts) {
@@ -727,6 +745,91 @@
   function isMegaChapterZone(zone) {
     const id = getZoneId(zone);
     return id != null && id >= 9000000;
+  }
+
+  function roadUids(s) {
+    if (!Array.isArray(s?.road)) return null;
+    return s.road
+      .map((x) => String(x && typeof x === 'object' ? (x.uid ?? '') : (x ?? '')))
+      .filter(Boolean);
+  }
+
+  function isTeamLiveOnRoad(s, wantTeam) {
+    const road = roadUids(s);
+    if (road === null) return true;
+    if (isMegaChapterZone(s?.adv?.zone)) return false;
+    const want = arr(wantTeam).map(String).filter(Boolean);
+    if (!want.length) return true;
+    return sameArr(road, want);
+  }
+
+  function isSpotPartyLiveOnRoad(s, requiredUids) {
+    const road = roadUids(s);
+    if (road === null) return true;
+    if (isMegaChapterZone(s?.adv?.zone)) return false;
+    const req = arr(requiredUids).map(String).filter(Boolean);
+    if (!req.length) return true;
+    const Overlay = getOverlay();
+    const baseOf = (id) => (P.dex?.baseOf ? P.dex.baseOf(id) : (Overlay?.baseSpeciesId?.(id) || Number(id)));
+    const roadBaseIds = new Set(
+      road
+        .map((u) => {
+          const m = lookupMon(s, u);
+          return m ? baseOf(m.id) : null;
+        })
+        .filter((x) => x != null)
+    );
+    return req.every((u) => {
+      if (road.includes(u)) return true;
+      const m = lookupMon(s, u);
+      return Boolean(m && roadBaseIds.has(baseOf(m.id)));
+    });
+  }
+
+  function isBenignMegaGemModal(dialog) {
+    if (!dialog) return false;
+    if (typeof dialog.matches !== 'function' || !dialog.matches('#modal-root .modal.dexcard-modal.gf-modal:not(.mon-modal):not(.up-modal)')) {
+      return false;
+    }
+    if (dialog.querySelector?.('.rel-btn,.dc-candy,[data-price],.danger,input,select')) return false;
+    const all = dialog.querySelectorAll ? dialog.querySelectorAll('.modal-actions button') : [];
+    const yes = all[0];
+    if (all.length !== 1 || !yes || yes.disabled || yes.isConnected === false || yes.getAttribute?.('aria-disabled') === 'true') {
+      return false;
+    }
+    if (typeof yes.matches === 'function' && !yes.matches('.gold:not(.danger)')) return false;
+    if (typeof yes.getClientRects === 'function' && yes.getClientRects().length === 0) return false;
+    if (typeof root.getComputedStyle === 'function') {
+      try {
+        if (root.getComputedStyle(yes)?.visibility === 'hidden') return false;
+      } catch (e) { /* ignore */ }
+    }
+    return true;
+  }
+
+  async function dismissBenignMegaGemModal(ctx) {
+    const dialog = P.pilotSteps?.modal?.();
+    if (!isBenignMegaGemModal(dialog)) return false;
+    const yes = dialog.querySelector?.('.modal-actions button.gold:not(.danger)') || dialog.querySelectorAll?.('.modal-actions button')?.[0];
+    if (!yes || typeof yes.click !== 'function') return false;
+    const domReady = checkDomReady();
+    if (!domReady.ok) return false;
+    const State = getState();
+    yes.click();
+    const deadline = Date.now() + 1800;
+    while (Date.now() < deadline && P.pilotSteps?.modal?.() === dialog) {
+      await delayMs(60);
+    }
+    if (P.pilotSteps?.modal?.() !== dialog) {
+      await delayMs(120);
+      if (State) {
+        State.session.status = '已自动确认超级石获得弹窗';
+        State.pushLog('已自动确认超级石获得提示（.gf-modal）');
+      }
+      if (typeof ctx?.note === 'function') ctx.note('已确认超级石获得提示', true);
+      return true;
+    }
+    return false;
   }
 
   function resolveMegaRaidZoneId(task) {
@@ -1094,6 +1197,23 @@
     if (raidTab && !raidTab.classList?.contains('on')) {
       await act.click(raidTab, '切换至超级团体战');
     }
+    const curZoneTeam = read()?.eventTeams?.['zone:' + zoneId];
+    if (!Array.isArray(curZoneTeam) || curZoneTeam.length === 0) {
+      const teamBtn = select('#map-root .mp-det [data-lz-team="' + zoneId + '"]');
+      if (teamBtn) {
+        await act.click(teamBtn, '配置超级团体战队伍');
+        const optBtn = await act.wait(() => select('#evt-pick.open #evt-opt'), '等待团体战推荐配队按钮', 3000).catch(() => null);
+        if (optBtn) {
+          await act.click(optBtn, '一键采用推荐团体战队伍');
+          await delayMs(420);
+        }
+        const closeBtn = select('#evt-pick.open [data-evt-close]');
+        if (closeBtn) {
+          await act.click(closeBtn, '关闭团体战配队窗口');
+          await delayMs(180);
+        }
+      }
+    }
     const goBtn = await act.wait(() => select(goSel), '当前章节的超级团体战窗口暂未开放，未进入普通章节。');
     const clicked = await act.click(goBtn, '进入超级团体战 · ' + dest.chapter, {
       before: () => {
@@ -1142,7 +1262,11 @@
       : '#map-root .mp-go[data-go="' + dest.ch + '"]';
     const fallbackGoSel = '#map-root .mp-go[data-go="' + dest.ch + '"]';
     const chapterTabSel = '#map-root .mp-det [data-ch-tab="chapter"]:not(.on)';
-    const findActionBtn = () => select(primarySel) || (isRestart ? select(fallbackGoSel) : null);
+    const isAlreadyOnDestChapter = () => {
+      const a = read()?.adv;
+      return Boolean(a && !isMegaChapterZone(a.zone) && a.chapter === dest.ch);
+    };
+    const findActionBtn = () => select(primarySel) || (isRestart && !isAlreadyOnDestChapter() ? select(fallbackGoSel) : null);
 
     // Always click rowEl if not .sel OR if the detail drawer is currently closed (narrow viewport with Side Panel open)
     if (!rowEl.classList?.contains('sel') || (!findActionBtn() && !select(chapterTabSel))) {
@@ -1404,8 +1528,8 @@
     if (a.event || a.pending) return { ok: false, why: '等待活动或剧情选择结束' };
     if (a.paused) return { ok: false, why: '游戏处于暂停状态，恢复后自动接管' };
     if (a.battle?.boss && !allowMegaZone) return { ok: false, why: '等待首领战结束' };
-    if (P.underPlan?.staging || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) {
-      return { ok: false, why: '地下洞窟自动派遣优先执行，扩展暂停本拍' };
+    if (P.underPlan?.staging || P.planner?.busy || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) {
+      return { ok: false, why: P.planner?.busy ? '地下洞窟规划计算中，暂停换队与切图以防打断' : '地下洞窟自动派遣优先执行，扩展暂停本拍' };
     }
     if (isMutexHeldByOther({ allowPilotHost: Boolean(P.pilot?.state?.active && !standaloneBusy) })) {
       const holder = getMutexOwner();
@@ -1793,10 +1917,10 @@
       }
     }
 
-    // Strict pinRank asc (#1 -> #2 -> #3), with mega_wait_pickup of the SAME pinned stone taking priority at its pinRank
+    // Always pick up an already-spawned golden ? mega_wait_pickup tile FIRST before switching away to another pinned target!
     candidates.sort((a, b) => {
-      if (a.pinRank !== b.pinRank) return a.pinRank - b.pinRank;
       if (a.isPickup !== b.isPickup) return b.isPickup - a.isPickup;
+      if (a.pinRank !== b.pinRank) return a.pinRank - b.pinRank;
       return a.origIdx - b.origIdx;
     });
     return candidates;
@@ -2485,8 +2609,8 @@
     if (!mdCfg || mdCfg.spotStay64 === false) return false;
     if (isPinnedOnlyCfg(mdCfg)) return false;
     if (!mdCfg.autoSpot) return false;
-    if (!snap || snap.targetKind !== 'golden_spot' || !snap.targetKey) return false;
-    const spotKey = snap.targetKey;
+    const spotKey = snap?.lastSpotKey || (snap?.targetKind === 'golden_spot' ? snap.targetKey : null);
+    if (!snap || !spotKey) return false;
     if (isMegaStoneSatisfiedForAuto(plan, s, spotKey, mdCfg, null)) return false;
     const spotRec = plan?.megas?.byKey?.[spotKey];
     if (!spotRec || spotRec.category !== 'spot' || spotRec.status === 'done' || spotRec.status === 'locked') return false;
@@ -2527,9 +2651,9 @@
     }
     const r = State.session.lastRaid;
     const snap = State.getSnapshot(s);
-    const backCh = Number.isInteger(r?.back)
-      ? r.back
-      : (Number.isInteger(snap?.chapter) ? snap.chapter : (Number.isInteger(a.chapter) ? a.chapter : null));
+    const backCh = Number.isInteger(snap?.chapter)
+      ? snap.chapter
+      : (Number.isInteger(r?.back) ? r.back : (Number.isInteger(a.zone?.back) ? a.zone.back : (Number.isInteger(a.chapter) ? a.chapter : null)));
     const dest = resolveChapterEntry(s, backCh);
     if (!dest) {
       State.session.lastRaid = null;
@@ -2566,6 +2690,27 @@
       return null;
     }
 
+    // 0. Exit Chapter Mega Raid FIRST before swapping party on #screen-team
+    if (isMegaChapterZone(s.adv?.zone)) {
+      const exitCh = Number.isInteger(snap.chapter)
+        ? snap.chapter
+        : (Number.isInteger(s.adv?.zone?.back) ? s.adv.zone.back : s.adv?.chapter);
+      const exitDest = resolveChapterEntry(s, exitCh);
+      if (exitDest) {
+        if (Date.now() - (state.lastMap || 0) < 3600) {
+          return { acted: false, hold: true, why: '等待退出超级团体战后再还原队伍' };
+        }
+        const r = await runProtectedDomStep(ctx, s, '退出超级团体战并返回 ' + exitDest.chapter, () => travelToChapterSmart(ctx, s, exitDest));
+        if (!r.ok) return r.tripped ? null : { acted: false, hold: false, why: r.why };
+        state.lastMap = Date.now();
+        State.session.lastRaid = null;
+        State.recordSuccess(s);
+        State.pushLog('已退出超级团体战并返回 ' + exitDest.chapter);
+        note('超级石/图鉴扩展已退出超级团体战 · ' + exitDest.chapter, true);
+        return { acted: true };
+      }
+    }
+
     // 1. Restore original party team if changed
     const wantTeam = arr(snap.team).map(String);
     const curTeam = arr(s.team).map(String);
@@ -2593,20 +2738,27 @@
       return { acted: true };
     }
 
-    // 2. Restore original chapter if changed OR if currently inside a Chapter Mega Raid (s.adv.zone >= 9000000)
-    if (Number.isInteger(snap.chapter) && (s.adv?.chapter !== snap.chapter || isMegaChapterZone(s.adv?.zone))) {
-      const dest = resolveChapterEntry(s, snap.chapter);
-      if (dest) {
-        if (Date.now() - (state.lastMap || 0) < 3600) {
-          return { acted: false, hold: true, why: '等待切回原章节冷却' };
+    // 2. Restore original chapter if changed, OR sync s.road on same chapter when restored team isn't live on road yet
+    if (Number.isInteger(snap.chapter)) {
+      const needChapterTravel = s.adv?.chapter !== snap.chapter || isMegaChapterZone(s.adv?.zone);
+      const needRoadSync = !needChapterTravel && wantTeam.length > 0 && !isTeamLiveOnRoad(s, wantTeam);
+      if (needChapterTravel || needRoadSync) {
+        const dest = resolveChapterEntry(s, snap.chapter);
+        if (dest) {
+          if (Date.now() - (state.lastMap || 0) < 3600) {
+            return { acted: false, hold: true, why: needRoadSync ? '等待同步原冒险队出场冷却' : '等待切回原章节冷却' };
+          }
+          const lbl = needRoadSync ? ('同步原冒险队并回到 ' + dest.chapter) : ('切回原章节 ' + dest.chapter);
+          const r = await runProtectedDomStep(ctx, s, lbl, () => travelToChapterSmart(ctx, s, dest, needRoadSync));
+          if (!r.ok) return r.tripped ? null : { acted: false, hold: false, why: r.why };
+          state.lastMap = Date.now();
+          State.recordSuccess(s);
+          State.pushLog(needRoadSync ? ('已同步原冒险队出场 · ' + dest.chapter) : ('已还原章节至 ' + dest.chapter));
+          note('超级石/图鉴扩展' + (needRoadSync ? '已同步原冒险队 · ' : '已切回原章节 · ') + dest.chapter, true);
+          return { acted: true };
         }
-        const r = await runProtectedDomStep(ctx, s, '切回原章节 ' + dest.chapter, () => travelToChapterSmart(ctx, s, dest));
-        if (!r.ok) return r.tripped ? null : { acted: false, hold: false, why: r.why };
-        state.lastMap = Date.now();
-        State.recordSuccess(s);
-        State.pushLog('已还原章节至 ' + dest.chapter);
-        note('超级石/图鉴扩展已切回原章节 · ' + dest.chapter, true);
-        return { acted: true };
+      } else if (P.pilotSteps?.getScreen?.() === 'team' && typeof act?.screen === 'function') {
+        await runProtectedDomStep(ctx, s, '返回冒险界面', () => act.screen('adventure'));
       }
     }
 
@@ -2646,6 +2798,23 @@
     const budget = State.budgetStatus(mdCfg, now);
 
     const inMegaChapterZone = isMegaChapterZone(s.adv?.zone);
+
+    // Auto-dismiss benign single-button Mega Stone acquired popup (.gf-modal) before safety guards
+    // so Mega Raid drops and Golden Spot pickups NEVER deadlock transitions!
+    if (
+      isBenignMegaGemModal(P.pilotSteps?.modal?.()) &&
+      !P.underPlan?.staging &&
+      !P.planner?.busy &&
+      !root.PCG_QOL?.isUndergroundPriorityActive?.() &&
+      !root.PCG_UG_DISPATCH?.isDispatching?.() &&
+      !P.returnScreen?.interrupted?.()
+    ) {
+      const dismissed = await dismissBenignMegaGemModal(ctx);
+      if (dismissed) {
+        State.recordSuccess(s);
+        return { acted: true };
+      }
+    }
 
     // Explicit restore request or budget exceeded
     if (State.session.pendingRestore || budget.exceeded) {
@@ -2704,7 +2873,16 @@
             : raidExcluded
               ? '目标超级石已排除'
               : '超级团体战窗口已结束';
-        return leaveCancelledRaid(ctx, s, mdCfg, why);
+        const pinnedCheck = pinnedOnly ? classifyPinnedTargets(plan, s, mdCfg) : null;
+        const queueFinished = Boolean(pinnedOnly && pinnedCheck && (pinnedCheck.allCompleted || pinnedCheck.autoFarmable === 0));
+        const nextCandidate = queueFinished ? null : selectAssistTarget(plan, s, mdCfg);
+        if (nextCandidate) {
+          // Transition directly to the next target without detouring through r.back!
+          State.session.lastRaid = null;
+          State.pushLog(why + '，准备直接衔接下一目标：' + nextCandidate.task.title);
+        } else {
+          return leaveCancelledRaid(ctx, s, mdCfg, why);
+        }
       }
     }
 
@@ -2731,8 +2909,11 @@
         if (State.getSnapshot(s)) {
           return restoreRes;
         }
-      } else if (inMegaChapterZone && Number.isInteger(s.adv?.chapter)) {
-        const exitDest = resolveChapterEntry(s, s.adv.chapter);
+      } else if (inMegaChapterZone) {
+        const exitCh = Number.isInteger(s.adv?.zone?.back)
+          ? s.adv.zone.back
+          : (Number.isInteger(s.adv?.chapter) ? s.adv.chapter : null);
+        const exitDest = resolveChapterEntry(s, exitCh);
         if (exitDest) {
           if (Date.now() - (ctx.state?.lastMap || 0) < 3600) {
             return { acted: false, hold: true, why: '置顶队列已完成，等待退出超级团体战' };
@@ -2800,8 +2981,11 @@
         return executeRestoreStep(ctx, s, snap, mdCfg, restoreReason);
       }
       // Even without a saved snapshot, NEVER stay trapped inside a finished Chapter Mega Raid!
-      if (inMegaChapterZone && Number.isInteger(s.adv?.chapter)) {
-        const exitDest = resolveChapterEntry(s, s.adv.chapter);
+      if (inMegaChapterZone) {
+        const exitCh = Number.isInteger(s.adv?.zone?.back)
+          ? s.adv.zone.back
+          : (Number.isInteger(s.adv?.chapter) ? s.adv.chapter : null);
+        const exitDest = resolveChapterEntry(s, exitCh);
         if (exitDest) {
           const Overlay = getOverlay();
           const raidRec = Overlay?.MEGA_CHAPTER_BY_CHAPTER?.[s.adv.chapter] || null;
@@ -2842,6 +3026,27 @@
       ? ('#' + (task.pinRank + 1) + ' ')
       : '';
     if (!State.session.startedAt) State.session.startedAt = now;
+
+    // 0. If currently inside a Chapter Mega Raid and transitioning to a NON-raid task (Golden Spot / Wild / Dex / Pickup),
+    // exit the Mega Raid directly to dest FIRST before touching #screen-team!
+    if (isMegaChapterZone(s.adv?.zone) && task.kind !== 'chapter_mega_raid') {
+      if (Date.now() - (state.lastMap || 0) < 3600) {
+        State.setActiveTarget(task, dest.ch);
+        return { acted: false, hold: true, why: '扩展接管中 · 等待退出超级团体战并前往 ' + dest.chapter };
+      }
+      State.saveSnapshot(s, { targetKey: task.targetKey, targetKind: task.kind });
+      const r = await runProtectedDomStep(ctx, s, '退出超级团体战并前往 ' + dest.chapter, () => travelToChapterSmart(ctx, s, dest));
+      if (!r.ok) return r.tripped ? null : { acted: false, hold: false, why: r.why };
+      state.lastMap = Date.now();
+      State.session.lastRaid = null;
+      State.recordSwitch(now);
+      State.recordSuccess(s);
+      State.setActiveTarget(task, dest.ch);
+      State.session.status = '已退出超级团体战 · 前往 ' + dest.chapter;
+      State.pushLog(State.session.status);
+      note('超级石/图鉴扩展 · 退出团本并前往 ' + dest.chapter, true);
+      return { acted: true };
+    }
 
     // 1. Golden Spot party preparation (swap required mons into party, preserving snapshot first)
     if (task.kind === 'golden_spot') {
@@ -2884,7 +3089,13 @@
       const keepForCooldown = keepSpot64(s, task, snap, mdCfg, plan);
       const wantTeam = arr(snap.team).map(String);
       const curTeam = arr(s.team).map(String);
-      if (!keepForCooldown && !autoUpActive && wantTeam.length && !sameArr(curTeam, wantTeam)) {
+      const isRaidWithoutEventTeam = task.kind === 'chapter_mega_raid' && (() => {
+        const zId = resolveMegaRaidZoneId(task);
+        if (!zId) return false;
+        const zTeam = s.eventTeams?.['zone:' + zId];
+        return !Array.isArray(zTeam) || zTeam.length === 0;
+      })();
+      if (!keepForCooldown && (!autoUpActive || isRaidWithoutEventTeam) && wantTeam.length && !sameArr(curTeam, wantTeam)) {
         const move = computeNextMove(s, wantTeam, { removeExtraFirst: true });
         if (move && !move.why) {
           const valid = () => {
@@ -2986,21 +3197,31 @@
         lastTry.battles === battlesNow &&
         now - lastTry.at < 20000
       );
+      const partyLiveOnRoadBefore = task.kind === 'golden_spot'
+        ? isSpotPartyLiveOnRoad(s, task.meta?.partyUids || [])
+        : true;
       const needsPickupRespawn = task.kind === 'mega_wait_pickup' && stoneKey && !hasAheadTargetGem;
-      const needsSpotEntryRoll = task.kind === 'golden_spot' && stoneKey && !hasAheadTargetGem && !recentlyRetriedSame;
-      if (needsPickupRespawn || needsSpotEntryRoll) {
+      const needsSpotRoadSync = task.kind === 'golden_spot' && stoneKey && !hasAheadTargetGem && !partyLiveOnRoadBefore;
+      const needsSpotEntryRoll = task.kind === 'golden_spot' && stoneKey && !hasAheadTargetGem && partyLiveOnRoadBefore && !recentlyRetriedSame;
+      if (needsPickupRespawn || needsSpotRoadSync || needsSpotEntryRoll) {
         if (Date.now() - (state.lastMap || 0) < 3600) {
           State.setActiveTarget(task, dest.ch);
-          return { acted: false, hold: true, why: '扩展接管中 · 等待重开 ' + dest.chapter + ' 触发金色据点' };
+          return { acted: false, hold: true, why: '扩展接管中 · 等待重开 ' + dest.chapter + (needsSpotRoadSync ? ' 同步据点阵容' : ' 触发金色据点') };
         }
         State.saveSnapshot(s, { targetKey: task.targetKey, targetKind: task.kind });
         const label = needsPickupRespawn
           ? '重开 ' + dest.chapter + ' 刷新金色据点拾取'
-          : '重开 ' + dest.chapter + ' 触发金色据点判定';
+          : needsSpotRoadSync
+            ? '重开 ' + dest.chapter + ' 同步据点阵容出场'
+            : '重开 ' + dest.chapter + ' 触发金色据点判定';
         const r = await runProtectedDomStep(ctx, s, label, () => travelToChapterSmart(ctx, s, dest, true));
         if (!r.ok) return r.tripped ? null : { acted: false, hold: false, why: r.why };
         state.lastMap = Date.now();
-        State.session.lastSpotEntryRestart = { key: stoneKey, ch: dest.ch, battles: battlesNow, at: now };
+        // Only record lastSpotEntryRestart when the spot party was ALREADY live in s.road before this restart
+        // (because live app.js runs Mega.spot() BEFORE updating s.road from s.team!).
+        if (partyLiveOnRoadBefore) {
+          State.session.lastSpotEntryRestart = { key: stoneKey, ch: dest.ch, battles: battlesNow, at: now };
+        }
         State.recordSuccess(s);
         State.setActiveTarget(task, dest.ch);
         State.session.status = label + ' · ' + task.title;
@@ -3077,6 +3298,9 @@
     }
 
     const readSave = () => (P.pilotSteps?.read ? P.pilotSteps.read() : (P.save ? P.save.read() : s)) || s;
+    if (isBenignMegaGemModal(P.pilotSteps?.modal?.())) {
+      await dismissBenignMegaGemModal({ note: (msg) => { if (State && msg) State.session.status = String(msg); } });
+    }
     const liveSave = readSave();
     const advCheck = safeAdventureState(liveSave, { allowMegaChapterZone: isMegaChapterZone(liveSave.adv?.zone) });
     if (!advCheck.ok) return advCheck;
@@ -3096,6 +3320,22 @@
       const act = P.pilotSteps.actions(check, note);
       const restoreCtx = { act, check, read: readSave, note };
       const wantTeam = arr(snap.team).map(String);
+
+      // 0. Exit Chapter Mega Raid FIRST before swapping party on #screen-team
+      const initialLive = readSave();
+      if (isMegaChapterZone(initialLive.adv?.zone)) {
+        const exitCh = Number.isInteger(snap.chapter)
+          ? snap.chapter
+          : (Number.isInteger(initialLive.adv?.zone?.back) ? initialLive.adv.zone.back : initialLive.adv?.chapter);
+        const exitDest = resolveChapterEntry(initialLive, exitCh);
+        if (exitDest) {
+          acquireMutex(MUTEX_TTL_MS);
+          const exited = await travelToChapterSmart(restoreCtx, initialLive, exitDest);
+          if (exited === false) {
+            return { ok: false, why: '退出超级团体战被游戏状态打断，请稍后重试。' };
+          }
+        }
+      }
 
       let safety = 0;
       while (safety++ < 16) {
@@ -3122,14 +3362,20 @@
       }
 
       let dest = null;
-      if (Number.isInteger(snap.chapter) && (afterTeam.adv?.chapter !== snap.chapter || isMegaChapterZone(afterTeam.adv?.zone))) {
-        dest = resolveChapterEntry(afterTeam, snap.chapter);
-        if (dest) {
-          acquireMutex(MUTEX_TTL_MS);
-          const travelled = await travelToChapterSmart(restoreCtx, afterTeam, dest);
-          if (travelled === false) {
-            return { ok: false, why: '切回原章节被游戏状态打断，请稍后重试。' };
+      if (Number.isInteger(snap.chapter)) {
+        const needChapterTravel = afterTeam.adv?.chapter !== snap.chapter || isMegaChapterZone(afterTeam.adv?.zone);
+        const needRoadSync = !needChapterTravel && wantTeam.length > 0 && !isTeamLiveOnRoad(afterTeam, wantTeam);
+        if (needChapterTravel || needRoadSync) {
+          dest = resolveChapterEntry(afterTeam, snap.chapter);
+          if (dest) {
+            acquireMutex(MUTEX_TTL_MS);
+            const travelled = await travelToChapterSmart(restoreCtx, afterTeam, dest, needRoadSync);
+            if (travelled === false) {
+              return { ok: false, why: (needRoadSync ? '同步原冒险队' : '切回原章节') + '被游戏状态打断，请稍后重试。' };
+            }
           }
+        } else if (P.pilotSteps?.getScreen?.() === 'team' && typeof act?.screen === 'function') {
+          await act.screen('adventure');
         }
       }
 
@@ -3172,8 +3418,8 @@
     const check = () => {
       if (!standalonePilotState.active) throw new Error('已停止');
       if (P.pilot?.state?.active) throw defer('原版调度器已接管，独立循环让位');
-      if (P.underPlan?.staging || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) {
-        throw defer('地下洞窟自动派遣优先执行，扩展让位');
+      if (P.underPlan?.staging || P.planner?.busy || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) {
+        throw defer(P.planner?.busy ? '地下洞窟规划计算中，扩展让位' : '地下洞窟自动派遣优先执行，扩展让位');
       }
       if (isMutexHeldByOther() || (standalonePilotState.pending && getMutex()?.touch?.(MUTEX_OWNER, MUTEX_TTL_MS) === false)) {
         throw defer('地图操作权已变化，独立循环让位');
@@ -3210,7 +3456,7 @@
 
   async function standaloneTick(opts) {
     if (standaloneBusy || restoreBusy) return null;
-    if (P.pilot?.state?.active || P.pilot?.state?.busy || P.underPlan?.staging || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) return null;
+    if (P.pilot?.state?.active || P.pilot?.state?.busy || P.underPlan?.staging || P.planner?.busy || root.PCG_QOL?.isUndergroundPriorityActive?.() || root.PCG_UG_DISPATCH?.isDispatching?.()) return null;
     if (isMutexHeldByOther()) return null;
     const State = getState();
     if (!State || !P.pilotSteps?.actions) return null;
@@ -3381,9 +3627,40 @@
               (P.data && P.data.chapterNames && P.data.chapterNames[snap.chapter]) ||
               ('第 ' + ((snap.chapter || 0) + 1) + ' 章'),
             teamCount: Array.isArray(snap.team) ? snap.team.length : 0,
+            team: Array.isArray(snap.team) ? snap.team.map(String) : [],
+            teamMembers: Array.isArray(snap.team)
+              ? snap.team.map((u) => {
+                  const uid = String(u);
+                  const m = lookupMon(s, uid);
+                  if (m) {
+                    const name = P.dex?.name
+                      ? P.dex.name(m.id)
+                      : (getOverlay()?.speciesName?.(m.id) || ('#' + m.id));
+                    return {
+                      uid,
+                      id: Number(m.id),
+                      name,
+                      shiny: Boolean(m.shiny),
+                      level: Number(m.level) || 1,
+                      missing: false,
+                      awayReason: '',
+                    };
+                  }
+                  return {
+                    uid,
+                    id: 0,
+                    name: '#' + uid.slice(0, 6),
+                    shiny: false,
+                    level: 0,
+                    missing: true,
+                    awayReason: locateUnavailableMonReason(s, uid),
+                  };
+                })
+              : [],
             hadAutoUp: Boolean(snap.hadAutoUp),
             targetKey: snap.targetKey || null,
             targetKind: snap.targetKind || null,
+            lastSpotKey: snap.lastSpotKey || null,
             at: Number(snap.at) || 0,
           }
         : null,
@@ -3423,6 +3700,21 @@
       status: sess.status || '',
       pinnedSummary,
       updatedAt: Date.now(),
+    };
+  }
+
+  function updateSnapshot(a, b) {
+    const { s, opts } = resolveSaveAndOpts(a, b);
+    const State = getState();
+    if (!s || !State || typeof State.updateSnapshot !== 'function') {
+      return { ok: false, error: '当前游戏页尚未加载有效存档', runtime: getStatus(null) };
+    }
+    const snap = State.updateSnapshot(s, opts);
+    const runtime = getStatus(s);
+    return {
+      ok: Boolean(snap),
+      snapshot: runtime.snapshot,
+      runtime,
     };
   }
 
@@ -3675,6 +3967,11 @@
     normalizeFarmOrder,
     getZoneId,
     isMegaChapterZone,
+    roadUids,
+    isTeamLiveOnRoad,
+    isSpotPartyLiveOnRoad,
+    isBenignMegaGemModal,
+    dismissBenignMegaGemModal,
     resolveMegaRaidZoneId,
     enterMegaChapterRaid,
     travelToChapterSmart,
@@ -3685,6 +3982,7 @@
     selectAssistTarget,
     hasJob,
     step,
+    updateSnapshot,
     requestRestoreSnapshot,
     startStandalone,
     stopStandalone,

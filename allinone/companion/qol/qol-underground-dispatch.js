@@ -28,7 +28,7 @@
   const RESUME_TTL_MS = 3 * 60 * 1000;
   const MUTEX_OWNER = "ug-dispatch";
   const MUTEX_TTL_MS = 120000;
-  const PREEMPTABLE_MUTEX_OWNERS = new Set(["shiny-steer", "hunt-queue", "offline-reroll"]);
+  const PREEMPTABLE_MUTEX_OWNERS = new Set(["shiny-steer", "hunt-queue", "offline-reroll", "mega-dex"]);
   const PREEMPT_WAIT_MS = 1600;
   const PREEMPT_POLL_MS = 120;
   const TOAST_HOST_ID = "pcg-ug-dispatch-toast";
@@ -390,13 +390,31 @@
   function findMegaHolders(saveState, megaId, isShiny, excludeUids) {
     const out = [];
     const pcMons = Array.isArray(saveState?.mons) ? saveState.mons : [];
+    const protectedUids = new Set();
+    try {
+      const snap = root.PCC?.mdAddon?.state?.getSnapshot?.(saveState);
+      if (Array.isArray(snap?.team)) {
+        for (const u of snap.team) if (u != null && u !== "") protectedUids.add(String(u));
+      }
+    } catch { /* ignore */ }
+    for (const [k, ids] of Object.entries(saveState?.eventTeams || {})) {
+      if (/^zone:90\d+$/.test(k) && Array.isArray(ids)) {
+        for (const u of ids) if (u != null && u !== "") protectedUids.add(String(u));
+      }
+    }
+    const curTeamSet = new Set(Array.isArray(saveState?.team) ? saveState.team.map(String) : []);
     for (const m of pcMons) {
       if (!m || m.uid == null) continue;
       if (Number(m.id) !== megaId || Boolean(m.shiny) !== Boolean(isShiny)) continue;
       if (excludeUids.has(String(m.uid))) continue;
-      out.push({ mon: m, where: "pc", busyReason: checkHolderUnmegaWhy(saveState, m) });
+      const uStr = String(m.uid);
+      const priorityPenalty = (protectedUids.has(uStr) ? 2 : 0) + (curTeamSet.has(uStr) ? 1 : 0);
+      out.push({ mon: m, where: "pc", busyReason: checkHolderUnmegaWhy(saveState, m), priorityPenalty });
     }
-    if (out.length > 0) return out;
+    if (out.length > 0) {
+      out.sort((a, b) => (a.priorityPenalty || 0) - (b.priorityPenalty || 0));
+      return out;
+    }
     // Check non-PC locations so we can give a clear reason why it's blocked
     const extraGroups = [
       ["培育屋", Array.isArray(saveState?.pension?.mons) ? saveState.pension.mons.map((e) => e?.mon) : []],

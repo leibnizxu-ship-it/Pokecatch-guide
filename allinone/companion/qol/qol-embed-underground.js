@@ -2395,7 +2395,8 @@
         if (!acquired) {
           let holder = typeof mtx.owner === "function" ? mtx.owner() : "";
           const isGlobalPaused = Boolean(q?.getPrefs?.()?.globalPause);
-          if (!isGlobalPaused && (holder === "shiny-steer" || holder === "hunt-queue" || holder === "offline-reroll")) {
+          const isPreemptableHolder = (h) => h === "shiny-steer" || h === "hunt-queue" || h === "offline-reroll" || h === "mega-dex";
+          if (!isGlobalPaused && isPreemptableHolder(holder)) {
             pushEmbedStagingFlag();
             try {
               const deadline = Date.now() + 1600;
@@ -2408,7 +2409,7 @@
                 }
                 if (q?.getPrefs?.()?.globalPause) break;
                 holder = typeof mtx.owner === "function" ? mtx.owner() : holder;
-                if (holder && holder !== "shiny-steer" && holder !== "hunt-queue" && holder !== "offline-reroll") break;
+                if (holder && !isPreemptableHolder(holder)) break;
               }
             } finally {
               popEmbedStagingFlag();

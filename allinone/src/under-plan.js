@@ -190,13 +190,13 @@
     store.set(pinKey(s),next);st.out=null;ui.render(true);
   }
   function heldInfo(s){
-    const marked=pinned(s),team=new Set(st.reserve?s.team||[]:[]),jobs=new Set(waiting(s)),ids=reserveIds(s);
+    const marked=pinned(s),team=new Set(st.reserve?s.team||[]:[]),addonSet=new Set((PCC.rotation?.reserved?.(s,s&&PCC.pilot?.load(s))||[]).map(String)),jobs=new Set(waiting(s).map(String)),ids=reserveIds(s);
     if(!ids.length)return '<div class="meta">未另行保留成员。已出发或被游戏占用的个体仍会排除。</div>';
     const list=PCC.rotation.combine(s);
     return '<details data-keep="plan-held"><summary>本次保留 '+ids.length+' 名 · 查看原因</summary>'+
       ids.map(uid=>{
-        const m=list.get(String(uid));
-        const reasons=[team.has(uid)?'冒险队':'',marked.has(uid)?'手动保留':'',jobs.has(uid)?'排班或练级':''].filter(Boolean);
+        const u=String(uid),m=list.get(u);
+        const reasons=[team.has(uid)||team.has(u)?'冒险队':'',marked.has(uid)||marked.has(u)?'手动保留':'',addonSet.has(u)?'Mega/快照保护':'',jobs.has(u)&&!addonSet.has(u)?'排班或练级':''].filter(Boolean);
         return '<div class="meta">'+(m?esc(mName(m)):'当前不在电脑')+' · '+esc(reasons.join('、'))+'</div>';
       }).join('')+'</details>';
   }
@@ -684,7 +684,7 @@
       if(mtx){
         let acquired=mtx.acquire('stagePlan',120000);
         if(!acquired&&!root.PCG_QOL?.getPrefs?.()?.globalPause){
-          const preemptable=['shiny-steer','hunt-queue','offline-reroll'];
+          const preemptable=['shiny-steer','hunt-queue','offline-reroll','mega-dex'];
           const canWait=()=>{
             if(root.PCG_QOL?.getPrefs?.()?.globalPause)return false;
             const holder=mtx.owner?.();

@@ -427,6 +427,7 @@
         const snackListLen = P.snacks && typeof P.snacks.normalizeList === "function"
           ? P.snacks.normalizeList(pCfg).length
           : (Array.isArray(pCfg?.snackList) ? pCfg.snackList.length : 0);
+        const ugDisabledByOrder = Boolean(root.PCG_QOL?.isActionDisabledByOrder?.("underground", save));
         pilotSummary = {
           active: Boolean(pState.active),
           busy: Boolean(pState.busy),
@@ -441,7 +442,13 @@
           upRestore: Boolean(pCfg && pCfg.upRestore),
           sessionCandies: Number(pState.sessionCandies) || 0,
           take: Boolean(pCfg && pCfg.take),
-          send: Boolean(pCfg && pCfg.send)
+          send: Boolean(pCfg && pCfg.send),
+          dress70: Boolean(pCfg && pCfg.dress70),
+          tripCap: Number(pCfg && pCfg.tripCap) || 0,
+          sessionSent: Number(pState.sessionSent) || 0,
+          sessionTake: Number(pState.sessionTake) || 0,
+          ugDisabledByOrder,
+          ugRunning: Boolean(pState.active && (pCfg?.take || pCfg?.send) && !ugDisabledByOrder)
         };
       }
     } catch (err) {
@@ -474,18 +481,48 @@
     };
 
     const cleanSnapshot = snap
-      ? {
-          owner: snap.owner || who,
-          chapter: Number.isInteger(snap.chapter) ? snap.chapter : 0,
-          chapterName:
-            (P.data && P.data.chapterNames && P.data.chapterNames[snap.chapter]) ||
-            "第 " + ((snap.chapter || 0) + 1) + " 章",
-          teamCount: Array.isArray(snap.team) ? snap.team.length : 0,
-          hadAutoUp: Boolean(snap.hadAutoUp),
-          targetKey: snap.targetKey || null,
-          targetKind: snap.targetKind || null,
-          at: Number(snap.at) || 0
-        }
+      ? (() => {
+          const teamUids = Array.isArray(snap.team) ? snap.team.map(String) : [];
+          let teamMembers = [];
+          try {
+            const stFromExec = Exec && typeof Exec.getStatus === "function" ? Exec.getStatus(save) : null;
+            if (Array.isArray(stFromExec?.snapshot?.teamMembers)) {
+              teamMembers = stFromExec.snapshot.teamMembers;
+            }
+          } catch { /* fallback below */ }
+          if (!teamMembers.length && teamUids.length) {
+            const pcMap = new Map(
+              (Array.isArray(save?.mons) ? save.mons : [])
+                .filter((m) => m && m.uid != null)
+                .map((m) => [String(m.uid), m])
+            );
+            const dex = P.dex;
+            teamMembers = teamUids.map((uid) => {
+              const m = pcMap.get(uid);
+              if (m) {
+                const id = Number(m.id) || 0;
+                const name = dex && typeof dex.name === "function" ? dex.name(id) : `#${id}`;
+                return { uid, id, name, shiny: Boolean(m.shiny), level: Math.max(1, Math.floor(+m.level || 1)), missing: false, awayReason: "" };
+              }
+              return { uid, id: 0, name: `#${uid.slice(0, 6)}`, shiny: false, level: 0, missing: true, awayReason: "暂不在电脑中" };
+            });
+          }
+          return {
+            owner: snap.owner || who,
+            chapter: Number.isInteger(snap.chapter) ? snap.chapter : 0,
+            chapterName:
+              (P.data && P.data.chapterNames && P.data.chapterNames[snap.chapter]) ||
+              "第 " + ((snap.chapter || 0) + 1) + " 章",
+            teamCount: teamUids.length,
+            team: teamUids,
+            teamMembers,
+            hadAutoUp: Boolean(snap.hadAutoUp),
+            targetKey: snap.targetKey || null,
+            targetKind: snap.targetKind || null,
+            lastSpotKey: snap.lastSpotKey || null,
+            at: Number(snap.at) || 0
+          };
+        })()
       : null;
 
     return {
@@ -777,21 +814,73 @@
     } : null;
 
     const rawBook = P.autoUp && typeof P.autoUp.backup === "function" ? P.autoUp.backup(save) : null;
+    const pcOnlySet = new Set(arr(save.mons).filter((m) => m && m.uid != null).map((m) => String(m.uid)));
     const upBackup = rawBook ? {
       chapter: rawBook.chapter,
       chapterName: P.data?.chapterNames?.[rawBook.chapter] || (rawBook.chapter != null ? `第 ${rawBook.chapter + 1} 章` : ""),
+      buddy: rawBook.buddy != null ? String(rawBook.buddy) : null,
+      at: Number(rawBook.at) || 0,
       team: arr(rawBook.team).map((u) => {
         const uid = String(u);
         const m = combineMap.get(uid);
+        const inPc = pcOnlySet.has(uid);
         return {
           uid,
           id: m ? Number(m.id) || 0 : 0,
           name: m && dex && typeof dex.name === "function" ? dex.name(m.id) : uid,
           shiny: Boolean(m && m.shiny),
-          level: m ? Math.max(1, Math.floor(+m.level || 1)) : 0
+          level: m ? Math.max(1, Math.floor(+m.level || 1)) : 0,
+          missing: !inPc,
+          awayReason: !inPc ? (awaySet.has(uid) ? "探险中" : homeSet.has(uid) ? "寄放中" : "暂不在电脑中") : ""
         };
       })
     } : null;
+
+    const ugInfo = P.underground && typeof P.underground.analyze === "function" ? P.underground.analyze(save, nowMs) : null;
+    const ugQuota = ugInfo && ugInfo.quota
+      ? ugInfo.quota
+      : (P.underground && typeof P.underground.quota === "function" ? P.underground.quota(save, nowMs) : null);
+    const ugReadyClaimCount = ugInfo && Array.isArray(ugInfo.runs) ? ugInfo.runs.filter((r) => r && r.ready && r.done).length : 0;
+    const ugActiveRunsCount = ugInfo && Array.isArray(ugInfo.runs) ? ugInfo.runs.filter((r) => r && r.ready && !r.done).length : 0;
+    const ugFreeBaysCount = ugInfo && Array.isArray(ugInfo.bays) ? ugInfo.bays.filter((b) => b && !b.run).length : 0;
+    const ugDisabledByOrder = Boolean(root.PCG_QOL?.isActionDisabledByOrder?.("underground", save));
+    const ugPlannerCfg = P.planner && typeof P.planner.getConfig === "function"
+      ? P.planner.getConfig()
+      : (P.planner && typeof P.planner.config === "function" ? P.planner.config() : null);
+    const ugBatchSlots = st.batch && Array.isArray(st.batch.slots)
+      ? st.batch.slots.map((sl) => ({
+          bay: Number(sl.bay),
+          theme: String(sl.theme || ""),
+          from: Number(sl.from) || 1,
+          floors: Number(sl.floors) || 0
+        }))
+      : [];
+    const ugAuto = {
+      active: Boolean(st.active),
+      running: Boolean(st.active && (cfg.take || cfg.send) && !ugDisabledByOrder),
+      busy: Boolean(st.busy),
+      plannerBusy: Boolean(P.planner && P.planner.busy),
+      take: Boolean(cfg.take),
+      send: Boolean(cfg.send),
+      dress70: Boolean(cfg.dress70),
+      tripCap: Math.max(0, Math.min(10, Math.floor(Number(cfg.tripCap) || 0))),
+      cadence81: String(ugPlannerCfg?.cadence81 || "free"),
+      sessionSent: Number(st.sessionSent) || 0,
+      sessionTake: Number(st.sessionTake) || 0,
+      task: String(st.task || ""),
+      status: String(st.status || "未启动"),
+      batchSlots: ugBatchSlots,
+      batchNext: st.batch ? (Number(st.batch.next) || 0) : 0,
+      wait80Label: String(st.wait80?.label || ""),
+      disabledByOrder: ugDisabledByOrder,
+      unlocked: Boolean(ugInfo ? ugInfo.unlocked : save.under?.unlocked),
+      daySent: Number(ugQuota?.sent) || 0,
+      dayPerDay: Number(ugQuota?.perDay) || 10,
+      dayLeft: Number(ugQuota?.left) || 0,
+      readyClaimCount: ugReadyClaimCount,
+      activeRunsCount: ugActiveRunsCount,
+      freeBaysCount: ugFreeBaysCount
+    };
 
     const worldObj = typeof P.world === "function" ? P.world(save) : null;
     const unlockedCap = Number(save.adv?.unlocked) || 0;
@@ -850,10 +939,13 @@
         upRestore: Boolean(cfg.upRestore),
         take: Boolean(cfg.take),
         send: Boolean(cfg.send),
+        dress70: Boolean(cfg.dress70),
+        tripCap: Math.max(0, Math.min(10, Math.floor(Number(cfg.tripCap) || 0))),
         capturePopup: Boolean(cfg.capturePopup),
         gemPopup: Boolean(cfg.gemPopup),
         stopShiny: Boolean(cfg.stopShiny)
       },
+      ugAuto,
       snacks,
       snacksNext: snacksNext ? { ready: Boolean(snacksNext.ready), key: snacksNext.key || "", text: String(snacksNext.text || "") } : null,
       snacksDisabledByOrder: Boolean(root.PCG_QOL?.isActionDisabledByOrder?.("snacks", save)),
@@ -878,6 +970,8 @@
       method === "stopPilot" ||
       method === "getPilotConfig" ||
       method === "putPilotConfig" ||
+      method === "updateUpBackup" ||
+      method === "clearUpBackup" ||
       method === "previewAutoUp" ||
       method === "cancelAutoUpPreview";
     if (!P || (!isPilotMethod && (!State || !Exec))) {
@@ -1359,6 +1453,45 @@
         };
       }
 
+      case "updateSnapshot": {
+        if (typeof State.updateSnapshot !== "function") {
+          return { ok: false, error: "当前版本不支持更新原队快照" };
+        }
+        State.updateSnapshot(save);
+        renderLiteUi();
+        publishRuntimeSession(true);
+        const runtime = buildRuntimeSnapshot();
+        return {
+          ok: true,
+          data: { snapshot: runtime ? runtime.snapshot : null, runtime },
+          runtime
+        };
+      }
+
+      case "updateUpBackup": {
+        if (!P.autoUp || typeof P.autoUp.updateBackup !== "function") {
+          return { ok: false, error: "Auto-up 快照更新接口未就绪" };
+        }
+        P.autoUp.updateBackup(save, P.pilot && P.pilot.state);
+        renderLiteUi();
+        publishRuntimeSession(true);
+        const pilot = buildPilotConfigSnapshot(P, save);
+        const runtime = buildRuntimeSnapshot();
+        return { ok: true, data: pilot, pilot, runtime };
+      }
+
+      case "clearUpBackup": {
+        if (!P.autoUp || typeof P.autoUp.clearBackup !== "function") {
+          return { ok: false, error: "Auto-up 快照清除接口未就绪" };
+        }
+        P.autoUp.clearBackup(save, P.pilot && P.pilot.state);
+        renderLiteUi();
+        publishRuntimeSession(true);
+        const pilot = buildPilotConfigSnapshot(P, save);
+        const runtime = buildRuntimeSnapshot();
+        return { ok: true, data: pilot, pilot, runtime };
+      }
+
       case "startPilot": {
         if (!P.pilot || typeof P.pilot.start !== "function") {
           return { ok: false, error: "自动调度器未就绪" };
@@ -1420,12 +1553,21 @@
 
         const boolKeys = [
           "snackOn", "snackFirst", "up", "upBuddy", "upWait73", "upBag", "upRare",
-          "upBack", "upBuddyBack", "upMapBack", "upRestore", "take", "send",
+          "upBack", "upBuddyBack", "upMapBack", "upRestore", "take", "send", "dress70",
           "capturePopup", "gemPopup", "stopShiny"
         ];
         for (const k of boolKeys) {
           if (Object.prototype.hasOwnProperty.call(patch, k)) {
             P.pilot.put(k, Boolean(patch[k]));
+          }
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "tripCap")) {
+          P.pilot.put("tripCap", clamp(patch.tripCap, 0, 10, 0));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "cadence81") && P.planner && typeof P.planner.setConfig === "function") {
+          const cad = String(patch.cadence81 || "free");
+          if (["free", "smart", "together"].includes(cad)) {
+            P.planner.setConfig({ cadence81: cad });
           }
         }
         if (Object.prototype.hasOwnProperty.call(patch, "snackAhead")) {
