@@ -395,10 +395,47 @@
      if(shown(tab)&&!tab.classList.contains('on'))await click(tab,'查看探险槽位');
      await wait(()=>q('#ug-root .ug'),'没有读取到地下通道。');
    }
+   async function dismissPaidBay(bay,waitMs=0){
+     const findPaid=()=>select('#ug-root [data-ug-paid="'+bay+'"]');
+     const findLegacy=()=>select('#modal-root .ug-back .modal-actions button.gold');
+     const findIdle=()=>select('#ug-root [data-ug-slot="'+bay+'.0"]');
+     let paid=findPaid(),legacy=paid?null:findLegacy();
+     if(!paid&&!legacy&&waitMs>0){
+       const end=Date.now()+waitMs;
+       while(Date.now()<end){
+         check();
+         paid=findPaid();
+         if(paid)break;
+         legacy=findLegacy();
+         if(legacy)break;
+         if(findIdle())return false;
+         await sleep(60);
+       }
+     }
+     if(paid){
+       await click(paid,'确认第 '+(bay+1)+' 洞收获',{
+         refind:findPaid,
+         before:()=>!!findPaid()
+       });
+       const end=Date.now()+3000;
+       while(Date.now()<end){
+         check();
+         if(!findPaid())break;
+         await sleep(60);
+       }
+       return true;
+     }
+     if(legacy){
+       await click(legacy,'确认地下通道奖励',{modal:true});
+       return true;
+     }
+     return false;
+   }
    async function editBay(bay,want){
      const team=()=>read()?.eventTeams?.['under:'+bay]||[];
      if(same(team(),want))return;
      if(q('#evt-pick.open'))stop('已有编队窗口。');
+     await dismissPaidBay(bay);
      await click(select('#ug-root [data-ug-slot="'+bay+'.0"]'),'为第 '+(bay+1)+' 洞编队');
      await wait(()=>q('#evt-pick.open #evt-team'),'没有打开地下编队。');
      const cells=()=>qa('#evt-team .slot.filled[data-uid]').map(x=>x.dataset.uid);
@@ -467,6 +504,7 @@
    }
    function bayStart(bay){return +(q('#ug-root select[data-ug-from="'+bay+'"]')?.value||1);}
    async function stageBay(row){
+     await dismissPaidBay(row.bay);
      await editBay(row.bay,row.team.map(m=>m.uid));
      const selectFrom=q('#ug-root select[data-ug-from="'+row.bay+'"]');
      if(!selectFrom&&!q('#ug-root .ug-bay[data-bay="'+row.bay+'"]'))stop('未找到第 '+(row.bay+1)+' 洞，无法上阵。');
@@ -533,9 +571,8 @@
      });
      if(!taken)stop('领回条件改变，请核对坑洞。');
      await wait(()=>!slot(),'没有确认队伍已返回，未重试。',12000);
-     await sleep(450);
-     const done=select('#modal-root .ug-back .modal-actions button.gold');
-     if(done)await click(done,'确认地下通道奖励',{modal:true});
+     await sleep(120);
+     await dismissPaidBay(row.bay,1200);
    }
    async function settleFood(){
      if(!lastFood)return;

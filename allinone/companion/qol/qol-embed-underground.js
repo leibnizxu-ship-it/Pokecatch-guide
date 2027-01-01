@@ -16,7 +16,10 @@
  *      * Recommended dispatch order (#1, #2...) + start floors + icon-only projected geodes/candy
  *      * Mega Stone readiness & conflict pills (click -> gems or team holder search)
  *  - Click-to-Interact Game Linkages:
- *      * Ready bay 一键领取 -> clicks native #ug-root [data-ug-take="<bay>"] (2-click guard if orderMatters)
+ *      * Ready bay 一键领取 -> clicks native #ug-root [data-ug-take="<bay>"] and auto-confirms [data-ug-paid="<bay>"]
+ *        (2-click guard if orderMatters); native #ug-root [data-ug-take] clicks also auto-confirm [data-ug-paid]
+ *        when ugOneClickClaim !== false (even if pageEmbeds is off).
+ *      * Ready bays 一键全收 -> sequentially claims all ready/recalled bays in claimOrder.takeOrder order.
  *      * Ready bay body -> smooth scroll & pulse-highlight native .ug-bay[data-bay]
  *      * Mining bay body -> clicks native .ug-scene[data-ug-follow="<bay>"] to open live viewer
  *      * Planned bay 上阵此洞 -> PCC.pilotSteps.actions(...).stageBay(row) under __PCC_MUTEX__
@@ -223,6 +226,32 @@
   outline: 2.5px solid #facc15 !important;
   outline-offset: 2px;
   animation: pcg-ug-bay-pulse 1.5s ease-out 1;
+}
+#pcg-ug-claim-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 2147483645;
+  max-width: min(460px, calc(100vw - 24px));
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.95);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fef3c7;
+  font-family: ${UI_FONT_FAMILY};
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  box-shadow: 0 10px 26px rgba(2, 6, 23, 0.45);
+  pointer-events: none;
+  text-align: center;
+}
+:root[data-theme="light"] #pcg-ug-claim-toast {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: rgba(180, 83, 9, 0.45);
+  color: #92400e;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
 }
 `;
 
@@ -920,6 +949,8 @@
   // ---------------------------------------------------------------------------
   let isDestroyed = false;
   let enabled = true;
+  let oneClickClaimEnabled = true;
+  let nativeTakeListenerBound = false;
   let hostEl = null;
   let shadow = null;
   let rootEl = null;
@@ -929,16 +960,26 @@
   let bootObs = null;
   let screenObs = null;
   let themeObs = null;
+  let paidObs = null;
+  let paidObsRoot = null;
   let tickTimer = 0;
   let pulseTimer = 0;
+  let paidScanTimer = 0;
+  let claimToastTimer = 0;
   let unsubPrefs = null;
   let lastRenderSig = "";
   let lastRawSave = "";
   let stagingBay = null;
   let stagingAll = false;
+  let claimingAll = false;
   let embedStagingCount = 0;
   let inlineNotice = null; // { kind, text, until }
   let pendingOrderConfirm = null; // { bay, until }
+  const CLAIM_TOAST_ID = "pcg-ug-claim-toast";
+  const PAID_ARM_TTL_MS = 5000;
+  const PAID_MIN_SETTLE_MS = 65;
+  const pendingPaidBays = new Map(); // bay -> { armedAt, deadline, source }
+  const lastPaidHighlights = new Map(); // bay -> { items, at }
 
   function pushEmbedStagingFlag() {
     embedStagingCount++;
@@ -1703,10 +1744,258 @@
     return isBigViewerOpenFor(bay);
   }
 
+  function isVisibleControl(el) {
+    if (!el || el.isConnected === false || el.disabled || el.hidden) return false;
+    if (el.getAttribute?.("aria-hidden") === "true") return false;
+    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
+    return true;
+  }
+
+  function showHighlightToast(text, ttlMs = 4500) {
+    if (!text) return;
+    try {
+      const body = document.body || document.documentElement;
+      if (!body) return;
+      ensurePageStyle();
+      let el = document.getElementById(CLAIM_TOAST_ID);
+      if (!el) {
+        el = document.createElement("div");
+        el.id = CLAIM_TOAST_ID;
+        el.setAttribute("data-pcg-own", "1");
+        body.appendChild(el);
+      }
+      el.textContent = String(text);
+      el.hidden = false;
+      if (claimToastTimer) root.clearTimeout(claimToastTimer);
+      claimToastTimer = root.setTimeout(() => {
+        claimToastTimer = 0;
+        if (el) el.hidden = true;
+      }, ttlMs);
+    } catch {}
+  }
+
+  function extractPaidHighlights(bay) {
+    const out = [];
+    try {
+      const bayEl = queryNativeBay(bay);
+      const rc =
+        (bayEl && bayEl.querySelector(".ug-rc")) ||
+        document.querySelector(`#ug-root [data-ug-paid="${bay}"]`)?.closest?.(".ug-rc") ||
+        null;
+      if (!rc) return out;
+      for (const note of rc.querySelectorAll(".ug-rc-n span")) {
+        const txt = String(note?.textContent || "").trim();
+        if (txt && !out.includes(txt)) out.push(txt);
+      }
+      for (const item of rc.querySelectorAll(".ug-rc-i.mon")) {
+        const isShiny = Boolean(item.querySelector(".shiny-ico"));
+        const isNew = Boolean(item.querySelector(".new"));
+        if (!isShiny && !isNew) continue;
+        const rawTitle = String(item.getAttribute?.("title") || "").trim();
+        const name = rawTitle.split("·")[0].trim() || "化石宝可梦";
+        const tag = isShiny ? (isNew ? `✨ NEW 异色 ${name}` : `✨ 异色 ${name}`) : `NEW ${name}`;
+        out.push(tag);
+      }
+    } catch {}
+    return out;
+  }
+
+  function stopPaidWatcher() {
+    if (paidScanTimer) {
+      root.clearTimeout(paidScanTimer);
+      paidScanTimer = 0;
+    }
+    if (paidObs) {
+      paidObs.disconnect();
+      paidObs = null;
+      paidObsRoot = null;
+    }
+  }
+
+  function schedulePaidScan(delayMs) {
+    if (paidScanTimer || pendingPaidBays.size === 0 || isDestroyed) return;
+    paidScanTimer = root.setTimeout(() => {
+      paidScanTimer = 0;
+      flushPendingPaidBays();
+    }, Math.max(16, Number(delayMs) || 40));
+  }
+
+  function ensurePaidObserver() {
+    if (pendingPaidBays.size === 0 || typeof MutationObserver !== "function" || isDestroyed) return;
+    const ugRoot = document.getElementById("ug-root");
+    if (!ugRoot) return;
+    if (paidObs && paidObsRoot === ugRoot) return;
+    if (paidObs) paidObs.disconnect();
+    paidObsRoot = ugRoot;
+    paidObs = new MutationObserver(() => {
+      if (!checkAlive()) return;
+      if (pendingPaidBays.size === 0) {
+        stopPaidWatcher();
+        return;
+      }
+      schedulePaidScan(25);
+    });
+    paidObs.observe(ugRoot, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["disabled", "hidden"]
+    });
+  }
+
+  function flushPendingPaidBays() {
+    if (!checkAlive() || pendingPaidBays.size === 0) {
+      stopPaidWatcher();
+      return;
+    }
+    const q = getQol();
+    if (q?.getPrefs?.()?.globalPause || q?.isPilotBusy?.()) {
+      pendingPaidBays.clear();
+      stopPaidWatcher();
+      return;
+    }
+    const now = Date.now();
+    let nextDelay = 0;
+    let confirmedAny = false;
+    const modalOpen = hasBlockingModal();
+
+    for (const [bay, entry] of [...pendingPaidBays.entries()]) {
+      if (!entry || now >= entry.deadline) {
+        pendingPaidBays.delete(bay);
+        continue;
+      }
+      if (entry.source === "native" && !oneClickClaimEnabled) {
+        pendingPaidBays.delete(bay);
+        continue;
+      }
+      const paidBtn = document.querySelector(`#ug-root [data-ug-paid="${bay}"]`);
+      if (paidBtn) {
+        const waitLeft = PAID_MIN_SETTLE_MS - (now - entry.armedAt);
+        if (waitLeft > 0) {
+          nextDelay = nextDelay ? Math.min(nextDelay, waitLeft) : waitLeft;
+          continue;
+        }
+        if (modalOpen || !isVisibleControl(paidBtn)) {
+          nextDelay = nextDelay ? Math.min(nextDelay, 120) : 120;
+          continue;
+        }
+        const highlights = extractPaidHighlights(bay);
+        lastPaidHighlights.set(bay, { items: highlights, at: now });
+        pendingPaidBays.delete(bay);
+        try {
+          paidBtn.click();
+          confirmedAny = true;
+        } catch {}
+        if (entry.source === "native" && highlights.length > 0) {
+          const msg = `✨ 第 ${bay + 1} 洞已收获：${highlights.join(" · ")}`;
+          if (enabled && hostEl?.isConnected && !uiState.liveFolded) {
+            setNotice("ok", msg, 5500);
+          } else {
+            showHighlightToast(msg, 5500);
+          }
+        }
+        continue;
+      }
+      const hasSlot = Boolean(document.querySelector(`#ug-root [data-ug-slot="${bay}.0"]`));
+      if (hasSlot && now - entry.armedAt >= 180) {
+        pendingPaidBays.delete(bay);
+        continue;
+      }
+      nextDelay = nextDelay ? Math.min(nextDelay, 70) : 70;
+    }
+
+    if (pendingPaidBays.size === 0) {
+      stopPaidWatcher();
+    } else {
+      ensurePaidObserver();
+      schedulePaidScan(nextDelay || 70);
+    }
+
+    if (confirmedAny && enabled && isUndergroundActive()) {
+      root.setTimeout(() => {
+        if (checkAlive() && enabled && isUndergroundActive()) render(true);
+      }, 60);
+    }
+  }
+
+  function armAutoConfirmPaid(bay, source = "native") {
+    const idx = Number(bay);
+    if (!Number.isInteger(idx) || idx < 0) return false;
+    if (!checkAlive()) return false;
+    if (source === "native" && !oneClickClaimEnabled) return false;
+    const q = getQol();
+    if (q?.getPrefs?.()?.globalPause || q?.isPilotBusy?.()) return false;
+    const now = Date.now();
+    lastPaidHighlights.delete(idx);
+    pendingPaidBays.set(idx, { armedAt: now, deadline: now + PAID_ARM_TTL_MS, source });
+    ensurePaidObserver();
+    schedulePaidScan(PAID_MIN_SETTLE_MS);
+    return true;
+  }
+
+  function onNativeUgTakeClick(ev) {
+    if (!checkAlive() || !oneClickClaimEnabled || claimingAll) return;
+    const q = getQol();
+    if (q?.getPrefs?.()?.globalPause || q?.isPilotBusy?.()) return;
+    const target = ev && ev.target;
+    if (!target || typeof target.closest !== "function") return;
+    const takeBtn = target.closest("#ug-root [data-ug-take]");
+    if (!takeBtn || takeBtn.disabled) return;
+    const bay = Number(takeBtn.getAttribute("data-ug-take"));
+    if (!Number.isInteger(bay) || bay < 0) return;
+    if (pendingPaidBays.has(bay)) return;
+    armAutoConfirmPaid(bay, "native");
+  }
+
+  function syncNativeOneClickListener() {
+    if (isDestroyed) return;
+    if (oneClickClaimEnabled) {
+      if (!nativeTakeListenerBound) {
+        nativeTakeListenerBound = true;
+        document.addEventListener("click", onNativeUgTakeClick, true);
+      }
+    } else {
+      if (nativeTakeListenerBound) {
+        nativeTakeListenerBound = false;
+        document.removeEventListener("click", onNativeUgTakeClick, true);
+      }
+      for (const [bay, entry] of [...pendingPaidBays.entries()]) {
+        if (entry?.source === "native") pendingPaidBays.delete(bay);
+      }
+      if (pendingPaidBays.size === 0) stopPaidWatcher();
+    }
+  }
+
+  async function waitForBaySettledAfterClaim(bay, timeoutMs = 2500) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (!checkAlive()) return false;
+      flushPendingPaidBays();
+      const hasTake = Boolean(document.querySelector(`#ug-root [data-ug-take="${bay}"]`));
+      const hasPaid = Boolean(document.querySelector(`#ug-root [data-ug-paid="${bay}"]`));
+      const hasSlot = Boolean(document.querySelector(`#ug-root [data-ug-slot="${bay}.0"]`));
+      if (!hasTake && !hasPaid && (hasSlot || !pendingPaidBays.has(bay))) return true;
+      await new Promise((r) => root.setTimeout(r, 60));
+    }
+    flushPendingPaidBays();
+    return !document.querySelector(`#ug-root [data-ug-take="${bay}"]`) && !document.querySelector(`#ug-root [data-ug-paid="${bay}"]`);
+  }
+
+  function consumeBayHighlights(bay) {
+    const rec = lastPaidHighlights.get(bay);
+    lastPaidHighlights.delete(bay);
+    if (!rec || Date.now() - rec.at > 10000) return [];
+    return Array.isArray(rec.items) ? rec.items : [];
+  }
+
   async function clickClaimBay(bay, claimInfo) {
     const q = getQol();
     if (q && typeof q.isPilotBusy === "function" && q.isPilotBusy()) {
       setNotice("warn", "自动挂机正在操作中，请稍候再领取。");
+      return;
+    }
+    if (claimingAll) {
+      setNotice("warn", "正在按序一键全收中，请稍候。");
       return;
     }
     await dismissOfflineRecapSafe();
@@ -1736,15 +2025,171 @@
       }
     }
 
+    ensureExpTabVisible();
+    let paidBtn = document.querySelector(`#ug-root [data-ug-paid="${bay}"]`);
+    if (paidBtn && !paidBtn.disabled) {
+      const highlights = extractPaidHighlights(bay);
+      paidBtn.click();
+      setNotice("ok", `已确认第 ${bay + 1} 洞收获${highlights.length ? `（${highlights.join(" · ")}）` : ""}。`, 3500);
+      render(true);
+      return;
+    }
+
     const bayEl = scrollAndPulseBay(bay);
-    const takeBtn = document.querySelector(`#ug-root [data-ug-take="${bay}"]`);
+    let takeBtn = document.querySelector(`#ug-root [data-ug-take="${bay}"]`);
+    if (!takeBtn) {
+      await new Promise((r) => root.setTimeout(r, 60));
+      if (!checkAlive()) return;
+      ensureExpTabVisible();
+      takeBtn = document.querySelector(`#ug-root [data-ug-take="${bay}"]`);
+    }
     if (!takeBtn || takeBtn.disabled) {
       setNotice("warn", `未找到第 ${bay + 1} 洞的领取按钮，请检查页面状态。`);
       return;
     }
+
+    const shouldAutoConfirm = oneClickClaimEnabled;
+    if (shouldAutoConfirm) {
+      armAutoConfirmPaid(bay, "embed");
+    }
     takeBtn.click();
     if (bayEl) bayEl.classList.remove("pcg-ug-pulse-ring");
-    setNotice("ok", `已触发第 ${bay + 1} 洞领取。`, 3000);
+
+    if (shouldAutoConfirm) {
+      await waitForBaySettledAfterClaim(bay, 2500);
+      if (!checkAlive()) return;
+      const highlights = consumeBayHighlights(bay);
+      setNotice("ok", `已一键收取第 ${bay + 1} 洞${highlights.length ? `（${highlights.join(" · ")}）` : ""}。`, highlights.length ? 5500 : 3000);
+      render(true);
+    } else {
+      setNotice("ok", `已触发第 ${bay + 1} 洞领取。`, 3000);
+    }
+  }
+
+  async function claimAllReadyBays() {
+    if (claimingAll) return;
+    const q = getQol();
+    if (q?.getPrefs?.()?.globalPause) {
+      setNotice("warn", "全局暂停已开启，请先恢复后再一键全收。");
+      return;
+    }
+    if (q && typeof q.isPilotBusy === "function" && q.isPilotBusy()) {
+      setNotice("warn", "自动挂机正在操作中，请稍候再一键全收。");
+      return;
+    }
+    await dismissOfflineRecapSafe();
+    if (!checkAlive()) return;
+    if (hasBlockingModal()) {
+      setNotice("warn", "请先关闭游戏内的弹窗后再一键全收。");
+      return;
+    }
+
+    const curSave = readLiveSave();
+    const nowMs = getNowMs();
+    const rawSlots = Array.isArray(curSave?.under?.slots) ? curSave.under.slots : [];
+    let analysis = null;
+    try {
+      const P = getPCC();
+      if (P?.underground?.analyze) analysis = P.underground.analyze(curSave, nowMs);
+    } catch {}
+    const runsByBay = new Map();
+    if (analysis && analysis.ready && Array.isArray(analysis.runs)) {
+      for (const r of analysis.runs) {
+        if (r && r.bay != null) runsByBay.set(Number(r.bay), r);
+      }
+    }
+    const claimOrder = resolveClaimOrder(getPlanSnapshot(), analysis, curSave, nowMs);
+    const readyBays = rawSlots
+      .map((slot, idx) => {
+        const bay = isValidNum(slot?.bay) ? Math.trunc(Number(slot.bay)) : idx;
+        return summarizeLiveSlot(slot, curSave, nowMs, runsByBay.get(bay));
+      })
+      .filter((info) => info && (info.status === "ready" || info.status === "recalled"))
+      .map((info) => info.bay);
+    if (!readyBays.length) {
+      setNotice("info", "当前没有可收取的已完成洞位。");
+      return;
+    }
+
+    const orderIdx = new Map(claimOrder.takeOrder.map((e, i) => [e.bay, i]));
+    const orderedBays = [...new Set(readyBays)].sort((a, b) => {
+      const ia = orderIdx.has(a) ? orderIdx.get(a) : 999 + a;
+      const ib = orderIdx.has(b) ? orderIdx.get(b) : 999 + b;
+      return ia - ib;
+    });
+
+    claimingAll = true;
+    render(true);
+    let claimed = 0;
+    const allHighlights = [];
+    let stoppedReason = "";
+
+    try {
+      ensureExpTabVisible();
+      for (let i = 0; i < orderedBays.length; i++) {
+        const bay = orderedBays[i];
+        if (!checkAlive()) return;
+        if (q?.getPrefs?.()?.globalPause) {
+          stoppedReason = "全局暂停已开启";
+          break;
+        }
+        if (q && typeof q.isPilotBusy === "function" && q.isPilotBusy()) {
+          stoppedReason = "自动挂机接管中";
+          break;
+        }
+        if (hasBlockingModal()) {
+          stoppedReason = "检测到游戏弹窗（如进化确认）";
+          break;
+        }
+        ensureExpTabVisible();
+        let paidBtn = document.querySelector(`#ug-root [data-ug-paid="${bay}"]`);
+        if (paidBtn && !paidBtn.disabled) {
+          const hl = extractPaidHighlights(bay);
+          if (hl.length) allHighlights.push(`洞#${bay + 1}:${hl.join("/")}`);
+          paidBtn.click();
+          claimed++;
+          await new Promise((r) => root.setTimeout(r, 120));
+          continue;
+        }
+        let takeBtn = document.querySelector(`#ug-root [data-ug-take="${bay}"]`);
+        if (!takeBtn) {
+          await new Promise((r) => root.setTimeout(r, 60));
+          if (!checkAlive()) return;
+          ensureExpTabVisible();
+          takeBtn = document.querySelector(`#ug-root [data-ug-take="${bay}"]`);
+        }
+        if (!takeBtn || takeBtn.disabled) continue;
+
+        armAutoConfirmPaid(bay, "batch");
+        takeBtn.click();
+        await waitForBaySettledAfterClaim(bay, 2500);
+        if (!checkAlive()) return;
+        const hl = consumeBayHighlights(bay);
+        if (hl.length) allHighlights.push(`洞#${bay + 1}:${hl.join("/")}`);
+        claimed++;
+        if (i + 1 < orderedBays.length) {
+          await new Promise((r) => root.setTimeout(r, 120));
+        }
+      }
+    } finally {
+      claimingAll = false;
+      if (checkAlive()) {
+        const hlText = allHighlights.length ? ` · ${allHighlights.join("；")}` : "";
+        if (stoppedReason) {
+          const msg = `已收取 ${claimed}/${orderedBays.length} 洞，因${stoppedReason}暂停${hlText}。`;
+          setNotice("warn", msg, 6000);
+          if (uiState.liveFolded) showHighlightToast(msg, 5500);
+        } else if (claimed > 0) {
+          const orderNote = claimOrder.orderMatters ? "按推荐顺序" : "";
+          const msg = `✅ 已${orderNote}一键收取 ${claimed} 个洞位${hlText}。`;
+          setNotice("ok", msg, allHighlights.length ? 6000 : 3500);
+          if (uiState.liveFolded) showHighlightToast(msg, allHighlights.length ? 5500 : 3200);
+        } else {
+          setNotice("warn", "未能定位可领取洞位按钮，请确认位于探险页签。");
+        }
+        render(true);
+      }
+    }
   }
 
   function dispatchUgCmd(type, extra) {
@@ -2656,6 +3101,11 @@
           .join("")}`
       : `${readyCount > 0 ? `<span class="chip is-teal num">✅ 可收取 ${readyCount}</span>` : ""}${miningCount > 0 ? `<span class="chip is-cobalt num">⛏️ 挖矿中 ${miningCount}</span>` : ""}${recalledCount > 0 ? `<span class="chip is-gold num">↩ 已召回 ${recalledCount}</span>` : ""}`;
 
+    const claimableCount = readyCount + recalledCount;
+    const claimAllBtnHtml = claimableCount >= 2
+      ? `<button type="button" class="btn is-xs ${orderMatters ? "is-gold" : "is-ok"}" data-act="claim-all" ${claimingAll ? "disabled" : ""} title="${orderMatters ? "按推荐顺序依次一键收取全部已完成洞位（保异色化石）" : "依次一键收取全部已完成洞位（免二次确认）"}">${claimingAll ? "收取中…" : `⚡ 一键全收 (${claimableCount})`}</button>`
+      : "";
+
     return `<section class="panel${uiState.liveFolded ? " is-collapsed" : ""}" data-pcg-section="live">
       <div class="panel-head" data-head-toggle="live">
         <div class="head-left">
@@ -2664,6 +3114,7 @@
           ${collapsedSummaryHtml}
         </div>
         <div class="head-right">
+          ${claimAllBtnHtml}
           <button type="button" class="btn is-xs" data-act="toggle-live">${uiState.liveFolded ? "展开" : "收起"}</button>
         </div>
       </div>
@@ -3121,7 +3572,7 @@
         ]
       : [meta.goal, meta.precision, meta.stableDay, meta.floorMode, meta.effectiveOnline, meta.n0];
     const noticeSig = inlineNotice && inlineNotice.until > Date.now() ? `${inlineNotice.kind}:${inlineNotice.text}` : "";
-    return JSON.stringify([uiState.liveFolded, uiState.planFolded, stagingBay, stagingAll, meta.liveN, slotSig, claimSig, planSig, noticeSig]);
+    return JSON.stringify([uiState.liveFolded, uiState.planFolded, stagingBay, stagingAll, claimingAll, meta.liveN, slotSig, claimSig, planSig, noticeSig]);
   }
 
   function patchLiveTimers() {
@@ -3262,6 +3713,10 @@
           } catch {}
           const claimOrder = resolveClaimOrder(getPlanSnapshot(), analysis, curSave, nowMs);
           clickClaimBay(bay, claimOrder);
+          return;
+        }
+        if (act === "claim-all") {
+          claimAllReadyBays();
           return;
         }
         if (act === "switch-standard") {
@@ -3582,6 +4037,9 @@
 
   function applyPrefs(prefs) {
     if (!checkAlive()) return;
+    const nextOneClick = !prefs || prefs.ugOneClickClaim !== false;
+    oneClickClaimEnabled = nextOneClick;
+    syncNativeOneClickListener();
     const next = !prefs || prefs.pageEmbeds !== false;
     if (next === enabled && (next ? Boolean(hostEl?.isConnected || bootObs) : !hostEl)) {
       return;
@@ -3596,6 +4054,22 @@
     const superseded = Boolean((opts && opts.superseded) || isSuperseded());
     isDestroyed = true;
     enabled = false;
+    oneClickClaimEnabled = false;
+    claimingAll = false;
+    pendingPaidBays.clear();
+    lastPaidHighlights.clear();
+    stopPaidWatcher();
+    if (claimToastTimer) {
+      root.clearTimeout(claimToastTimer);
+      claimToastTimer = 0;
+    }
+    if (!superseded) {
+      dedupeById(CLAIM_TOAST_ID, null);
+    }
+    if (nativeTakeListenerBound) {
+      nativeTakeListenerBound = false;
+      document.removeEventListener("click", onNativeUgTakeClick, true);
+    }
     root.removeEventListener("pcc-ug-plan-updated", onPlanUpdated);
     root.removeEventListener("storage", onStorage);
     document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -3629,12 +4103,15 @@
   if (qol) {
     unsubPrefs = qol.onPrefsChange((prefs, changedKeys) => {
       if (!checkAlive()) return;
-      if (!changedKeys || changedKeys.includes("pageEmbeds")) applyPrefs(prefs);
+      if (!changedKeys || changedKeys.includes("pageEmbeds") || changedKeys.includes("ugOneClickClaim")) {
+        applyPrefs(prefs);
+      }
     });
     qol.ready().then((prefs) => {
       if (checkAlive()) applyPrefs(prefs);
     });
   } else {
+    syncNativeOneClickListener();
     ensureBoot();
   }
 
@@ -3645,6 +4122,11 @@
     render: () => render(true),
     unmount,
     destroy: teardown,
+    applyPrefs,
+    clickClaimBay,
+    claimAllReadyBays,
+    armAutoConfirmPaid,
+    extractPaidHighlights,
     computeLiveFloor,
     summarizeLiveSlot,
     resolveUgIconUrl,

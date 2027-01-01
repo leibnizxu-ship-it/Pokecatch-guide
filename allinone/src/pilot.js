@@ -25,7 +25,7 @@
       cfg={...defaults};
       for(const k of Object.keys(defaults))if(Object.hasOwn(saved,k))cfg[k]=saved[k];
       for(const id of ['upList','upLeads'])cfg[id]=arr(cfg[id]);
-      if(P.snacks)cfg.snackList=P.snacks.selection(cfg);
+      if(P.snacks)cfg.snackList=typeof P.snacks.normalizeList==='function'?P.snacks.normalizeList(cfg):P.snacks.selection(cfg);
       if(loaded&&loaded!==key)Object.assign(state,{upWhy61:'',wait59:{},status:'未启动',recovered:0,sessionCandies:0,
         sessionSnacks:0,snackLast:{},snackFault:{},sessionSent:0,sessionTake:0,started:0,pending:null,owner:''});
       loaded=key;state.log=[];state.caps={};state.capKey=null;state.upSession=null;
@@ -523,7 +523,10 @@
       if(P.fusion?.blocked?.()||(lockOwner==='pilot-ug'&&P.fusion?.intercept&&P.fusion?.leader&&P.fusion?.until>Date.now()&&P.fusion?.prefs?.huntOwner===P.fusion?.account)){
         return note(waitMsg||'地下探险已处理完毕，控制权交回闪光领航。');
       }
-      if(P.snacks?.enabled(cfg)){
+      const snacksDisabled=Boolean(window.PCG_QOL?.isActionDisabledByOrder?.('snacks',s));
+      if(snacksDisabled&&P.snacks?.enabled(cfg)){
+        waitMsg=waitMsg||'首页优先排程已停用树果自动续吃。';
+      }else if(P.snacks?.enabled(cfg)){
         const snack=await P.snacks.step({s:fresh(),c:cfg,st:state,act,read:fresh,check:()=>guard(g),note});
         if(snack.acted)return;
         waitMsg=snack.why||waitMsg;

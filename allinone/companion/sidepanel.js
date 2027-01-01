@@ -148,6 +148,7 @@
 
   const DEFAULT_QOL_PREFS = Object.freeze({
     pageEmbeds: true,
+    ugOneClickClaim: true,
     backupEnabled: true,
     pokeblockFilter: true,
     badgePolish: true,
@@ -175,6 +176,7 @@
   const QOL_BOOL_KEYS = Object.freeze([
     "shinyAuto","enhancedBerry","fastWrite","titleForecast","ugAllRanks","globalPause","pushAuto",
     "pageEmbeds",
+    "ugOneClickClaim",
     "backupEnabled",
     "pokeblockFilter",
     "badgePolish",
@@ -197,6 +199,7 @@
 
   const QOL_SETTINGS_META = Object.freeze([
     { key: "pageEmbeds", label: "游戏页面内嵌数据卡片", desc: "在地下、游戏城、培育屋、冒险、交易与 PC 页面内嵌联动数据" },
+    { key: "ugOneClickClaim", label: "地下洞窟一键收货", desc: "领取洞窟奖励后自动确认「太棒了！」，免二次点击" },
     { key: "backupEnabled", label: "多账号自动备份", desc: "进度增长时自动备份，防清缓存丢档" },
     { key: "pokeblockFilter", label: "PC 筛选与彩虹预测", desc: "增加口味/Mega 筛选与喂食预测" },
     { key: "badgePolish", label: "一键擦徽章", desc: "徽章弹窗显示一键擦拭按钮" },
@@ -2074,39 +2077,702 @@
     `;
   }
 
-  function renderLiteAutoStatusCardHtml(state) {
-    const friends = state.friendsSummary && typeof state.friendsSummary === "object" ? state.friendsSummary : null;
+  const UP_PICKER_FILTERS = Object.freeze([
+    { key: "train", label: "未满级" },
+    { key: "all", label: "全部" },
+    { key: "team", label: "冒险队" },
+    { key: "pc", label: "仅电脑" },
+    { key: "shiny", label: "★ 异色" },
+    { key: "rank", label: "已升星" },
+    { key: "rankedLow", label: "升阶未满级" },
+    { key: "tasted", label: "已开口味" },
+    { key: "unfed", label: "五阶未口味" }
+  ]);
+
+  const UP_PICKER_ORDERS = Object.freeze([
+    { key: "auto", label: "综合优先级" },
+    { key: "low", label: "低等级优先" },
+    { key: "high", label: "高等级优先" },
+    { key: "base", label: "种族值高到低" },
+    { key: "shiny", label: "异色优先" },
+    { key: "dex", label: "图鉴编号" }
+  ]);
+
+  const SNACK_AHEAD_OPTIONS = Object.freeze([
+    [0, "到期再吃"],
+    [1, "提前 1 分钟"],
+    [2, "提前 2 分钟"],
+    [5, "提前 5 分钟"],
+    [10, "提前 10 分钟"]
+  ]);
+
+  function filterAndSortUpPickerMons(pc, stateObj) {
+    const st = stateObj || state;
+    const cfg = pc && pc.cfg ? pc.cfg : {};
+    const tab = st.upPickerTab === "upLeads" ? "upLeads" : "upList";
+    const filter = st.upPickerFilter || "train";
+    const order = st.upPickerOrder || "auto";
+    const query = String(st.upPickerQuery || "").trim().toLowerCase();
+    const goalDef = Math.max(1, Math.min(100, Math.floor(Number(cfg.upGoal) || 100)));
+    const upListSet = new Set((cfg.upList || []).map((x) => String(x?.uid ?? x)));
+    const leadsArr = (cfg.upLeads || []).map((x) => String(x?.uid ?? x));
+    const leadsSet = new Set(leadsArr);
+    const markedSet = tab === "upLeads" ? leadsSet : upListSet;
+    const otherSet = tab === "upLeads" ? upListSet : leadsSet;
+    const otherLabel = tab === "upLeads" ? "练级队列" : "带练主力";
+    const list = [];
+
+    for (const m of (pc && Array.isArray(pc.pcMons) ? pc.pcMons : [])) {
+      if (!m || !m.uid || markedSet.has(m.uid)) continue;
+      if (filter === "train" && m.level >= 100) continue;
+      if (filter === "team" && !m.inTeam) continue;
+      if (filter === "pc" && !m.inPc) continue;
+      if (filter === "shiny" && !m.shiny) continue;
+      if (filter === "rank" && !(m.rank > 0)) continue;
+      if (filter === "rankedLow" && !(m.rank > 0 && m.level < 100)) continue;
+      if (filter === "tasted" && !m.tasted) continue;
+      if (filter === "unfed" && (!(m.rank >= 5) || m.tasted)) continue;
+      if (query) {
+        const hay = `${m.name || ""} ${m.num || ""} #${m.id || ""} ${(m.types || []).join(" ")} ${m.status || ""}`.toLowerCase();
+        if (!hay.includes(query)) continue;
+      }
+      let reason = "";
+      if (otherSet.has(m.uid)) reason = `已在${otherLabel}`;
+      else if (tab === "upList" && m.level >= goalDef) reason = m.level >= 100 ? "已满级" : "已达目标";
+      else if (tab === "upLeads" && leadsArr.length >= 2) reason = "主力已满 2 名";
+      const place = m.inTeam && order === "auto" && (filter === "team" || tab === "upLeads")
+        ? m.teamSlot - 10
+        : (!m.inPc && !m.inTeam ? 1 : 0);
+      list.push({ mon: m, reason, place });
+    }
+
+    list.sort((a, b) => {
+      if (Boolean(a.reason) !== Boolean(b.reason)) return a.reason ? 1 : -1;
+      if (a.place !== b.place) return a.place - b.place;
+      const x = a.mon;
+      const y = b.mon;
+      if (order === "low") return x.level - y.level || (y.rank - x.rank);
+      if (order === "high") return y.level - x.level || (y.rank - x.rank);
+      if (order === "dex") return (x.num || x.id) - (y.num || y.id);
+      if (order === "base") return (y.bst || 0) - (x.bst || 0) || (y.level - x.level);
+      if (order === "shiny") return Number(y.shiny) - Number(x.shiny) || (y.level - x.level);
+      return (y.rank - x.rank) || ((y.bst || 0) - (x.bst || 0)) || (y.level - x.level);
+    });
+    return list;
+  }
+
+  function renderPilotMasterBarHtml(stateObj) {
+    const st = stateObj || state;
+    const pc = st.pilotConfig;
+    const rt = st.addonRuntime || defaultAddonRuntime();
+    const pSum = rt.pilotSummary || null;
+    const active = Boolean(pc ? pc.active : (pSum?.active ?? rt.pilotActive));
+    const statusText = String(pc?.status || pSum?.status || rt.pilotStatus || (active ? "运行中" : "未启动"));
+    const sess = pc?.session || { snacks: pSum?.sessionSnacks || 0, candies: pSum?.sessionCandies || 0, sent: 0, take: 0 };
+    const connected = Boolean(pc || rt.connected);
+
+    if (!connected && !st.pilotLoading) {
+      return `
+        <div class="card card-gold pilot-master-bar">
+          <div class="card-title-row">
+            <h2 class="card-title">自动调度器未连接</h2>
+            <span class="chip">离线</span>
+          </div>
+          <p class="card-sub">请先打开游戏标签页（或按 F5 刷新游戏页），即可在此直接配置树果自动续吃与 Auto-up 选精灵。</p>
+          <div class="btn-row mt-8">
+            <button type="button" class="btn btn-sm btn-primary" data-action="refresh-pilot-config">🔄 连接游戏页</button>
+            ${rt.tabFound ? `<button type="button" class="btn btn-sm" data-action="reload-game-tab">刷新游戏页重连</button>` : ""}
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="card ${active ? "card-teal" : ""} pilot-master-bar">
+        <div class="card-title-row">
+          <div class="pilot-bar-head-l">
+            <span class="pilot-live-dot ${active ? "is-on" : ""}" aria-hidden="true"></span>
+            <h2 class="card-title">挂机总调度 · ${active ? "运行中" : "已暂停"}</h2>
+          </div>
+          <div class="utility-group">
+            ${active
+              ? `<button type="button" class="btn btn-sm btn-danger" data-action="pilot-stop">⏹ 暂停全部</button>`
+              : `<button type="button" class="btn btn-sm btn-teal" data-action="pilot-start">▶ 启动自动化</button>`}
+            <button type="button" class="btn btn-sm" data-action="refresh-pilot-config" title="刷新实时状态">↻</button>
+          </div>
+        </div>
+        <div class="pilot-bar-status">${escHtml(statusText)}</div>
+        <div class="chip-row mt-6">
+          <span class="chip ${sess.snacks > 0 ? "chip-teal" : ""} num">🍇 续吃 ${sess.snacks || 0}</span>
+          <span class="chip ${sess.candies > 0 ? "chip-cobalt" : ""} num">🍬 用糖 ${sess.candies || 0}</span>
+          <span class="chip num">⛏️ 派遣 ${sess.sent || 0} / 领回 ${sess.take || 0}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSnacksConsoleHtml(stateObj) {
+    const st = stateObj || state;
+    const pc = st.pilotConfig;
+    const masterHtml = renderPilotMasterBarHtml(st);
+    if (!pc) {
+      return `${masterHtml}${st.pilotLoading ? `<div class="card muted-empty">正在读取游戏内树果与增益状态…</div>` : ""}`;
+    }
+
+    const cfg = pc.cfg || {};
+    const snacks = Array.isArray(pc.snacks) ? pc.snacks : [];
+    const selectedList = snacks.filter((b) => b.selected);
+    const faultItems = snacks.filter((b) => b.fault);
+    const nowMs = pc.now || st.now || Date.now();
+    const enhanced = Boolean(pc.enhancedBerry || normalizeQolPrefs(st.qolPrefs).enhancedBerry);
+
+    const warnBanners = [];
+    if (pc.snacksDisabledByOrder) {
+      warnBanners.push(`
+        <div class="addon-status-banner is-warn">
+          <div class="addon-banner-title">⚠️ 首页优先排程已停用「冒险树果自动续吃」</div>
+          <div class="card-sub">当前不会自动吃果，点击下方按钮立即恢复启用。</div>
+          <div class="btn-row mt-6">
+            <button type="button" class="btn btn-sm btn-teal" data-action="enable-snacks-order">恢复启用树果续吃</button>
+          </div>
+        </div>
+      `);
+    }
+    if (faultItems.length > 0) {
+      warnBanners.push(`
+        <div class="addon-status-banner is-danger">
+          <div class="addon-banner-title">⚠️ ${faultItems.map((x) => x.name).join("、")} 上次消耗回执不明已暂停</div>
+          <div class="btn-row mt-6">
+            <button type="button" class="btn btn-sm btn-gold" data-action="snack-clear-fault">核对完毕，清除异常重试</button>
+          </div>
+        </div>
+      `);
+    }
+    if (cfg.snackOn && selectedList.length > 0 && !pc.active) {
+      warnBanners.push(`
+        <div class="addon-status-banner is-warn">
+          <div class="addon-banner-title">树果自动续吃已勾选，但挂机总调度尚未启动</div>
+          <div class="btn-row mt-6">
+            <button type="button" class="btn btn-sm btn-teal" data-action="pilot-start">▶ 立即启动自动续吃</button>
+          </div>
+        </div>
+      `);
+    }
+
+    const setupCard = `
+      <div class="card ${cfg.snackOn && selectedList.length > 0 ? "card-teal" : ""}" id="snacksControlCard">
+        <div class="card-title-row">
+          <h2 class="card-title">🍇 冒险树果自动续吃</h2>
+          <span class="chip ${cfg.snackOn && selectedList.length > 0 ? "chip-teal" : ""} num">已选 ${selectedList.length} 种</span>
+        </div>
+        ${warnBanners.join("")}
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <div class="toggle-title">自动续吃增益树果</div>
+            <div class="toggle-desc">开启后会自动在冒险页消耗品栏补吃已选树果；达到留存量自动停吃，绝不购买。</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" data-pilot-bool="snackOn" data-pilot-autostart="1" ${cfg.snackOn ? "checked" : ""}>
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <div class="toggle-title">未生效时也自动吃首颗</div>
+            <div class="toggle-desc">关闭后需先手动吃一颗，助手仅接续同种树果。</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" data-pilot-bool="snackFirst" ${cfg.snackFirst !== false ? "checked" : ""}>
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <div class="toggle-title">增强吃果模式</div>
+            <div class="toggle-desc">允许同时多选稀有度树果自动匹配闪光目标，且余时 &lt; 7h 自动叠满 8h。</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" data-qol-pref="enhancedBerry" ${enhanced ? "checked" : ""}>
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="snack-settings-grid mt-8">
+          <label class="guard-param-item">
+            <span class="guard-param-label">续吃时机</span>
+            <select class="qol-select" data-pilot-select="snackAhead">
+              ${SNACK_AHEAD_OPTIONS.map(([val, lbl]) => `<option value="${val}" ${Number(cfg.snackAhead || 0) === val ? "selected" : ""}>${escHtml(lbl)}</option>`).join("")}
+            </select>
+          </label>
+          <label class="guard-param-item">
+            <span class="guard-param-label">本次总限额（0 = 不限）</span>
+            <input type="number" class="guard-param-input" min="0" max="9999" step="1" data-pilot-num="snackMax" value="${Number(cfg.snackMax || 0)}">
+          </label>
+        </div>
+        ${pc.snacksNext && pc.snacksNext.text ? `<div class="card-sub mt-6">当前判定：${escHtml(pc.snacksNext.text)}</div>` : ""}
+      </div>
+    `;
+
+    // Group berries by family
+    const grouped = new Map();
+    for (const b of snacks) {
+      if (!grouped.has(b.family)) grouped.set(b.family, { label: b.groupLabel || b.family, items: [] });
+      grouped.get(b.family).items.push(b);
+    }
+
+    const groupsHtml = [...grouped.entries()].map(([fam, grp]) => {
+      const multiNote = grp.items.length > 1
+        ? (enhanced && fam === "rare" ? "增强模式可多选" : "同组单选")
+        : "";
+      const cards = grp.items.map((b) => {
+        const iconUrl = resolveUgIconUrl(b.key, st);
+        const leftMs = b.live && b.until > nowMs ? b.until - nowMs : 0;
+        const leftText = leftMs > 0 ? `生效中 · 剩 ${formatUgDuration(leftMs)}` : "";
+        const statusTone = b.fault
+          ? "is-err"
+          : (b.ready ? "is-ready" : (b.live ? "is-live" : (b.stock <= b.hold ? "is-low" : "")));
+        const stateText = [leftText, (b.text && !(b.live && b.text === "效果生效中")) ? b.text : ""].filter(Boolean).join(" · ");
+        return `
+          <div class="snack-card ${b.selected ? "is-selected" : ""} ${statusTone}">
+            <div class="snack-card-top">
+              <label class="snack-check-area">
+                <input type="checkbox" data-snack-toggle="${escHtml(b.key)}" ${b.selected ? "checked" : ""}>
+                <span class="snack-icon-box"><img src="${escHtml(iconUrl)}" alt="" loading="lazy"></span>
+                <span class="snack-info">
+                  <span class="snack-name">${escHtml(b.name)}</span>
+                  <span class="snack-effect">${escHtml(b.effect)}</span>
+                </span>
+              </label>
+              <span class="chip ${b.stock > b.hold ? "chip-cobalt" : "chip-red"} num">剩 ${b.stock}</span>
+            </div>
+            <div class="snack-card-foot">
+              <span class="snack-state-text">${escHtml(stateText || (b.selected ? "已加入续吃清单" : "点击勾选启用自动续吃"))}</span>
+              <label class="snack-hold-label" title="库存低于或等于该数量时停止续吃">
+                <span>留</span>
+                <input type="number" class="snack-hold-input num" min="0" max="9999" step="1" data-snack-hold="${escHtml(b.key)}" value="${Number(b.hold || 0)}">
+              </label>
+            </div>
+          </div>
+        `;
+      }).join("");
+      return `
+        <div class="card snack-group-card">
+          <div class="card-title-row">
+            <h3 class="card-title">${escHtml(grp.label)}</h3>
+            ${multiNote ? `<span class="chip">${escHtml(multiNote)}</span>` : ""}
+          </div>
+          <div class="snack-grid">${cards}</div>
+        </div>
+      `;
+    }).join("");
+
+    return `${masterHtml}${setupCard}${groupsHtml}`;
+  }
+
+  function renderAutoUpConsoleHtml(stateObj) {
+    const st = stateObj || state;
+    const pc = st.pilotConfig;
+    const masterHtml = renderPilotMasterBarHtml(st);
+    if (!pc) {
+      return `${masterHtml}${st.pilotLoading ? `<div class="card muted-empty">正在读取 Auto-up 队列与电脑精灵列表…</div>` : ""}`;
+    }
+
+    const cfg = pc.cfg || {};
+    const upList = Array.isArray(cfg.upList) ? cfg.upList : [];
+    const upLeads = Array.isArray(cfg.upLeads) ? cfg.upLeads : [];
+    const upGoal = Math.max(1, Math.min(100, Math.floor(Number(cfg.upGoal) || 100)));
+    const monByUid = new Map((pc.pcMons || []).map((m) => [m.uid, m]));
+    const needXpCount = st.plan?.dex?.missing?.needXpEvo?.length ?? 0;
+    const upPlan = pc.upPlan || null;
+    const upTab = st.upPickerTab === "upLeads" ? "upLeads" : "upList";
+    const candidates = filterAndSortUpPickerMons(pc, st);
+    const availableCount = candidates.filter((x) => !x.reason).length;
+    const displayLimit = Math.max(18, Number(st.upPickerLimit) || 24);
+    const upListSet = new Set(upList.map((x) => String(x.uid)));
+    const upLeadsSet = new Set(upLeads.map(String));
+
+    // Preview box
+    let previewHtml = "";
+    if (upPlan) {
+      if (upPlan.pending) {
+        previewHtml = `<div class="addon-status-banner is-running mt-8"><div class="addon-banner-title">⏳ ${escHtml(upPlan.progress || "正在试算最佳练级阵容与章节…")}</div><div class="btn-row mt-6"><button type="button" class="btn btn-sm btn-danger" data-action="up-preview-cancel">停止试算</button></div></div>`;
+      } else if (upPlan.reason && !upPlan.ok) {
+        previewHtml = `<div class="addon-status-banner is-warn mt-8"><div class="addon-banner-title">${escHtml(upPlan.reason)}</div></div>`;
+      } else if (upPlan.ok && Array.isArray(upPlan.party) && upPlan.party.length > 0) {
+        const stopByUid = new Map((upPlan.rows || []).map((r) => [r.uid, r.stop]));
+        const carrierSet = new Set(upPlan.carriers || []);
+        const trainSet = new Set(upPlan.train || []);
+        previewHtml = `
+          <div class="up-preview-box mt-8">
+            <div class="up-preview-head">
+              <strong>🎯 ${escHtml(upPlan.travel ? upPlan.travel.chapter : "沿用当前路线")}</strong>
+              <span class="chip chip-teal num">${carrierSet.size} 带练 · ${trainSet.size} 学员</span>
+            </div>
+            <div class="up-preview-party">
+              ${upPlan.party.map((m) => {
+                const roleTag = carrierSet.has(m.uid)
+                  ? "带练"
+                  : (trainSet.has(m.uid) ? `练至 ${stopByUid.get(m.uid) || upGoal} 级` : "补位");
+                const buddyTag = cfg.upBuddy && upPlan.buddy === m.uid ? " · 伙伴" : "";
+                return `
+                  <div class="up-preview-mon">
+                    ${renderMonAvatarHtml(m.id, { shiny: m.shiny, name: m.name, size: "sm", state: st })}
+                    <div class="up-preview-mon-meta">
+                      <span class="up-preview-mon-name">${m.shiny ? "★ " : ""}${escHtml(m.name)}</span>
+                      <span class="up-preview-mon-sub num">Lv.${m.level} · ${escHtml(roleTag + buddyTag)}</span>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+            ${Array.isArray(upPlan.paths) && upPlan.paths.length > 0 ? `
+              <details class="compact-details mt-6">
+                <summary>查看候选章节收益（${upPlan.paths.length} 章）</summary>
+                <div class="up-paths-list">
+                  ${upPlan.paths.map((p) => `
+                    <div class="up-path-row">
+                      <span>${escHtml(`${(p.ch ?? 0) + 1} · ${p.chapter || ""}`)}</span>
+                      <span class="num">${p.ok ? `约 ${Math.round(p.perHour).toLocaleString()} XP/h` : escHtml(p.blocked || (p.loss ? "有战败" : "未入围"))}</span>
+                    </div>
+                  `).join("")}
+                </div>
+              </details>
+            ` : ""}
+          </div>
+        `;
+      }
+    }
+
+    const needStartBanner = cfg.up && upList.length > 0 && !pc.active
+      ? `<div class="addon-status-banner is-warn mb-6"><div class="addon-banner-title">Auto-up 已开启，点击下方按钮立即启动挂机总调度</div><div class="btn-row mt-6"><button type="button" class="btn btn-sm btn-teal" data-action="pilot-start">▶ 立即启动自动练级</button></div></div>`
+      : "";
+
+    const controlCard = `
+      <div class="card ${cfg.up ? "card-teal" : ""}" id="autoUpControlCard">
+        <div class="card-title-row">
+          <h2 class="card-title">⬆️ Auto-up 自动练级</h2>
+          <span class="chip ${upList.length > 0 ? "chip-cobalt" : ""} num">队列 ${upList.length} · 主力 ${upLeads.length}/2</span>
+        </div>
+        ${needStartBanner}
+        ${pc.upWhy && !pc.upWhy.startsWith("Auto-up") ? `<div class="addon-status-banner is-warn mb-6"><div class="card-sub">${escHtml(pc.upWhy)}</div></div>` : ""}
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <div class="toggle-title">启用 Auto-up 自动换队练级</div>
+            <div class="toggle-desc">按下方队列自动上阵练级，达标自动轮换；可自选 1–2 名主力带练或自动选带练。</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" data-pilot-bool="up" data-pilot-autostart="1" ${cfg.up ? "checked" : ""}>
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="snack-settings-grid mt-8">
+          <label class="guard-param-item">
+            <span class="guard-param-label">默认目标等级 (1–100)</span>
+            <input type="number" class="guard-param-input num" min="1" max="100" step="1" data-pilot-num="upGoal" value="${upGoal}">
+          </label>
+          <label class="guard-param-item">
+            <span class="guard-param-label">练级路线</span>
+            <select class="qol-select" data-pilot-select="upRoute">
+              <option value="smart" ${cfg.upRoute === "smart" ? "selected" : ""}>智能比较最佳章节</option>
+              <option value="current" ${cfg.upRoute === "current" ? "selected" : ""}>沿用当前冒险</option>
+              <option value="fixed" ${cfg.upRoute === "fixed" ? "selected" : ""}>指定章节</option>
+            </select>
+          </label>
+        </div>
+        ${cfg.upRoute === "fixed" ? `
+          <div class="mt-6">
+            <select class="qol-select" style="width:100%;" data-pilot-select="upCh" aria-label="指定练级章节">
+              <option value="-1">选择已开放章节…</option>
+              ${(pc.chapters || []).map((c) => `<option value="${c.ch}" ${Number(cfg.upCh) === c.ch ? "selected" : ""}>${escHtml(c.name)}</option>`).join("")}
+            </select>
+          </div>
+        ` : ""}
+        <div class="btn-row mt-8">
+          <button type="button" class="btn btn-sm btn-primary" data-action="up-preview-run" ${upPlan?.pending || !upList.length ? "disabled" : ""}>${upPlan?.pending ? "⏳ 试算中…" : "🎯 试算阵容与路线"}</button>
+          ${needXpCount > 0 ? `<button type="button" class="btn btn-sm btn-teal" data-action="push-autoup">📥 推入图鉴待进化 (${needXpCount})</button>` : ""}
+          ${upList.length > 0 ? `<button type="button" class="btn btn-sm" data-action="up-sync-goal">同步目标至全队</button>` : ""}
+          ${upList.length > 0 ? `<button type="button" class="btn btn-sm" data-action="up-clean-done">移出已达标</button>` : ""}
+        </div>
+        ${previewHtml}
+      </div>
+    `;
+
+    // Card 1: Current Adventure Party quick-assign
+    const partyCard = Array.isArray(pc.party) && pc.party.length > 0 ? `
+      <div class="card" id="autoUpPartyCard">
+        <div class="card-title-row">
+          <h3 class="card-title">当前冒险队快捷指定</h3>
+          <span class="chip num">主力 ${upLeads.length}/2</span>
+        </div>
+        <div class="up-party-grid">
+          ${pc.party.map((m) => {
+            const isLead = upLeadsSet.has(m.uid);
+            const isTrain = upListSet.has(m.uid);
+            const leadDisabled = !isLead && upLeads.length >= 2;
+            const trainDisabled = !isTrain && m.level >= upGoal;
+            return `
+              <div class="up-party-cell ${isLead ? "is-lead" : (isTrain ? "is-train" : "")}">
+                ${renderMonAvatarHtml(m.id, { shiny: m.shiny, name: m.name, size: "sm", state: st })}
+                <div class="up-party-meta">
+                  <div class="up-party-name">${m.shiny ? "★ " : ""}${escHtml(m.name)}</div>
+                  <div class="up-party-sub num">Lv.${m.level}${m.rank > 0 ? ` · R${m.rank}` : ""}</div>
+                </div>
+                <div class="up-party-ops">
+                  <button type="button" class="card-action-btn ${isLead ? "is-pinned" : ""}" data-up-role="upLeads" data-uid="${escHtml(m.uid)}" ${leadDisabled || m.missing ? "disabled" : ""}>${isLead ? "主力×" : "主力"}</button>
+                  <button type="button" class="card-action-btn ${isTrain ? "is-pinned" : ""}" data-up-role="upList" data-uid="${escHtml(m.uid)}" ${trainDisabled || m.missing ? "disabled" : ""}>${isTrain ? "练级×" : "练级"}</button>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    ` : "";
+
+    // Card 2: Selected Queue / Leads Editor
+    const activeItems = upTab === "upLeads"
+      ? upLeads.map((uid) => ({ uid, goal: null }))
+      : upList;
+    const queueListHtml = activeItems.length === 0
+      ? `<div class="muted-empty">当前「${upTab === "upLeads" ? "带练主力" : "练级队列"}」为空，请直接在下方精灵列表中点 <strong>＋ 加入</strong>。</div>`
+      : `<div class="up-queue-list">${activeItems.map((entry, idx) => {
+          const m = monByUid.get(entry.uid);
+          const mName = m ? `${m.shiny ? "★ " : ""}${m.name}` : `UID ${entry.uid.slice(0, 8)}`;
+          const mSub = m ? `Lv.${m.level}${m.rank > 0 ? ` · R${m.rank}` : ""} · ${m.status}` : "暂不在盒子中";
+          return `
+            <div class="up-queue-row">
+              <span class="pc-rank-badge is-gold num">#${idx + 1}</span>
+              ${renderMonAvatarHtml(m ? m.id : 0, { shiny: m?.shiny, name: mName, size: "sm", state: st })}
+              <div class="up-queue-meta">
+                <div class="up-queue-name">${escHtml(mName)}</div>
+                <div class="up-queue-sub num">${escHtml(mSub)}</div>
+              </div>
+              <div class="up-queue-ops">
+                ${upTab === "upList" ? `<input type="number" class="up-goal-input num" min="1" max="100" step="1" title="单只目标等级" aria-label="目标等级" data-up-item-goal="${escHtml(entry.uid)}" value="${Number(entry.goal || upGoal)}">` : ""}
+                <button type="button" class="pc-move-btn" data-up-move="-1" data-up-key="${upTab}" data-uid="${escHtml(entry.uid)}" title="上移" ${idx === 0 ? "disabled" : ""}>▲</button>
+                <button type="button" class="pc-move-btn" data-up-move="1" data-up-key="${upTab}" data-uid="${escHtml(entry.uid)}" title="下移" ${idx + 1 >= activeItems.length ? "disabled" : ""}>▼</button>
+                <button type="button" class="pc-move-btn is-remove" data-up-remove="${upTab}" data-uid="${escHtml(entry.uid)}" title="移出">✕</button>
+              </div>
+            </div>
+          `;
+        }).join("")}</div>`;
+
+    const queueCard = `
+      <div class="card" id="autoUpQueueCard">
+        <div class="card-title-row">
+          <div class="filter-bar" style="margin:0;">
+            <button type="button" class="filter-pill filter-pill-sm ${upTab === "upList" ? "active" : ""}" data-up-tab="upList">
+              <span>练级队列</span><span class="count">${upList.length}</span>
+            </button>
+            <button type="button" class="filter-pill filter-pill-sm ${upTab === "upLeads" ? "active" : ""}" data-up-tab="upLeads">
+              <span>带练主力</span><span class="count">${upLeads.length}/2</span>
+            </button>
+          </div>
+          ${activeItems.length > 0 ? `<button type="button" class="card-action-btn" data-action="up-clear-tab">清空</button>` : ""}
+        </div>
+        <p class="card-sub mt-4">${upTab === "upLeads" ? "指定 1 名主力可带 5 名学员，2 名主力可带 4 名；不指定则自动挑带练。" : "右侧数字可单独设定每只的目标等级，达标或触及当前徽章等级上限后自动轮换。"}</p>
+        <div class="mt-6">${queueListHtml}</div>
+      </div>
+    `;
+
+    // Card 3: Visual Pokémon Picker (Search + Filter Pills + Sort + Sprite Cards!)
+    const pickerRows = candidates.slice(0, displayLimit);
+    const pickerCard = `
+      <div class="card" id="autoUpPickerCard">
+        <div class="card-title-row">
+          <h3 class="card-title">选择精灵加入「${upTab === "upLeads" ? "带练主力" : "练级队列"}」</h3>
+          <span class="chip chip-teal num">可选 ${availableCount}</span>
+        </div>
+        <input
+          type="search"
+          class="search-input mt-6"
+          id="upPickerSearchInput"
+          placeholder="搜索精灵名、#编号、属性（如 火 / 龙）…"
+          value="${escHtml(st.upPickerQuery || "")}"
+        >
+        <div class="filter-bar mt-6" role="group" aria-label="精灵筛选">
+          ${UP_PICKER_FILTERS.map((f) => `
+            <button type="button" class="filter-pill filter-pill-sm ${(st.upPickerFilter || "train") === f.key ? "active" : ""}" data-up-filter="${f.key}">
+              <span>${escHtml(f.label)}</span>
+            </button>
+          `).join("")}
+        </div>
+        <div class="qol-inline-row mt-6">
+          <select id="upPickerOrderSelect" class="qol-select" style="flex:1;" aria-label="精灵排序">
+            ${UP_PICKER_ORDERS.map((o) => `<option value="${o.key}" ${(st.upPickerOrder || "auto") === o.key ? "selected" : ""}>排序：${escHtml(o.label)}</option>`).join("")}
+          </select>
+          ${upTab === "upList" ? `<button type="button" class="btn btn-sm btn-teal" data-action="up-add-top5" ${availableCount === 0 ? "disabled" : ""}>＋ 加前 5 名</button>` : ""}
+        </div>
+        ${pickerRows.length === 0
+          ? `<div class="muted-empty mt-8">当前筛选条件下没有可选精灵，可切换上方筛选或清空搜索词。</div>`
+          : `<div class="up-picker-list mt-8">${pickerRows.map(({ mon, reason }) => `
+              <div class="up-picker-row ${reason ? "is-blocked" : ""}">
+                ${renderMonAvatarHtml(mon.id, { shiny: mon.shiny, name: mon.name, size: "sm", state: st })}
+                <div class="up-picker-meta">
+                  <div class="up-picker-name">
+                    <span>${mon.shiny ? "★ " : ""}${escHtml(mon.name)}</span>
+                    <span class="dex-id num">#${mon.num || mon.id}</span>
+                    ${mon.rank > 0 ? `<span class="chip chip-gold num">R${mon.rank}</span>` : ""}
+                  </div>
+                  <div class="up-picker-sub num">Lv.${mon.level} · 种族 ${mon.bst || 0} · ${escHtml(mon.status)}</div>
+                </div>
+                ${reason
+                  ? `<span class="chip">${escHtml(reason)}</span>`
+                  : `<button type="button" class="btn btn-sm ${upTab === "upLeads" ? "btn-gold" : "btn-teal"}" data-up-add="${upTab}" data-uid="${escHtml(mon.uid)}">${upTab === "upLeads" ? "★ 主力" : "＋ 练级"}</button>`}
+              </div>
+            `).join("")}</div>`}
+        ${candidates.length > displayLimit ? `
+          <div class="btn-row mt-8">
+            <button type="button" class="btn btn-sm" data-action="up-picker-more">再显示 30 只（剩余 ${candidates.length - displayLimit} 只）</button>
+          </div>
+        ` : ""}
+      </div>
+    `;
+
+    // Card 4: Advanced Settings (Buddy, Candy, Restore)
+    const advCard = `
+      <div class="card">
+        <details class="compact-details">
+          <summary>进阶设置（伙伴 · 练级用糖 · 完成后还原）</summary>
+          <div class="mt-8">
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <div class="toggle-title">将未达标成员设为伙伴</div>
+                <div class="toggle-desc">换伙伴会重置游戏内的伙伴击倒计数。</div>
+              </div>
+              <label class="switch"><input type="checkbox" data-pilot-bool="upBuddy" ${cfg.upBuddy ? "checked" : ""}><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <div class="toggle-title">等待等级上限提高</div>
+                <div class="toggle-desc">全队触及当前徽章上限时保持待机，拿到新徽章后自动复查。</div>
+              </div>
+              <label class="switch"><input type="checkbox" data-pilot-bool="upWait73" ${cfg.upWait73 ? "checked" : ""}><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <div class="toggle-title">允许使用现有经验糖果</div>
+                <div class="toggle-desc">默认关闭；仅喂给本批学员，绝不购买。</div>
+              </div>
+              <label class="switch"><input type="checkbox" data-pilot-bool="upBag" ${cfg.upBag ? "checked" : ""}><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <div class="toggle-title">允许使用神奇糖果</div>
+                <div class="toggle-desc">与经验糖共享本次限额（默认 95 级起用）。</div>
+              </div>
+              <label class="switch"><input type="checkbox" data-pilot-bool="upRare" ${cfg.upRare ? "checked" : ""}><span class="slider"></span></label>
+            </div>
+            ${cfg.upBag || cfg.upRare ? `
+              <div class="snack-settings-grid mt-6">
+                <label class="guard-param-item"><span class="guard-param-label">用糖总限额</span><input type="number" class="guard-param-input num" min="0" max="999" data-pilot-num="upLimit" value="${Number(cfg.upLimit || 10)}"></label>
+                ${cfg.upBag ? `<label class="guard-param-item"><span class="guard-param-label">经验糖留存</span><input type="number" class="guard-param-input num" min="0" max="9999" data-pilot-num="upKeep" value="${Number(cfg.upKeep || 1)}"></label>` : ""}
+                ${cfg.upRare ? `<label class="guard-param-item"><span class="guard-param-label">神奇糖起用等级</span><input type="number" class="guard-param-input num" min="1" max="100" data-pilot-num="upRareFrom" value="${Number(cfg.upRareFrom || 95)}"></label>` : ""}
+                ${cfg.upRare ? `<label class="guard-param-item"><span class="guard-param-label">神奇糖留存</span><input type="number" class="guard-param-input num" min="0" max="9999" data-pilot-num="upRareKeep" value="${Number(cfg.upRareKeep || 3)}"></label>` : ""}
+              </div>
+            ` : ""}
+            <div class="toggle-row mt-6">
+              <div class="toggle-info"><div class="toggle-title">队列完成后恢复原冒险队</div></div>
+              <label class="switch"><input type="checkbox" data-pilot-bool="upBack" ${cfg.upBack !== false ? "checked" : ""}><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div class="toggle-info"><div class="toggle-title">队列完成后恢复原伙伴</div></div>
+              <label class="switch"><input type="checkbox" data-pilot-bool="upBuddyBack" ${cfg.upBuddyBack !== false ? "checked" : ""}><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div class="toggle-info"><div class="toggle-title">队列完成后回到原章节</div></div>
+              <label class="switch"><input type="checkbox" data-pilot-bool="upMapBack" ${cfg.upMapBack ? "checked" : ""}><span class="slider"></span></label>
+            </div>
+            ${pc.upBackup ? `
+              <div class="addon-status-banner is-warn mt-8">
+                <div class="addon-banner-title">已备份原队：${escHtml((pc.upBackup.team || []).map((x) => x.name).join(" / "))}</div>
+                <div class="btn-row mt-6">
+                  <button type="button" class="btn btn-sm btn-gold" data-action="up-toggle-restore">${cfg.upRestore ? "取消还原安排" : "安排还原原队与伙伴"}</button>
+                </div>
+              </div>
+            ` : ""}
+          </div>
+        </details>
+      </div>
+    `;
+
+    return `${masterHtml}${controlCard}${partyCard}${queueCard}${pickerCard}${advCard}`;
+  }
+
+  function renderLiteAutoStatusCardHtml(stateObj) {
+    const st = stateObj || state;
+    const friends = st.friendsSummary && typeof st.friendsSummary === "object" ? st.friendsSummary : null;
     const friendCount = Number(friends?.count ?? friends?.total ?? (Array.isArray(friends?.list) ? friends.list.length : 0)) || 0;
     const lendReady = Number(friends?.lendableCount ?? friends?.vRankCount ?? friendCount) || 0;
-    const needXpCount = state.plan?.dex?.missing?.needXpEvo?.length ?? 0;
-    const rt = state.addonRuntime || defaultAddonRuntime();
-    const isConnected = Boolean(rt.connected);
+    const needXpCount = st.plan?.dex?.missing?.needXpEvo?.length ?? 0;
+    const rt = st.addonRuntime || defaultAddonRuntime();
+    const pSum = rt.pilotSummary || null;
+    const pc = st.pilotConfig || null;
+    const isConnected = Boolean(rt.connected || pc);
+    const snackOn = Boolean(pc ? pc.cfg?.snackOn : pSum?.snackOn);
+    const snackCount = Number(pc ? (pc.cfg?.snackList?.length || 0) : (pSum?.snackCount || 0));
+    const upOn = Boolean(pc ? pc.cfg?.up : pSum?.upOn);
+    const upCount = Number(pc ? (pc.cfg?.upList?.length || 0) : (pSum?.upListCount ?? rt.autoUpCount ?? 0));
+    const pilotActive = Boolean(pc ? pc.active : (pSum?.active ?? rt.pilotActive));
 
     return `
       <div class="card card-cobalt" id="liteAutoStatusCard">
         <div class="card-title-row">
-          <h2 class="card-title">地下助战 &amp; Auto-up</h2>
-          <span class="chip ${isConnected ? "chip-teal" : ""}">${isConnected ? "在线" : "未连接"}</span>
+          <h2 class="card-title">树果续吃 · Auto-up · 地下助战</h2>
+          <span class="chip ${pilotActive ? "chip-teal" : (isConnected ? "chip-cobalt" : "")}">${pilotActive ? "调度运行中" : (isConnected ? "已连接" : "未连接")}</span>
         </div>
         <div class="chip-row mt-6">
-          <span class="chip chip-cobalt num">待练进化 ${needXpCount}</span>
+          <span class="chip ${snackOn && snackCount > 0 ? "chip-teal" : ""} num">🍇 树果续吃 ${snackOn && snackCount > 0 ? `开·${snackCount}种` : `已选 ${snackCount}`}</span>
+          <span class="chip ${upOn && upCount > 0 ? "chip-teal" : "chip-cobalt"} num">⬆️ Auto-up ${upCount} 只</span>
           <span class="chip ${friendCount > 0 ? "chip-teal" : ""} num">好友助战 ${friendCount > 0 ? `${lendReady} 只` : "待同步"}</span>
         </div>
         <div class="btn-row mt-8">
-          ${needXpCount > 0 ? `<button type="button" class="btn btn-sm btn-teal" data-action="push-autoup">推入 Auto-up (${needXpCount})</button>` : ""}
+          <button type="button" class="btn btn-sm btn-teal" data-autofarm-sub="snacks">🍇 配置树果续吃</button>
+          <button type="button" class="btn btn-sm btn-primary" data-autofarm-sub="autoup">⬆️ Auto-up 选精灵</button>
+          ${needXpCount > 0 ? `<button type="button" class="btn btn-sm" data-action="push-autoup">推入待进化 (${needXpCount})</button>` : ""}
           <button type="button" class="btn btn-sm" data-action="goto-underground">地下规划 →</button>
         </div>
       </div>
     `;
   }
 
-  function renderAutoFarmTabHtml(state) {
-    return `
-      <div class="section-stack">
-        ${renderLiteAutoStatusCardHtml(state)}
-        ${renderAddonControlCardHtml(state)}
+  function renderAutoFarmTabHtml(stateObj) {
+    const st = stateObj || state;
+    const sub = ["pinned", "snacks", "autoup"].includes(st.autofarmSubTab) ? st.autofarmSubTab : "pinned";
+    const rt = st.addonRuntime || defaultAddonRuntime();
+    const pSum = rt.pilotSummary || null;
+    const pc = st.pilotConfig || null;
+    const summary = summarizePinnedQueueClient(st);
+    const snackOn = Boolean(pc ? pc.cfg?.snackOn : pSum?.snackOn);
+    const snackCnt = Number(pc ? (pc.cfg?.snackList?.length || 0) : (pSum?.snackCount || 0));
+    const upOn = Boolean(pc ? pc.cfg?.up : pSum?.upOn);
+    const upCnt = Number(pc ? (pc.cfg?.upList?.length || 0) : (pSum?.upListCount ?? rt.autoUpCount ?? 0));
+
+    const subBar = `
+      <div class="autofarm-subbar" role="tablist" aria-label="自动挂机功能分区">
+        <button type="button" class="autofarm-subpill ${sub === "pinned" ? "active" : ""}" role="tab" aria-selected="${sub === "pinned"}" data-autofarm-sub="pinned">
+          <span>⭐ 置顶队列</span>
+          ${summary.incompleteFarmable > 0 ? `<span class="count num">${summary.incompleteFarmable}</span>` : ""}
+        </button>
+        <button type="button" class="autofarm-subpill ${sub === "snacks" ? "active" : ""}" role="tab" aria-selected="${sub === "snacks"}" data-autofarm-sub="snacks">
+          <span>🍇 树果续吃</span>
+          ${snackCnt > 0 ? `<span class="count ${snackOn ? "is-live" : ""} num">${snackCnt}</span>` : ""}
+        </button>
+        <button type="button" class="autofarm-subpill ${sub === "autoup" ? "active" : ""}" role="tab" aria-selected="${sub === "autoup"}" data-autofarm-sub="autoup">
+          <span>⬆️ Auto-up</span>
+          ${upCnt > 0 ? `<span class="count ${upOn ? "is-live" : ""} num">${upCnt}</span>` : ""}
+        </button>
       </div>
     `;
+
+    let bodyHtml = "";
+    if (sub === "snacks") {
+      bodyHtml = renderSnacksConsoleHtml(st);
+    } else if (sub === "autoup") {
+      bodyHtml = renderAutoUpConsoleHtml(st);
+    } else {
+      bodyHtml = `${renderLiteAutoStatusCardHtml(st)}${renderAddonControlCardHtml(st)}`;
+    }
+
+    return `<div class="section-stack">${subBar}${bodyHtml}</div>`;
   }
 
   function sortPriorityTasksForDisplay(tasks) {
@@ -2604,6 +3270,25 @@
     if (!key) return "";
     if (UG_BUNDLED_ICONS.has(key)) return `icons/ug/${key}.png`;
     return `https://${resolveUgLiveHost(st)}/assets/items/${encodeURIComponent(key)}.png`;
+  }
+
+  function resolveMonSpriteUrl(id, shiny, st) {
+    const n = Math.trunc(Number(id));
+    if (!Number.isFinite(n) || n <= 0) return "";
+    return `https://${resolveUgLiveHost(st || state)}/assets/pokemon/${shiny ? "shiny/" : ""}${encodeURIComponent(String(n))}.png`;
+  }
+
+  function renderMonAvatarHtml(id, opts) {
+    const o = opts || {};
+    const n = Math.trunc(Number(id));
+    const shiny = Boolean(o.shiny);
+    const sizeCls = o.size === "sm" ? " is-sm" : (o.size === "lg" ? " is-lg" : "");
+    const label = escHtml(o.name || (n > 0 ? `#${n}` : "精灵"));
+    const url = resolveMonSpriteUrl(n, shiny, o.state || state);
+    if (!url) {
+      return `<span class="mon-av mon-av-fb${sizeCls}" title="${label}">#${n > 0 ? n : "?"}</span>`;
+    }
+    return `<span class="mon-av${shiny ? " is-shiny" : ""}${sizeCls}" title="${label}"><img src="${escHtml(url)}" data-mon-id="${n}" data-mon-shiny="${shiny ? "1" : "0"}" alt="${label}" loading="lazy" decoding="async"></span>`;
   }
 
   function resolveUgSpeciesName(id) {
@@ -5289,10 +5974,20 @@
       return { cls: "", text: "待机" };
     }
     if (catKey === "snacks") {
+      const disabledSet = new Set(state.userPrefs?.disabledActions || []);
+      if (disabledSet.has("snacks")) return { cls: "", text: "已停用" };
+      const pSum = state.pilotConfig
+        ? { active: state.pilotConfig.active, snackOn: state.pilotConfig.cfg?.snackOn, snackCount: state.pilotConfig.cfg?.snackList?.length || 0 }
+        : state.addonRuntime?.pilotSummary;
+      if (pSum?.snackOn && pSum.snackCount > 0) {
+        return pSum.active
+          ? { cls: "chip-teal", text: `续吃中 · ${pSum.snackCount}果` }
+          : { cls: "chip-gold", text: `已选 ${pSum.snackCount}果 · 待启动` };
+      }
       const now = state.nowOverride ?? plan?.now ?? state.now ?? Date.now();
       const buffs = Object.values(save?.buffs || {}).filter((b) =>
         b?.until > now && !(b.side === "from" && save.link?.side === "to")).length;
-      return { cls: buffs > 0 ? "chip-teal" : "", text: buffs > 0 ? `${buffs} 增益生效` : "自动续补" };
+      return { cls: buffs > 0 ? "chip-cobalt" : "", text: buffs > 0 ? `${buffs} 增益生效` : "未配置" };
     }
     if (catKey === "mega_pickup") {
       const cnt = missingMegas.filter((m) => m.availability === "pickup").length;
@@ -5319,8 +6014,19 @@
       return { cls: cnt > 0 ? "chip-cobalt" : "chip-teal", text: cnt > 0 ? `${cnt} 可抓` : "已齐" };
     }
     if (catKey === "auto_up") {
+      const pSum = state.pilotConfig
+        ? { active: state.pilotConfig.active, upOn: state.pilotConfig.cfg?.up, upListCount: state.pilotConfig.cfg?.upList?.length || 0 }
+        : state.addonRuntime?.pilotSummary;
+      if (pSum?.upOn && pSum.upListCount > 0) {
+        return pSum.active
+          ? { cls: "chip-teal", text: `练级中 · ${pSum.upListCount}只` }
+          : { cls: "chip-gold", text: `排队 ${pSum.upListCount}只 · 待启动` };
+      }
+      if (pSum && pSum.upListCount > 0) {
+        return { cls: "chip-cobalt", text: `已选 ${pSum.upListCount}只` };
+      }
       const cnt = plan?.dex?.missing?.needXpEvo?.length || 0;
-      return { cls: cnt > 0 ? "chip-teal" : "", text: cnt > 0 ? `${cnt} 只待练` : "队列空" };
+      return { cls: cnt > 0 ? "chip-cobalt" : "", text: cnt > 0 ? `${cnt} 只待练` : "队列空" };
     }
     if (catKey === "casino_auto") {
       const on = Boolean(normalizeQolPrefs(state.qolPrefs).casinoAuto);
@@ -5350,7 +6056,11 @@
       const statusChip = getGlobalActionStatusChip(key, stateForChip, missingMegas);
       const jumpBtnHtml = key === "shiny_steer"
         ? `<button type="button" class="pc-order-jump-btn" data-action="goto-shiny-steer" title="前往路闪与闪光领航面板">领航页</button>`
-        : "";
+        : key === "snacks"
+          ? `<button type="button" class="pc-order-jump-btn" data-action="goto-autofarm-snacks" title="配置冒险树果自动续吃">配树果</button>`
+          : key === "auto_up"
+            ? `<button type="button" class="pc-order-jump-btn" data-action="goto-autofarm-autoup" title="打开 Auto-up 选择练级精灵与主力">选精灵</button>`
+            : "";
       return `
         <div class="pc-order-row ${enabled ? "is-enabled" : "is-disabled"}${isTopPriority ? " is-top-priority" : ""}" data-action-order-row="${escHtml(key)}">
           <span class="pc-rank-badge num ${enabled ? "is-active" : ""}">#${idx + 1}</span>
@@ -6350,21 +7060,27 @@
     return `<div class="section-stack">${heroHtml}${renderMegaStandbyCountdownHtml(plan)}${prefsBarHtml}${filtersHtml}${cardsHtml}</div>`;
   }
 
-  function renderQuestsHtml(dex) {
+  function renderQuestsHtml(dex, stateObj) {
     const qp = dex.questProgress;
+    const st = stateObj || state;
     const cards = [];
 
     const sp = qp.spiritomb;
     cards.push(`
       <div class="quest-card ${sp.done ? "is-done" : (sp.readyToTrigger ? "is-ready" : "")}">
-        <div class="card-title-row">
-          <div class="card-title">#442 花岩怪 (Spiritomb)</div>
-          <span class="chip ${sp.done ? "chip-teal" : (sp.readyToTrigger ? "chip-teal" : "chip-gold")}">
-            ${sp.done ? "已完成" : (sp.readyToTrigger ? "可立即触发！" : "进行中")}
-          </span>
+        <div class="quest-card-top">
+          ${renderMonAvatarHtml(442, { name: "花岩怪", state: st })}
+          <div class="quest-card-head">
+            <div class="card-title-row">
+              <div class="card-title">#442 花岩怪</div>
+              <span class="chip ${sp.done ? "chip-teal" : (sp.readyToTrigger ? "chip-teal" : "chip-gold")}">
+                ${sp.done ? "已完成" : (sp.readyToTrigger ? "可立即触发！" : "进行中")}
+              </span>
+            </div>
+            <div class="dex-detail">神奥 · 灵魂之塔（夜晚触发）</div>
+          </div>
         </div>
-        <div class="dex-detail">神奥 · 灵魂之塔（夜晚触发）</div>
-        <div class="chip-row">
+        <div class="chip-row mt-6">
           <span class="chip ${sp.ghostsOwned >= sp.ghostsNeed ? "chip-teal" : ""} num">幽灵图鉴 ${sp.ghostsOwned}/${sp.ghostsNeed}</span>
           <span class="chip ${sp.soulsOwned >= sp.soulsNeed ? "chip-teal" : ""} num">灵魂道具 ${sp.soulsOwned}/${sp.soulsNeed}</span>
         </div>
@@ -6374,14 +7090,19 @@
     const rt = qp.rotom;
     cards.push(`
       <div class="quest-card ${rt.done ? "is-done" : (rt.readyToTrigger ? "is-ready" : "")}">
-        <div class="card-title-row">
-          <div class="card-title">#479 洛托姆 (Rotom)</div>
-          <span class="chip ${rt.done ? "chip-teal" : "chip-cobalt"} num">
-            本体 ${rt.baseDone ? "✓" : "✗"} · 家电 ${rt.appliancesDone}/${rt.appliancesTotal}
-          </span>
+        <div class="quest-card-top">
+          ${renderMonAvatarHtml(479, { name: "洛托姆", state: st })}
+          <div class="quest-card-head">
+            <div class="card-title-row">
+              <div class="card-title">#479 洛托姆</div>
+              <span class="chip ${rt.done ? "chip-teal" : "chip-cobalt"} num">
+                本体 ${rt.baseDone ? "✓" : "✗"} · 家电 ${rt.appliancesDone}/${rt.appliancesTotal}
+              </span>
+            </div>
+            <div class="dex-detail">神奥 · 森之洋馆（夜晚触发电视）后解锁 5 家电形态</div>
+          </div>
         </div>
-        <div class="dex-detail">神奥 · 森之洋馆（夜晚触发电视）后解锁 5 家电形态</div>
-        <div class="chip-row">
+        <div class="chip-row mt-6">
           ${rt.appliances.map((ap) => `
             <span class="chip ${ap.done ? "chip-teal" : ""}" title="${escHtml(ap.routeZh)} (${escHtml(formatWhen(ap.when))})">
               ${escHtml(ap.name)} ${ap.done ? "✓" : "✗"}
@@ -6394,39 +7115,54 @@
     const ax = qp.axew;
     cards.push(`
       <div class="quest-card ${ax.done ? "is-done" : (ax.readyToTrigger ? "is-ready" : "")}">
-        <div class="card-title-row">
-          <div class="card-title">#610 牙牙 (Axew)</div>
-          <span class="chip ${ax.done ? "chip-teal" : (ax.readyToTrigger ? "chip-teal" : "chip-gold")} num">
-            ${ax.done ? "已完成" : `牙牙之牙 ${ax.fangsOwned}/${ax.fangsNeed}`}
-          </span>
+        <div class="quest-card-top">
+          ${renderMonAvatarHtml(610, { name: "牙牙", state: st })}
+          <div class="quest-card-head">
+            <div class="card-title-row">
+              <div class="card-title">#610 牙牙</div>
+              <span class="chip ${ax.done ? "chip-teal" : (ax.readyToTrigger ? "chip-teal" : "chip-gold")} num">
+                ${ax.done ? "已完成" : `牙牙之牙 ${ax.fangsOwned}/${ax.fangsNeed}`}
+              </span>
+            </div>
+            <div class="dex-detail">合众 · 吹寄洞穴（10% 掉落牙牙之牙，集齐 10 颗触发）</div>
+          </div>
         </div>
-        <div class="dex-detail">合众 · 吹寄洞穴（10% 掉落牙牙之牙，集齐 10 颗触发）</div>
       </div>
     `);
 
     const lv = qp.larvesta;
     cards.push(`
       <div class="quest-card ${lv.done ? "is-done" : (lv.readyToTrigger ? "is-ready" : "")}">
-        <div class="card-title-row">
-          <div class="card-title">#636 燃烧虫 (Larvesta)</div>
-          <span class="chip ${lv.done ? "chip-teal" : (lv.readyToTrigger ? "chip-teal" : "chip-gold")}">
-            ${lv.done ? "已完成" : (lv.readyToTrigger ? "晴天可触发！" : (lv.unovaChampion ? "等待荒野名胜区晴天" : "需合众冠军徽章"))}
-          </span>
+        <div class="quest-card-top">
+          ${renderMonAvatarHtml(636, { name: "燃烧虫", state: st })}
+          <div class="quest-card-head">
+            <div class="card-title-row">
+              <div class="card-title">#636 燃烧虫</div>
+              <span class="chip ${lv.done ? "chip-teal" : (lv.readyToTrigger ? "chip-teal" : "chip-gold")}">
+                ${lv.done ? "已完成" : (lv.readyToTrigger ? "晴天可触发！" : (lv.unovaChampion ? "等待荒野名胜区晴天" : "需合众冠军徽章"))}
+              </span>
+            </div>
+            <div class="dex-detail">合众 · 荒野名胜区（晴天触发赠蛋）</div>
+          </div>
         </div>
-        <div class="dex-detail">合众 · 荒野名胜区（晴天触发赠蛋）</div>
       </div>
     `);
 
     const mn = qp.manaphy;
     cards.push(`
       <div class="quest-card ${mn.done ? "is-done" : (mn.readyToTrigger ? "is-ready" : "")}">
-        <div class="card-title-row">
-          <div class="card-title">#490 玛纳霏 (Manaphy)</div>
-          <span class="chip ${mn.done ? "chip-teal" : (mn.readyToTrigger ? "chip-teal" : "chip-gold")} num">
-            ${mn.done ? "已完成" : `孵蛋 ${mn.hatchesCount}/${mn.hatchesNeed}`}
-          </span>
+        <div class="quest-card-top">
+          ${renderMonAvatarHtml(490, { name: "玛纳霏", state: st })}
+          <div class="quest-card-head">
+            <div class="card-title-row">
+              <div class="card-title">#490 玛纳霏</div>
+              <span class="chip ${mn.done ? "chip-teal" : (mn.readyToTrigger ? "chip-teal" : "chip-gold")} num">
+                ${mn.done ? "已完成" : `孵蛋 ${mn.hatchesCount}/${mn.hatchesNeed}`}
+              </span>
+            </div>
+            <div class="dex-detail">神奥 · 220/223/226 号水路 · 神奥冠军 ${mn.sinnohChampion ? "✓" : "✗"}（获得后培育屋可孵 #489 霏欧纳）</div>
+          </div>
         </div>
-        <div class="dex-detail">神奥 · 220/223/226 号水路 · 神奥冠军 ${mn.sinnohChampion ? "✓" : "✗"}（获得后培育屋可孵 #489 霏欧纳）</div>
       </div>
     `);
 
@@ -6434,18 +7170,23 @@
     const zyPct = Math.min(100, Math.round((zy.cellsOwned / zy.cellsNeed) * 100));
     cards.push(`
       <div class="quest-card ${zy.done ? "is-done" : (zy.readyToTrigger ? "is-ready" : "")}">
-        <div class="card-title-row">
-          <div class="card-title">#718 基格尔德 (Zygarde)</div>
-          <span class="chip ${zy.done ? "chip-teal" : (zy.readyToTrigger ? "chip-teal" : "chip-purple")} num">
-            ${zy.done ? "已完成" : `细胞 ${zy.cellsOwned}/${zy.cellsNeed}`}
-          </span>
+        <div class="quest-card-top">
+          ${renderMonAvatarHtml(718, { name: "基格尔德", state: st })}
+          <div class="quest-card-head">
+            <div class="card-title-row">
+              <div class="card-title">#718 基格尔德</div>
+              <span class="chip ${zy.done ? "chip-teal" : (zy.readyToTrigger ? "chip-teal" : "chip-purple")} num">
+                ${zy.done ? "已完成" : `细胞 ${zy.cellsOwned}/${zy.cellsNeed}`}
+              </span>
+            </div>
+            <div class="dex-detail">卡洛斯 · 终结洞窟（需哲尔尼亚斯 + 伊裴尔塔尔 + 100 细胞）</div>
+          </div>
         </div>
-        <div class="dex-detail">卡洛斯 · 终结洞窟（需哲尔尼亚斯 + 伊裴尔塔尔 + 100 细胞）</div>
-        <div class="chip-row">
+        <div class="chip-row mt-6">
           <span class="chip ${zy.hasXerneas ? "chip-teal" : "chip-red"}">#716 哲尔尼亚斯 ${zy.hasXerneas ? "✓" : "✗"}</span>
           <span class="chip ${zy.hasYveltal ? "chip-teal" : "chip-red"}">#717 伊裴尔塔尔 ${zy.hasYveltal ? "✓" : "✗"}</span>
         </div>
-        <div class="bar-wrap">
+        <div class="bar-wrap mt-6">
           <div class="bar-track"><div class="bar-fill fill-purple" style="width:${zyPct}%"></div></div>
         </div>
       </div>
@@ -6465,23 +7206,64 @@
     const overallPct = (dex.summary.pct * 100).toFixed(1);
     const hasUnown = dex.dexOwnedSet.has(201);
     const regFilter = state.dexRegion;
+    const q = String(state.dexQuery || "").trim().toLowerCase();
     const byRegion = (arr) => (!regFilter ? arr : arr.filter((x) => x.region === regFilter));
+    const matchQuery = (x) => {
+      if (!q) return true;
+      const hay = [
+        x.id, x.targetId, x.name, x.fromName, x.needsBaseName, x.region,
+        x.route?.routeKey, x.note, x.itemZh, x.item, x.missingItem, x.badge
+      ].filter(Boolean).join(" ").toLowerCase();
+      return hay.includes(q);
+    };
+    const filterList = (arr) => byRegion(arr).filter(matchQuery);
+
+    const readyAllCount = byRegion(dex.missing.readyEvo).length;
+    const xpAllCount = byRegion(dex.missing.needXpEvo).length;
+    const wildAllCount = byRegion(dex.missing.wildNow).length;
 
     const headerCard = `
-      <div class="card">
+      <div class="card dex-hero-card">
         <div class="card-title-row">
           <h2 class="card-title">721 全国图鉴总进度</h2>
           <span class="chip chip-cobalt num">${dex.summary.owned} / ${dex.summary.total} (${overallPct}%)</span>
         </div>
-        <div class="bar-wrap">
+        <div class="bar-wrap mt-6">
           <div class="bar-track"><div class="bar-fill fill-teal" style="width:${overallPct}%"></div></div>
         </div>
-        <div class="chip-row">
-          <span class="chip num">还差 ${dex.summary.missing} 只</span>
+        <div class="dex-kpi-strip mt-8">
+          <div class="dex-kpi-cell">
+            <span class="dex-kpi-v num">${dex.summary.missing}</span>
+            <span class="dex-kpi-k">总缺口</span>
+          </div>
+          <button type="button" class="dex-kpi-cell is-btn" data-dex-sub="readyEvo">
+            <span class="dex-kpi-v num is-teal">${readyAllCount}</span>
+            <span class="dex-kpi-k">立即可进化</span>
+          </button>
+          <button type="button" class="dex-kpi-cell is-btn" data-dex-sub="needXpEvo">
+            <span class="dex-kpi-v num is-cobalt">${xpAllCount}</span>
+            <span class="dex-kpi-k">待练级进化</span>
+          </button>
+          <button type="button" class="dex-kpi-cell is-btn" data-dex-sub="wildNow">
+            <span class="dex-kpi-v num is-gold">${wildAllCount}</span>
+            <span class="dex-kpi-k">野外可抓</span>
+          </button>
+        </div>
+        <div class="chip-row mt-8">
           <span class="chip ${hasUnown ? "chip-teal" : "chip-gold"}">
             ${hasUnown ? "#201 未知图腾已计入城都" : "#201 未知图腾（27 字母任一均计入城都）"}
           </span>
-          ${regFilter ? `<button type="button" class="chip chip-cobalt" data-dex-region="">清除地区筛选: ${escHtml(dex.regions[regFilter]?.name || regFilter)} ×</button>` : ""}
+          ${regFilter ? `<button type="button" class="chip chip-cobalt" data-dex-region="">地区: ${escHtml(dex.regions[regFilter]?.name || regFilter)} ×</button>` : ""}
+        </div>
+        <div class="dex-search-row mt-8">
+          <input
+            type="search"
+            class="search-input"
+            id="dexSearchInput"
+            placeholder="搜索图鉴缺口精灵名、#编号、地区或路线…"
+            value="${escHtml(state.dexQuery || "")}"
+          >
+          ${q ? `<button type="button" class="btn btn-sm" data-action="dex-clear-query">清除</button>` : ""}
         </div>
       </div>
     `;
@@ -6502,7 +7284,7 @@
               </div>
               <div class="region-sub num">
                 <span>${r.complete ? "✓ 满图鉴" : (r.nearDone ? `近满 · 差 ${r.missingCount}` : `差 ${r.missingCount}`)}</span>
-                <span>闪加成 +${(r.shinyBonus * 100).toFixed(0)}%</span>
+                <span>闪 +${(r.shinyBonus * 100).toFixed(0)}%</span>
               </div>
             </button>
           `;
@@ -6511,13 +7293,13 @@
     `;
 
     const subCounts = {
-      readyEvo: byRegion(dex.missing.readyEvo).length,
-      needXpEvo: byRegion(dex.missing.needXpEvo).length,
-      wildNow: byRegion(dex.missing.wildNow).length,
-      wildTimed: byRegion(dex.missing.wildTimed).length,
-      breed_fossil: byRegion(dex.missing.nursery).length + byRegion(dex.missing.fossil).length,
+      readyEvo: filterList(dex.missing.readyEvo).length,
+      needXpEvo: filterList(dex.missing.needXpEvo).length,
+      wildNow: filterList(dex.missing.wildNow).length,
+      wildTimed: filterList(dex.missing.wildTimed).length,
+      breed_fossil: filterList(dex.missing.nursery).length + filterList(dex.missing.fossil).length,
       quest: 6,
-      casino_roamer: byRegion(dex.missing.casino).length + byRegion(dex.missing.roamer).length
+      casino_roamer: filterList(dex.missing.casino).length + filterList(dex.missing.roamer).length
     };
 
     const subFilterBar = `
@@ -6535,15 +7317,15 @@
     const sub = state.dexSubFilter;
 
     if (sub === "readyEvo") {
-      const list = byRegion(dex.missing.readyEvo);
-      const waitList = byRegion(dex.missing.waitingEvo);
-      const itemList = byRegion(dex.missing.needItemEvo);
+      const list = filterList(dex.missing.readyEvo);
+      const waitList = filterList(dex.missing.waitingEvo);
+      const itemList = filterList(dex.missing.needItemEvo);
       bodyHtml = `
         <div class="card">
           <div class="card-title-row">
             <h3 class="card-title">立即可进化（${list.length}）</h3>
           </div>
-          ${list.length === 0 ? `<div class="muted-empty">暂无可进化缺口</div>` : `<div class="dex-rows-grid">${list.slice(0, 60).map((e) => {
+          ${list.length === 0 ? `<div class="muted-empty">${q ? "没有匹配搜索词的可进化精灵" : "暂无可进化缺口"}</div>` : `<div class="dex-rows-grid">${list.slice(0, 60).map((e) => {
             const tags = [];
             if (e.method === "level") tags.push(`<span class="chip chip-teal num">Lv.${e.curLv} ≥ ${e.goalLv}</span>`);
             if (e.method === "item") tags.push(`<span class="chip chip-cobalt">道具: ${escHtml(e.itemZh || e.item)}</span>`);
@@ -6551,12 +7333,16 @@
             if (e.partyNeeded) tags.push(`<span class="chip chip-gold">同队需 #${e.partyNeeded} ${escHtml(Overlay.speciesName(e.partyNeeded))}</span>`);
             if (e.shedinja) tags.push(`<span class="chip chip-purple">脱壳忍者</span>`);
             return `
-              <div class="dex-row">
-                <div>
-                  <span class="dex-id">#${e.targetId}</span>
-                  <span class="dex-name"> ${escHtml(e.name)}</span>
+              <div class="dex-row dex-card-row">
+                <div class="dex-evo-pair">
+                  ${renderMonAvatarHtml(e.id, { name: e.fromName, size: "sm", state })}
+                  <span class="dex-evo-arrow" aria-hidden="true">→</span>
+                  ${renderMonAvatarHtml(e.targetId, { name: e.name, state })}
+                </div>
+                <div class="dex-row-main">
+                  <div class="dex-row-title"><span class="dex-id num">#${e.targetId}</span> <span class="dex-name">${escHtml(e.name)}</span></div>
                   <div class="dex-detail">由 #${e.id} ${escHtml(e.fromName)} 进化</div>
-                  <div class="chip-row">${tags.join("")}</div>
+                  <div class="chip-row mt-4">${tags.join("")}</div>
                 </div>
               </div>
             `;
@@ -6566,20 +7352,22 @@
           <div class="card">
             <details class="compact-details">
               <summary>条件等待 (${waitList.length}) / 缺道具进化 (${itemList.length})</summary>
-              <div class="dex-rows-grid">
+              <div class="dex-rows-grid mt-6">
                 ${waitList.slice(0, 30).map((e) => `
-                  <div class="dex-row">
-                    <div>
-                      <span class="dex-id">#${e.targetId}</span> <span class="dex-name">${escHtml(e.name)}</span>
-                      <div class="dex-detail">由 ${escHtml(e.fromName)} · 等待条件: ${escHtml((e.waitingFor || []).join(", "))}</div>
+                  <div class="dex-row dex-card-row">
+                    ${renderMonAvatarHtml(e.targetId, { name: e.name, size: "sm", state })}
+                    <div class="dex-row-main">
+                      <div class="dex-row-title"><span class="dex-id num">#${e.targetId}</span> <span class="dex-name">${escHtml(e.name)}</span></div>
+                      <div class="dex-detail">由 ${escHtml(e.fromName)} · 等待: ${escHtml((e.waitingFor || []).join(", "))}</div>
                     </div>
                   </div>
                 `).join("")}
                 ${itemList.slice(0, 30).map((e) => `
-                  <div class="dex-row">
-                    <div>
-                      <span class="dex-id">#${e.targetId}</span> <span class="dex-name">${escHtml(e.name)}</span>
-                      <div class="dex-detail">由 ${escHtml(e.fromName)} · 缺进化道具: ${escHtml(e.itemZh || e.missingItem)}</div>
+                  <div class="dex-row dex-card-row">
+                    ${renderMonAvatarHtml(e.targetId, { name: e.name, size: "sm", state })}
+                    <div class="dex-row-main">
+                      <div class="dex-row-title"><span class="dex-id num">#${e.targetId}</span> <span class="dex-name">${escHtml(e.name)}</span></div>
+                      <div class="dex-detail">由 ${escHtml(e.fromName)} · 缺道具: ${escHtml(e.itemZh || e.missingItem)}</div>
                     </div>
                   </div>
                 `).join("")}
@@ -6589,66 +7377,82 @@
         ` : ""}
       `;
     } else if (sub === "needXpEvo") {
-      const list = byRegion(dex.missing.needXpEvo);
+      const list = filterList(dex.missing.needXpEvo);
+      const upUidSet = new Set((state.pilotConfig?.cfg?.upList || []).map((x) => String(x?.uid ?? x)));
       bodyHtml = `
         <div class="card">
           <div class="card-title-row">
             <h3 class="card-title">待升级进化 · Auto-up 队列（${list.length}）</h3>
+            <button type="button" class="card-action-btn" data-action="goto-autofarm-autoup">选精灵面板 ›</button>
           </div>
           ${list.length > 0 ? `
             <div class="dex-autoup-actions">
-              <button type="button" class="btn btn-sm btn-teal" data-action="push-autoup">一键推入 Auto-up</button>
-              <button type="button" class="btn btn-sm btn-primary" data-action="copy-autoup">复制 Auto-up 队列</button>
+              <button type="button" class="btn btn-sm btn-teal" data-action="push-autoup">一键推入 Auto-up (${list.length})</button>
+              <button type="button" class="btn btn-sm btn-primary" data-action="copy-autoup">复制队列</button>
             </div>
           ` : ""}
-          ${list.length === 0 ? `<div class="muted-empty">暂无待练级进化</div>` : `<div class="dex-rows-grid">${list.slice(0, 60).map((e) => `
-            <div class="dex-row">
-              <div>
-                <span class="dex-id">#${e.targetId}</span>
-                <span class="dex-name"> ${escHtml(e.name)}</span>
-                <div class="dex-detail">
-                  #${e.id} ${escHtml(e.fromName)} · <span class="num">Lv.${e.curLv} → Lv.${e.goalLv}</span>
+          ${list.length === 0 ? `<div class="muted-empty">${q ? "没有匹配搜索词的待练级精灵" : "暂无待练级进化"}</div>` : `<div class="dex-rows-grid">${list.slice(0, 60).map((e) => {
+            const pct = e.goalLv > 0 ? Math.min(100, Math.round((e.curLv / e.goalLv) * 100)) : 0;
+            const queued = Boolean(e.uid && upUidSet.has(String(e.uid)));
+            return `
+              <div class="dex-row dex-card-row">
+                <div class="dex-evo-pair">
+                  ${renderMonAvatarHtml(e.id, { name: e.fromName, size: "sm", state })}
+                  <span class="dex-evo-arrow" aria-hidden="true">→</span>
+                  ${renderMonAvatarHtml(e.targetId, { name: e.name, state })}
+                </div>
+                <div class="dex-row-main">
+                  <div class="dex-row-title"><span class="dex-id num">#${e.targetId}</span> <span class="dex-name">${escHtml(e.name)}</span></div>
+                  <div class="dex-detail num">#${e.id} ${escHtml(e.fromName)} · Lv.${e.curLv} → Lv.${e.goalLv}（差 ${e.levelsNeeded} 级）</div>
+                  <div class="dex-mini-bar"><i style="width:${pct}%"></i></div>
+                </div>
+                <div class="dex-row-side">
+                  ${e.uid
+                    ? `<button type="button" class="card-action-btn ${queued ? "is-pinned" : ""}" data-action="up-add-single" data-uid="${escHtml(String(e.uid))}" data-goal="${e.goalLv}">${queued ? "已在队列" : "＋ 练级"}</button>`
+                    : `<span class="chip ${e.levelsNeeded <= 5 ? "chip-teal" : "chip-cobalt"} num">差 ${e.levelsNeeded} 级</span>`}
                 </div>
               </div>
-              <span class="chip ${e.levelsNeeded <= 5 ? "chip-teal" : "chip-cobalt"} num">差 ${e.levelsNeeded} 级</span>
-            </div>
-          `).join("")}</div>`}
+            `;
+          }).join("")}</div>`}
         </div>
       `;
     } else if (sub === "wildNow") {
-      const list = byRegion(dex.missing.wildNow);
+      const list = filterList(dex.missing.wildNow);
       bodyHtml = `
-        ${buildBerryChipsHtml(dex.berryRec) ? `<div class="card"><div class="card-title">推荐抓捕树果</div>${buildBerryChipsHtml(dex.berryRec)}</div>` : ""}
+        ${buildBerryChipsHtml(dex.berryRec) ? `<div class="card"><div class="card-title-row"><div class="card-title">推荐抓捕树果</div><button type="button" class="card-action-btn" data-action="goto-autofarm-snacks">去配自动续吃 ›</button></div>${buildBerryChipsHtml(dex.berryRec)}</div>` : ""}
         <div class="card">
           <div class="card-title-row">
             <h3 class="card-title">当前野外可抓（${list.length}）</h3>
           </div>
-          ${list.length === 0 ? `<div class="muted-empty">当前无可抓缺口</div>` : `<div class="dex-rows-grid">${list.slice(0, 60).map((sp) => `
-            <div class="dex-row">
-              <div>
-                <span class="dex-id">#${sp.id}</span>
-                <span class="dex-name"> ${escHtml(sp.name)}</span>
-                ${sp.needsBaseName ? `<span class="chip">需抓 ${escHtml(sp.needsBaseName)} 进化</span>` : ""}
+          ${list.length === 0 ? `<div class="muted-empty">${q ? "没有匹配搜索词的野外缺口" : "当前无可抓缺口"}</div>` : `<div class="dex-rows-grid">${list.slice(0, 60).map((sp) => `
+            <div class="dex-row dex-card-row">
+              ${renderMonAvatarHtml(sp.id, { name: sp.name, state })}
+              <div class="dex-row-main">
+                <div class="dex-row-title">
+                  <span class="dex-id num">#${sp.id}</span>
+                  <span class="dex-name">${escHtml(sp.name)}</span>
+                  ${sp.needsBaseName ? `<span class="chip">抓 ${escHtml(sp.needsBaseName)}</span>` : ""}
+                </div>
                 <div class="dex-detail">📍 ${escHtml(sp.route?.routeKey || "野外")} · ${escHtml(formatWhen(sp.when))} · 捕获度 <span class="num">${sp.captureRate}</span></div>
               </div>
               <span class="chip ${sp.tier >= 2 ? "chip-gold" : ""} num">T${sp.tier}</span>
             </div>
           `).join("")}</div>`}
-          ${list.length > 60 ? `<div class="muted-empty num">已展示前 60 只（共 ${list.length} 只，可点击上方地区卡片缩小范围）</div>` : ""}
+          ${list.length > 60 ? `<div class="muted-empty num">已展示前 60 只（共 ${list.length} 只，可点击上方地区卡片或搜索缩小范围）</div>` : ""}
         </div>
       `;
     } else if (sub === "wildTimed") {
-      const list = byRegion(dex.missing.wildTimed);
+      const list = filterList(dex.missing.wildTimed);
       bodyHtml = `
         <div class="card">
           <div class="card-title-row">
             <h3 class="card-title">限时天气 / 特殊（${list.length}）</h3>
           </div>
-          ${list.length === 0 ? `<div class="muted-empty">暂无限时缺失图鉴</div>` : `<div class="dex-rows-grid">${list.slice(0, 60).map((sp) => `
-            <div class="dex-row">
-              <div>
-                <span class="dex-id">#${sp.id}</span>
-                <span class="dex-name"> ${escHtml(sp.name)}</span>
+          ${list.length === 0 ? `<div class="muted-empty">${q ? "没有匹配搜索词的限时缺口" : "暂无限时缺失图鉴"}</div>` : `<div class="dex-rows-grid">${list.slice(0, 60).map((sp) => `
+            <div class="dex-row dex-card-row">
+              ${renderMonAvatarHtml(sp.id, { name: sp.name, state })}
+              <div class="dex-row-main">
+                <div class="dex-row-title"><span class="dex-id num">#${sp.id}</span> <span class="dex-name">${escHtml(sp.name)}</span></div>
                 <div class="dex-detail">
                   ${sp.route ? `📍 ${escHtml(sp.route.routeKey)}` : escHtml(sp.note || "特殊来源")}
                   ${sp.needsBaseName ? ` · 抓 #${sp.needsBaseId} ${escHtml(sp.needsBaseName)}` : ""}
@@ -6660,17 +7464,18 @@
         </div>
       `;
     } else if (sub === "breed_fossil") {
-      const babies = byRegion(dex.missing.nursery);
-      const fossils = byRegion(dex.missing.fossil);
+      const babies = filterList(dex.missing.nursery);
+      const fossils = filterList(dex.missing.fossil);
       bodyHtml = `
         <div class="card">
           <div class="card-title-row">
             <h3 class="card-title">培育屋幼年 & 霏欧纳（${babies.length}）</h3>
           </div>
-          ${babies.length === 0 ? `<div class="muted-empty">培育屋专属幼年图鉴已全部收集！</div>` : `<div class="dex-rows-grid">${babies.map((b) => `
-            <div class="dex-row">
-              <div>
-                <span class="dex-id">#${b.id}</span> <span class="dex-name">${escHtml(b.name)}</span>
+          ${babies.length === 0 ? `<div class="muted-empty">${q ? "无匹配项" : "培育屋专属幼年图鉴已全部收集！"}</div>` : `<div class="dex-rows-grid">${babies.map((b) => `
+            <div class="dex-row dex-card-row">
+              ${renderMonAvatarHtml(b.id, { name: b.name, state })}
+              <div class="dex-row-main">
+                <div class="dex-row-title"><span class="dex-id num">#${b.id}</span> <span class="dex-name">${escHtml(b.name)}</span></div>
                 <div class="dex-detail">${b.isPhione ? (b.needsManaphy ? "需先完成 #490 玛纳霏任务后孵蛋" : "将 #490 玛纳霏放入培育屋孵蛋") : (b.needsBaseName ? `孵出 #${b.needsBaseId} ${escHtml(b.needsBaseName)} 后进化` : "培育屋孵蛋获得")}</div>
               </div>
               <span class="chip chip-teal">培育屋</span>
@@ -6681,11 +7486,12 @@
           <div class="card-title-row">
             <h3 class="card-title">地下化石复活（${fossils.length}）</h3>
           </div>
-          ${fossils.length === 0 ? `<div class="muted-empty">全部 11 支化石系图鉴已收集！</div>` : `<div class="dex-rows-grid">${fossils.map((f) => `
-            <div class="dex-row">
-              <div>
-                <span class="dex-id">#${f.id}</span> <span class="dex-name">${escHtml(f.name)}</span>
-                ${f.needsBaseName ? `<div class="dex-detail">复活 #${f.needsBaseId} ${escHtml(f.needsBaseName)} 后进化</div>` : ""}
+          ${fossils.length === 0 ? `<div class="muted-empty">${q ? "无匹配项" : "全部 11 支化石系图鉴已收集！"}</div>` : `<div class="dex-rows-grid">${fossils.map((f) => `
+            <div class="dex-row dex-card-row">
+              ${renderMonAvatarHtml(f.id, { name: f.name, state })}
+              <div class="dex-row-main">
+                <div class="dex-row-title"><span class="dex-id num">#${f.id}</span> <span class="dex-name">${escHtml(f.name)}</span></div>
+                ${f.needsBaseName ? `<div class="dex-detail">复活 #${f.needsBaseId} ${escHtml(f.needsBaseName)} 后进化</div>` : `<div class="dex-detail">地下通道挖矿获得化石复活</div>`}
               </div>
               <span class="chip chip-gold">地下化石</span>
             </div>
@@ -6693,11 +7499,11 @@
         </div>
       `;
     } else if (sub === "quest") {
-      bodyHtml = renderQuestsHtml(dex);
+      bodyHtml = renderQuestsHtml(dex, state);
     } else if (sub === "casino_roamer") {
-      const casinoList = byRegion(dex.missing.casino);
-      const roamers = byRegion(dex.missing.roamer);
-      const legendaries = byRegion(dex.missing.legendary);
+      const casinoList = filterList(dex.missing.casino);
+      const roamers = filterList(dex.missing.roamer);
+      const legendaries = filterList(dex.missing.legendary);
       bodyHtml = `
         <div class="card card-gold">
           <div class="card-title-row">
@@ -6705,15 +7511,18 @@
             <span class="chip chip-gold num">缺 ${casinoList.length}</span>
           </div>
           ${casinoList.length === 0
-            ? `<div class="muted-empty">游戏城专属图鉴（#474 多边兽乙型 / #707 钥圈儿 / #137 多边兽）已全部拥有！</div>`
+            ? `<div class="muted-empty">${q ? "无匹配项" : "游戏城专属图鉴（#474 多边兽乙型 / #707 钥圈儿 / #137 多边兽）已全部拥有！"}</div>`
             : `<div class="dex-rows-grid">${casinoList.map((c) => {
                 const isExclusive = c.id === 474 || c.id === 707 || c.casinoOnly;
                 return `
-                  <div class="dex-row">
-                    <div>
-                      <span class="dex-id">#${c.id}</span>
-                      <span class="dex-name"> ${escHtml(c.name)}</span>
-                      <span class="chip ${isExclusive ? "chip-red" : "chip-gold"}">${isExclusive ? "仅游戏城兑换" : "游戏城/赠礼"}</span>
+                  <div class="dex-row dex-card-row">
+                    ${renderMonAvatarHtml(c.id, { name: c.name, state })}
+                    <div class="dex-row-main">
+                      <div class="dex-row-title">
+                        <span class="dex-id num">#${c.id}</span>
+                        <span class="dex-name">${escHtml(c.name)}</span>
+                        <span class="chip ${isExclusive ? "chip-red" : "chip-gold"}">${isExclusive ? "仅游戏城" : "游戏城/赠礼"}</span>
+                      </div>
                       <div class="dex-detail">${escHtml(c.note || (c.casino ? `${c.casino} ${c.cost} 代币` : "游戏城兑换"))}</div>
                     </div>
                     ${c.cost ? `<span class="chip num">${c.cost} 币</span>` : ""}
@@ -6727,11 +7536,12 @@
             <span class="chip chip-purple num">缺 ${roamers.length}</span>
           </div>
           ${roamers.length === 0
-            ? `<div class="muted-empty">8 只游走神兽已全部收入图鉴！</div>`
+            ? `<div class="muted-empty">${q ? "无匹配项" : "8 只游走神兽已全部收入图鉴！"}</div>`
             : `<div class="dex-rows-grid">${roamers.map((r) => `
-              <div class="dex-row">
-                <div>
-                  <span class="dex-id">#${r.id}</span> <span class="dex-name">${escHtml(r.name)}</span>
+              <div class="dex-row dex-card-row">
+                ${renderMonAvatarHtml(r.id, { name: r.name, state })}
+                <div class="dex-row-main">
+                  <div class="dex-row-title"><span class="dex-id num">#${r.id}</span> <span class="dex-name">${escHtml(r.name)}</span></div>
                   <div class="dex-detail">地区: ${escHtml(dex.regions[r.region]?.name || r.region)} · 天气: ${escHtml(formatWhen(r.when))} · 徽章: ${escHtml(r.badge)} ${r.badgeOwned ? "✓" : "未解锁"}</div>
                 </div>
                 <span class="chip ${r.badgeOwned ? "chip-teal" : "chip-red"}">${r.badgeOwned ? "可遇" : "未解锁"}</span>
@@ -6742,8 +7552,14 @@
           <div class="card">
             <details class="compact-details">
               <summary>其他定点传说与幻兽（缺 ${legendaries.length} 只）</summary>
-              <div class="chip-row mt-6">
-                ${legendaries.map((l) => `<span class="chip ${l.isMythical ? "chip-purple" : ""}">#${l.id} ${escHtml(l.name)}</span>`).join("")}
+              <div class="dex-legend-grid mt-8">
+                ${legendaries.map((l) => `
+                  <div class="dex-legend-tile" title="#${l.id} ${escHtml(l.name)}">
+                    ${renderMonAvatarHtml(l.id, { name: l.name, size: "sm", state })}
+                    <span class="dex-legend-name">${escHtml(l.name)}</span>
+                    <span class="dex-id num">#${l.id}</span>
+                  </div>
+                `).join("")}
               </div>
             </details>
           </div>
@@ -7084,6 +7900,16 @@
     megaQuery: "",
     dexRegion: "",
     dexSubFilter: "readyEvo",
+    dexQuery: "",
+    autofarmSubTab: "pinned",
+    pilotConfig: null,
+    pilotLoading: false,
+    pilotError: "",
+    upPickerTab: "upList",
+    upPickerQuery: "",
+    upPickerFilter: "train",
+    upPickerOrder: "auto",
+    upPickerLimit: 24,
     forecastExpanded: false,
     forecastShowAll: false,
     showIgnored: false,
@@ -7627,6 +8453,8 @@
       refreshBackups();
     } else if (resolvedTab === "underground" && hasExtensionRuntime()) {
       refreshUgPlan(false);
+    } else if (resolvedTab === "autofarm" && hasExtensionRuntime()) {
+      refreshPilotConfig(true);
     }
   }
 
@@ -7640,19 +8468,24 @@
       const root = document.getElementById("autofarmRoot");
       if (root) {
         const activeEl = document.activeElement;
-        const guardKey = activeEl && activeEl.matches && activeEl.matches("input[data-addon-guard]")
-          ? activeEl.getAttribute("data-addon-guard")
-          : null;
-        const guardVal = guardKey ? activeEl.value : null;
-        const selStart = guardKey ? activeEl.selectionStart : null;
+        const focusMeta = (() => {
+          if (!activeEl) return null;
+          if (activeEl.id === "upPickerSearchInput") {
+            return { sel: "#upPickerSearchInput", val: activeEl.value, start: activeEl.selectionStart };
+          }
+          if (activeEl.matches && activeEl.matches("input[data-addon-guard]")) {
+            return { sel: `input[data-addon-guard="${activeEl.getAttribute("data-addon-guard")}"]`, val: activeEl.value, start: activeEl.selectionStart };
+          }
+          return null;
+        })();
         root.innerHTML = renderAutoFarmTabHtml(state);
-        if (guardKey) {
-          const nextInput = root.querySelector(`input[data-addon-guard="${guardKey}"]`);
+        if (focusMeta) {
+          const nextInput = root.querySelector(focusMeta.sel);
           if (nextInput) {
-            if (guardVal != null) nextInput.value = guardVal;
+            if (focusMeta.val != null && nextInput.value !== focusMeta.val) nextInput.value = focusMeta.val;
             nextInput.focus();
-            if (selStart != null && nextInput.setSelectionRange) {
-              try { nextInput.setSelectionRange(selStart, selStart); } catch (_) { /* ignore */ }
+            if (focusMeta.start != null && nextInput.setSelectionRange) {
+              try { nextInput.setSelectionRange(focusMeta.start, focusMeta.start); } catch (_) { /* ignore */ }
             }
           }
         }
@@ -7700,7 +8533,21 @@
       }
     } else if (state.activeTab === "dex") {
       const root = document.getElementById("dexRoot");
-      if (root) root.innerHTML = renderDexTabHtml(state);
+      if (root) {
+        const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+        const hadDexFocus = Boolean(activeEl && activeEl.id === "dexSearchInput");
+        const selStart = hadDexFocus ? activeEl.selectionStart : null;
+        root.innerHTML = renderDexTabHtml(state);
+        if (hadDexFocus && typeof document.getElementById === "function") {
+          const nextInput = document.getElementById("dexSearchInput");
+          if (nextInput && typeof nextInput.focus === "function") {
+            nextInput.focus();
+            if (selStart != null && typeof nextInput.setSelectionRange === "function") {
+              try { nextInput.setSelectionRange(selStart, selStart); } catch (_) { /* ignore */ }
+            }
+          }
+        }
+      }
     } else if (state.activeTab === "settings") {
       const root = document.getElementById("settingsRoot");
       if (root) {
@@ -7991,6 +8838,7 @@
       session,
       budget,
       pilotActive,
+      pilotSummary: src.pilotSummary && typeof src.pilotSummary === "object" ? src.pilotSummary : null,
       standaloneActive,
       running,
       paused,
@@ -8529,6 +9377,119 @@
     return res;
   }
 
+  async function refreshPilotConfig(silent = true) {
+    if (!hasExtensionRuntime()) return state.pilotConfig;
+    state.pilotLoading = true;
+    if (!silent && state.activeTab === "autofarm") renderActiveTab();
+    try {
+      const res = await sendAddonRpc("getPilotConfig", {});
+      const rawRt = extractAddonRpcRuntime(res);
+      if (rawRt && res && res.ok && !res.offline) {
+        state.addonRuntime = normalizeAddonRuntimePayload(rawRt, true);
+      }
+      if (res && res.ok && (res.pilot || res.data)) {
+        state.pilotConfig = res.pilot || res.data;
+        state.pilotError = "";
+      } else {
+        state.pilotError = String((res && res.error) || "未连接到活跃游戏页");
+        if (!silent) showToast(state.pilotError);
+      }
+    } catch (err) {
+      state.pilotError = String((err && err.message) || err);
+    } finally {
+      state.pilotLoading = false;
+      renderHeader();
+      if (state.activeTab === "autofarm" || state.activeTab === "priority") {
+        renderActiveTab();
+      }
+    }
+    return state.pilotConfig;
+  }
+
+  async function savePilotConfigPatch(patch, opts = {}) {
+    if (!hasExtensionRuntime()) {
+      showToast("请在已连接的扩展侧边栏中修改自动化配置");
+      return { ok: false };
+    }
+    const payload = Object.assign({ patch: patch || {} }, opts.autoStart ? { autoStart: true } : {}, opts.clearSnackFault ? { clearSnackFault: opts.clearSnackFault } : {});
+    const res = await sendAddonRpc("putPilotConfig", payload);
+    const rawRt = extractAddonRpcRuntime(res);
+    if (rawRt && res && res.ok && !res.offline) {
+      state.addonRuntime = normalizeAddonRuntimePayload(rawRt, true);
+    }
+    if (res && res.ok && (res.pilot || res.data)) {
+      state.pilotConfig = res.pilot || res.data;
+      state.pilotError = "";
+      renderHeader();
+      renderActiveTab();
+      if (res.startError) {
+        showToast(res.startError);
+      } else if (opts.toast) {
+        showToast(opts.toast);
+      }
+    } else {
+      showToast((res && res.error) || "保存自动化配置失败，请检查游戏页连接");
+    }
+    return res;
+  }
+
+  async function togglePilotRunning(wantStart) {
+    if (!hasExtensionRuntime()) {
+      showToast("未检测到活跃游戏页");
+      return { ok: false };
+    }
+    const res = await sendAddonRpc(wantStart ? "startPilot" : "stopPilot", {});
+    const rawRt = extractAddonRpcRuntime(res);
+    if (rawRt) {
+      state.addonRuntime = normalizeAddonRuntimePayload(rawRt, Boolean(res && !res.offline));
+    }
+    if (res && res.pilot) {
+      state.pilotConfig = res.pilot;
+    } else {
+      await refreshPilotConfig(true);
+    }
+    if (res && res.ok) {
+      showToast(wantStart ? "已启动挂机总调度（自动执行已勾选的树果续吃 / Auto-up / 地下任务）" : "已暂停全部挂机调度任务");
+    } else {
+      showToast((res && res.error) || (wantStart ? "启动失败，请确认已勾选至少一项任务" : "暂停失败"));
+    }
+    renderHeader();
+    renderActiveTab();
+    return res;
+  }
+
+  async function runAutoUpPreview() {
+    if (!hasExtensionRuntime()) return;
+    if (state.pilotConfig && state.pilotConfig.upPlan) {
+      state.pilotConfig.upPlan.pending = true;
+      state.pilotConfig.upPlan.progress = "正在启动试算…";
+      renderActiveTab();
+    }
+    const res = await sendAddonRpc("previewAutoUp", {});
+    if (res && (res.pilot || res.data)) {
+      state.pilotConfig = res.pilot || res.data;
+    }
+    if (!res || !res.ok) {
+      showToast((res && res.error) || "Auto-up 试算失败");
+    }
+    renderActiveTab();
+  }
+
+  async function addSingleMonToAutoUp(uid, goal) {
+    const cleanUid = String(uid || "").trim();
+    if (!cleanUid) return;
+    if (!state.pilotConfig) await refreshPilotConfig(true);
+    const curList = Array.isArray(state.pilotConfig?.cfg?.upList) ? state.pilotConfig.cfg.upList.slice() : [];
+    const defGoal = Math.max(1, Math.min(100, Math.floor(Number(goal || state.pilotConfig?.cfg?.upGoal) || 100)));
+    const idx = curList.findIndex((x) => String(x?.uid ?? x) === cleanUid);
+    if (idx >= 0) {
+      curList[idx] = { uid: cleanUid, goal: Math.max(defGoal, Number(curList[idx].goal || defGoal)) };
+    } else {
+      curList.push({ uid: cleanUid, goal: defGoal });
+    }
+    await savePilotConfigPatch({ upList: curList }, { toast: idx >= 0 ? "已更新该精灵 Auto-up 目标等级" : `已加入 Auto-up 队列（共 ${curList.length} 只）` });
+  }
+
   async function pushAutoUpQueue() {
     if (!state.plan || !state.plan.dex) {
       showToast("当前暂无已同步存档");
@@ -8553,10 +9514,11 @@
         const totalCount = Number(res.data?.total ?? addedCount);
         const skippedCount = Number(res.data?.skipped || 0);
         if (addedCount > 0) {
-          showToast(`已推入 ${addedCount} 只到游戏内 Auto-up（队列共 ${totalCount} 只，跳过 ${skippedCount} 只）`);
+          showToast(`已推入 ${addedCount} 只到 Auto-up（队列共 ${totalCount} 只，跳过 ${skippedCount} 只）`);
         } else {
           showToast(`全部 ${list.length} 只均已在游戏内 Auto-up 队列或主力中`);
         }
+        refreshPilotConfig(true);
         return res;
       }
     }
@@ -9806,6 +10768,29 @@
     // Main Cockpit panel delegated events
     const main = document.getElementById("cockpitMain");
     if (main) {
+      // MV3-CSP-safe delegated sprite & item icon fallback (zero inline onerror)
+      main.addEventListener("error", (ev) => {
+        const img = ev.target;
+        if (!img || img.tagName !== "IMG") return;
+        const wrap = img.closest(".mon-av");
+        if (wrap) {
+          const mid = Number(img.getAttribute("data-mon-id") || 0);
+          const wasShiny = img.getAttribute("data-mon-shiny") === "1";
+          if (wasShiny && mid > 0 && img.getAttribute("data-fb-tried") !== "1") {
+            img.setAttribute("data-fb-tried", "1");
+            img.setAttribute("data-mon-shiny", "0");
+            wrap.classList.remove("is-shiny");
+            img.src = resolveMonSpriteUrl(mid, false, state);
+          } else {
+            wrap.classList.add("mon-av-fb");
+            wrap.textContent = mid > 0 ? `#${mid}` : "?";
+          }
+          return;
+        }
+        if (img.closest(".snack-icon-box")) {
+          img.hidden = true;
+        }
+      }, true);
       let suppressNextPinClickUntil = 0;
       let lastPinPointerDownInteractive = false;
 
@@ -9825,9 +10810,102 @@
           }
         }
         const el = ev.target.closest(
-          "[data-action-order-move], [data-pin-move], [data-priority-pool], [data-priority-mega-filter], [data-mega-variant-filter], [data-mega-quick-search], [data-predict-view], [data-predict-open], [data-dex-theme], [data-dex-wall], [data-backup-copy], [data-backup-delete], [data-guide-route], [data-addon-mode], [data-pin-target], [data-ignore-target], [data-priority-tier], [data-mega-filter], [data-dex-sub], [data-dex-region], [data-goto-dex], [data-action]"
+          "[data-autofarm-sub], [data-up-tab], [data-up-filter], [data-up-role], [data-up-add], [data-up-move], [data-up-remove], [data-action-order-move], [data-pin-move], [data-priority-pool], [data-priority-mega-filter], [data-mega-variant-filter], [data-mega-quick-search], [data-predict-view], [data-predict-open], [data-dex-theme], [data-dex-wall], [data-backup-copy], [data-backup-delete], [data-guide-route], [data-addon-mode], [data-pin-target], [data-ignore-target], [data-priority-tier], [data-mega-filter], [data-dex-sub], [data-dex-region], [data-goto-dex], [data-action]"
         );
         if (!el) return;
+
+        if (el.hasAttribute("data-autofarm-sub")) {
+          const nextSub = el.getAttribute("data-autofarm-sub") || "pinned";
+          state.autofarmSubTab = ["pinned", "snacks", "autoup"].includes(nextSub) ? nextSub : "pinned";
+          if (state.activeTab !== "autofarm") switchTab("autofarm");
+          else {
+            renderActiveTab();
+            if (state.autofarmSubTab !== "pinned" && hasExtensionRuntime()) refreshPilotConfig(true);
+          }
+          return;
+        }
+        if (el.hasAttribute("data-up-tab")) {
+          state.upPickerTab = el.getAttribute("data-up-tab") === "upLeads" ? "upLeads" : "upList";
+          state.upPickerLimit = 24;
+          renderActiveTab();
+          return;
+        }
+        if (el.hasAttribute("data-up-filter")) {
+          state.upPickerFilter = el.getAttribute("data-up-filter") || "train";
+          state.upPickerLimit = 24;
+          renderActiveTab();
+          return;
+        }
+        if (el.hasAttribute("data-up-role")) {
+          const key = el.getAttribute("data-up-role");
+          const uid = String(el.getAttribute("data-uid") || "");
+          const cfg = state.pilotConfig?.cfg;
+          if (!cfg || !uid || !["upList", "upLeads"].includes(key)) return;
+          const upList = (cfg.upList || []).slice();
+          const upLeads = (cfg.upLeads || []).slice();
+          const inList = upList.some((x) => String(x.uid) === uid);
+          const inLeads = upLeads.includes(uid);
+          const patch = {};
+          if (key === "upLeads") {
+            if (inLeads) patch.upLeads = upLeads.filter((u) => u !== uid);
+            else {
+              patch.upLeads = [...upLeads, uid].slice(0, 2);
+              if (inList) patch.upList = upList.filter((x) => String(x.uid) !== uid);
+            }
+          } else {
+            if (inList) patch.upList = upList.filter((x) => String(x.uid) !== uid);
+            else {
+              patch.upList = [...upList, { uid, goal: Number(cfg.upGoal || 100) }];
+              if (inLeads) patch.upLeads = upLeads.filter((u) => u !== uid);
+            }
+          }
+          await savePilotConfigPatch(patch);
+          return;
+        }
+        if (el.hasAttribute("data-up-add")) {
+          const key = el.getAttribute("data-up-add");
+          const uid = String(el.getAttribute("data-uid") || "");
+          const cfg = state.pilotConfig?.cfg;
+          if (!cfg || !uid) return;
+          if (key === "upLeads") {
+            const leads = (cfg.upLeads || []).slice();
+            if (!leads.includes(uid) && leads.length < 2) {
+              leads.push(uid);
+              await savePilotConfigPatch({ upLeads: leads }, { toast: `已设为带练主力（${leads.length}/2）` });
+            }
+          } else {
+            const list = (cfg.upList || []).slice();
+            if (!list.some((x) => String(x.uid) === uid)) {
+              list.push({ uid, goal: Number(cfg.upGoal || 100) });
+              await savePilotConfigPatch({ upList: list }, { toast: `已加入练级队列（共 ${list.length} 只）` });
+            }
+          }
+          return;
+        }
+        if (el.hasAttribute("data-up-move")) {
+          const dir = Number(el.getAttribute("data-up-move") || 0);
+          const key = el.getAttribute("data-up-key");
+          const uid = String(el.getAttribute("data-uid") || "");
+          const cfg = state.pilotConfig?.cfg;
+          if (!cfg || !uid || !["upList", "upLeads"].includes(key)) return;
+          const arr = (cfg[key] || []).slice();
+          const i = arr.findIndex((x) => String(x?.uid ?? x) === uid);
+          const j = i + dir;
+          if (i >= 0 && j >= 0 && j < arr.length) {
+            [arr[i], arr[j]] = [arr[j], arr[i]];
+            await savePilotConfigPatch({ [key]: arr });
+          }
+          return;
+        }
+        if (el.hasAttribute("data-up-remove")) {
+          const key = el.getAttribute("data-up-remove");
+          const uid = String(el.getAttribute("data-uid") || "");
+          const cfg = state.pilotConfig?.cfg;
+          if (!cfg || !uid || !["upList", "upLeads"].includes(key)) return;
+          const arr = (cfg[key] || []).filter((x) => String(x?.uid ?? x) !== uid);
+          await savePilotConfigPatch({ [key]: arr });
+          return;
+        }
 
         if (el.hasAttribute("data-action-order-move")) {
           ev.preventDefault();
@@ -9971,6 +11049,71 @@
           switchTab("settings");
         } else if (action === "goto-underground") {
           switchTab("underground");
+        } else if (action === "goto-autofarm-snacks") {
+          state.autofarmSubTab = "snacks";
+          switchTab("autofarm");
+        } else if (action === "goto-autofarm-autoup") {
+          state.autofarmSubTab = "autoup";
+          switchTab("autofarm");
+        } else if (action === "refresh-pilot-config") {
+          await refreshPilotConfig(false);
+        } else if (action === "pilot-start") {
+          await togglePilotRunning(true);
+        } else if (action === "pilot-stop") {
+          await togglePilotRunning(false);
+        } else if (action === "enable-snacks-order") {
+          await toggleActionCategory("snacks", true);
+          await refreshPilotConfig(true);
+        } else if (action === "snack-clear-fault") {
+          await savePilotConfigPatch({}, { clearSnackFault: true, toast: "已清除树果异常标记，将重新尝试续吃" });
+        } else if (action === "up-preview-run") {
+          await runAutoUpPreview();
+        } else if (action === "up-preview-cancel") {
+          const res = await sendAddonRpc("cancelAutoUpPreview", {});
+          if (res && (res.pilot || res.data)) state.pilotConfig = res.pilot || res.data;
+          renderActiveTab();
+        } else if (action === "up-sync-goal") {
+          const cfg = state.pilotConfig?.cfg;
+          if (cfg && Array.isArray(cfg.upList)) {
+            const g = Math.max(1, Math.min(100, Math.floor(Number(cfg.upGoal) || 100)));
+            await savePilotConfigPatch({ upList: cfg.upList.map((x) => ({ uid: String(x.uid), goal: g })) }, { toast: `已将全部 ${cfg.upList.length} 只目标等级同步为 Lv.${g}` });
+          }
+        } else if (action === "up-clean-done") {
+          const pc = state.pilotConfig;
+          if (pc && pc.cfg && Array.isArray(pc.cfg.upList)) {
+            const byUid = new Map((pc.pcMons || []).map((m) => [m.uid, m]));
+            const gDef = Number(pc.cfg.upGoal || 100);
+            const next = pc.cfg.upList.filter((x) => {
+              const m = byUid.get(String(x.uid));
+              return !m || m.level < Number(x.goal || gDef);
+            });
+            const removed = pc.cfg.upList.length - next.length;
+            await savePilotConfigPatch({ upList: next }, { toast: removed > 0 ? `已移出 ${removed} 只已达标精灵` : "暂无已达标精灵" });
+          }
+        } else if (action === "up-clear-tab") {
+          const key = state.upPickerTab === "upLeads" ? "upLeads" : "upList";
+          await savePilotConfigPatch({ [key]: [] }, { toast: key === "upLeads" ? "已清空带练主力" : "已清空练级队列" });
+        } else if (action === "up-add-top5") {
+          const pc = state.pilotConfig;
+          if (pc && pc.cfg) {
+            const top5 = filterAndSortUpPickerMons(pc, state).filter((x) => !x.reason).slice(0, 5);
+            if (top5.length > 0) {
+              const g = Number(pc.cfg.upGoal || 100);
+              const next = [...(pc.cfg.upList || []), ...top5.map((x) => ({ uid: x.mon.uid, goal: g }))];
+              await savePilotConfigPatch({ upList: next }, { toast: `已批量加入 ${top5.length} 只到练级队列` });
+            }
+          }
+        } else if (action === "up-picker-more") {
+          state.upPickerLimit = (Number(state.upPickerLimit) || 24) + 30;
+          renderActiveTab();
+        } else if (action === "up-toggle-restore") {
+          const cur = Boolean(state.pilotConfig?.cfg?.upRestore);
+          await savePilotConfigPatch({ upRestore: !cur }, { autoStart: !cur, toast: !cur ? "已安排还原原队与伙伴" : "已取消还原安排" });
+        } else if (action === "up-add-single") {
+          await addSingleMonToAutoUp(el.getAttribute("data-uid"), el.getAttribute("data-goal"));
+        } else if (action === "dex-clear-query") {
+          state.dexQuery = "";
+          renderActiveTab();
         } else if (action === "goto-shiny-steer") {
           const shinyNavBtn = typeof document !== "undefined"
             ? Array.from(document.querySelectorAll("#panel-dex .fnav button")).find((b) => String(b.textContent || "").includes("异色图鉴"))
@@ -10093,6 +11236,13 @@
         if (ev.target && ev.target.id === "megaSearchInput") {
           state.megaQuery = ev.target.value || "";
           renderActiveTab();
+        } else if (ev.target && ev.target.id === "upPickerSearchInput") {
+          state.upPickerQuery = ev.target.value || "";
+          state.upPickerLimit = 24;
+          renderActiveTab();
+        } else if (ev.target && ev.target.id === "dexSearchInput") {
+          state.dexQuery = ev.target.value || "";
+          renderActiveTab();
         }
       });
 
@@ -10123,6 +11273,58 @@
           const qKey = t.getAttribute("data-qol-num");
           const numVal = Math.max(0, Math.floor(Number(t.value) || 0));
           await saveQolPrefs({ [qKey]: numVal }, `已更新保留底金门槛为 ${numVal.toLocaleString()}`);
+        } else if (t.id === "upPickerOrderSelect") {
+          state.upPickerOrder = t.value || "auto";
+          state.upPickerLimit = 24;
+          renderActiveTab();
+        } else if (t.hasAttribute("data-pilot-bool")) {
+          const pKey = t.getAttribute("data-pilot-bool");
+          const checked = Boolean(t.checked);
+          const wantAutoStart = checked && t.getAttribute("data-pilot-autostart") === "1";
+          const cfg = state.pilotConfig?.cfg || {};
+          const canAutoStart = wantAutoStart && (
+            (pKey === "snackOn" && Array.isArray(cfg.snackList) && cfg.snackList.length > 0) ||
+            (pKey === "up" && Array.isArray(cfg.upList) && cfg.upList.length > 0)
+          );
+          const msg = pKey === "snackOn"
+            ? (checked ? (canAutoStart ? "已开启树果自动续吃并启动调度" : "已开启树果续吃，请在下方勾选要续吃的树果") : "已关闭树果自动续吃")
+            : pKey === "up"
+              ? (checked ? (canAutoStart ? "已开启 Auto-up 自动练级并启动调度" : "已开启 Auto-up，请先在下方添加练级精灵") : "已关闭 Auto-up 自动练级")
+              : "";
+          await savePilotConfigPatch({ [pKey]: checked }, { autoStart: canAutoStart, toast: msg });
+        } else if (t.hasAttribute("data-pilot-select")) {
+          const pKey = t.getAttribute("data-pilot-select");
+          const val = ["snackAhead", "upCh"].includes(pKey) ? Number(t.value) : String(t.value || "");
+          await savePilotConfigPatch({ [pKey]: val });
+        } else if (t.hasAttribute("data-pilot-num")) {
+          const pKey = t.getAttribute("data-pilot-num");
+          await savePilotConfigPatch({ [pKey]: Math.floor(Number(t.value) || 0) });
+        } else if (t.hasAttribute("data-snack-toggle")) {
+          const bKey = String(t.getAttribute("data-snack-toggle") || "");
+          const checked = Boolean(t.checked);
+          const pc = state.pilotConfig;
+          if (pc && bKey) {
+            const curList = Array.isArray(pc.cfg?.snackList) ? pc.cfg.snackList.slice() : [];
+            const meta = (pc.snacks || []).find((x) => x.key === bKey);
+            const fam = meta ? meta.family : "";
+            const multiRare = Boolean((pc.enhancedBerry || normalizeQolPrefs(state.qolPrefs).enhancedBerry) && fam === "rare");
+            const famByKey = new Map((pc.snacks || []).map((x) => [x.key, x.family]));
+            const nextList = curList.filter((k) => checked ? (multiRare ? k !== bKey : famByKey.get(k) !== fam) : k !== bKey);
+            if (checked) nextList.push(bKey);
+            const shouldAutoStart = checked && Boolean(pc.cfg?.snackOn) && !pc.active && nextList.length > 0;
+            await savePilotConfigPatch({ snackList: nextList }, { autoStart: shouldAutoStart, toast: checked ? `已加入续吃清单：${meta?.name || bKey}` : `已移出续吃清单：${meta?.name || bKey}` });
+          }
+        } else if (t.hasAttribute("data-snack-hold")) {
+          const bKey = String(t.getAttribute("data-snack-hold") || "");
+          if (bKey) {
+            await savePilotConfigPatch({ snackHold: { [bKey]: Math.max(0, Math.floor(Number(t.value) || 0)) } });
+          }
+        } else if (t.hasAttribute("data-up-item-goal")) {
+          const uid = String(t.getAttribute("data-up-item-goal") || "");
+          const curList = Array.isArray(state.pilotConfig?.cfg?.upList) ? state.pilotConfig.cfg.upList : [];
+          const nextGoal = Math.max(1, Math.min(100, Math.floor(Number(t.value) || 100)));
+          const nextList = curList.map((x) => String(x.uid) === uid ? { uid: String(x.uid), goal: nextGoal } : x);
+          await savePilotConfigPatch({ upList: nextList });
         } else if (t.id === "megaSortSelect") {
           state.megaSort = t.value || "prng_asc";
           renderActiveTab();
@@ -10817,6 +12019,9 @@
       }
       if (hasExtensionRuntime()) {
         refreshAddonRuntime();
+        if (state.activeTab === "autofarm" && (state.autofarmSubTab === "snacks" || state.autofarmSubTab === "autoup")) {
+          refreshPilotConfig({ silent: true });
+        }
       }
     }, panelDelay(30000));
   }
@@ -10904,6 +12109,14 @@
     renderGuideQuickLaunchCardHtml,
     renderAddonControlCardHtml,
     renderAutoFarmTabHtml,
+    renderSnacksConsoleHtml,
+    renderAutoUpConsoleHtml,
+    filterAndSortUpPickerMons,
+    resolveMonSpriteUrl,
+    renderMonAvatarHtml,
+    refreshPilotConfig,
+    savePilotConfigPatch,
+    togglePilotRunning,
     renderAutoLineupCardHtml,
     renderAutoLineupTabHtml,
     renderToolsTabHtml,

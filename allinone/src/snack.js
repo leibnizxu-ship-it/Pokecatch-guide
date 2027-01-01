@@ -11,12 +11,29 @@
  const count=(n,cap=9999)=>Math.min(cap,Math.max(0,Math.floor(+n||0)));
  const defaults={snackOn:false,snackList:[],snackHold:{},snackMax:0,snackAhead:0,snackFirst:true};
  const effect=k=>known(k)?effects[k]+(defs()[k].mult>1?' ×'+defs()[k].mult:''):'';
+ const isEnhanced=()=>Boolean(P.fusion?.prefs?.enhancedBerry||globalThis.PCG_QOL?.prefs?.enhancedBerry);
  const selection=c=>{
    const map=new Map();
    for(const k of arr(c?.snackList))if(known(k))map.set(family(k),k);
    return [...map.values()];
  };
- const enabled=c=>!!c?.snackOn&&selection(c).length>0;
+ const normalizeList=c=>{
+   if(isEnhanced()){
+     const seenRare=new Set(),otherMap=new Map(),rareList=[];
+     for(const k of arr(c?.snackList)){
+       if(!known(k))continue;
+       const f=family(k);
+       if(f==='rare'){
+         if(!seenRare.has(k)){seenRare.add(k);rareList.push(k);}
+       }else{
+         otherMap.set(f,k);
+       }
+     }
+     return [...rareList,...otherMap.values()];
+   }
+   return selection(c);
+ };
+ const enabled=c=>!!c?.snackOn&&normalizeList(c).length>0;
  const ahead=c=>[1,2,5,10].includes(+c.snackAhead)?+c.snackAhead*60000:0;
  const byId=s=>String(s?.trainer?.since)+'-'+String(s?.trainer?.id);
  const rootTier=id=>globalThis.POKECATCH_MODEL?.tiers?.[id];
@@ -29,17 +46,18 @@
    return Math.max(count(c.snackHold?.[key]),F?.prefs.shinyAuto&&F?.ids.length&&['starf-berry','golden-razz-berry'].includes(key)?1:0);
  }
  function reason(s,c,st,key,at=P.now()){
-   const f=family(key),b=s?.buffs?.[f],left=(+b?.until||0)-at,hold=P.fusion?.prefs.enhancedBerry?berryReservation(c,key):count(c.snackHold?.[key]);
+   const enh=isEnhanced();
+   const f=family(key),b=s?.buffs?.[f],left=(+b?.until||0)-at,hold=enh?berryReservation(c,key):count(c.snackHold?.[key]);
    const stock=count(s?.items?.[key],1e9),cap=count(c.snackMax);
    const item={key,f,hold,stock,until:+b?.until||0,current:b?.key,live:left>0,ready:false};
    const wait=text=>({...item,text});
-   if(!f||!(P.fusion?.prefs.enhancedBerry?arr(c.snackList):selection(c)).includes(key))return wait('');
+   if(!f||!normalizeList(c).includes(key))return wait('');
    if(!c.snackOn)return wait('续吃已关');
    if(st.snackFault?.[key])return wait('回执不明，已暂停此果。请核对库存后手动重启。');
    if(left>0&&b.side&&s.link?.side&&b.side!==s.link.side)return wait('另一地区的效果未结束');
    if(left>0&&b.key!==key)return wait('等同组的'+dex.itemName(b.key)+'到期');
-   if(P.fusion?.prefs.enhancedBerry&&!worksHere(f,s.adv))return wait('本章无效');
-   if(left>(P.fusion?.prefs.enhancedBerry?7*3600000:ahead(c)))return wait('效果生效中');
+   if(enh&&!worksHere(f,s.adv))return wait('本章无效');
+   if(left>(enh?7*3600000:ahead(c)))return wait('效果生效中');
    const duration=(+P.data.buffs.min||0)*60000;
    if(!duration||!P.data.buffs.stack||left>0&&left+duration>P.data.buffs.stack*duration)return wait('达到时长上限');
    if(!c.snackFirst&&!(b?.key===key&&b.until>(st.started||at)&&(!b.side||!s.link?.side||b.side===s.link.side)))return wait('先在游戏里手动吃一颗');
@@ -52,10 +70,10 @@
  function next(s,c,st,at=P.now()){
    if(!enabled(c))return null;
    let keys=selection(c);
-   if(P.fusion?.prefs.enhancedBerry&&keys.some(k=>family(k)==='rare')){
-     const tier=rootTier(P.fusion.ids[0]);
+   if(isEnhanced()&&keys.some(k=>family(k)==='rare')){
+     const tier=rootTier(P.fusion?.ids?.[0]);
      const best=['cheri-berry','bluk-berry','nanab-berry'][tier];
-     if(best&&c.snackList.includes(best))keys=keys.map(k=>family(k)==='rare'?best:k);
+     if(best&&arr(c.snackList).includes(best))keys=keys.map(k=>family(k)==='rare'?best:k);
    }
    const list=keys.map(k=>reason(s,c,st,k,at));
    const ready=list.find(x=>x.ready);
@@ -104,7 +122,7 @@
    return {acted:true};
  }
  function card(key,s,c,st,at){
-   const row=reason(s,c,st,key,at),selected=selection(c).includes(key);
+   const row=reason(s,c,st,key,at),selected=normalizeList(c).includes(key);
    const active=row.live&&row.current===key;
    return '<div class="sn48-item'+(selected?' chosen':'')+'" data-snack-item="'+esc(key)+'">'+
      '<label class="sn48-select"><input type="checkbox" data-snack-key="'+esc(key)+'" aria-label="续吃'+esc(dex.itemName(key))+'"'+(selected?' checked':'')+'>'+
@@ -135,17 +153,52 @@
    }
    return Q.controls()+ui.panes([['setup','续吃设置',setup+'<div class="acts">'+Q.nav('queues','培育屋喂果')+'</div>',c.snackOn],['fruit','选择树果 · '+keys.length,h]]);
  };
+ function snapshot(s,c,st,at=P.now()){
+   const chosen=new Set(normalizeList(c));
+   const d=defs();
+   const durationMin=+P.data.buffs?.min||60;
+   const stackMax=+P.data.buffs?.stack||8;
+   const out=[];
+   for(const [kind,label] of Object.entries(groups)){
+     for(const key of Object.keys(d)){
+       if(family(key)!==kind)continue;
+       const row=reason(s,c,st,key,at);
+       out.push({
+         key,
+         name:dex.itemName(key),
+         family:kind,
+         groupLabel:label,
+         effect:effect(key),
+         selected:chosen.has(key),
+         stock:row.stock,
+         hold:row.hold,
+         live:row.live&&row.current===key,
+         familyLive:row.live,
+         current:row.current||'',
+         until:row.until||0,
+         ready:row.ready,
+         text:row.text||'',
+         fault:Boolean(st?.snackFault?.[key]),
+         durationMin,
+         stackMax
+       });
+     }
+   }
+   return out;
+ }
  ui.onChange(e=>{
    const el=e.target,k=el?.dataset?.snackKey||el?.dataset?.snackHold;
    if(!known(k)||ui.tab!=='snacks')return;
    const s=P.save.read();if(!s||byId(s)!==byId(P.app.save))return;
    const c=P.pilot.load(s);
    if(el.dataset.snackKey){
-     const keys=selection(c).filter(x=>el.checked?family(x)!==family(k):x!==k);
+     const base=normalizeList(c);
+     const multiRare=Boolean(isEnhanced()&&family(k)==='rare');
+     const keys=base.filter(x=>el.checked?(multiRare?x!==k:family(x)!==family(k)):x!==k);
      if(el.checked)keys.push(k);
      P.pilot.put('snackList',keys);
    }else P.pilot.put('snackHold',{...c.snackHold,[k]:count(el.value)});
    ui.render(true,'[data-snack-item="'+k+'"]');
  });
- P.snacks={defaults,enabled,selection,family,effect,reason,next,step,reserve,recover};
+ P.snacks={defaults,enabled,selection,normalizeList,known,groups,family,effect,reason,next,step,reserve,recover,snapshot};
 })(globalThis.PCC);

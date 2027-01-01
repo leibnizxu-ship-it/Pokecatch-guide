@@ -300,6 +300,7 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
 
   const DEFAULT_PREFS = Object.freeze({
     pageEmbeds: true,
+    ugOneClickClaim: true,
     backupEnabled: true,
     pokeblockFilter: true,
     badgePolish: true,
@@ -12704,12 +12705,29 @@ summary:hover{color:var(--text)}
  const count=(n,cap=9999)=>Math.min(cap,Math.max(0,Math.floor(+n||0)));
  const defaults={snackOn:false,snackList:[],snackHold:{},snackMax:0,snackAhead:0,snackFirst:true};
  const effect=k=>known(k)?effects[k]+(defs()[k].mult>1?' ×'+defs()[k].mult:''):'';
+ const isEnhanced=()=>Boolean(P.fusion?.prefs?.enhancedBerry||globalThis.PCG_QOL?.prefs?.enhancedBerry);
  const selection=c=>{
    const map=new Map();
    for(const k of arr(c?.snackList))if(known(k))map.set(family(k),k);
    return [...map.values()];
  };
- const enabled=c=>!!c?.snackOn&&selection(c).length>0;
+ const normalizeList=c=>{
+   if(isEnhanced()){
+     const seenRare=new Set(),otherMap=new Map(),rareList=[];
+     for(const k of arr(c?.snackList)){
+       if(!known(k))continue;
+       const f=family(k);
+       if(f==='rare'){
+         if(!seenRare.has(k)){seenRare.add(k);rareList.push(k);}
+       }else{
+         otherMap.set(f,k);
+       }
+     }
+     return [...rareList,...otherMap.values()];
+   }
+   return selection(c);
+ };
+ const enabled=c=>!!c?.snackOn&&normalizeList(c).length>0;
  const ahead=c=>[1,2,5,10].includes(+c.snackAhead)?+c.snackAhead*60000:0;
  const byId=s=>String(s?.trainer?.since)+'-'+String(s?.trainer?.id);
  const rootTier=id=>globalThis.POKECATCH_MODEL?.tiers?.[id];
@@ -12722,17 +12740,18 @@ summary:hover{color:var(--text)}
    return Math.max(count(c.snackHold?.[key]),F?.prefs.shinyAuto&&F?.ids.length&&['starf-berry','golden-razz-berry'].includes(key)?1:0);
  }
  function reason(s,c,st,key,at=P.now()){
-   const f=family(key),b=s?.buffs?.[f],left=(+b?.until||0)-at,hold=P.fusion?.prefs.enhancedBerry?berryReservation(c,key):count(c.snackHold?.[key]);
+   const enh=isEnhanced();
+   const f=family(key),b=s?.buffs?.[f],left=(+b?.until||0)-at,hold=enh?berryReservation(c,key):count(c.snackHold?.[key]);
    const stock=count(s?.items?.[key],1e9),cap=count(c.snackMax);
    const item={key,f,hold,stock,until:+b?.until||0,current:b?.key,live:left>0,ready:false};
    const wait=text=>({...item,text});
-   if(!f||!(P.fusion?.prefs.enhancedBerry?arr(c.snackList):selection(c)).includes(key))return wait('');
+   if(!f||!normalizeList(c).includes(key))return wait('');
    if(!c.snackOn)return wait('续吃已关');
    if(st.snackFault?.[key])return wait('回执不明，已暂停此果。请核对库存后手动重启。');
    if(left>0&&b.side&&s.link?.side&&b.side!==s.link.side)return wait('另一地区的效果未结束');
    if(left>0&&b.key!==key)return wait('等同组的'+dex.itemName(b.key)+'到期');
-   if(P.fusion?.prefs.enhancedBerry&&!worksHere(f,s.adv))return wait('本章无效');
-   if(left>(P.fusion?.prefs.enhancedBerry?7*3600000:ahead(c)))return wait('效果生效中');
+   if(enh&&!worksHere(f,s.adv))return wait('本章无效');
+   if(left>(enh?7*3600000:ahead(c)))return wait('效果生效中');
    const duration=(+P.data.buffs.min||0)*60000;
    if(!duration||!P.data.buffs.stack||left>0&&left+duration>P.data.buffs.stack*duration)return wait('达到时长上限');
    if(!c.snackFirst&&!(b?.key===key&&b.until>(st.started||at)&&(!b.side||!s.link?.side||b.side===s.link.side)))return wait('先在游戏里手动吃一颗');
@@ -12745,10 +12764,10 @@ summary:hover{color:var(--text)}
  function next(s,c,st,at=P.now()){
    if(!enabled(c))return null;
    let keys=selection(c);
-   if(P.fusion?.prefs.enhancedBerry&&keys.some(k=>family(k)==='rare')){
-     const tier=rootTier(P.fusion.ids[0]);
+   if(isEnhanced()&&keys.some(k=>family(k)==='rare')){
+     const tier=rootTier(P.fusion?.ids?.[0]);
      const best=['cheri-berry','bluk-berry','nanab-berry'][tier];
-     if(best&&c.snackList.includes(best))keys=keys.map(k=>family(k)==='rare'?best:k);
+     if(best&&arr(c.snackList).includes(best))keys=keys.map(k=>family(k)==='rare'?best:k);
    }
    const list=keys.map(k=>reason(s,c,st,k,at));
    const ready=list.find(x=>x.ready);
@@ -12797,7 +12816,7 @@ summary:hover{color:var(--text)}
    return {acted:true};
  }
  function card(key,s,c,st,at){
-   const row=reason(s,c,st,key,at),selected=selection(c).includes(key);
+   const row=reason(s,c,st,key,at),selected=normalizeList(c).includes(key);
    const active=row.live&&row.current===key;
    return '<div class="sn48-item'+(selected?' chosen':'')+'" data-snack-item="'+esc(key)+'">'+
      '<label class="sn48-select"><input type="checkbox" data-snack-key="'+esc(key)+'" aria-label="续吃'+esc(dex.itemName(key))+'"'+(selected?' checked':'')+'>'+
@@ -12828,19 +12847,54 @@ summary:hover{color:var(--text)}
    }
    return Q.controls()+ui.panes([['setup','续吃设置',setup+'<div class="acts">'+Q.nav('queues','培育屋喂果')+'</div>',c.snackOn],['fruit','选择树果 · '+keys.length,h]]);
  };
+ function snapshot(s,c,st,at=P.now()){
+   const chosen=new Set(normalizeList(c));
+   const d=defs();
+   const durationMin=+P.data.buffs?.min||60;
+   const stackMax=+P.data.buffs?.stack||8;
+   const out=[];
+   for(const [kind,label] of Object.entries(groups)){
+     for(const key of Object.keys(d)){
+       if(family(key)!==kind)continue;
+       const row=reason(s,c,st,key,at);
+       out.push({
+         key,
+         name:dex.itemName(key),
+         family:kind,
+         groupLabel:label,
+         effect:effect(key),
+         selected:chosen.has(key),
+         stock:row.stock,
+         hold:row.hold,
+         live:row.live&&row.current===key,
+         familyLive:row.live,
+         current:row.current||'',
+         until:row.until||0,
+         ready:row.ready,
+         text:row.text||'',
+         fault:Boolean(st?.snackFault?.[key]),
+         durationMin,
+         stackMax
+       });
+     }
+   }
+   return out;
+ }
  ui.onChange(e=>{
    const el=e.target,k=el?.dataset?.snackKey||el?.dataset?.snackHold;
    if(!known(k)||ui.tab!=='snacks')return;
    const s=P.save.read();if(!s||byId(s)!==byId(P.app.save))return;
    const c=P.pilot.load(s);
    if(el.dataset.snackKey){
-     const keys=selection(c).filter(x=>el.checked?family(x)!==family(k):x!==k);
+     const base=normalizeList(c);
+     const multiRare=Boolean(isEnhanced()&&family(k)==='rare');
+     const keys=base.filter(x=>el.checked?(multiRare?x!==k:family(x)!==family(k)):x!==k);
      if(el.checked)keys.push(k);
      P.pilot.put('snackList',keys);
    }else P.pilot.put('snackHold',{...c.snackHold,[k]:count(el.value)});
    ui.render(true,'[data-snack-item="'+k+'"]');
  });
- P.snacks={defaults,enabled,selection,family,effect,reason,next,step,reserve,recover};
+ P.snacks={defaults,enabled,selection,normalizeList,known,groups,family,effect,reason,next,step,reserve,recover,snapshot};
 })(globalThis.PCC);
 
 },
@@ -13615,10 +13669,47 @@ summary:hover{color:var(--text)}
      if(shown(tab)&&!tab.classList.contains('on'))await click(tab,'查看探险槽位');
      await wait(()=>q('#ug-root .ug'),'没有读取到地下通道。');
    }
+   async function dismissPaidBay(bay,waitMs=0){
+     const findPaid=()=>select('#ug-root [data-ug-paid="'+bay+'"]');
+     const findLegacy=()=>select('#modal-root .ug-back .modal-actions button.gold');
+     const findIdle=()=>select('#ug-root [data-ug-slot="'+bay+'.0"]');
+     let paid=findPaid(),legacy=paid?null:findLegacy();
+     if(!paid&&!legacy&&waitMs>0){
+       const end=Date.now()+waitMs;
+       while(Date.now()<end){
+         check();
+         paid=findPaid();
+         if(paid)break;
+         legacy=findLegacy();
+         if(legacy)break;
+         if(findIdle())return false;
+         await sleep(60);
+       }
+     }
+     if(paid){
+       await click(paid,'确认第 '+(bay+1)+' 洞收获',{
+         refind:findPaid,
+         before:()=>!!findPaid()
+       });
+       const end=Date.now()+3000;
+       while(Date.now()<end){
+         check();
+         if(!findPaid())break;
+         await sleep(60);
+       }
+       return true;
+     }
+     if(legacy){
+       await click(legacy,'确认地下通道奖励',{modal:true});
+       return true;
+     }
+     return false;
+   }
    async function editBay(bay,want){
      const team=()=>read()?.eventTeams?.['under:'+bay]||[];
      if(same(team(),want))return;
      if(q('#evt-pick.open'))stop('已有编队窗口。');
+     await dismissPaidBay(bay);
      await click(select('#ug-root [data-ug-slot="'+bay+'.0"]'),'为第 '+(bay+1)+' 洞编队');
      await wait(()=>q('#evt-pick.open #evt-team'),'没有打开地下编队。');
      const cells=()=>qa('#evt-team .slot.filled[data-uid]').map(x=>x.dataset.uid);
@@ -13687,6 +13778,7 @@ summary:hover{color:var(--text)}
    }
    function bayStart(bay){return +(q('#ug-root select[data-ug-from="'+bay+'"]')?.value||1);}
    async function stageBay(row){
+     await dismissPaidBay(row.bay);
      await editBay(row.bay,row.team.map(m=>m.uid));
      const selectFrom=q('#ug-root select[data-ug-from="'+row.bay+'"]');
      if(!selectFrom&&!q('#ug-root .ug-bay[data-bay="'+row.bay+'"]'))stop('未找到第 '+(row.bay+1)+' 洞，无法上阵。');
@@ -13753,9 +13845,8 @@ summary:hover{color:var(--text)}
      });
      if(!taken)stop('领回条件改变，请核对坑洞。');
      await wait(()=>!slot(),'没有确认队伍已返回，未重试。',12000);
-     await sleep(450);
-     const done=select('#modal-root .ug-back .modal-actions button.gold');
-     if(done)await click(done,'确认地下通道奖励',{modal:true});
+     await sleep(120);
+     await dismissPaidBay(row.bay,1200);
    }
    async function settleFood(){
      if(!lastFood)return;
@@ -14362,7 +14453,7 @@ summary:hover{color:var(--text)}
       cfg={...defaults};
       for(const k of Object.keys(defaults))if(Object.hasOwn(saved,k))cfg[k]=saved[k];
       for(const id of ['upList','upLeads'])cfg[id]=arr(cfg[id]);
-      if(P.snacks)cfg.snackList=P.snacks.selection(cfg);
+      if(P.snacks)cfg.snackList=typeof P.snacks.normalizeList==='function'?P.snacks.normalizeList(cfg):P.snacks.selection(cfg);
       if(loaded&&loaded!==key)Object.assign(state,{upWhy61:'',wait59:{},status:'未启动',recovered:0,sessionCandies:0,
         sessionSnacks:0,snackLast:{},snackFault:{},sessionSent:0,sessionTake:0,started:0,pending:null,owner:''});
       loaded=key;state.log=[];state.caps={};state.capKey=null;state.upSession=null;
@@ -14860,7 +14951,10 @@ summary:hover{color:var(--text)}
       if(P.fusion?.blocked?.()||(lockOwner==='pilot-ug'&&P.fusion?.intercept&&P.fusion?.leader&&P.fusion?.until>Date.now()&&P.fusion?.prefs?.huntOwner===P.fusion?.account)){
         return note(waitMsg||'地下探险已处理完毕，控制权交回闪光领航。');
       }
-      if(P.snacks?.enabled(cfg)){
+      const snacksDisabled=Boolean(window.PCG_QOL?.isActionDisabledByOrder?.('snacks',s));
+      if(snacksDisabled&&P.snacks?.enabled(cfg)){
+        waitMsg=waitMsg||'首页优先排程已停用树果自动续吃。';
+      }else if(P.snacks?.enabled(cfg)){
         const snack=await P.snacks.step({s:fresh(),c:cfg,st:state,act,read:fresh,check:()=>guard(g),note});
         if(snack.acted)return;
         waitMsg=snack.why||waitMsg;
@@ -30161,13 +30255,35 @@ summary:hover{color:var(--text)}
     const pinnedSummary = computePinnedSummary(P, State, Exec, save, cfg, nowMs);
 
     let autoUpCount = 0;
+    let pilotSummary = null;
     try {
       if (save && P.pilot && typeof P.pilot.load === "function") {
         const pCfg = P.pilot.load(save);
+        const pState = P.pilot.state || {};
         autoUpCount = Array.isArray(pCfg && pCfg.upList) ? pCfg.upList.length : 0;
+        const snackListLen = P.snacks && typeof P.snacks.normalizeList === "function"
+          ? P.snacks.normalizeList(pCfg).length
+          : (Array.isArray(pCfg?.snackList) ? pCfg.snackList.length : 0);
+        pilotSummary = {
+          active: Boolean(pState.active),
+          busy: Boolean(pState.busy),
+          status: String(pState.status || ""),
+          task: String(pState.task || ""),
+          snackOn: Boolean(pCfg && pCfg.snackOn),
+          snackCount: snackListLen,
+          sessionSnacks: Number(pState.sessionSnacks) || 0,
+          upOn: Boolean(pCfg && pCfg.up),
+          upListCount: autoUpCount,
+          upLeadsCount: Array.isArray(pCfg && pCfg.upLeads) ? pCfg.upLeads.length : 0,
+          upRestore: Boolean(pCfg && pCfg.upRestore),
+          sessionCandies: Number(pState.sessionCandies) || 0,
+          take: Boolean(pCfg && pCfg.take),
+          send: Boolean(pCfg && pCfg.send)
+        };
       }
     } catch (err) {
       autoUpCount = 0;
+      pilotSummary = null;
     }
 
     let protectedCount = 0;
@@ -30231,6 +30347,7 @@ summary:hover{color:var(--text)}
       pilotActive,
       pilotBusy,
       pilotStatus,
+      pilotSummary,
       standaloneActive,
       running,
       paused,
@@ -30368,9 +30485,235 @@ summary:hover{color:var(--text)}
     }
   }
 
+  function buildPilotConfigSnapshot(P, save) {
+    if (!P || !P.pilot || typeof P.pilot.load !== "function" || !save) return null;
+    const cfg = P.pilot.load(save);
+    const st = P.pilot.state || {};
+    const nowMs = P.now ? P.now() : Date.now();
+    const dex = P.dex;
+    const R = P.rotation;
+    const arr = (x) => (Array.isArray(x) ? x : []);
+
+    const snackKeys = P.snacks && typeof P.snacks.normalizeList === "function"
+      ? P.snacks.normalizeList(cfg)
+      : (P.snacks && typeof P.snacks.selection === "function" ? P.snacks.selection(cfg) : arr(cfg.snackList));
+    const snacks = P.snacks && typeof P.snacks.snapshot === "function"
+      ? P.snacks.snapshot(save, cfg, st, nowMs)
+      : [];
+    const snacksNext = P.snacks && typeof P.snacks.next === "function"
+      ? P.snacks.next(save, cfg, st, nowMs)
+      : null;
+
+    const combineMap = R && typeof R.combine === "function"
+      ? R.combine(save)
+      : new Map(arr(save.mons).filter((m) => m && m.uid != null).map((m) => [String(m.uid), m]));
+    const homeSet = new Set(R && typeof R.residents === "function" ? R.residents(save).map((m) => String(m.uid)) : []);
+    const teamOrder = new Map(arr(save.team).map((uid, i) => [String(uid), i]));
+    const candyBusy = new Set(arr(save.candy?.run?.mons).map((x) => String(x?.src || "")));
+    const awaySet = new Set(arr(save.under?.slots).flatMap((x) => arr(x?.team)).map(String));
+    const megaStones = arr(P.data?.mega?.stones);
+
+    const pcMons = [];
+    for (const [uid, m] of combineMap.entries()) {
+      if (!m) continue;
+      const teamSlot = teamOrder.has(uid) ? teamOrder.get(uid) : -1;
+      const status = teamSlot >= 0
+        ? `在队 ${teamSlot + 1} 号位`
+        : homeSet.has(uid)
+          ? "寄放中"
+          : awaySet.has(uid)
+            ? "探险中"
+            : candyBusy.has(uid)
+              ? "工厂中"
+              : "电脑";
+      const id = Number(m.id) || 0;
+      const name = dex && typeof dex.name === "function" ? dex.name(id) : `#${id}`;
+      const num = dex && typeof dex.num === "function" ? dex.num(id) : id;
+      const types = dex && typeof dex.types === "function"
+        ? dex.types(id).map((t) => (typeof dex.typeName === "function" ? dex.typeName(t) : t))
+        : [];
+      const bst = dex && typeof dex.bst === "function" ? dex.bst(id) : 0;
+      const isMega = Boolean(dex && typeof dex.isMega === "function" ? dex.isMega(id) : false);
+      const isShinyMegaCand = Boolean(m.shiny && megaStones.some((x) => x[1] === id || x[2] === id));
+      pcMons.push({
+        uid,
+        id,
+        num,
+        name,
+        types,
+        level: Math.max(1, Math.floor(+m.level || 1)),
+        rank: Math.max(0, Math.floor(+m.rank || 0)),
+        shiny: Boolean(m.shiny),
+        bst,
+        tasted: Boolean(m.taste && m.taste.h),
+        banned: Boolean(Array.isArray(m.ban) && m.ban.length > 0),
+        isMega,
+        isShinyMegaCand,
+        teamSlot,
+        inTeam: teamSlot >= 0,
+        inPc: teamSlot < 0 && !homeSet.has(uid) && !awaySet.has(uid) && !candyBusy.has(uid),
+        away: awaySet.has(uid),
+        status
+      });
+    }
+
+    const party = arr(save.team).map((rawUid, idx) => {
+      const uid = String(rawUid);
+      const m = combineMap.get(uid);
+      if (!m) return { slot: idx, uid, id: 0, name: "暂未读到", shiny: false, level: 0, rank: 0, missing: true };
+      const id = Number(m.id) || 0;
+      return {
+        slot: idx,
+        uid,
+        id,
+        name: dex && typeof dex.name === "function" ? dex.name(id) : `#${id}`,
+        shiny: Boolean(m.shiny),
+        level: Math.max(1, Math.floor(+m.level || 1)),
+        rank: Math.max(0, Math.floor(+m.rank || 0)),
+        missing: false
+      };
+    });
+
+    const upInfo = P.autoUp && P.autoUp.info ? P.autoUp.info : null;
+    const upOut = upInfo && upInfo.out ? upInfo.out : null;
+    const upValid = Boolean(upOut && P.autoUp && typeof P.autoUp.still === "function" && P.autoUp.still(save, cfg, upOut));
+    const upPlan = upInfo ? {
+      pending: Boolean(upInfo.pending),
+      progress: String(upInfo.progress || ""),
+      reason: String(upInfo.reason || ""),
+      valid: upValid,
+      ok: Boolean(upValid && upOut && upOut.ok),
+      done: Boolean(upValid && upOut && upOut.done),
+      travel: upValid && upOut && upOut.travel ? { ch: upOut.travel.ch, chapter: upOut.travel.chapter } : null,
+      carriers: upValid && upOut ? arr(upOut.carriers).map(String) : [],
+      train: upValid && upOut ? arr(upOut.train).map(String) : [],
+      buddy: upValid && upOut && upOut.buddy != null ? String(upOut.buddy) : null,
+      party: upValid && upOut ? arr(upOut.party).map((m) => ({
+        uid: String(m.uid),
+        id: Number(m.id) || 0,
+        name: dex && typeof dex.name === "function" ? dex.name(m.id) : `#${m.id}`,
+        shiny: Boolean(m.shiny),
+        level: Math.max(1, Math.floor(+m.level || 1)),
+        rank: Math.max(0, Math.floor(+m.rank || 0))
+      })) : [],
+      rows: upValid && upOut ? arr(upOut.rows).map((r) => ({
+        uid: String(r.uid),
+        stop: Number(r.stop) || 100,
+        done: Boolean(r.done),
+        why: String(r.why || "")
+      })) : [],
+      paths: upValid && upOut ? arr(upOut.paths).slice(0, 8).map((x) => ({
+        ch: x.ch,
+        chapter: x.chapter,
+        ok: Boolean(x.ok),
+        perHour: Number(x.perHour) || 0,
+        wins: Number(x.wins) || 0,
+        loss: Boolean(x.loss),
+        blocked: String(x.blocked || "")
+      })) : []
+    } : null;
+
+    const rawBook = P.autoUp && typeof P.autoUp.backup === "function" ? P.autoUp.backup(save) : null;
+    const upBackup = rawBook ? {
+      chapter: rawBook.chapter,
+      chapterName: P.data?.chapterNames?.[rawBook.chapter] || (rawBook.chapter != null ? `第 ${rawBook.chapter + 1} 章` : ""),
+      team: arr(rawBook.team).map((u) => {
+        const uid = String(u);
+        const m = combineMap.get(uid);
+        return {
+          uid,
+          id: m ? Number(m.id) || 0 : 0,
+          name: m && dex && typeof dex.name === "function" ? dex.name(m.id) : uid,
+          shiny: Boolean(m && m.shiny),
+          level: m ? Math.max(1, Math.floor(+m.level || 1)) : 0
+        };
+      })
+    } : null;
+
+    const worldObj = typeof P.world === "function" ? P.world(save) : null;
+    const unlockedCap = Number(save.adv?.unlocked) || 0;
+    const chapters = arr(P.data?.chapterNames)
+      .map((name, i) => ({ ch: i, name: `${i + 1} · ${name}` }))
+      .filter(({ ch }) => {
+        if (ch > unlockedCap) return false;
+        const regKey = P.data?.regions?.[P.data?.chapters?.[ch]]?.key;
+        if (worldObj && regKey && typeof worldObj.regionUnlocked === "function") {
+          return Boolean(worldObj.regionUnlocked(regKey));
+        }
+        return true;
+      });
+
+    return {
+      active: Boolean(st.active),
+      busy: Boolean(st.busy),
+      status: String(st.status || "未启动"),
+      task: String(st.task || ""),
+      upWhy: String(st.upWhy61 || ""),
+      session: {
+        sent: Number(st.sessionSent) || 0,
+        take: Number(st.sessionTake) || 0,
+        candies: Number(st.sessionCandies) || 0,
+        snacks: Number(st.sessionSnacks) || 0
+      },
+      log: arr(st.log).slice(0, 16),
+      cfg: {
+        snackOn: Boolean(cfg.snackOn),
+        snackList: snackKeys,
+        snackHold: Object.assign({}, cfg.snackHold || {}),
+        snackAhead: Number(cfg.snackAhead) || 0,
+        snackMax: Number(cfg.snackMax) || 0,
+        snackFirst: cfg.snackFirst !== false,
+        up: Boolean(cfg.up),
+        upList: arr(cfg.upList).map((x) => ({
+          uid: String(x?.uid ?? x),
+          goal: Math.max(1, Math.min(100, Math.floor(+(x?.goal ?? cfg.upGoal) || 100)))
+        })),
+        upLeads: arr(cfg.upLeads).map((x) => String(x?.uid ?? x)),
+        upGoal: Math.max(1, Math.min(100, Math.floor(+cfg.upGoal || 100))),
+        upRoute: String(cfg.upRoute || "smart"),
+        upCh: Number.isInteger(Number(cfg.upCh)) ? Number(cfg.upCh) : -1,
+        upBuddy: Boolean(cfg.upBuddy),
+        upWait73: Boolean(cfg.upWait73),
+        upBag: Boolean(cfg.upBag),
+        upRare: Boolean(cfg.upRare),
+        upKeep: Math.max(0, Math.floor(+cfg.upKeep || 0)),
+        upRareKeep: Math.max(0, Math.floor(+cfg.upRareKeep || 0)),
+        upRareFrom: Math.max(1, Math.min(100, Math.floor(+cfg.upRareFrom || 95))),
+        upLimit: Math.max(0, Math.floor(+cfg.upLimit || 10)),
+        upPolicy: String(cfg.upPolicy || "classic"),
+        upBack: cfg.upBack !== false,
+        upBuddyBack: cfg.upBuddyBack !== false,
+        upMapBack: Boolean(cfg.upMapBack),
+        upRestore: Boolean(cfg.upRestore),
+        take: Boolean(cfg.take),
+        send: Boolean(cfg.send),
+        capturePopup: Boolean(cfg.capturePopup),
+        gemPopup: Boolean(cfg.gemPopup),
+        stopShiny: Boolean(cfg.stopShiny)
+      },
+      snacks,
+      snacksNext: snacksNext ? { ready: Boolean(snacksNext.ready), key: snacksNext.key || "", text: String(snacksNext.text || "") } : null,
+      snacksDisabledByOrder: Boolean(root.PCG_QOL?.isActionDisabledByOrder?.("snacks", save)),
+      enhancedBerry: Boolean(P.fusion?.prefs?.enhancedBerry || root.PCG_QOL?.getPref?.("enhancedBerry")),
+      upPlan,
+      upBackup,
+      party,
+      pcMons,
+      chapters,
+      now: nowMs
+    };
+  }
+
   async function executeAddonMethod(method, args) {
     const { P, State, Exec, save } = getAddonHandles();
-    if (!P || !State || !Exec) {
+    const isPilotMethod =
+      method === "startPilot" ||
+      method === "stopPilot" ||
+      method === "getPilotConfig" ||
+      method === "putPilotConfig" ||
+      method === "previewAutoUp" ||
+      method === "cancelAutoUpPreview";
+    if (!P || (!isPilotMethod && (!State || !Exec))) {
       return { ok: false, error: "游戏内超级石/图鉴扩展尚未初始化" };
     }
 
@@ -30876,8 +31219,172 @@ summary:hover{color:var(--text)}
         return {
           ok: true,
           data: runtime,
-          runtime
+          runtime,
+          pilot: buildPilotConfigSnapshot(P, save)
         };
+      }
+
+      case "getPilotConfig": {
+        if (!P.pilot || typeof P.pilot.load !== "function") {
+          return { ok: false, error: "自动调度器未就绪" };
+        }
+        const pilot = buildPilotConfigSnapshot(P, save);
+        const runtime = buildRuntimeSnapshot();
+        return { ok: true, data: pilot, pilot, runtime };
+      }
+
+      case "putPilotConfig": {
+        if (!P.pilot || typeof P.pilot.load !== "function" || typeof P.pilot.put !== "function") {
+          return { ok: false, error: "自动调度器未就绪" };
+        }
+        const raw = Array.isArray(args) ? args[0] : (args && typeof args === "object" ? args : {});
+        const patch = raw.patch && typeof raw.patch === "object" ? raw.patch : raw;
+        const cur = P.pilot.load(save);
+        const arr = (x) => (Array.isArray(x) ? x : []);
+        const clamp = (v, lo, hi, def) => {
+          const n = Math.floor(Number(v));
+          return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;
+        };
+
+        if (raw.clearSnackFault && P.pilot.state && P.pilot.state.snackFault) {
+          if (typeof raw.clearSnackFault === "string") delete P.pilot.state.snackFault[raw.clearSnackFault];
+          else P.pilot.state.snackFault = {};
+        }
+
+        const boolKeys = [
+          "snackOn", "snackFirst", "up", "upBuddy", "upWait73", "upBag", "upRare",
+          "upBack", "upBuddyBack", "upMapBack", "upRestore", "take", "send",
+          "capturePopup", "gemPopup", "stopShiny"
+        ];
+        for (const k of boolKeys) {
+          if (Object.prototype.hasOwnProperty.call(patch, k)) {
+            P.pilot.put(k, Boolean(patch[k]));
+          }
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "snackAhead")) {
+          const v = Number(patch.snackAhead);
+          P.pilot.put("snackAhead", [0, 1, 2, 5, 10].includes(v) ? v : 0);
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "snackMax")) {
+          P.pilot.put("snackMax", clamp(patch.snackMax, 0, 9999, 0));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "snackHold") && patch.snackHold && typeof patch.snackHold === "object") {
+          const nextHold = Object.assign({}, cur.snackHold || {});
+          for (const [bk, bv] of Object.entries(patch.snackHold)) {
+            if (!P.snacks || typeof P.snacks.known !== "function" || P.snacks.known(bk)) {
+              nextHold[bk] = clamp(bv, 0, 9999, 0);
+            }
+          }
+          P.pilot.put("snackHold", nextHold);
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "snackList") && Array.isArray(patch.snackList)) {
+          const normalized = P.snacks && typeof P.snacks.normalizeList === "function"
+            ? P.snacks.normalizeList({ snackList: patch.snackList })
+            : (P.snacks && typeof P.snacks.selection === "function" ? P.snacks.selection({ snackList: patch.snackList }) : patch.snackList);
+          P.pilot.put("snackList", normalized);
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upGoal")) {
+          P.pilot.put("upGoal", clamp(patch.upGoal, 1, 100, 100));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upRoute")) {
+          const r = String(patch.upRoute || "smart");
+          P.pilot.put("upRoute", ["smart", "current", "fixed"].includes(r) ? r : "smart");
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upCh")) {
+          P.pilot.put("upCh", clamp(patch.upCh, -1, 999, -1));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upKeep")) {
+          P.pilot.put("upKeep", clamp(patch.upKeep, 0, 9999, 1));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upRareKeep")) {
+          P.pilot.put("upRareKeep", clamp(patch.upRareKeep, 0, 9999, 3));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upRareFrom")) {
+          P.pilot.put("upRareFrom", clamp(patch.upRareFrom, 1, 100, 95));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upLimit")) {
+          P.pilot.put("upLimit", clamp(patch.upLimit, 0, 999, 10));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upLeads") && Array.isArray(patch.upLeads)) {
+          const seen = new Set();
+          const leads = [];
+          const combineMap = P.rotation && typeof P.rotation.combine === "function" ? P.rotation.combine(save) : null;
+          for (const rawUid of patch.upLeads) {
+            const uid = String(rawUid?.uid ?? rawUid ?? "").trim();
+            if (!uid || seen.has(uid) || leads.length >= 2) continue;
+            if (combineMap && P.autoUp && typeof P.autoUp.conflict === "function") {
+              const m = combineMap.get(uid);
+              if (m && leads.some((lu) => P.autoUp.conflict(m, combineMap.get(lu)))) continue;
+            }
+            seen.add(uid);
+            leads.push(uid);
+          }
+          P.pilot.put("upLeads", leads);
+          // Ensure leads are not duplicated in upList
+          if (!Object.prototype.hasOwnProperty.call(patch, "upList")) {
+            const leadSet = new Set(leads);
+            const filteredUp = arr(P.pilot.load(save).upList).filter((x) => !leadSet.has(String(x?.uid ?? x)));
+            if (filteredUp.length !== arr(P.pilot.load(save).upList).length) {
+              P.pilot.put("upList", filteredUp);
+            }
+          }
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upList") && Array.isArray(patch.upList)) {
+          const leadSet = new Set(arr(P.pilot.load(save).upLeads).map((x) => String(x?.uid ?? x)));
+          const seen = new Set();
+          const defGoal = clamp(P.pilot.load(save).upGoal, 1, 100, 100);
+          const nextList = [];
+          for (const entry of patch.upList) {
+            const uid = String(entry?.uid ?? entry ?? "").trim();
+            if (!uid || seen.has(uid) || leadSet.has(uid)) continue;
+            seen.add(uid);
+            nextList.push({ uid, goal: clamp(entry?.goal ?? defGoal, 1, 100, defGoal) });
+          }
+          P.pilot.put("upList", nextList);
+        }
+
+        let startError = "";
+        if (raw.autoStart === true && !P.pilot.state.active && typeof P.pilot.start === "function") {
+          try {
+            await P.pilot.start();
+            if (!P.pilot.state.active) {
+              startError = String(P.pilot.state.status || "调度器未能启动");
+            }
+          } catch (err) {
+            startError = String((err && err.message) || err);
+          }
+        }
+
+        renderLiteUi();
+        publishRuntimeSession(true);
+        const pilot = buildPilotConfigSnapshot(P, save);
+        const runtime = buildRuntimeSnapshot();
+        return { ok: true, data: pilot, pilot, runtime, startError };
+      }
+
+      case "previewAutoUp": {
+        if (!P.pilot || !P.autoUp || typeof P.autoUp.plan !== "function") {
+          return { ok: false, error: "Auto-up 试算模块未就绪" };
+        }
+        const cfg = P.pilot.load(save);
+        try {
+          await P.autoUp.plan(save, cfg, true);
+        } catch (err) {
+          const pilot = buildPilotConfigSnapshot(P, save);
+          return { ok: false, error: String((err && err.message) || err), data: pilot, pilot, runtime: buildRuntimeSnapshot() };
+        }
+        renderLiteUi();
+        const pilot = buildPilotConfigSnapshot(P, save);
+        return { ok: true, data: pilot, pilot, runtime: buildRuntimeSnapshot() };
+      }
+
+      case "cancelAutoUpPreview": {
+        if (P.autoUp && typeof P.autoUp.invalidate === "function") {
+          P.autoUp.invalidate();
+        }
+        renderLiteUi();
+        const pilot = buildPilotConfigSnapshot(P, save);
+        return { ok: true, data: pilot, pilot, runtime: buildRuntimeSnapshot() };
       }
 
       case "startStandalone":
@@ -57327,7 +57834,10 @@ html.sleeping #${PANEL_ID} { display: none !important; }
  *      * Recommended dispatch order (#1, #2...) + start floors + icon-only projected geodes/candy
  *      * Mega Stone readiness & conflict pills (click -> gems or team holder search)
  *  - Click-to-Interact Game Linkages:
- *      * Ready bay 一键领取 -> clicks native #ug-root [data-ug-take="<bay>"] (2-click guard if orderMatters)
+ *      * Ready bay 一键领取 -> clicks native #ug-root [data-ug-take="<bay>"] and auto-confirms [data-ug-paid="<bay>"]
+ *        (2-click guard if orderMatters); native #ug-root [data-ug-take] clicks also auto-confirm [data-ug-paid]
+ *        when ugOneClickClaim !== false (even if pageEmbeds is off).
+ *      * Ready bays 一键全收 -> sequentially claims all ready/recalled bays in claimOrder.takeOrder order.
  *      * Ready bay body -> smooth scroll & pulse-highlight native .ug-bay[data-bay]
  *      * Mining bay body -> clicks native .ug-scene[data-ug-follow="<bay>"] to open live viewer
  *      * Planned bay 上阵此洞 -> PCC.pilotSteps.actions(...).stageBay(row) under __PCC_MUTEX__
@@ -57534,6 +58044,32 @@ html.sleeping #${PANEL_ID} { display: none !important; }
   outline: 2.5px solid #facc15 !important;
   outline-offset: 2px;
   animation: pcg-ug-bay-pulse 1.5s ease-out 1;
+}
+#pcg-ug-claim-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 2147483645;
+  max-width: min(460px, calc(100vw - 24px));
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.95);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fef3c7;
+  font-family: ${UI_FONT_FAMILY};
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  box-shadow: 0 10px 26px rgba(2, 6, 23, 0.45);
+  pointer-events: none;
+  text-align: center;
+}
+:root[data-theme="light"] #pcg-ug-claim-toast {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: rgba(180, 83, 9, 0.45);
+  color: #92400e;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
 }
 `;
 
@@ -58231,6 +58767,8 @@ html.sleeping #${PANEL_ID} { display: none !important; }
   // ---------------------------------------------------------------------------
   let isDestroyed = false;
   let enabled = true;
+  let oneClickClaimEnabled = true;
+  let nativeTakeListenerBound = false;
   let hostEl = null;
   let shadow = null;
   let rootEl = null;
@@ -58240,16 +58778,26 @@ html.sleeping #${PANEL_ID} { display: none !important; }
   let bootObs = null;
   let screenObs = null;
   let themeObs = null;
+  let paidObs = null;
+  let paidObsRoot = null;
   let tickTimer = 0;
   let pulseTimer = 0;
+  let paidScanTimer = 0;
+  let claimToastTimer = 0;
   let unsubPrefs = null;
   let lastRenderSig = "";
   let lastRawSave = "";
   let stagingBay = null;
   let stagingAll = false;
+  let claimingAll = false;
   let embedStagingCount = 0;
   let inlineNotice = null; // { kind, text, until }
   let pendingOrderConfirm = null; // { bay, until }
+  const CLAIM_TOAST_ID = "pcg-ug-claim-toast";
+  const PAID_ARM_TTL_MS = 5000;
+  const PAID_MIN_SETTLE_MS = 65;
+  const pendingPaidBays = new Map(); // bay -> { armedAt, deadline, source }
+  const lastPaidHighlights = new Map(); // bay -> { items, at }
 
   function pushEmbedStagingFlag() {
     embedStagingCount++;
@@ -59014,10 +59562,258 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     return isBigViewerOpenFor(bay);
   }
 
+  function isVisibleControl(el) {
+    if (!el || el.isConnected === false || el.disabled || el.hidden) return false;
+    if (el.getAttribute?.("aria-hidden") === "true") return false;
+    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
+    return true;
+  }
+
+  function showHighlightToast(text, ttlMs = 4500) {
+    if (!text) return;
+    try {
+      const body = document.body || document.documentElement;
+      if (!body) return;
+      ensurePageStyle();
+      let el = document.getElementById(CLAIM_TOAST_ID);
+      if (!el) {
+        el = document.createElement("div");
+        el.id = CLAIM_TOAST_ID;
+        el.setAttribute("data-pcg-own", "1");
+        body.appendChild(el);
+      }
+      el.textContent = String(text);
+      el.hidden = false;
+      if (claimToastTimer) root.clearTimeout(claimToastTimer);
+      claimToastTimer = root.setTimeout(() => {
+        claimToastTimer = 0;
+        if (el) el.hidden = true;
+      }, ttlMs);
+    } catch {}
+  }
+
+  function extractPaidHighlights(bay) {
+    const out = [];
+    try {
+      const bayEl = queryNativeBay(bay);
+      const rc =
+        (bayEl && bayEl.querySelector(".ug-rc")) ||
+        document.querySelector(`#ug-root [data-ug-paid="${bay}"]`)?.closest?.(".ug-rc") ||
+        null;
+      if (!rc) return out;
+      for (const note of rc.querySelectorAll(".ug-rc-n span")) {
+        const txt = String(note?.textContent || "").trim();
+        if (txt && !out.includes(txt)) out.push(txt);
+      }
+      for (const item of rc.querySelectorAll(".ug-rc-i.mon")) {
+        const isShiny = Boolean(item.querySelector(".shiny-ico"));
+        const isNew = Boolean(item.querySelector(".new"));
+        if (!isShiny && !isNew) continue;
+        const rawTitle = String(item.getAttribute?.("title") || "").trim();
+        const name = rawTitle.split("·")[0].trim() || "化石宝可梦";
+        const tag = isShiny ? (isNew ? `✨ NEW 异色 ${name}` : `✨ 异色 ${name}`) : `NEW ${name}`;
+        out.push(tag);
+      }
+    } catch {}
+    return out;
+  }
+
+  function stopPaidWatcher() {
+    if (paidScanTimer) {
+      root.clearTimeout(paidScanTimer);
+      paidScanTimer = 0;
+    }
+    if (paidObs) {
+      paidObs.disconnect();
+      paidObs = null;
+      paidObsRoot = null;
+    }
+  }
+
+  function schedulePaidScan(delayMs) {
+    if (paidScanTimer || pendingPaidBays.size === 0 || isDestroyed) return;
+    paidScanTimer = root.setTimeout(() => {
+      paidScanTimer = 0;
+      flushPendingPaidBays();
+    }, Math.max(16, Number(delayMs) || 40));
+  }
+
+  function ensurePaidObserver() {
+    if (pendingPaidBays.size === 0 || typeof MutationObserver !== "function" || isDestroyed) return;
+    const ugRoot = document.getElementById("ug-root");
+    if (!ugRoot) return;
+    if (paidObs && paidObsRoot === ugRoot) return;
+    if (paidObs) paidObs.disconnect();
+    paidObsRoot = ugRoot;
+    paidObs = new MutationObserver(() => {
+      if (!checkAlive()) return;
+      if (pendingPaidBays.size === 0) {
+        stopPaidWatcher();
+        return;
+      }
+      schedulePaidScan(25);
+    });
+    paidObs.observe(ugRoot, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["disabled", "hidden"]
+    });
+  }
+
+  function flushPendingPaidBays() {
+    if (!checkAlive() || pendingPaidBays.size === 0) {
+      stopPaidWatcher();
+      return;
+    }
+    const q = getQol();
+    if (q?.getPrefs?.()?.globalPause || q?.isPilotBusy?.()) {
+      pendingPaidBays.clear();
+      stopPaidWatcher();
+      return;
+    }
+    const now = Date.now();
+    let nextDelay = 0;
+    let confirmedAny = false;
+    const modalOpen = hasBlockingModal();
+
+    for (const [bay, entry] of [...pendingPaidBays.entries()]) {
+      if (!entry || now >= entry.deadline) {
+        pendingPaidBays.delete(bay);
+        continue;
+      }
+      if (entry.source === "native" && !oneClickClaimEnabled) {
+        pendingPaidBays.delete(bay);
+        continue;
+      }
+      const paidBtn = document.querySelector(`#ug-root [data-ug-paid="${bay}"]`);
+      if (paidBtn) {
+        const waitLeft = PAID_MIN_SETTLE_MS - (now - entry.armedAt);
+        if (waitLeft > 0) {
+          nextDelay = nextDelay ? Math.min(nextDelay, waitLeft) : waitLeft;
+          continue;
+        }
+        if (modalOpen || !isVisibleControl(paidBtn)) {
+          nextDelay = nextDelay ? Math.min(nextDelay, 120) : 120;
+          continue;
+        }
+        const highlights = extractPaidHighlights(bay);
+        lastPaidHighlights.set(bay, { items: highlights, at: now });
+        pendingPaidBays.delete(bay);
+        try {
+          paidBtn.click();
+          confirmedAny = true;
+        } catch {}
+        if (entry.source === "native" && highlights.length > 0) {
+          const msg = `✨ 第 ${bay + 1} 洞已收获：${highlights.join(" · ")}`;
+          if (enabled && hostEl?.isConnected && !uiState.liveFolded) {
+            setNotice("ok", msg, 5500);
+          } else {
+            showHighlightToast(msg, 5500);
+          }
+        }
+        continue;
+      }
+      const hasSlot = Boolean(document.querySelector(`#ug-root [data-ug-slot="${bay}.0"]`));
+      if (hasSlot && now - entry.armedAt >= 180) {
+        pendingPaidBays.delete(bay);
+        continue;
+      }
+      nextDelay = nextDelay ? Math.min(nextDelay, 70) : 70;
+    }
+
+    if (pendingPaidBays.size === 0) {
+      stopPaidWatcher();
+    } else {
+      ensurePaidObserver();
+      schedulePaidScan(nextDelay || 70);
+    }
+
+    if (confirmedAny && enabled && isUndergroundActive()) {
+      root.setTimeout(() => {
+        if (checkAlive() && enabled && isUndergroundActive()) render(true);
+      }, 60);
+    }
+  }
+
+  function armAutoConfirmPaid(bay, source = "native") {
+    const idx = Number(bay);
+    if (!Number.isInteger(idx) || idx < 0) return false;
+    if (!checkAlive()) return false;
+    if (source === "native" && !oneClickClaimEnabled) return false;
+    const q = getQol();
+    if (q?.getPrefs?.()?.globalPause || q?.isPilotBusy?.()) return false;
+    const now = Date.now();
+    lastPaidHighlights.delete(idx);
+    pendingPaidBays.set(idx, { armedAt: now, deadline: now + PAID_ARM_TTL_MS, source });
+    ensurePaidObserver();
+    schedulePaidScan(PAID_MIN_SETTLE_MS);
+    return true;
+  }
+
+  function onNativeUgTakeClick(ev) {
+    if (!checkAlive() || !oneClickClaimEnabled || claimingAll) return;
+    const q = getQol();
+    if (q?.getPrefs?.()?.globalPause || q?.isPilotBusy?.()) return;
+    const target = ev && ev.target;
+    if (!target || typeof target.closest !== "function") return;
+    const takeBtn = target.closest("#ug-root [data-ug-take]");
+    if (!takeBtn || takeBtn.disabled) return;
+    const bay = Number(takeBtn.getAttribute("data-ug-take"));
+    if (!Number.isInteger(bay) || bay < 0) return;
+    if (pendingPaidBays.has(bay)) return;
+    armAutoConfirmPaid(bay, "native");
+  }
+
+  function syncNativeOneClickListener() {
+    if (isDestroyed) return;
+    if (oneClickClaimEnabled) {
+      if (!nativeTakeListenerBound) {
+        nativeTakeListenerBound = true;
+        document.addEventListener("click", onNativeUgTakeClick, true);
+      }
+    } else {
+      if (nativeTakeListenerBound) {
+        nativeTakeListenerBound = false;
+        document.removeEventListener("click", onNativeUgTakeClick, true);
+      }
+      for (const [bay, entry] of [...pendingPaidBays.entries()]) {
+        if (entry?.source === "native") pendingPaidBays.delete(bay);
+      }
+      if (pendingPaidBays.size === 0) stopPaidWatcher();
+    }
+  }
+
+  async function waitForBaySettledAfterClaim(bay, timeoutMs = 2500) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (!checkAlive()) return false;
+      flushPendingPaidBays();
+      const hasTake = Boolean(document.querySelector(`#ug-root [data-ug-take="${bay}"]`));
+      const hasPaid = Boolean(document.querySelector(`#ug-root [data-ug-paid="${bay}"]`));
+      const hasSlot = Boolean(document.querySelector(`#ug-root [data-ug-slot="${bay}.0"]`));
+      if (!hasTake && !hasPaid && (hasSlot || !pendingPaidBays.has(bay))) return true;
+      await new Promise((r) => root.setTimeout(r, 60));
+    }
+    flushPendingPaidBays();
+    return !document.querySelector(`#ug-root [data-ug-take="${bay}"]`) && !document.querySelector(`#ug-root [data-ug-paid="${bay}"]`);
+  }
+
+  function consumeBayHighlights(bay) {
+    const rec = lastPaidHighlights.get(bay);
+    lastPaidHighlights.delete(bay);
+    if (!rec || Date.now() - rec.at > 10000) return [];
+    return Array.isArray(rec.items) ? rec.items : [];
+  }
+
   async function clickClaimBay(bay, claimInfo) {
     const q = getQol();
     if (q && typeof q.isPilotBusy === "function" && q.isPilotBusy()) {
       setNotice("warn", "自动挂机正在操作中，请稍候再领取。");
+      return;
+    }
+    if (claimingAll) {
+      setNotice("warn", "正在按序一键全收中，请稍候。");
       return;
     }
     await dismissOfflineRecapSafe();
@@ -59047,15 +59843,171 @@ html.sleeping #${PANEL_ID} { display: none !important; }
       }
     }
 
+    ensureExpTabVisible();
+    let paidBtn = document.querySelector(`#ug-root [data-ug-paid="${bay}"]`);
+    if (paidBtn && !paidBtn.disabled) {
+      const highlights = extractPaidHighlights(bay);
+      paidBtn.click();
+      setNotice("ok", `已确认第 ${bay + 1} 洞收获${highlights.length ? `（${highlights.join(" · ")}）` : ""}。`, 3500);
+      render(true);
+      return;
+    }
+
     const bayEl = scrollAndPulseBay(bay);
-    const takeBtn = document.querySelector(`#ug-root [data-ug-take="${bay}"]`);
+    let takeBtn = document.querySelector(`#ug-root [data-ug-take="${bay}"]`);
+    if (!takeBtn) {
+      await new Promise((r) => root.setTimeout(r, 60));
+      if (!checkAlive()) return;
+      ensureExpTabVisible();
+      takeBtn = document.querySelector(`#ug-root [data-ug-take="${bay}"]`);
+    }
     if (!takeBtn || takeBtn.disabled) {
       setNotice("warn", `未找到第 ${bay + 1} 洞的领取按钮，请检查页面状态。`);
       return;
     }
+
+    const shouldAutoConfirm = oneClickClaimEnabled;
+    if (shouldAutoConfirm) {
+      armAutoConfirmPaid(bay, "embed");
+    }
     takeBtn.click();
     if (bayEl) bayEl.classList.remove("pcg-ug-pulse-ring");
-    setNotice("ok", `已触发第 ${bay + 1} 洞领取。`, 3000);
+
+    if (shouldAutoConfirm) {
+      await waitForBaySettledAfterClaim(bay, 2500);
+      if (!checkAlive()) return;
+      const highlights = consumeBayHighlights(bay);
+      setNotice("ok", `已一键收取第 ${bay + 1} 洞${highlights.length ? `（${highlights.join(" · ")}）` : ""}。`, highlights.length ? 5500 : 3000);
+      render(true);
+    } else {
+      setNotice("ok", `已触发第 ${bay + 1} 洞领取。`, 3000);
+    }
+  }
+
+  async function claimAllReadyBays() {
+    if (claimingAll) return;
+    const q = getQol();
+    if (q?.getPrefs?.()?.globalPause) {
+      setNotice("warn", "全局暂停已开启，请先恢复后再一键全收。");
+      return;
+    }
+    if (q && typeof q.isPilotBusy === "function" && q.isPilotBusy()) {
+      setNotice("warn", "自动挂机正在操作中，请稍候再一键全收。");
+      return;
+    }
+    await dismissOfflineRecapSafe();
+    if (!checkAlive()) return;
+    if (hasBlockingModal()) {
+      setNotice("warn", "请先关闭游戏内的弹窗后再一键全收。");
+      return;
+    }
+
+    const curSave = readLiveSave();
+    const nowMs = getNowMs();
+    const rawSlots = Array.isArray(curSave?.under?.slots) ? curSave.under.slots : [];
+    let analysis = null;
+    try {
+      const P = getPCC();
+      if (P?.underground?.analyze) analysis = P.underground.analyze(curSave, nowMs);
+    } catch {}
+    const runsByBay = new Map();
+    if (analysis && analysis.ready && Array.isArray(analysis.runs)) {
+      for (const r of analysis.runs) {
+        if (r && r.bay != null) runsByBay.set(Number(r.bay), r);
+      }
+    }
+    const claimOrder = resolveClaimOrder(getPlanSnapshot(), analysis, curSave, nowMs);
+    const readyBays = rawSlots
+      .map((slot, idx) => {
+        const bay = isValidNum(slot?.bay) ? Math.trunc(Number(slot.bay)) : idx;
+        return summarizeLiveSlot(slot, curSave, nowMs, runsByBay.get(bay));
+      })
+      .filter((info) => info && (info.status === "ready" || info.status === "recalled"))
+      .map((info) => info.bay);
+    if (!readyBays.length) {
+      setNotice("info", "当前没有可收取的已完成洞位。");
+      return;
+    }
+
+    const orderIdx = new Map(claimOrder.takeOrder.map((e, i) => [e.bay, i]));
+    const orderedBays = [...new Set(readyBays)].sort((a, b) => {
+      const ia = orderIdx.has(a) ? orderIdx.get(a) : 999 + a;
+      const ib = orderIdx.has(b) ? orderIdx.get(b) : 999 + b;
+      return ia - ib;
+    });
+
+    claimingAll = true;
+    render(true);
+    let claimed = 0;
+    const allHighlights = [];
+    let stoppedReason = "";
+
+    try {
+      ensureExpTabVisible();
+      for (let i = 0; i < orderedBays.length; i++) {
+        const bay = orderedBays[i];
+        if (!checkAlive()) return;
+        if (q?.getPrefs?.()?.globalPause) {
+          stoppedReason = "全局暂停已开启";
+          break;
+        }
+        if (q && typeof q.isPilotBusy === "function" && q.isPilotBusy()) {
+          stoppedReason = "自动挂机接管中";
+          break;
+        }
+        if (hasBlockingModal()) {
+          stoppedReason = "检测到游戏弹窗（如进化确认）";
+          break;
+        }
+        ensureExpTabVisible();
+        let paidBtn = document.querySelector(`#ug-root [data-ug-paid="${bay}"]`);
+        if (paidBtn && !paidBtn.disabled) {
+          const hl = extractPaidHighlights(bay);
+          if (hl.length) allHighlights.push(`洞#${bay + 1}:${hl.join("/")}`);
+          paidBtn.click();
+          claimed++;
+          await new Promise((r) => root.setTimeout(r, 120));
+          continue;
+        }
+        let takeBtn = document.querySelector(`#ug-root [data-ug-take="${bay}"]`);
+        if (!takeBtn) {
+          await new Promise((r) => root.setTimeout(r, 60));
+          if (!checkAlive()) return;
+          ensureExpTabVisible();
+          takeBtn = document.querySelector(`#ug-root [data-ug-take="${bay}"]`);
+        }
+        if (!takeBtn || takeBtn.disabled) continue;
+
+        armAutoConfirmPaid(bay, "batch");
+        takeBtn.click();
+        await waitForBaySettledAfterClaim(bay, 2500);
+        if (!checkAlive()) return;
+        const hl = consumeBayHighlights(bay);
+        if (hl.length) allHighlights.push(`洞#${bay + 1}:${hl.join("/")}`);
+        claimed++;
+        if (i + 1 < orderedBays.length) {
+          await new Promise((r) => root.setTimeout(r, 120));
+        }
+      }
+    } finally {
+      claimingAll = false;
+      if (checkAlive()) {
+        const hlText = allHighlights.length ? ` · ${allHighlights.join("；")}` : "";
+        if (stoppedReason) {
+          const msg = `已收取 ${claimed}/${orderedBays.length} 洞，因${stoppedReason}暂停${hlText}。`;
+          setNotice("warn", msg, 6000);
+          if (uiState.liveFolded) showHighlightToast(msg, 5500);
+        } else if (claimed > 0) {
+          const orderNote = claimOrder.orderMatters ? "按推荐顺序" : "";
+          const msg = `✅ 已${orderNote}一键收取 ${claimed} 个洞位${hlText}。`;
+          setNotice("ok", msg, allHighlights.length ? 6000 : 3500);
+          if (uiState.liveFolded) showHighlightToast(msg, allHighlights.length ? 5500 : 3200);
+        } else {
+          setNotice("warn", "未能定位可领取洞位按钮，请确认位于探险页签。");
+        }
+        render(true);
+      }
+    }
   }
 
   function dispatchUgCmd(type, extra) {
@@ -59967,6 +60919,11 @@ html.sleeping #${PANEL_ID} { display: none !important; }
           .join("")}`
       : `${readyCount > 0 ? `<span class="chip is-teal num">✅ 可收取 ${readyCount}</span>` : ""}${miningCount > 0 ? `<span class="chip is-cobalt num">⛏️ 挖矿中 ${miningCount}</span>` : ""}${recalledCount > 0 ? `<span class="chip is-gold num">↩ 已召回 ${recalledCount}</span>` : ""}`;
 
+    const claimableCount = readyCount + recalledCount;
+    const claimAllBtnHtml = claimableCount >= 2
+      ? `<button type="button" class="btn is-xs ${orderMatters ? "is-gold" : "is-ok"}" data-act="claim-all" ${claimingAll ? "disabled" : ""} title="${orderMatters ? "按推荐顺序依次一键收取全部已完成洞位（保异色化石）" : "依次一键收取全部已完成洞位（免二次确认）"}">${claimingAll ? "收取中…" : `⚡ 一键全收 (${claimableCount})`}</button>`
+      : "";
+
     return `<section class="panel${uiState.liveFolded ? " is-collapsed" : ""}" data-pcg-section="live">
       <div class="panel-head" data-head-toggle="live">
         <div class="head-left">
@@ -59975,6 +60932,7 @@ html.sleeping #${PANEL_ID} { display: none !important; }
           ${collapsedSummaryHtml}
         </div>
         <div class="head-right">
+          ${claimAllBtnHtml}
           <button type="button" class="btn is-xs" data-act="toggle-live">${uiState.liveFolded ? "展开" : "收起"}</button>
         </div>
       </div>
@@ -60432,7 +61390,7 @@ html.sleeping #${PANEL_ID} { display: none !important; }
         ]
       : [meta.goal, meta.precision, meta.stableDay, meta.floorMode, meta.effectiveOnline, meta.n0];
     const noticeSig = inlineNotice && inlineNotice.until > Date.now() ? `${inlineNotice.kind}:${inlineNotice.text}` : "";
-    return JSON.stringify([uiState.liveFolded, uiState.planFolded, stagingBay, stagingAll, meta.liveN, slotSig, claimSig, planSig, noticeSig]);
+    return JSON.stringify([uiState.liveFolded, uiState.planFolded, stagingBay, stagingAll, claimingAll, meta.liveN, slotSig, claimSig, planSig, noticeSig]);
   }
 
   function patchLiveTimers() {
@@ -60573,6 +61531,10 @@ html.sleeping #${PANEL_ID} { display: none !important; }
           } catch {}
           const claimOrder = resolveClaimOrder(getPlanSnapshot(), analysis, curSave, nowMs);
           clickClaimBay(bay, claimOrder);
+          return;
+        }
+        if (act === "claim-all") {
+          claimAllReadyBays();
           return;
         }
         if (act === "switch-standard") {
@@ -60893,6 +61855,9 @@ html.sleeping #${PANEL_ID} { display: none !important; }
 
   function applyPrefs(prefs) {
     if (!checkAlive()) return;
+    const nextOneClick = !prefs || prefs.ugOneClickClaim !== false;
+    oneClickClaimEnabled = nextOneClick;
+    syncNativeOneClickListener();
     const next = !prefs || prefs.pageEmbeds !== false;
     if (next === enabled && (next ? Boolean(hostEl?.isConnected || bootObs) : !hostEl)) {
       return;
@@ -60907,6 +61872,22 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     const superseded = Boolean((opts && opts.superseded) || isSuperseded());
     isDestroyed = true;
     enabled = false;
+    oneClickClaimEnabled = false;
+    claimingAll = false;
+    pendingPaidBays.clear();
+    lastPaidHighlights.clear();
+    stopPaidWatcher();
+    if (claimToastTimer) {
+      root.clearTimeout(claimToastTimer);
+      claimToastTimer = 0;
+    }
+    if (!superseded) {
+      dedupeById(CLAIM_TOAST_ID, null);
+    }
+    if (nativeTakeListenerBound) {
+      nativeTakeListenerBound = false;
+      document.removeEventListener("click", onNativeUgTakeClick, true);
+    }
     root.removeEventListener("pcc-ug-plan-updated", onPlanUpdated);
     root.removeEventListener("storage", onStorage);
     document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -60940,12 +61921,15 @@ html.sleeping #${PANEL_ID} { display: none !important; }
   if (qol) {
     unsubPrefs = qol.onPrefsChange((prefs, changedKeys) => {
       if (!checkAlive()) return;
-      if (!changedKeys || changedKeys.includes("pageEmbeds")) applyPrefs(prefs);
+      if (!changedKeys || changedKeys.includes("pageEmbeds") || changedKeys.includes("ugOneClickClaim")) {
+        applyPrefs(prefs);
+      }
     });
     qol.ready().then((prefs) => {
       if (checkAlive()) applyPrefs(prefs);
     });
   } else {
+    syncNativeOneClickListener();
     ensureBoot();
   }
 
@@ -60956,6 +61940,11 @@ html.sleeping #${PANEL_ID} { display: none !important; }
     render: () => render(true),
     unmount,
     destroy: teardown,
+    applyPrefs,
+    clickClaimBay,
+    claimAllReadyBays,
+    armAutoConfirmPaid,
+    extractPaidHighlights,
     computeLiveFloor,
     summarizeLiveSlot,
     resolveUgIconUrl,
@@ -84390,6 +85379,10 @@ SOFTWARE.
     "restoreSnapshot",
     "startPilot",
     "stopPilot",
+    "getPilotConfig",
+    "putPilotConfig",
+    "previewAutoUp",
+    "cancelAutoUpPreview",
     "startStandalone",
     "stopStandalone",
     "pauseStandalone",
@@ -84469,6 +85462,7 @@ SOFTWARE.
 
   const DEFAULT_QOL_PREFS = Object.freeze({
     pageEmbeds: true,
+    ugOneClickClaim: true,
     backupEnabled: true,
     pokeblockFilter: true,
     badgePolish: true,
@@ -84505,6 +85499,8 @@ SOFTWARE.
   const START_PILOT_RPC_TIMEOUT_MS = 15000;
   const LONG_ADDON_RPC_METHODS = Object.freeze(new Set([
     "startPilot",
+    "putPilotConfig",
+    "previewAutoUp",
     "startStandalone",
     "resumeStandalone",
     "startPinnedQueue",
@@ -87925,7 +88921,7 @@ SOFTWARE.
 }
 };
 if (r && typeof r === 'object') {
-  try { r.__PCC_US_RUNTIME__ = { version: "2.2.10", tag: "f1a6fa26e691937e", modules: m }; } catch (_) {}
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.11", tag: "34518665682e3918", modules: m }; } catch (_) {}
 }
 return m;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))

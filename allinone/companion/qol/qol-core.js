@@ -23,6 +23,7 @@
 
   const DEFAULT_PREFS = Object.freeze({
     pageEmbeds: true,
+    ugOneClickClaim: true,
     backupEnabled: true,
     pokeblockFilter: true,
     badgePolish: true,

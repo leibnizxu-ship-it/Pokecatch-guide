@@ -322,7 +322,7 @@ window.FusionUI=(()=>{
   }
 
   // 分地区图鉴选择与追踪排序视图（收纳在「图鉴」Tab 内，自带紧凑追踪队列与领航控制）
-  let savedDexRegion=null, savedDexFilter='plan';
+  let savedDexRegion=null, savedDexFilter='plan', savedDexQuery='';
   async function dex(p,refresh){
     const [data,infoData]=await Promise.all([api('dex'),api('info').catch(()=>({ids:[],prefs:{}}))]);
     if(!data.length){row(p,'暂无已解锁地区');return}
@@ -386,6 +386,18 @@ window.FusionUI=(()=>{
 
     const regBar=el(wrap,'div',null,'freg-tabs');
     const progWrap=el(wrap,'div',null,'freg-prog');
+    const searchRow=el(wrap,'div',null,'fdex-search-row');
+    const searchInput=el(searchRow,'input',null,'fdex-search-input');
+    searchInput.type='search';
+    searchInput.placeholder='在本地区搜索精灵名称或 #编号…';
+    searchInput.value=savedDexQuery;
+    const searchClear=button(searchRow,'清除',()=>{savedDexQuery='';searchInput.value='';paintRegion()});
+    searchClear.hidden=!savedDexQuery;
+    searchInput.oninput=()=>{
+      savedDexQuery=searchInput.value;
+      searchClear.hidden=!savedDexQuery;
+      paintRegion();
+    };
     const filterBar=el(wrap,'div',null,'ffilter-bar');
     const gridWrap=el(wrap,'div');
 
@@ -462,8 +474,13 @@ window.FusionUI=(()=>{
         if(savedDexFilter==='missing')entries=entries.filter(x=>!x.got);
       }
 
+      if(savedDexQuery.trim()){
+        const qStr=savedDexQuery.trim().toLowerCase();
+        entries=entries.filter(x=>('#'+x.id+' '+x.id+' '+name(x.id)).toLowerCase().includes(qStr));
+      }
+
       if(!entries.length){
-        row(gridWrap,savedDexFilter==='all'?'暂无图鉴数据':'当前筛选条件下没有缺失的异色精灵 🎉','fmuted');
+        row(gridWrap,savedDexQuery.trim()?'当前地区没有匹配该搜索词的精灵':(savedDexFilter==='all'?'暂无图鉴数据':'当前筛选条件下没有缺失的异色精灵 🎉'),'fmuted');
         return;
       }
 
@@ -630,29 +647,153 @@ window.FusionUI=(()=>{
     return c;
   };
 
+  const ALL_DEX_REGIONS=[
+    ['all','全国',0,Infinity],
+    ['kanto','关都',1,151],
+    ['johto','城都',152,251],
+    ['hoenn','丰缘',252,386],
+    ['sinnoh','神奥',387,493],
+    ['unova','合众',494,649],
+    ['kalos','卡洛斯',650,721],
+    ['forms','特殊形态',722,Infinity]
+  ];
+
   mount('dex',['721 缺口行动','异色图鉴与一键补齐','全图鉴与形态'],[null,dex,async (p,refresh)=>{
-    const input=el(p,'input');input.placeholder='名称或编号';const list=el(p,'div');
     const [data,infoData]=await Promise.all([
       api('dexList').catch(()=>Object.entries(names).map(([i,v])=>[+i,v[0]])),
       api('info').catch(()=>({ids:[]}))
     ]);
-    const idSet=new Set(infoData?.ids||[]);
+    let queueIds=[...(infoData?.ids||[])];
+    const rankOf=id=>queueIds.indexOf(id)+1;
+    let ownFilter='all', regFilter='all', viewMode='grid';
+
+    const totalCount=data.length;
+    const ownedCount=data.filter(x=>x[2]).length;
+    const shinyCount=data.filter(x=>x[3]).length;
+    const missingCount=data.filter(x=>x[2]===false).length;
+    const pct=totalCount?Math.round((ownedCount/totalCount)*100):0;
+
+    const headCard=card(p,`全图鉴与形态浏览 · 共 ${totalCount} 项`);
+    const headMeta=el(headCard,'div',null,'freg-head');
+    el(headMeta,'span',`已拥有 ${ownedCount}/${totalCount}（${pct}%）· 缺口 ${missingCount}`);
+    el(headMeta,'span',`✦ 已闪 ${shinyCount}`,'fbadge gold');
+    const progBar=el(headCard,'div',null,'freg-bar');
+    const progFill=el(progBar,'div',null,'freg-fill');
+    progFill.style.width=pct+'%';
+
+    const searchRow=el(headCard,'div',null,'fdex-search-row');
+    const input=el(searchRow,'input',null,'fdex-search-input');
+    input.type='search';
+    input.placeholder='搜索精灵名称或 #编号（如 皮卡丘 / 150 / 超级）…';
+    const clearBtn=button(searchRow,'清除',()=>{input.value='';clearBtn.hidden=true;paint()});
+    clearBtn.hidden=true;
+
+    const ownBar=el(headCard,'div',null,'ffilter-bar');
+    const ownBtns=[];
+    const ownModes=[
+      ['all',`全部 (${totalCount})`],
+      ['missing',`未拥有 (${missingCount})`],
+      ['owned',`已拥有 (${ownedCount})`],
+      ['shiny',`✦ 已闪 (${shinyCount})`],
+      ['unshiny',`未闪 (${Math.max(0,totalCount-shinyCount)})`]
+    ];
+    for(const [k,lbl] of ownModes){
+      const b=button(ownBar,lbl,()=>{
+        ownFilter=k;
+        ownBtns.forEach(([mk,mb])=>mb.setAttribute('aria-pressed',String(mk===ownFilter)));
+        paint();
+      });
+      b.setAttribute('aria-pressed',String(k===ownFilter));
+      ownBtns.push([k,b]);
+    }
+    const modeToggle=button(ownBar,'☰ 列表',()=>{
+      viewMode=viewMode==='grid'?'list':'grid';
+      modeToggle.textContent=viewMode==='grid'?'☰ 列表':'▦ 网格';
+      paint();
+    });
+    modeToggle.title='切换图鉴网格/列表视图';
+
+    const regBar=el(headCard,'div',null,'freg-tabs');
+    const regBtns=[];
+    for(const [rk,rl] of ALL_DEX_REGIONS){
+      const b=button(regBar,rl,()=>{
+        regFilter=rk;
+        regBtns.forEach(([k,btn])=>btn.setAttribute('aria-pressed',String(k===regFilter)));
+        paint();
+      });
+      b.setAttribute('aria-pressed',String(rk===regFilter));
+      regBtns.push([rk,b]);
+    }
+
+    const listCard=card(p);
+    const list=el(listCard,'div');
+
+    async function toggleQueue(id){
+      const idx=queueIds.indexOf(id);
+      if(idx<0&&queueIds.length>=100)throw Error('追踪队列已满 100 个目标，请先移出部分目标');
+      const next=idx>=0?queueIds.filter(x=>x!==id):[...queueIds,id];
+      await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
+      queueIds=next;
+      paint();
+    }
+
     function paint(){
-      list.replaceChildren();const a=data.filter(x=>(x[0]+' '+x[1]).includes(input.value.trim()));let n=0;
-      function more(){
-        for(const [id,title,got,star] of a.slice(n,n+60)){
-          monRow(list,id,star?'已拥有异色':got?'已拥有普通':got===false?'图鉴缺口':'',{
-            shiny:!!star,
-            badge:star?'✦ 异色':got?'已有':got===false?'缺口':'',
-            badgeCls:star?'gold':got?'teal':'',
-            inQueue:idSet.has(id),
-            onQueueChange:refresh
-          });
-        }
-        n+=60;if(n<a.length)button(list,'显示更多',b=>{b.remove();more()});
+      list.replaceChildren();
+      const q=input.value.trim().toLowerCase();
+      const regDef=ALL_DEX_REGIONS.find(r=>r[0]===regFilter)||ALL_DEX_REGIONS[0];
+      const a=data.filter(([id,title,got,star])=>{
+        if(id<regDef[2]||id>regDef[3])return false;
+        if(ownFilter==='missing'&&got!==false)return false;
+        if(ownFilter==='owned'&&!got)return false;
+        if(ownFilter==='shiny'&&!star)return false;
+        if(ownFilter==='unshiny'&&star)return false;
+        if(q&&!('#'+id+' '+id+' '+title).toLowerCase().includes(q))return false;
+        return true;
+      });
+      el(list,'div',`匹配 ${a.length} 项`+(viewMode==='grid'?' · 点击卡片加入/移出异色追踪队列':''),'fmon-sub');
+      if(!a.length){
+        row(list,'没有符合当前筛选条件的精灵','fmuted');
+        return;
       }
-      row(list,a.length+' 项');more();
-    }input.oninput=paint;paint();
+      let n=0;
+      const pageSize=viewMode==='grid'?90:60;
+      const container=viewMode==='grid'?el(list,'div',null,'fdex-grid'):el(list,'div');
+      function more(){
+        for(const [id,title,got,star] of a.slice(n,n+pageSize)){
+          const rk=rankOf(id);
+          if(viewMode==='grid'){
+            const tile=document.createElement('button');
+            tile.type='button';
+            tile.className='fdex-tile'+(star?' is-got':(got?' is-owned-plain':' is-missing'))+(rk?' is-queued':'');
+            tile.title=`#${id} ${title} · `+(star?'✦ 已拥有异色':got?'已拥有普通':'尚未收录')+(rk?` · 追踪队列 #${rk}（点击移出）`:'（点击加入追踪队列）');
+            if(rk)el(tile,'span','#'+rk,'fdex-tag rank');
+            else if(star)el(tile,'span','✦','fdex-tag star');
+            else if(got)el(tile,'span','✓','fdex-tag owned');
+            sprite(tile,id,{shiny:!!star});
+            el(tile,'span',title,'fdex-name');
+            el(tile,'span','#'+id,'fdex-id');
+            tile.onclick=async()=>{
+              tile.disabled=true;
+              try{await toggleQueue(id)}catch(e){message(listCard,e.message)}finally{tile.disabled=false}
+            };
+            container.append(tile);
+          }else{
+            monRow(container,id,star?'已拥有异色':got?'已拥有普通':got===false?'图鉴缺口':'',{
+              shiny:!!star,
+              badge:star?'✦ 异色':got?'已有':got===false?'缺口':'',
+              badgeCls:star?'gold':got?'teal':'',
+              inQueue:rk>0,
+              onQueueChange:async()=>{const info=await api('info').catch(()=>null);if(info?.ids)queueIds=[...info.ids];paint()}
+            });
+          }
+        }
+        n+=pageSize;
+        if(n<a.length)button(list,`显示更多（剩余 ${a.length-n} 项）`,b=>{b.remove();more()});
+      }
+      more();
+    }
+    input.oninput=()=>{clearBtn.hidden=!input.value.trim();paint()};
+    paint();
   }]);
   return {$,el,row,card,details,button,select,api,name,pc,time,mount,dex,raids,message,region,item,chapter,sprite};
 })();

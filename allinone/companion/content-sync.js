@@ -418,13 +418,35 @@
     const pinnedSummary = computePinnedSummary(P, State, Exec, save, cfg, nowMs);
 
     let autoUpCount = 0;
+    let pilotSummary = null;
     try {
       if (save && P.pilot && typeof P.pilot.load === "function") {
         const pCfg = P.pilot.load(save);
+        const pState = P.pilot.state || {};
         autoUpCount = Array.isArray(pCfg && pCfg.upList) ? pCfg.upList.length : 0;
+        const snackListLen = P.snacks && typeof P.snacks.normalizeList === "function"
+          ? P.snacks.normalizeList(pCfg).length
+          : (Array.isArray(pCfg?.snackList) ? pCfg.snackList.length : 0);
+        pilotSummary = {
+          active: Boolean(pState.active),
+          busy: Boolean(pState.busy),
+          status: String(pState.status || ""),
+          task: String(pState.task || ""),
+          snackOn: Boolean(pCfg && pCfg.snackOn),
+          snackCount: snackListLen,
+          sessionSnacks: Number(pState.sessionSnacks) || 0,
+          upOn: Boolean(pCfg && pCfg.up),
+          upListCount: autoUpCount,
+          upLeadsCount: Array.isArray(pCfg && pCfg.upLeads) ? pCfg.upLeads.length : 0,
+          upRestore: Boolean(pCfg && pCfg.upRestore),
+          sessionCandies: Number(pState.sessionCandies) || 0,
+          take: Boolean(pCfg && pCfg.take),
+          send: Boolean(pCfg && pCfg.send)
+        };
       }
     } catch (err) {
       autoUpCount = 0;
+      pilotSummary = null;
     }
 
     let protectedCount = 0;
@@ -488,6 +510,7 @@
       pilotActive,
       pilotBusy,
       pilotStatus,
+      pilotSummary,
       standaloneActive,
       running,
       paused,
@@ -625,9 +648,235 @@
     }
   }
 
+  function buildPilotConfigSnapshot(P, save) {
+    if (!P || !P.pilot || typeof P.pilot.load !== "function" || !save) return null;
+    const cfg = P.pilot.load(save);
+    const st = P.pilot.state || {};
+    const nowMs = P.now ? P.now() : Date.now();
+    const dex = P.dex;
+    const R = P.rotation;
+    const arr = (x) => (Array.isArray(x) ? x : []);
+
+    const snackKeys = P.snacks && typeof P.snacks.normalizeList === "function"
+      ? P.snacks.normalizeList(cfg)
+      : (P.snacks && typeof P.snacks.selection === "function" ? P.snacks.selection(cfg) : arr(cfg.snackList));
+    const snacks = P.snacks && typeof P.snacks.snapshot === "function"
+      ? P.snacks.snapshot(save, cfg, st, nowMs)
+      : [];
+    const snacksNext = P.snacks && typeof P.snacks.next === "function"
+      ? P.snacks.next(save, cfg, st, nowMs)
+      : null;
+
+    const combineMap = R && typeof R.combine === "function"
+      ? R.combine(save)
+      : new Map(arr(save.mons).filter((m) => m && m.uid != null).map((m) => [String(m.uid), m]));
+    const homeSet = new Set(R && typeof R.residents === "function" ? R.residents(save).map((m) => String(m.uid)) : []);
+    const teamOrder = new Map(arr(save.team).map((uid, i) => [String(uid), i]));
+    const candyBusy = new Set(arr(save.candy?.run?.mons).map((x) => String(x?.src || "")));
+    const awaySet = new Set(arr(save.under?.slots).flatMap((x) => arr(x?.team)).map(String));
+    const megaStones = arr(P.data?.mega?.stones);
+
+    const pcMons = [];
+    for (const [uid, m] of combineMap.entries()) {
+      if (!m) continue;
+      const teamSlot = teamOrder.has(uid) ? teamOrder.get(uid) : -1;
+      const status = teamSlot >= 0
+        ? `在队 ${teamSlot + 1} 号位`
+        : homeSet.has(uid)
+          ? "寄放中"
+          : awaySet.has(uid)
+            ? "探险中"
+            : candyBusy.has(uid)
+              ? "工厂中"
+              : "电脑";
+      const id = Number(m.id) || 0;
+      const name = dex && typeof dex.name === "function" ? dex.name(id) : `#${id}`;
+      const num = dex && typeof dex.num === "function" ? dex.num(id) : id;
+      const types = dex && typeof dex.types === "function"
+        ? dex.types(id).map((t) => (typeof dex.typeName === "function" ? dex.typeName(t) : t))
+        : [];
+      const bst = dex && typeof dex.bst === "function" ? dex.bst(id) : 0;
+      const isMega = Boolean(dex && typeof dex.isMega === "function" ? dex.isMega(id) : false);
+      const isShinyMegaCand = Boolean(m.shiny && megaStones.some((x) => x[1] === id || x[2] === id));
+      pcMons.push({
+        uid,
+        id,
+        num,
+        name,
+        types,
+        level: Math.max(1, Math.floor(+m.level || 1)),
+        rank: Math.max(0, Math.floor(+m.rank || 0)),
+        shiny: Boolean(m.shiny),
+        bst,
+        tasted: Boolean(m.taste && m.taste.h),
+        banned: Boolean(Array.isArray(m.ban) && m.ban.length > 0),
+        isMega,
+        isShinyMegaCand,
+        teamSlot,
+        inTeam: teamSlot >= 0,
+        inPc: teamSlot < 0 && !homeSet.has(uid) && !awaySet.has(uid) && !candyBusy.has(uid),
+        away: awaySet.has(uid),
+        status
+      });
+    }
+
+    const party = arr(save.team).map((rawUid, idx) => {
+      const uid = String(rawUid);
+      const m = combineMap.get(uid);
+      if (!m) return { slot: idx, uid, id: 0, name: "暂未读到", shiny: false, level: 0, rank: 0, missing: true };
+      const id = Number(m.id) || 0;
+      return {
+        slot: idx,
+        uid,
+        id,
+        name: dex && typeof dex.name === "function" ? dex.name(id) : `#${id}`,
+        shiny: Boolean(m.shiny),
+        level: Math.max(1, Math.floor(+m.level || 1)),
+        rank: Math.max(0, Math.floor(+m.rank || 0)),
+        missing: false
+      };
+    });
+
+    const upInfo = P.autoUp && P.autoUp.info ? P.autoUp.info : null;
+    const upOut = upInfo && upInfo.out ? upInfo.out : null;
+    const upValid = Boolean(upOut && P.autoUp && typeof P.autoUp.still === "function" && P.autoUp.still(save, cfg, upOut));
+    const upPlan = upInfo ? {
+      pending: Boolean(upInfo.pending),
+      progress: String(upInfo.progress || ""),
+      reason: String(upInfo.reason || ""),
+      valid: upValid,
+      ok: Boolean(upValid && upOut && upOut.ok),
+      done: Boolean(upValid && upOut && upOut.done),
+      travel: upValid && upOut && upOut.travel ? { ch: upOut.travel.ch, chapter: upOut.travel.chapter } : null,
+      carriers: upValid && upOut ? arr(upOut.carriers).map(String) : [],
+      train: upValid && upOut ? arr(upOut.train).map(String) : [],
+      buddy: upValid && upOut && upOut.buddy != null ? String(upOut.buddy) : null,
+      party: upValid && upOut ? arr(upOut.party).map((m) => ({
+        uid: String(m.uid),
+        id: Number(m.id) || 0,
+        name: dex && typeof dex.name === "function" ? dex.name(m.id) : `#${m.id}`,
+        shiny: Boolean(m.shiny),
+        level: Math.max(1, Math.floor(+m.level || 1)),
+        rank: Math.max(0, Math.floor(+m.rank || 0))
+      })) : [],
+      rows: upValid && upOut ? arr(upOut.rows).map((r) => ({
+        uid: String(r.uid),
+        stop: Number(r.stop) || 100,
+        done: Boolean(r.done),
+        why: String(r.why || "")
+      })) : [],
+      paths: upValid && upOut ? arr(upOut.paths).slice(0, 8).map((x) => ({
+        ch: x.ch,
+        chapter: x.chapter,
+        ok: Boolean(x.ok),
+        perHour: Number(x.perHour) || 0,
+        wins: Number(x.wins) || 0,
+        loss: Boolean(x.loss),
+        blocked: String(x.blocked || "")
+      })) : []
+    } : null;
+
+    const rawBook = P.autoUp && typeof P.autoUp.backup === "function" ? P.autoUp.backup(save) : null;
+    const upBackup = rawBook ? {
+      chapter: rawBook.chapter,
+      chapterName: P.data?.chapterNames?.[rawBook.chapter] || (rawBook.chapter != null ? `第 ${rawBook.chapter + 1} 章` : ""),
+      team: arr(rawBook.team).map((u) => {
+        const uid = String(u);
+        const m = combineMap.get(uid);
+        return {
+          uid,
+          id: m ? Number(m.id) || 0 : 0,
+          name: m && dex && typeof dex.name === "function" ? dex.name(m.id) : uid,
+          shiny: Boolean(m && m.shiny),
+          level: m ? Math.max(1, Math.floor(+m.level || 1)) : 0
+        };
+      })
+    } : null;
+
+    const worldObj = typeof P.world === "function" ? P.world(save) : null;
+    const unlockedCap = Number(save.adv?.unlocked) || 0;
+    const chapters = arr(P.data?.chapterNames)
+      .map((name, i) => ({ ch: i, name: `${i + 1} · ${name}` }))
+      .filter(({ ch }) => {
+        if (ch > unlockedCap) return false;
+        const regKey = P.data?.regions?.[P.data?.chapters?.[ch]]?.key;
+        if (worldObj && regKey && typeof worldObj.regionUnlocked === "function") {
+          return Boolean(worldObj.regionUnlocked(regKey));
+        }
+        return true;
+      });
+
+    return {
+      active: Boolean(st.active),
+      busy: Boolean(st.busy),
+      status: String(st.status || "未启动"),
+      task: String(st.task || ""),
+      upWhy: String(st.upWhy61 || ""),
+      session: {
+        sent: Number(st.sessionSent) || 0,
+        take: Number(st.sessionTake) || 0,
+        candies: Number(st.sessionCandies) || 0,
+        snacks: Number(st.sessionSnacks) || 0
+      },
+      log: arr(st.log).slice(0, 16),
+      cfg: {
+        snackOn: Boolean(cfg.snackOn),
+        snackList: snackKeys,
+        snackHold: Object.assign({}, cfg.snackHold || {}),
+        snackAhead: Number(cfg.snackAhead) || 0,
+        snackMax: Number(cfg.snackMax) || 0,
+        snackFirst: cfg.snackFirst !== false,
+        up: Boolean(cfg.up),
+        upList: arr(cfg.upList).map((x) => ({
+          uid: String(x?.uid ?? x),
+          goal: Math.max(1, Math.min(100, Math.floor(+(x?.goal ?? cfg.upGoal) || 100)))
+        })),
+        upLeads: arr(cfg.upLeads).map((x) => String(x?.uid ?? x)),
+        upGoal: Math.max(1, Math.min(100, Math.floor(+cfg.upGoal || 100))),
+        upRoute: String(cfg.upRoute || "smart"),
+        upCh: Number.isInteger(Number(cfg.upCh)) ? Number(cfg.upCh) : -1,
+        upBuddy: Boolean(cfg.upBuddy),
+        upWait73: Boolean(cfg.upWait73),
+        upBag: Boolean(cfg.upBag),
+        upRare: Boolean(cfg.upRare),
+        upKeep: Math.max(0, Math.floor(+cfg.upKeep || 0)),
+        upRareKeep: Math.max(0, Math.floor(+cfg.upRareKeep || 0)),
+        upRareFrom: Math.max(1, Math.min(100, Math.floor(+cfg.upRareFrom || 95))),
+        upLimit: Math.max(0, Math.floor(+cfg.upLimit || 10)),
+        upPolicy: String(cfg.upPolicy || "classic"),
+        upBack: cfg.upBack !== false,
+        upBuddyBack: cfg.upBuddyBack !== false,
+        upMapBack: Boolean(cfg.upMapBack),
+        upRestore: Boolean(cfg.upRestore),
+        take: Boolean(cfg.take),
+        send: Boolean(cfg.send),
+        capturePopup: Boolean(cfg.capturePopup),
+        gemPopup: Boolean(cfg.gemPopup),
+        stopShiny: Boolean(cfg.stopShiny)
+      },
+      snacks,
+      snacksNext: snacksNext ? { ready: Boolean(snacksNext.ready), key: snacksNext.key || "", text: String(snacksNext.text || "") } : null,
+      snacksDisabledByOrder: Boolean(root.PCG_QOL?.isActionDisabledByOrder?.("snacks", save)),
+      enhancedBerry: Boolean(P.fusion?.prefs?.enhancedBerry || root.PCG_QOL?.getPref?.("enhancedBerry")),
+      upPlan,
+      upBackup,
+      party,
+      pcMons,
+      chapters,
+      now: nowMs
+    };
+  }
+
   async function executeAddonMethod(method, args) {
     const { P, State, Exec, save } = getAddonHandles();
-    if (!P || !State || !Exec) {
+    const isPilotMethod =
+      method === "startPilot" ||
+      method === "stopPilot" ||
+      method === "getPilotConfig" ||
+      method === "putPilotConfig" ||
+      method === "previewAutoUp" ||
+      method === "cancelAutoUpPreview";
+    if (!P || (!isPilotMethod && (!State || !Exec))) {
       return { ok: false, error: "游戏内超级石/图鉴扩展尚未初始化" };
     }
 
@@ -1133,8 +1382,172 @@
         return {
           ok: true,
           data: runtime,
-          runtime
+          runtime,
+          pilot: buildPilotConfigSnapshot(P, save)
         };
+      }
+
+      case "getPilotConfig": {
+        if (!P.pilot || typeof P.pilot.load !== "function") {
+          return { ok: false, error: "自动调度器未就绪" };
+        }
+        const pilot = buildPilotConfigSnapshot(P, save);
+        const runtime = buildRuntimeSnapshot();
+        return { ok: true, data: pilot, pilot, runtime };
+      }
+
+      case "putPilotConfig": {
+        if (!P.pilot || typeof P.pilot.load !== "function" || typeof P.pilot.put !== "function") {
+          return { ok: false, error: "自动调度器未就绪" };
+        }
+        const raw = Array.isArray(args) ? args[0] : (args && typeof args === "object" ? args : {});
+        const patch = raw.patch && typeof raw.patch === "object" ? raw.patch : raw;
+        const cur = P.pilot.load(save);
+        const arr = (x) => (Array.isArray(x) ? x : []);
+        const clamp = (v, lo, hi, def) => {
+          const n = Math.floor(Number(v));
+          return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;
+        };
+
+        if (raw.clearSnackFault && P.pilot.state && P.pilot.state.snackFault) {
+          if (typeof raw.clearSnackFault === "string") delete P.pilot.state.snackFault[raw.clearSnackFault];
+          else P.pilot.state.snackFault = {};
+        }
+
+        const boolKeys = [
+          "snackOn", "snackFirst", "up", "upBuddy", "upWait73", "upBag", "upRare",
+          "upBack", "upBuddyBack", "upMapBack", "upRestore", "take", "send",
+          "capturePopup", "gemPopup", "stopShiny"
+        ];
+        for (const k of boolKeys) {
+          if (Object.prototype.hasOwnProperty.call(patch, k)) {
+            P.pilot.put(k, Boolean(patch[k]));
+          }
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "snackAhead")) {
+          const v = Number(patch.snackAhead);
+          P.pilot.put("snackAhead", [0, 1, 2, 5, 10].includes(v) ? v : 0);
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "snackMax")) {
+          P.pilot.put("snackMax", clamp(patch.snackMax, 0, 9999, 0));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "snackHold") && patch.snackHold && typeof patch.snackHold === "object") {
+          const nextHold = Object.assign({}, cur.snackHold || {});
+          for (const [bk, bv] of Object.entries(patch.snackHold)) {
+            if (!P.snacks || typeof P.snacks.known !== "function" || P.snacks.known(bk)) {
+              nextHold[bk] = clamp(bv, 0, 9999, 0);
+            }
+          }
+          P.pilot.put("snackHold", nextHold);
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "snackList") && Array.isArray(patch.snackList)) {
+          const normalized = P.snacks && typeof P.snacks.normalizeList === "function"
+            ? P.snacks.normalizeList({ snackList: patch.snackList })
+            : (P.snacks && typeof P.snacks.selection === "function" ? P.snacks.selection({ snackList: patch.snackList }) : patch.snackList);
+          P.pilot.put("snackList", normalized);
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upGoal")) {
+          P.pilot.put("upGoal", clamp(patch.upGoal, 1, 100, 100));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upRoute")) {
+          const r = String(patch.upRoute || "smart");
+          P.pilot.put("upRoute", ["smart", "current", "fixed"].includes(r) ? r : "smart");
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upCh")) {
+          P.pilot.put("upCh", clamp(patch.upCh, -1, 999, -1));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upKeep")) {
+          P.pilot.put("upKeep", clamp(patch.upKeep, 0, 9999, 1));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upRareKeep")) {
+          P.pilot.put("upRareKeep", clamp(patch.upRareKeep, 0, 9999, 3));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upRareFrom")) {
+          P.pilot.put("upRareFrom", clamp(patch.upRareFrom, 1, 100, 95));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upLimit")) {
+          P.pilot.put("upLimit", clamp(patch.upLimit, 0, 999, 10));
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upLeads") && Array.isArray(patch.upLeads)) {
+          const seen = new Set();
+          const leads = [];
+          const combineMap = P.rotation && typeof P.rotation.combine === "function" ? P.rotation.combine(save) : null;
+          for (const rawUid of patch.upLeads) {
+            const uid = String(rawUid?.uid ?? rawUid ?? "").trim();
+            if (!uid || seen.has(uid) || leads.length >= 2) continue;
+            if (combineMap && P.autoUp && typeof P.autoUp.conflict === "function") {
+              const m = combineMap.get(uid);
+              if (m && leads.some((lu) => P.autoUp.conflict(m, combineMap.get(lu)))) continue;
+            }
+            seen.add(uid);
+            leads.push(uid);
+          }
+          P.pilot.put("upLeads", leads);
+          // Ensure leads are not duplicated in upList
+          if (!Object.prototype.hasOwnProperty.call(patch, "upList")) {
+            const leadSet = new Set(leads);
+            const filteredUp = arr(P.pilot.load(save).upList).filter((x) => !leadSet.has(String(x?.uid ?? x)));
+            if (filteredUp.length !== arr(P.pilot.load(save).upList).length) {
+              P.pilot.put("upList", filteredUp);
+            }
+          }
+        }
+        if (Object.prototype.hasOwnProperty.call(patch, "upList") && Array.isArray(patch.upList)) {
+          const leadSet = new Set(arr(P.pilot.load(save).upLeads).map((x) => String(x?.uid ?? x)));
+          const seen = new Set();
+          const defGoal = clamp(P.pilot.load(save).upGoal, 1, 100, 100);
+          const nextList = [];
+          for (const entry of patch.upList) {
+            const uid = String(entry?.uid ?? entry ?? "").trim();
+            if (!uid || seen.has(uid) || leadSet.has(uid)) continue;
+            seen.add(uid);
+            nextList.push({ uid, goal: clamp(entry?.goal ?? defGoal, 1, 100, defGoal) });
+          }
+          P.pilot.put("upList", nextList);
+        }
+
+        let startError = "";
+        if (raw.autoStart === true && !P.pilot.state.active && typeof P.pilot.start === "function") {
+          try {
+            await P.pilot.start();
+            if (!P.pilot.state.active) {
+              startError = String(P.pilot.state.status || "调度器未能启动");
+            }
+          } catch (err) {
+            startError = String((err && err.message) || err);
+          }
+        }
+
+        renderLiteUi();
+        publishRuntimeSession(true);
+        const pilot = buildPilotConfigSnapshot(P, save);
+        const runtime = buildRuntimeSnapshot();
+        return { ok: true, data: pilot, pilot, runtime, startError };
+      }
+
+      case "previewAutoUp": {
+        if (!P.pilot || !P.autoUp || typeof P.autoUp.plan !== "function") {
+          return { ok: false, error: "Auto-up 试算模块未就绪" };
+        }
+        const cfg = P.pilot.load(save);
+        try {
+          await P.autoUp.plan(save, cfg, true);
+        } catch (err) {
+          const pilot = buildPilotConfigSnapshot(P, save);
+          return { ok: false, error: String((err && err.message) || err), data: pilot, pilot, runtime: buildRuntimeSnapshot() };
+        }
+        renderLiteUi();
+        const pilot = buildPilotConfigSnapshot(P, save);
+        return { ok: true, data: pilot, pilot, runtime: buildRuntimeSnapshot() };
+      }
+
+      case "cancelAutoUpPreview": {
+        if (P.autoUp && typeof P.autoUp.invalidate === "function") {
+          P.autoUp.invalidate();
+        }
+        renderLiteUi();
+        const pilot = buildPilotConfigSnapshot(P, save);
+        return { ok: true, data: pilot, pilot, runtime: buildRuntimeSnapshot() };
       }
 
       case "startStandalone":

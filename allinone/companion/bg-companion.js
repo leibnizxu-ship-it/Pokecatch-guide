@@ -64,6 +64,10 @@
     "restoreSnapshot",
     "startPilot",
     "stopPilot",
+    "getPilotConfig",
+    "putPilotConfig",
+    "previewAutoUp",
+    "cancelAutoUpPreview",
     "startStandalone",
     "stopStandalone",
     "pauseStandalone",
@@ -143,6 +147,7 @@
 
   const DEFAULT_QOL_PREFS = Object.freeze({
     pageEmbeds: true,
+    ugOneClickClaim: true,
     backupEnabled: true,
     pokeblockFilter: true,
     badgePolish: true,
@@ -179,6 +184,8 @@
   const START_PILOT_RPC_TIMEOUT_MS = 15000;
   const LONG_ADDON_RPC_METHODS = Object.freeze(new Set([
     "startPilot",
+    "putPilotConfig",
+    "previewAutoUp",
     "startStandalone",
     "resumeStandalone",
     "startPinnedQueue",
