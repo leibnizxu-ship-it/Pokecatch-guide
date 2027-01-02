@@ -802,15 +802,16 @@
       const fallbackAway = awayMons.size ? awayMons : new Map(awayList().map((x) => [x.m.uid, x.m]));
       const mons = uids.map((u) => G.getMon(u) || fallbackAway.get(u)).filter(Boolean);
       verifyTrio(mons);
+      const prevTimers = env.state.timers;
       env.state.timers = true;
-      if (seed != null) env.setRandom(seeded(seed));
       try {
+        if (seed != null) env.setRandom(seeded(seed));
         const r = await runUnderground(mons, UG.themeOf(themeKey), from || 1);
         const steps = Math.max(r.end || 0, r.at.length ? r.at[r.at.length - 1] : r.steps);
         const exp = expectedLootOf(from || 1, r.floors,friendBonus(mons));
         return { floors: r.floors, lost: r.lost || null, guards: r.guards, ms: (steps + 1) * U.STEP_MS, from: from || 1,
           money: exp.money, shards: exp.shards, geodes: exp.geodes, fossils: exp.fossils, candy: exp.candy, value: exp.value };
-      } finally { env.state.timers = false; if (seed != null) env.setRandom(null); }
+      } finally { env.state.timers = prevTimers; if (seed != null) env.setRandom(null); }
     }
 
     /* 地下洞窟 本地推演：使用游戏真实探险序号 runN（默认存档 s.under.n）运行 Underground.simulate，
@@ -823,6 +824,7 @@
       const curN = Number.isInteger(G.S.under && G.S.under.n) && G.S.under.n >= 0 ? G.S.under.n : 0;
       const n = Number.isInteger(runN) && runN >= 0 ? runN : curN;
       const f0 = Math.max(1, Math.floor(+from || 1));
+      const prevTimers = env.state.timers;
       env.state.timers = true;
       try {
         const r = await runUnderground(mons, UG.themeOf(themeKey), f0, n);
@@ -855,7 +857,7 @@
           friendBonus:bonus,loot: Object.assign({}, sum, { candy:candy*(1+bonus) }), fossils, plates, geodeFloors, xp,
           gfoes: r.gfoes || {}, camps: Array.isArray(r.camps) ? r.camps : [],
         };
-      } finally { env.state.timers = false; }
+      } finally { env.state.timers = prevTimers; }
     }
 
     /* 计算单次 exactSimulate 结果的精确战利品评分（与 underground.js › scoreExact 保持一致） */

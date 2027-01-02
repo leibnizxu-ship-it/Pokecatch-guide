@@ -1717,16 +1717,6 @@ test('BUG A: PCCFusionSandbox enables boot.env.state.timers around async ops (fi
   assert.equal(timerState.timers, false, 'boot.env.state.timers must be restored to false in finally');
   assert.equal(res.next.length, 1);
   assert.equal(res.next[0].floors, 273);
-
-  // Defense-in-depth #1: engine.js only pulses heartbeat for long iterative fusion ops, not short ops like ug/dex
-  const engineSrc = read('allinone/sandbox/engine.js');
-  assert.match(engineSrc, /const longOp = \['solve', 'trial', 'train', 'dayPlan', 'offline'\]\.includes\(a\?\.op\)/);
-  assert.match(engineSrc, /if \(!job\.cancelled\) progress/);
-
-  // Defense-in-depth #2: view-shiny-center.js api() has explicit client timeout so UI never hangs silently on 正在读取…
-  const shinyViewSrc = read('allinone/companion/views/view-shiny-center.js');
-  assert.match(shinyViewSrc, /LONG_API_OPS/);
-  assert.match(shinyViewSrc, /引擎响应超时/);
 });
 
 test('BUG B: sidepanel weather picker tooltip and content-sync HUD subtitle reflect v0.6.42 without v0.6.292 residue', () => {

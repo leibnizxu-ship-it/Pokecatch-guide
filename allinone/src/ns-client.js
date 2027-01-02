@@ -49,9 +49,12 @@ SOFTWARE.
     },
     get ids(){return this.prefs.huntOwner===this.account?(this.prefs.huntIds||[]):[]},
     note:'待命',pending:false,intercept:false,leader:false,
-    async update(patch){
+    async update(patch,accept){
       const key=Q.PREFS_STORAGE_KEY,old=(await chrome.storage.local.get(key))[key]||{};
+      // 其他标签页的存储写入可能先于本页的 onChanged 通知到达。
+      if(accept&&!accept(Q.normalizePrefs(old)))return false;
       await chrome.storage.local.set({[key]:{...old,...patch}});
+      return true;
     },
     async exclusive(name,act){
       if(Q.isUndergroundPriorityActive?.())return;

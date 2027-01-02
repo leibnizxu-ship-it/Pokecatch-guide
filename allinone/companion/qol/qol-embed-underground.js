@@ -2942,6 +2942,14 @@
       };
     }
 
+    // 既有快照和本地推算都可能保留已派完的旧计划，不能再提示下一洞失序。
+    const proj = plan?.projection;
+    const dayExhausted = (isValidNum(proj?.remainingRuns) && Number(proj.remainingRuns) <= 0) ||
+      (Number(proj?.perDay) > 0 && Number(proj.sentToday) >= Number(proj.perDay));
+    if (dayExhausted && pendingOrder?.outOfOrder) {
+      pendingOrder = { ...pendingOrder, outOfOrder: false, reason: "" };
+    }
+
     return {
       cfg,
       goal,

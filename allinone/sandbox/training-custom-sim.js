@@ -23,6 +23,7 @@ SOFTWARE.
 */
 self.PCCFusionSandbox = (() => {
   let copy, boot, engine, idleTimer;
+  const TIMER_OPS = new Set(['solve', 'trial', 'train', 'ug', 'dayPlan', 'offline']);
   const plain = v=>JSON.parse(JSON.stringify(v,(_,x)=>x instanceof Map?Object.fromEntries(x):x instanceof Set?[...x]:x));
   const clamp=(v,a,b)=>Math.min(b,Math.max(a,Math.floor(Number(v)||a)));
   const short=m=>({id:m.id,uid:m.uid,rank:m.rank,level:m.level,shiny:!!m.shiny});
@@ -77,7 +78,8 @@ self.PCCFusionSandbox = (() => {
     if(offset!=null)engine.setClock(offset);
     engine.loadSave(raw);
     const ns=boot.ns,G=ns.Game,S=G.S,adv=S.adv||{}, now=G.now();
-    const ids=(a.ids||[]).map(Number).filter(x=>G.DEX[x]).slice(0,100);
+    const prune=(a.op==='land'||a.op==='road')&&a.autoPruneShiny!==false;
+    const ids=(a.ids||[]).map(Number).filter(x=>G.DEX[x]&&(!prune||!G.shinyGot(x))).slice(0,100);
     const options={cp:boot.env.g.CoinPusher,ids,extraMin:0,extraMax:0,shinyAuto:!!a.shinyAuto,server:!!a.server,diagnostics:[],
       queue:ids.map(id=>({id,reg:G.regionOfDex(ns.FORMS.baseOf(id)),cx:a.mode==='elite'}))};
     const t=self.PCCPort(ns,options);
@@ -103,8 +105,8 @@ self.PCCFusionSandbox = (() => {
         draw:p?.draws, dest:route(act?.ch),park:route(leagues[0]?.[0]),pick:q?{reg:q.reg,...route(q.ch),cx:q.cx,zone:q.zone?.id??q.zone,id:q.id,kind:q.kind}:null,here:route(adv.chapter)};
     };
     let result;
-    const timerState = boot?.env?.state;
-    const prevTimers = timerState ? timerState.timers : undefined;
+    const timerState = TIMER_OPS.has(a.op) ? boot.env.state : null;
+    const prevTimers = timerState?.timers;
     if (timerState) timerState.timers = true;
     try {
     switch(a.op){

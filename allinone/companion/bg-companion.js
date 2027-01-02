@@ -169,7 +169,7 @@
     expAnimSkipCutscene: false,
     expAnimAutoSlotStop: false,
     expAnimAutoConfirm: false,
-    shinyAuto:false, huntMode:'pilot', huntIds:[], huntOwner:'', replaySteps:7,
+    shinyAuto:false, autoPruneShiny:true, huntMode:'pilot', huntIds:[], huntOwner:'', replaySteps:7,
     globalPause:false, fastWrite:false, enhancedBerry:false, pushAuto:false,pushOwner:'',
     ugAllRanks:false, ugAlgorithm:'original', ugCadence:'', titleForecast:true,
     autoUnmegaForUnderground: false
@@ -472,7 +472,9 @@
     const src = raw && typeof raw === "object" ? raw : {};
     const out = {};
     for (const k of QOL_BOOL_KEYS) {
-      if (src[k] !== undefined) {
+      if (k === "autoPruneShiny") {
+        out[k] = (k in src ? src[k] : fallback[k]) !== false;
+      } else if (src[k] !== undefined) {
         out[k] = DEFAULT_QOL_PREFS[k] ? Boolean(src[k]) : src[k] === true || src[k] === 1;
       } else if (fallback[k] !== undefined) {
         out[k] = Boolean(fallback[k]);

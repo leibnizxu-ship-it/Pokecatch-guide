@@ -42,7 +42,7 @@
     expAnimSkipCutscene: false,
     expAnimAutoSlotStop: false,
     expAnimAutoConfirm: false,
-    shinyAuto:false, huntMode:'pilot', huntIds:[], huntOwner:'', replaySteps:7,
+    shinyAuto:false, autoPruneShiny:true, huntMode:'pilot', huntIds:[], huntOwner:'', replaySteps:7,
     globalPause:false, fastWrite:false, enhancedBerry:false, pushAuto:false,pushOwner:'',
     ugAllRanks:false, ugAlgorithm:'original', ugCadence:'', titleForecast:true,
     autoUnmegaForUnderground: false
@@ -226,7 +226,9 @@
     const out = Object.assign({}, DEFAULT_PREFS);
     for (const key of Object.keys(DEFAULT_PREFS)) {
       if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
-      if (typeof DEFAULT_PREFS[key] === "boolean") {
+      if (key === "autoPruneShiny") {
+        out[key] = src[key] !== false;
+      } else if (typeof DEFAULT_PREFS[key] === "boolean") {
         out[key] = DEFAULT_PREFS[key] ? Boolean(src[key]) : src[key] === true || src[key] === 1;
       } else if (typeof DEFAULT_PREFS[key] === "number") {
         const n = Number(src[key]);

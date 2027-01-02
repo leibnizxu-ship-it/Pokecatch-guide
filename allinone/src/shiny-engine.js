@@ -33,13 +33,14 @@ SOFTWARE.
  const key=()=>{
    const s=F.save;
    return [F.account,s?.adv?.chapter,s?.wildN,s?.adv?.node,buffKey(s),
-     F.ids.join(','),F.prefs.huntMode,F.prefs.shinyAuto].join('|');
+     F.ids.join(','),F.prefs.huntMode,F.prefs.shinyAuto,F.prefs.autoPruneShiny!==false].join('|');
  };
  let cache,stamp,requested=0;
  F.predict=async(op='road',args={})=>{
    const k=key(),standard=Object.keys(args).length===0;
    if(standard&&op==='land'&&stamp===k&&Date.now()-requested<2800&&cache)return cache;
-   const r=await F.call(op,{ids:F.ids,mode:F.prefs.huntMode,shinyAuto:F.prefs.shinyAuto,...args});
+   const r=await F.call(op,{ids:F.ids,mode:F.prefs.huntMode,shinyAuto:F.prefs.shinyAuto,
+     autoPruneShiny:F.prefs.autoPruneShiny!==false,...args});
    // Manual sequence lookups belong only to their caller, never to the live overlay.
    if(standard&&k===key()&&['land','road'].includes(op)){
      stamp=k;cache=op==='road'?r.plan:r;requested=Date.now();
@@ -128,7 +129,7 @@ SOFTWARE.
    if(m.op==='add'){await F.add(a.id);return true}
    if(m.op==='ledger')return F.ledger();
    if(m.op==='config'){
-     const patch={};for(const k of ['shinyAuto','huntMode','huntIds','globalPause','enhancedBerry','fastWrite','pushAuto','ugAlgorithm','ugAllRanks','ugCadence','replaySteps','titleForecast'])if(k in a)patch[k]=a[k];
+     const patch={};for(const k of ['shinyAuto','autoPruneShiny','huntMode','huntIds','globalPause','enhancedBerry','fastWrite','pushAuto','ugAlgorithm','ugAllRanks','ugCadence','replaySteps','titleForecast'])if(k in a)patch[k]=a[k];
      if('pushAuto' in patch){
        if(patch.pushAuto&&!F.account)throw Error('尚未同步');
        patch.pushOwner=patch.pushAuto?F.account:'';

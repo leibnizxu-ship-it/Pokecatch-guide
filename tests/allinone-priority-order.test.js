@@ -594,7 +594,39 @@ test('shiny-engine isolates sequence lookups from the live road and landing cach
   assert.equal((await F.predict('land')).n, 51);
 });
 
-test('shiny-steer: yields on underground priority or disabledActions and does not increment tries on ugPreempted', async () => {
+test('shiny-engine: config controls pruning without changing queue ownership or reusing a stale prediction', async () => {
+  const { w, chrome } = createQolSandbox({
+    save: { trainer: { id: 'tr1', since: 100 }, adv: { chapter: 1 } },
+    qolPrefs: { huntOwner: 'tr1/100', huntIds: [104] }
+  });
+  let listener;
+  chrome.runtime.onMessage = { addListener: fn => { listener = fn; } };
+  chrome.runtime.getManifest = () => ({ version: 'test' });
+  w.PCC.engine = {};
+  w.PCC.now = Date.now;
+  run(w, 'allinone/src/ns-client.js');
+  const F = w.PCC.fusion;
+  F.poll = noop;
+  F.call = async (op, args) => op === 'road' ? { plan: args } : args;
+  run(w, 'allinone/src/shiny-engine.js');
+  await F.Q.ready();
+  const config = autoPruneShiny => new Promise(resolve => {
+    listener({ type: 'PCC21', op: 'config', args: { autoPruneShiny } }, { id: chrome.runtime.id }, resolve);
+  });
+  const initial = await F.predict('road');
+  assert.equal(initial.plan.autoPruneShiny, true);
+  assert.equal(await F.predict('land'), initial.plan);
+  for (const enabled of [false, true]) {
+    const reply = await config(enabled);
+    assert.equal(reply.ok, true);
+    assert.equal(reply.data.prefs.huntOwner, 'tr1/100');
+    assert.deepEqual(plain(reply.data.ids), [104]);
+    assert.equal((await F.predict('land')).autoPruneShiny, enabled);
+    assert.equal((await F.predict('road')).plan.autoPruneShiny, enabled);
+  }
+});
+
+test('shiny-steer: yields on underground priority or disabledActions, then backs off only for real failures', async () => {
   const save = {
     trainer: { id: 'tr1', since: 100 },
     wildN: 50,
@@ -722,10 +754,10 @@ test('shiny-steer: yields on underground priority or disabledActions and does no
     advanceNow(5000);
   }
   assert.equal(travelCalls, 4);
-  assert.equal(updateCalls.length, 0, 'ugPreempted must NEVER trigger 3-strike auto-stop');
+  assert.equal(updateCalls.length, 0);
   assert.equal(w.PCG_QOL.getPrefs().shinyAuto, true);
 
-  // E. Contrast: 3 real (non-ugPreempted) failed attempts DO increment tries and auto-stop on the 4th tick
+  // E. Three failed moves for the same signature trigger a cooldown on the fourth poll.
   w.PCC.underPlan.staging = false;
   travelHandler = async (check) => {
     check();
@@ -738,9 +770,228 @@ test('shiny-steer: yields on underground priority or disabledActions and does no
   }
   assert.equal(updateCalls.length, 0);
   F.until = getNow() + 600000;
-  await assert.rejects(() => shinyTick(), /连续 3 次无进展/);
-  assert.equal(updateCalls.length, 1);
-  assert.deepEqual(updateCalls[0], { huntMode: 'pilot', shinyAuto: false });
+  await shinyTick();
+  assert.equal(travelCalls, 7);
+  assert.deepEqual(updateCalls, []);
+  assert.equal(F.prefs.shinyAuto, true);
+  assert.equal(F.intercept, false);
+  assert.equal(F.note, '领航暂遇阻，60 秒后自动重试');
+  const park = 'pcc.park21.tr1/100';
+  assert.equal((await chrome.storage.local.get(park))[park], null);
+  advanceNow(59999);
+  await shinyTick();
+  assert.equal(travelCalls, 7);
+  assert.equal(F.intercept, false);
+  assert.equal(F.note, '领航暂遇阻，60 秒后自动重试');
+  assert.equal((await chrome.storage.local.get(park))[park], null);
+  advanceNow(1);
+  await shinyTick();
+  assert.equal(travelCalls, 8);
+  assert.equal(F.prefs.shinyAuto, true);
+  assert.equal(F.intercept, true);
+});
+
+async function steering({ prefs = {}, dex = {}, hold = null } = {}) {
+  const owner = 'tr1/100', park = 'pcc.park21.' + owner;
+  const save = { trainer: { id: 'tr1', since: 100 }, wildN: 50, adv: { chapter: 1, node: 0 }, dex };
+  const env = createQolSandbox({
+    save, chromeStorage: { [park]: hold },
+    qolPrefs: { huntOwner: owner, shinyAuto: true, huntIds: [104], huntMode: 'pilot', ...prefs }
+  });
+  const { w } = env;
+  run(w, 'allinone/src/ns-client.js');
+  await tick();
+  const F = w.PCC.fusion;
+  const sim = {
+    ...env, F, save, park, travels: [], predictions: [],
+    plan: { n: 55, kind: 'move', dest: { ch: 5 }, here: { ch: 1 } },
+    travel: async () => false
+  };
+  F.poll = fn => { sim.poll = fn; };
+  F.predict = async () => { sim.predictions.push(plain(F.ids)); return sim.plan; };
+  F.leader = true;
+  F.until = env.getNow() + 600000;
+  w.PCC.pilotSteps = {
+    modal: () => sim.modal,
+    actions(check) {
+      sim.beforeMove?.();
+      return { travel(target, restart, optimize, valid) {
+        sim.travels.push([target.ch, restart]);
+        return sim.travel(check, valid);
+      } };
+    }
+  };
+  w.PCC.returnScreen = { interrupted: () => sim.interrupted };
+  run(w, 'allinone/src/shiny-steer.js');
+  await sim.poll(); // Load this owner's parked route.
+  return sim;
+}
+
+test('shiny-steer: invalidation after taking the lock and in-flight interruptions cost no retries or throttle', async () => {
+  const sim = await steering();
+  const { w, F, save, setSave, poll, travels, chrome } = sim;
+  sim.beforeMove = () => setSave({ ...save, wildN: 51 });
+  for (let i = 0; i < 4; i++) {
+    await poll();
+    setSave(save);
+    sim.advanceNow(5000);
+  }
+  assert.equal(travels.length, 0);
+  sim.beforeMove = null;
+  const order = 'pcgComp.prefs.100-tr1';
+  const setOrder = disabled => chrome.storage.local.set({ [order]: { disabledActions: disabled ? ['shiny_steer'] : [] } });
+  const setPilot = busy => { w.PCC.pilot = { state: { busy } }; };
+  const setConfig = changed => F.Q.setPrefs({ autoPruneShiny: !changed });
+  const setLease = lost => { F.leader = !lost; };
+  // No time elapses between interruptions. An accidental attempted() blocks the very next poll.
+  for (const [interrupt, error] of [
+    [setLease, /操作权变化/], [setOrder, /已停用闪光领航/], [setConfig, /配置已更改/],
+    [setPilot], [value => { sim.modal = value; }], [value => { sim.interrupted = value; }]
+  ]) {
+    const count = travels.length;
+    sim.travel = async check => {
+      await interrupt(true);
+      if (error) check();
+      return false;
+    };
+    if (error) await assert.rejects(poll, error);
+    else await poll();
+    assert.equal(travels.length, count + 1);
+    assert.equal(F.intercept, false);
+    await interrupt(false);
+  }
+  sim.travel = async () => true;
+  await poll();
+  assert.equal(travels.length, 7);
+  assert.equal(F.prefs.shinyAuto, true);
+});
+
+test('shiny-steer: map confirmation can be interrupted without charging a retry', async () => {
+  const sim = await steering();
+  sim.travel = async (check, valid) => {
+    sim.setSave({ ...sim.save, adv: { ...sim.save.adv, paused: true } });
+    assert.equal(valid(), false);
+    sim.setSave(sim.save);
+  };
+  for (let i = 0; i < 4; i++) await sim.poll();
+  assert.equal(sim.travels.length, 4);
+  assert.equal(sim.F.intercept, false);
+});
+
+test('shiny-steer: never fast-write after a modal, user input or a new shiny during prediction', async () => {
+  const sim = await steering({ prefs: { fastWrite: true } });
+  let writes = 0;
+  sim.chrome.runtime.sendMessage = async () => { writes++; return true; };
+  for (const interrupt of [
+    () => { sim.modal = true; },
+    () => { sim.interrupted = true; },
+    () => sim.setSave({ ...sim.save, dex: { 104: { shiny: true } } })
+  ]) {
+    sim.F.predict = async () => { interrupt(); return sim.plan; };
+    await sim.poll();
+    sim.modal = sim.interrupted = false;
+    assert.equal(sim.F.intercept, false);
+  }
+  assert.equal(writes, 0);
+  await sim.poll();
+  assert.deepEqual(plain(sim.F.ids), []);
+});
+
+test('shiny-steer: same-chapter node 0 restart resets failures through either fast write or map fallback', async () => {
+  const sim = await steering({ prefs: { fastWrite: true } });
+  sim.plan.dest = { ch: 1 };
+  let fastCalls = 0;
+  for (const result of [false, false, 'map', false, false, 'fast', false, false, 'map']) {
+    sim.chrome.runtime.sendMessage = async m => {
+      assert.equal(m.type, 'PCC21_FAST');
+      assert.equal(m.restart, true);
+      fastCalls++;
+      return result === 'fast';
+    };
+    sim.travel = async () => result === 'map';
+    await sim.poll();
+    assert.equal(sim.F.intercept, true);
+    sim.advanceNow(4000);
+  }
+  assert.equal(fastCalls, 9);
+  assert.deepEqual(sim.travels, Array(8).fill([1, true]));
+});
+
+test('shiny-steer: stuck custom routes fall back to pilot and preserve the existing auto switch', async () => {
+  for (const shinyAuto of [true, false]) {
+    const sim = await steering({ prefs: { huntMode: 'queue', shinyAuto } });
+    sim.plan = { pick: { ch: 3 } };
+    for (let n = 0; n < 4; n++) {
+      await sim.poll();
+      sim.advanceNow(5000);
+    }
+    assert.equal(sim.travels.length, 3);
+    assert.equal(sim.F.prefs.huntMode, 'pilot');
+    assert.equal(sim.F.prefs.shinyAuto, shinyAuto);
+    assert.match(sim.F.note, shinyAuto ? /60 秒/ : /自定义追捕/);
+    assert.equal(sim.F.intercept, false);
+  }
+});
+
+test('shiny-steer: prune direct entries, registered forms and Unown only, then predict from the remaining queue', async () => {
+  const shiny = { shiny: 1 };
+  const sim = await steering({
+    prefs: { huntIds: [104, 25, 201, 479, 6, 700, 133] },
+    dex: { 104: shiny, 25: { caught: 1 }, 2501: shiny, 20127: shiny, 47905: shiny, 70061: shiny }
+  });
+  run(sim.w, 'allinone/src/data.js');
+  sim.w.PCC.data = sim.w.PCC_DATA;
+  await sim.poll();
+  assert.deepEqual(plain(sim.F.ids), [25, 700, 133]);
+  assert.equal(sim.F.prefs.shinyAuto, true);
+  assert.match(sim.F.note, /已闪自动移出 4 个目标/);
+  assert.equal(sim.predictions.length, 0);
+  await sim.poll();
+  assert.deepEqual(sim.predictions, [[25, 700, 133]]);
+});
+
+test('shiny-steer: pruning the last or an intermediate target preserves the parked return trip', async () => {
+  const hold = { owner: 'tr1/100', n: 49, landHome: { ch: 7 } };
+  for (const remaining of [[], [25]]) {
+    const sim = await steering({
+      prefs: { huntMode: 'queue', huntIds: [201, ...remaining] }, dex: { 20101: { shiny: true } }, hold
+    });
+    sim.travel = async () => true;
+    sim.F.predict = async () => { throw Error('返程不依赖下一个目标的预测'); };
+    await sim.poll();
+    assert.deepEqual(sim.chromeStore.get(sim.park), hold);
+    assert.equal(sim.travels.length, 0);
+    assert.deepEqual(plain(sim.F.ids), remaining);
+    assert.equal(sim.F.prefs.shinyAuto, !!remaining.length);
+    assert.equal(sim.F.prefs.huntMode, remaining.length ? 'queue' : 'pilot');
+    assert.match(sim.F.note, remaining.length ? /已闪自动移出 #201/ : /全部异色/);
+    await sim.poll();
+    assert.deepEqual(sim.travels, [[7, false]]);
+    assert.equal(sim.chromeStore.get(sim.park), null);
+  }
+});
+
+test('shiny-steer: pruning is opt-out, works while idle and never prunes another owner', async () => {
+  for (const prefs of [{ autoPruneShiny: false }, { huntOwner: 'other/200' }, { shinyAuto: false }]) {
+    const sim = await steering({ prefs, dex: { 104: { shiny: true } } });
+    await sim.poll();
+    const expected = prefs.shinyAuto === false ? [] : [104];
+    assert.deepEqual(plain(sim.F.prefs.huntIds), expected);
+    assert.equal(sim.F.prefs.huntOwner, prefs.huntOwner || 'tr1/100');
+  }
+});
+
+test('shiny-steer: a newer owner, queue or opt-out in storage wins before onChanged arrives', async () => {
+  for (const patch of [{ huntOwner: 'other/200' }, { huntIds: [6, 25] }, { autoPruneShiny: false }]) {
+    const sim = await steering({ prefs: { huntIds: [104, 25] }, dex: { 104: { shiny: true } } });
+    const key = sim.F.Q.PREFS_STORAGE_KEY;
+    const newer = { ...sim.chromeStore.get(key), ...patch };
+    sim.chromeStore.set(key, newer);
+    await sim.poll();
+    assert.deepEqual(sim.chromeStore.get(key), newer);
+    assert.doesNotMatch(sim.F.note, /已闪自动移出/);
+    assert.equal(sim.travels.length, 0);
+  }
 });
 
 test('shiny-steer (P2-5): chrome.storage.onChanged during in-flight storage.get is not overwritten (both promise and callback paths)', async () => {

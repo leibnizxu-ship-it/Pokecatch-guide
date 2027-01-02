@@ -382,7 +382,7 @@
     data() { if (!data) throw new Error('引擎还没启动'); return data; },
     async fusion(a,job,progress) {
       need();
-      const longOp = ['solve', 'trial', 'train', 'dayPlan', 'offline'].includes(a?.op);
+      const longOp = ['solve', 'trial', 'train', 'dayPlan', 'offline', 'ug', 'geodes'].includes(a?.op);
       const pulse = longOp ? setInterval(() => { if (!job.cancelled) progress({stage:'沙盒推演中'}); }, 2500) : 0;
       try { return await self.PCCFusionSandbox.run(a,job,P.boot,P.initialSave,P.clock); }
       finally { if (pulse) clearInterval(pulse); }

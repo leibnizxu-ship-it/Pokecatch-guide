@@ -163,7 +163,7 @@
     xpTicker: false,
     pacePanel: false,
     expUnmega: false,
-    shinyAuto:false, huntMode:'pilot', huntIds:[], huntOwner:'', replaySteps:7,
+    shinyAuto:false, autoPruneShiny:true, huntMode:'pilot', huntIds:[], huntOwner:'', replaySteps:7,
     globalPause:false, fastWrite:false, enhancedBerry:false, pushAuto:false,pushOwner:'',
     ugAllRanks:false, ugAlgorithm:'original', ugCadence:'', titleForecast:true,
     autoUnmegaForUnderground: false,
@@ -174,7 +174,7 @@
   });
 
   const QOL_BOOL_KEYS = Object.freeze([
-    "shinyAuto","enhancedBerry","fastWrite","titleForecast","ugAllRanks","globalPause","pushAuto",
+    "shinyAuto","autoPruneShiny","enhancedBerry","fastWrite","titleForecast","ugAllRanks","globalPause","pushAuto",
     "pageEmbeds",
     "ugOneClickClaim",
     "backupEnabled",
@@ -223,7 +223,8 @@
     const src = raw && typeof raw === "object" ? raw : {};
     const out = {};
     for (const k of QOL_BOOL_KEYS) {
-      out[k] = src[k] === undefined ? DEFAULT_QOL_PREFS[k]
+      out[k] = k === "autoPruneShiny" ? src[k] !== false
+        : src[k] === undefined ? DEFAULT_QOL_PREFS[k]
         : DEFAULT_QOL_PREFS[k] ? Boolean(src[k]) : src[k] === true || src[k] === 1;
     }
     const hasCoins =
@@ -5049,7 +5050,7 @@
 
     const po = ug.pendingOrder;
     let outOfOrderWarnHtml = "";
-    if (po && po.outOfOrder) {
+    if (po?.outOfOrder && !ugDayExhausted && ug.projection.remainingRuns > 0) {
       const nextPart = po.next && po.next.bay1 != null
         ? `洞${po.next.bay1}${po.expectedRunN != null ? ` (#${po.expectedRunN})` : ""}`
         : (po.expectedRunN != null ? `序号 #${po.expectedRunN}` : "计划队列首洞");

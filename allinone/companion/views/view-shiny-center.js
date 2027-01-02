@@ -82,7 +82,7 @@ window.FusionUI=(()=>{
     return img;
   }
 
-  const LONG_API_OPS=new Set(['solve','trial','train','dayPlan','offline','originalPlan']);
+  const LONG_API_OPS=new Set(['solve','trial','train','dayPlan','offline','ug','geodes','originalPlan']);
   async function api(op,args={}){
     const url=chrome.runtime.getManifest().host_permissions;
     let tabs=await chrome.tabs.query({url,currentWindow:true});
@@ -327,6 +327,31 @@ window.FusionUI=(()=>{
     return box;
   }
 
+  function queuePruning(parent,data,infoData,refresh){
+    const allGotSet=new Set(data.flatMap(d=>d.got||[]));
+    const label=el(parent,'label',null,'fqueue-prune');
+    const toggle=el(label,'input');
+    toggle.type='checkbox';
+    toggle.checked=infoData.prefs?.autoPruneShiny!==false;
+    el(label,'span','自动移出已闪');
+    toggle.onchange=async()=>{
+      const autoPruneShiny=toggle.checked;
+      toggle.disabled=true;
+      try{await api('config',{autoPruneShiny});refresh()}
+      catch(e){toggle.checked=!autoPruneShiny;message(parent,e.message)}
+      finally{toggle.disabled=false}
+    };
+    const clean=button(parent,'清理已闪',async()=>{
+      // 页面打开期间可能已自动移出目标，按当前账号的最新队列过滤。
+      const {account,ids}=await api('info');
+      if(!account||account!==infoData.account)throw Error('存档已切换，请刷新');
+      const next=ids.filter(id=>!allGotSet.has(id));
+      if(next.length<ids.length)await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
+      refresh();
+    });
+    return {allGotSet,syncPrune:ids=>{clean.hidden=!ids.some(id=>allGotSet.has(id))}};
+  }
+
   // 分地区图鉴选择与追踪排序视图（收纳在「图鉴」Tab 内，自带紧凑追踪队列与领航控制）
   let savedDexRegion=null, savedDexFilter='plan', savedDexQuery='';
   async function dex(p,refresh){
@@ -364,8 +389,10 @@ window.FusionUI=(()=>{
     if(queueIds.length){
       button(addRow,'清空队列',async()=>{await api('config',{huntIds:[],shinyAuto:false,huntMode:'pilot'});refresh()});
     }
+    const {allGotSet,syncPrune}=queuePruning(addRow,data,infoData,refresh);
     const qListWrap=el(qc,'div');
     function paintQueue(){
+      syncPrune(queueIds);
       qListWrap.replaceChildren();
       if(!queueIds.length){
         row(qListWrap,'队列为空（用下方一键策略生成，或直接点击地区图鉴里的精灵加入）','fmuted');
@@ -382,6 +409,7 @@ window.FusionUI=(()=>{
         el(itemEl,'span','#'+(idx+1),'fqueue-idx');
         sprite(itemEl,id,{shiny:true,small:true});
         el(itemEl,'span',name(id),'fqueue-name');
+        if(allGotSet.has(id))el(itemEl,'span','已闪','fbadge fqueue-got');
         const ops=el(itemEl,'div',null,'fqueue-ops');
         if(idx>0){
           button(ops,'顶',()=>saveOrder([id,...queueIds.filter((_,k)=>k!==idx)]));
@@ -561,6 +589,8 @@ window.FusionUI=(()=>{
     if(ids.length){
       button(addRow,'清空队列',async()=>{await api('config',{huntIds:[],shinyAuto:false,huntMode:'pilot'});refresh()});
     }
+    const {allGotSet,syncPrune}=queuePruning(addRow,dexData,infoData,refresh);
+    syncPrune(ids);
 
     // 有序精灵追踪队列（带图片 + 置顶/上移/下移/移除）
     if(!ids.length){
@@ -576,6 +606,7 @@ window.FusionUI=(()=>{
         el(itemEl,'span','#'+(idx+1),'fqueue-idx');
         sprite(itemEl,id,{shiny:true,small:true});
         el(itemEl,'span',name(id),'fqueue-name');
+        if(allGotSet.has(id))el(itemEl,'span','已闪','fbadge fqueue-got');
         const ops=el(itemEl,'div',null,'fqueue-ops');
         if(idx>0){
           button(ops,'顶',()=>saveOrder([id,...ids.filter((_,k)=>k!==idx)]));

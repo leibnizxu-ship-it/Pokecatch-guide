@@ -319,7 +319,7 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     expAnimSkipCutscene: false,
     expAnimAutoSlotStop: false,
     expAnimAutoConfirm: false,
-    shinyAuto:false, huntMode:'pilot', huntIds:[], huntOwner:'', replaySteps:7,
+    shinyAuto:false, autoPruneShiny:true, huntMode:'pilot', huntIds:[], huntOwner:'', replaySteps:7,
     globalPause:false, fastWrite:false, enhancedBerry:false, pushAuto:false,pushOwner:'',
     ugAllRanks:false, ugAlgorithm:'original', ugCadence:'', titleForecast:true,
     autoUnmegaForUnderground: false
@@ -503,7 +503,9 @@ importScripts('companion/engine/model-data.js', 'companion/engine/sim-engine.js'
     const out = Object.assign({}, DEFAULT_PREFS);
     for (const key of Object.keys(DEFAULT_PREFS)) {
       if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
-      if (typeof DEFAULT_PREFS[key] === "boolean") {
+      if (key === "autoPruneShiny") {
+        out[key] = src[key] !== false;
+      } else if (typeof DEFAULT_PREFS[key] === "boolean") {
         out[key] = DEFAULT_PREFS[key] ? Boolean(src[key]) : src[key] === true || src[key] === 1;
       } else if (typeof DEFAULT_PREFS[key] === "number") {
         const n = Number(src[key]);
@@ -46899,9 +46901,12 @@ SOFTWARE.
     },
     get ids(){return this.prefs.huntOwner===this.account?(this.prefs.huntIds||[]):[]},
     note:'待命',pending:false,intercept:false,leader:false,
-    async update(patch){
+    async update(patch,accept){
       const key=Q.PREFS_STORAGE_KEY,old=(await chrome.storage.local.get(key))[key]||{};
+      // 其他标签页的存储写入可能先于本页的 onChanged 通知到达。
+      if(accept&&!accept(Q.normalizePrefs(old)))return false;
       await chrome.storage.local.set({[key]:{...old,...patch}});
+      return true;
     },
     async exclusive(name,act){
       if(Q.isUndergroundPriorityActive?.())return;
@@ -61513,6 +61518,14 @@ html.sleeping #${PANEL_ID} { display: none !important; }
       };
     }
 
+    // 既有快照和本地推算都可能保留已派完的旧计划，不能再提示下一洞失序。
+    const proj = plan?.projection;
+    const dayExhausted = (isValidNum(proj?.remainingRuns) && Number(proj.remainingRuns) <= 0) ||
+      (Number(proj?.perDay) > 0 && Number(proj.sentToday) >= Number(proj.perDay));
+    if (dayExhausted && pendingOrder?.outOfOrder) {
+      pendingOrder = { ...pendingOrder, outOfOrder: false, reason: "" };
+    }
+
     return {
       cfg,
       goal,
@@ -70587,13 +70600,14 @@ SOFTWARE.
  const key=()=>{
    const s=F.save;
    return [F.account,s?.adv?.chapter,s?.wildN,s?.adv?.node,buffKey(s),
-     F.ids.join(','),F.prefs.huntMode,F.prefs.shinyAuto].join('|');
+     F.ids.join(','),F.prefs.huntMode,F.prefs.shinyAuto,F.prefs.autoPruneShiny!==false].join('|');
  };
  let cache,stamp,requested=0;
  F.predict=async(op='road',args={})=>{
    const k=key(),standard=Object.keys(args).length===0;
    if(standard&&op==='land'&&stamp===k&&Date.now()-requested<2800&&cache)return cache;
-   const r=await F.call(op,{ids:F.ids,mode:F.prefs.huntMode,shinyAuto:F.prefs.shinyAuto,...args});
+   const r=await F.call(op,{ids:F.ids,mode:F.prefs.huntMode,shinyAuto:F.prefs.shinyAuto,
+     autoPruneShiny:F.prefs.autoPruneShiny!==false,...args});
    // Manual sequence lookups belong only to their caller, never to the live overlay.
    if(standard&&k===key()&&['land','road'].includes(op)){
      stamp=k;cache=op==='road'?r.plan:r;requested=Date.now();
@@ -70682,7 +70696,7 @@ SOFTWARE.
    if(m.op==='add'){await F.add(a.id);return true}
    if(m.op==='ledger')return F.ledger();
    if(m.op==='config'){
-     const patch={};for(const k of ['shinyAuto','huntMode','huntIds','globalPause','enhancedBerry','fastWrite','pushAuto','ugAlgorithm','ugAllRanks','ugCadence','replaySteps','titleForecast'])if(k in a)patch[k]=a[k];
+     const patch={};for(const k of ['shinyAuto','autoPruneShiny','huntMode','huntIds','globalPause','enhancedBerry','fastWrite','pushAuto','ugAlgorithm','ugAllRanks','ugCadence','replaySteps','titleForecast'])if(k in a)patch[k]=a[k];
      if('pushAuto' in patch){
        if(patch.pushAuto&&!F.account)throw Error('尚未同步');
        patch.pushOwner=patch.pushAuto?F.account:'';
@@ -70769,8 +70783,30 @@ SOFTWARE.
 */
 ((P)=>{
  const F=P.fusion,Q=F.Q,PARK_KEY='pcc.park21',PREFS_PREFIX='pcgComp.prefs.',R=P.pilotSteps;
- let hold=null,lastMove=0,stamp='',tries=0;
+ let hold=null,lastMove=0,stamp='',tries=0,backoffUntil=0;
  let loadedOwner;
+ const backoffNote='领航暂遇阻，60 秒后自动重试';
+ // 沙盒同步后可能替换形态表。只索引明确登记的形态，不从编号前缀猜测基种。
+ let formBases;
+ const formsByBase=new Map();
+ function isShinyGotInSave(save,id){
+   const dex=save?.dex;
+   if(!dex)return false;
+   if(dex[id]?.shiny)return true;
+   if(id===201){
+     for(let form=20101;form<=20127;form++)if(dex[form]?.shiny)return true;
+   }
+   const bases=P.data?.forms?.base;
+   if(bases!==formBases){
+     formBases=bases;
+     formsByBase.clear();
+     for(const [form,base] of Object.entries(bases||{})){
+       if(!formsByBase.has(base))formsByBase.set(base,[]);
+       formsByBase.get(base).push(form);
+     }
+   }
+   return formsByBase.get(id)?.some(form=>dex[form]?.shiny)??false;
+ }
  const whoOf=s=>s?.trainer?.id!=null&&s?.trainer?.since!=null?s.trainer.since+'-'+s.trainer.id:'default';
  const orderDisabledMap=new Map(),orderLoadingSet=new Set();
  const cacheOrderPref=(w,raw,fromChange=false)=>{
@@ -70815,15 +70851,16 @@ SOFTWARE.
  F.poll(async()=>{
 
    const pref=F.prefs,s=F.save,a=s?.adv,owner=F.account;
-   const mode=pref.huntMode,enabled=pref.huntOwner===owner&&pref.shinyAuto&&F.ids.length;
-   const custom=pref.huntOwner===owner&&mode!=='pilot'&&(['steps','items'].includes(mode)||F.ids.length);
+   const ids=F.ids,mode=pref.huntMode,own=pref.huntOwner===owner;
+   const enabled=own&&pref.shinyAuto&&ids.length>0;
+   const custom=own&&mode!=='pilot'&&(['steps','items'].includes(mode)||ids.length>0);
    if(!owner||!a||!F.leader||!(F.until>Date.now())||document.hidden||pref.globalPause||document.body.classList.contains('titled')||F.rerolling?.()){
      F.intercept=false;return;
    }
    if(Q.isUndergroundPriorityActive?.()){F.intercept=false;F.note='等待地下洞窟自动派遣完成';return;}
    if(isShinySteerDisabledByOrder(s)){F.intercept=false;F.note='首页优先排程已停用闪光领航';return;}
    if(owner!==loadedOwner){
-     loadedOwner=owner;tries=0;stamp='';hold=null;F.intercept=false;
+     loadedOwner=owner;tries=0;stamp='';lastMove=backoffUntil=0;hold=null;F.intercept=false;
      const k=PARK_KEY+'.'+owner,w=whoOf(s),pk=PREFS_PREFIX+w;
      const items=await chrome.storage.local.get([k,pk]);
      hold=items[k];
@@ -70831,21 +70868,39 @@ SOFTWARE.
      return;
    }
    if(hold?.owner!==owner)hold=null;
+   const targets=ids.join(',');
+   const configChanged=(next=F.prefs,nextIds=F.ids)=>
+     F.account!==owner||next.huntOwner!==owner||next.huntMode!==mode||next.shinyAuto!==pref.shinyAuto||
+     next.autoPruneShiny!==pref.autoPruneShiny||next.replaySteps!==pref.replaySteps||
+     next.enhancedBerry!==pref.enhancedBerry||next.fastWrite!==pref.fastWrite||nextIds.join(',')!==targets;
+   const updateHunt=patch=>F.update(patch,stored=>!configChanged()&&!configChanged(stored,stored.huntIds));
+   const prune=own&&ids.length>0&&pref.autoPruneShiny!==false;
+   if(prune){
+     const remaining=ids.filter(id=>!isShinyGotInSave(s,id));
+     if(remaining.length<ids.length){
+       // 即使最后一只已捕获，也要保留 hold，下一轮按 landHome 返回原章。
+       const updated=await updateHunt({huntIds:remaining,...(!remaining.length?{shinyAuto:false,huntMode:'pilot'}:{})});
+       if(updated===false)return;
+       tries=0;stamp='';backoffUntil=0;F.intercept=!!hold;
+       const removed=ids.length-remaining.length;
+       const label=removed===1?'#'+ids.find((id,i)=>id!==remaining[i]):removed+' 个目标';
+       F.note=remaining.length?'已闪自动移出 '+label+'，切换下一目标':'追踪目标已全部异色';
+       return;
+     }
+   }
    if(!enabled&&!custom&&!hold){F.intercept=false;F.note='原版 P0–P4';return}
+   if(enabled&&Date.now()<backoffUntil){F.intercept=false;F.note=backoffNote;return}
    if(F.pending)return;
-   if(a.zone||a.tower||a.event||a.paused||a.pending||R.modal()||P.returnScreen?.interrupted()){F.intercept=false;return}
-   const targets=F.ids.join(',');
-   const configChanged=()=>{
-     const next=F.prefs;
-     return F.account!==owner||next.huntOwner!==owner||next.huntMode!==mode||next.shinyAuto!==pref.shinyAuto||
-       next.replaySteps!==pref.replaySteps||next.enhancedBerry!==pref.enhancedBerry||next.fastWrite!==pref.fastWrite||F.ids.join(',')!==targets;
-   };
+   const interrupted=()=>R.modal()||P.returnScreen?.interrupted();
+   if(a.zone||a.tower||a.event||a.paused||a.pending||interrupted()){F.intercept=false;return}
    const valid=()=>{
      const live=F.save,b=live?.adv;
-     return !!b&&b.chapter===a.chapter&&b.node===a.node&&live.wildN===s.wildN&&!b.paused&&!b.pending&&!b.zone&&!b.event&&!b.tower;
+     return !!b&&b.chapter===a.chapter&&b.node===a.node&&live.wildN===s.wildN&&!b.paused&&!b.pending&&!b.zone&&!b.event&&!b.tower&&
+       !interrupted()&&!(prune&&live!==s&&ids.some(id=>isShinyGotInSave(live,id)));
    };
+   const success=hold&&((s.wildN>hold.n+1)||((s.wildN>hold.n)&&!a.battle)||!enabled);
    let p;
-   try{p=!enabled&&hold?{}:await F.predict('land')}catch(e){F.intercept=false;throw e}
+   try{p=success?{}:await F.predict('land')}catch(e){F.intercept=false;throw e}
    if(document.hidden||!F.leader||!(F.until>Date.now())||F.prefs.globalPause||configChanged()){F.intercept=false;return;}
    if(!valid()){
      F.intercept=false;
@@ -70859,7 +70914,6 @@ SOFTWARE.
    }
    if(Q.isUndergroundPriorityActive?.()){F.intercept=false;F.note='等待地下洞窟自动派遣完成';return;}
    if(isShinySteerDisabledByOrder(F.save||s)){F.intercept=false;F.note='首页优先排程已停用闪光领航';return;}
-   const success=hold&&((s.wildN>hold.n+1)||((s.wildN>hold.n)&&!a.battle)||!enabled);
    const active=enabled&&!p.far&&p.n!=null;
    if(!active&&!success&&['queue','elite'].includes(mode)&&
       (p.pick?.kind==='roamLanding'||(!Number.isInteger(p.pick?.ch)&&p.pick?.zone==null))){
@@ -70909,30 +70963,53 @@ SOFTWARE.
      }
      if(!dest||(!Number.isInteger(dest.ch)&&zone==null))return;
      const sig=[owner,mode,targets,a.chapter,s.wildN,a.node,zone,dest.ch,dest.cx].join(':');
-     if(stamp===sig&&tries>=3){
-       tries=0;stamp='';F.intercept=false;await savePark(null);
-       await F.update({huntMode:'pilot',shinyAuto:false});throw Error('连续 3 次无进展，已停止领航');
-     }
      const attempted=()=>{tries=stamp===sig?tries+1:1;stamp=sig;lastMove=Date.now()};
-     const changing=zone!=null||dest.ch!==a.chapter;
-     let moved=false,ugPreempted=false;
+     let moved=false,attemptedMove=false,preempted=false;
+     const canTravel=()=>{
+       if(!valid())preempted=true;
+       return !preempted;
+     };
      try{
-       if(!valid())return;
+       if(!canTravel())return;
+       if(stamp===sig&&tries>=3){
+         tries=0;stamp='';F.intercept=false;await savePark(null);
+         if(custom){
+           const updated=await updateHunt({huntMode:'pilot'});
+           if(updated===false)return;
+         }
+         if(enabled){
+           backoffUntil=Date.now()+60000;
+           F.note=backoffNote;
+         }else if(custom){
+           F.note='自定义追捕连续 3 次无进展，已切回原版';
+         }
+         return;
+       }
+       attemptedMove=true;
        if(zone==null&&pref.fastWrite&&!a.league){
          moved=await chrome.runtime.sendMessage({type:'PCC21_FAST',owner,ch:dest.ch,restart,from:a.chapter})===true;
          check();
+         if(!moved&&!canTravel())return;
        }
        if(!moved){
          const target=zone==null?dest:{...dest,kind:dest.kind==='raid'?'raid':'zone',chapter:dest.chapter||'目标战'};
-         moved=await act.travel(target,restart,false,valid);
+         moved=await act.travel(target,restart,false,canTravel);
        }
      }catch(err){
-       if(err?.ugPreempted){ugPreempted=true;F.intercept=false;}
+       preempted ||= err?.ugPreempted||err?.deferred||/操作权变化|首页优先排程已停用闪光领航|配置已更改/.test(err?.message);
        throw err;
      }finally{
-       // 快写和地图回退合计一次，点击前失败或等待超时也从本轮结束时节流。
-       if(!ugPreempted)attempted();
-       if(moved&&changing){tries=0;stamp=''}
+       // 弹窗或手动切页也可能让 travel 直接返回，快写和地图回退合计一次。
+       if(attemptedMove&&!moved&&!preempted){
+         preempted=Q.isPilotBusy?.()||!valid();
+         // 复用提交时的互斥锁、租约、排程与配置检查，保留 travel 自身的错误。
+         if(!preempted){
+           try{check()}catch{preempted=true}
+         }
+       }
+       if(preempted)F.intercept=false;
+       if(attemptedMove&&!preempted)attempted();
+       if(moved){tries=0;stamp=''}
      }
      if(success&&moved){await savePark(null);F.intercept=!!custom}
    });
@@ -86260,7 +86337,7 @@ SOFTWARE.
     expAnimSkipCutscene: false,
     expAnimAutoSlotStop: false,
     expAnimAutoConfirm: false,
-    shinyAuto:false, huntMode:'pilot', huntIds:[], huntOwner:'', replaySteps:7,
+    shinyAuto:false, autoPruneShiny:true, huntMode:'pilot', huntIds:[], huntOwner:'', replaySteps:7,
     globalPause:false, fastWrite:false, enhancedBerry:false, pushAuto:false,pushOwner:'',
     ugAllRanks:false, ugAlgorithm:'original', ugCadence:'', titleForecast:true,
     autoUnmegaForUnderground: false
@@ -86563,7 +86640,9 @@ SOFTWARE.
     const src = raw && typeof raw === "object" ? raw : {};
     const out = {};
     for (const k of QOL_BOOL_KEYS) {
-      if (src[k] !== undefined) {
+      if (k === "autoPruneShiny") {
+        out[k] = (k in src ? src[k] : fallback[k]) !== false;
+      } else if (src[k] !== undefined) {
         out[k] = DEFAULT_QOL_PREFS[k] ? Boolean(src[k]) : src[k] === true || src[k] === 1;
       } else if (fallback[k] !== undefined) {
         out[k] = Boolean(fallback[k]);
@@ -89723,7 +89802,7 @@ SOFTWARE.
 }
 };
 if (r && typeof r === 'object') {
-  try { r.__PCC_US_RUNTIME__ = { version: "2.2.17", tag: "9150d60810a0d787", modules: m }; } catch (_) {}
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.18", tag: "3f17406e424a6011", modules: m }; } catch (_) {}
 }
 return m;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))

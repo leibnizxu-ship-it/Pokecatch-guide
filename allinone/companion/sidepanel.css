@@ -6548,6 +6548,9 @@ details.compact-details summary {
 .f21 .fqueue-item{display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid var(--border);border-radius:10px;background:var(--bg-subtle)}
 .f21 .fqueue-idx{font-size:11px;font-weight:700;min-width:22px;text-align:center;color:#1b8a7d}
 .f21 .fqueue-name{flex:1;min-width:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f21 .fqueue-got{flex:none;padding:1px 4px;color:var(--good);background:var(--note-good);border-color:var(--note-good)}
+.f21 .fqueue-prune{display:inline-flex;align-items:center;gap:3px;font-size:12px;cursor:pointer}
+.f21 .fqueue-prune input{margin:0;accent-color:var(--good)}
 .f21 .fqueue-ops{display:flex;gap:2px;flex:none}
 .f21 .fqueue-ops button{padding:2px 6px;margin:0;font-size:11px;border-radius:6px;line-height:1.2}
 .f21 .freg-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 8px}

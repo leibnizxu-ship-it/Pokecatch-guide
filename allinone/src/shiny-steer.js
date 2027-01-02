@@ -23,8 +23,30 @@ SOFTWARE.
 */
 ((P)=>{
  const F=P.fusion,Q=F.Q,PARK_KEY='pcc.park21',PREFS_PREFIX='pcgComp.prefs.',R=P.pilotSteps;
- let hold=null,lastMove=0,stamp='',tries=0;
+ let hold=null,lastMove=0,stamp='',tries=0,backoffUntil=0;
  let loadedOwner;
+ const backoffNote='领航暂遇阻，60 秒后自动重试';
+ // 沙盒同步后可能替换形态表。只索引明确登记的形态，不从编号前缀猜测基种。
+ let formBases;
+ const formsByBase=new Map();
+ function isShinyGotInSave(save,id){
+   const dex=save?.dex;
+   if(!dex)return false;
+   if(dex[id]?.shiny)return true;
+   if(id===201){
+     for(let form=20101;form<=20127;form++)if(dex[form]?.shiny)return true;
+   }
+   const bases=P.data?.forms?.base;
+   if(bases!==formBases){
+     formBases=bases;
+     formsByBase.clear();
+     for(const [form,base] of Object.entries(bases||{})){
+       if(!formsByBase.has(base))formsByBase.set(base,[]);
+       formsByBase.get(base).push(form);
+     }
+   }
+   return formsByBase.get(id)?.some(form=>dex[form]?.shiny)??false;
+ }
  const whoOf=s=>s?.trainer?.id!=null&&s?.trainer?.since!=null?s.trainer.since+'-'+s.trainer.id:'default';
  const orderDisabledMap=new Map(),orderLoadingSet=new Set();
  const cacheOrderPref=(w,raw,fromChange=false)=>{
@@ -69,15 +91,16 @@ SOFTWARE.
  F.poll(async()=>{
 
    const pref=F.prefs,s=F.save,a=s?.adv,owner=F.account;
-   const mode=pref.huntMode,enabled=pref.huntOwner===owner&&pref.shinyAuto&&F.ids.length;
-   const custom=pref.huntOwner===owner&&mode!=='pilot'&&(['steps','items'].includes(mode)||F.ids.length);
+   const ids=F.ids,mode=pref.huntMode,own=pref.huntOwner===owner;
+   const enabled=own&&pref.shinyAuto&&ids.length>0;
+   const custom=own&&mode!=='pilot'&&(['steps','items'].includes(mode)||ids.length>0);
    if(!owner||!a||!F.leader||!(F.until>Date.now())||document.hidden||pref.globalPause||document.body.classList.contains('titled')||F.rerolling?.()){
      F.intercept=false;return;
    }
    if(Q.isUndergroundPriorityActive?.()){F.intercept=false;F.note='等待地下洞窟自动派遣完成';return;}
    if(isShinySteerDisabledByOrder(s)){F.intercept=false;F.note='首页优先排程已停用闪光领航';return;}
    if(owner!==loadedOwner){
-     loadedOwner=owner;tries=0;stamp='';hold=null;F.intercept=false;
+     loadedOwner=owner;tries=0;stamp='';lastMove=backoffUntil=0;hold=null;F.intercept=false;
      const k=PARK_KEY+'.'+owner,w=whoOf(s),pk=PREFS_PREFIX+w;
      const items=await chrome.storage.local.get([k,pk]);
      hold=items[k];
@@ -85,21 +108,39 @@ SOFTWARE.
      return;
    }
    if(hold?.owner!==owner)hold=null;
+   const targets=ids.join(',');
+   const configChanged=(next=F.prefs,nextIds=F.ids)=>
+     F.account!==owner||next.huntOwner!==owner||next.huntMode!==mode||next.shinyAuto!==pref.shinyAuto||
+     next.autoPruneShiny!==pref.autoPruneShiny||next.replaySteps!==pref.replaySteps||
+     next.enhancedBerry!==pref.enhancedBerry||next.fastWrite!==pref.fastWrite||nextIds.join(',')!==targets;
+   const updateHunt=patch=>F.update(patch,stored=>!configChanged()&&!configChanged(stored,stored.huntIds));
+   const prune=own&&ids.length>0&&pref.autoPruneShiny!==false;
+   if(prune){
+     const remaining=ids.filter(id=>!isShinyGotInSave(s,id));
+     if(remaining.length<ids.length){
+       // 即使最后一只已捕获，也要保留 hold，下一轮按 landHome 返回原章。
+       const updated=await updateHunt({huntIds:remaining,...(!remaining.length?{shinyAuto:false,huntMode:'pilot'}:{})});
+       if(updated===false)return;
+       tries=0;stamp='';backoffUntil=0;F.intercept=!!hold;
+       const removed=ids.length-remaining.length;
+       const label=removed===1?'#'+ids.find((id,i)=>id!==remaining[i]):removed+' 个目标';
+       F.note=remaining.length?'已闪自动移出 '+label+'，切换下一目标':'追踪目标已全部异色';
+       return;
+     }
+   }
    if(!enabled&&!custom&&!hold){F.intercept=false;F.note='原版 P0–P4';return}
+   if(enabled&&Date.now()<backoffUntil){F.intercept=false;F.note=backoffNote;return}
    if(F.pending)return;
-   if(a.zone||a.tower||a.event||a.paused||a.pending||R.modal()||P.returnScreen?.interrupted()){F.intercept=false;return}
-   const targets=F.ids.join(',');
-   const configChanged=()=>{
-     const next=F.prefs;
-     return F.account!==owner||next.huntOwner!==owner||next.huntMode!==mode||next.shinyAuto!==pref.shinyAuto||
-       next.replaySteps!==pref.replaySteps||next.enhancedBerry!==pref.enhancedBerry||next.fastWrite!==pref.fastWrite||F.ids.join(',')!==targets;
-   };
+   const interrupted=()=>R.modal()||P.returnScreen?.interrupted();
+   if(a.zone||a.tower||a.event||a.paused||a.pending||interrupted()){F.intercept=false;return}
    const valid=()=>{
      const live=F.save,b=live?.adv;
-     return !!b&&b.chapter===a.chapter&&b.node===a.node&&live.wildN===s.wildN&&!b.paused&&!b.pending&&!b.zone&&!b.event&&!b.tower;
+     return !!b&&b.chapter===a.chapter&&b.node===a.node&&live.wildN===s.wildN&&!b.paused&&!b.pending&&!b.zone&&!b.event&&!b.tower&&
+       !interrupted()&&!(prune&&live!==s&&ids.some(id=>isShinyGotInSave(live,id)));
    };
+   const success=hold&&((s.wildN>hold.n+1)||((s.wildN>hold.n)&&!a.battle)||!enabled);
    let p;
-   try{p=!enabled&&hold?{}:await F.predict('land')}catch(e){F.intercept=false;throw e}
+   try{p=success?{}:await F.predict('land')}catch(e){F.intercept=false;throw e}
    if(document.hidden||!F.leader||!(F.until>Date.now())||F.prefs.globalPause||configChanged()){F.intercept=false;return;}
    if(!valid()){
      F.intercept=false;
@@ -113,7 +154,6 @@ SOFTWARE.
    }
    if(Q.isUndergroundPriorityActive?.()){F.intercept=false;F.note='等待地下洞窟自动派遣完成';return;}
    if(isShinySteerDisabledByOrder(F.save||s)){F.intercept=false;F.note='首页优先排程已停用闪光领航';return;}
-   const success=hold&&((s.wildN>hold.n+1)||((s.wildN>hold.n)&&!a.battle)||!enabled);
    const active=enabled&&!p.far&&p.n!=null;
    if(!active&&!success&&['queue','elite'].includes(mode)&&
       (p.pick?.kind==='roamLanding'||(!Number.isInteger(p.pick?.ch)&&p.pick?.zone==null))){
@@ -163,30 +203,53 @@ SOFTWARE.
      }
      if(!dest||(!Number.isInteger(dest.ch)&&zone==null))return;
      const sig=[owner,mode,targets,a.chapter,s.wildN,a.node,zone,dest.ch,dest.cx].join(':');
-     if(stamp===sig&&tries>=3){
-       tries=0;stamp='';F.intercept=false;await savePark(null);
-       await F.update({huntMode:'pilot',shinyAuto:false});throw Error('连续 3 次无进展，已停止领航');
-     }
      const attempted=()=>{tries=stamp===sig?tries+1:1;stamp=sig;lastMove=Date.now()};
-     const changing=zone!=null||dest.ch!==a.chapter;
-     let moved=false,ugPreempted=false;
+     let moved=false,attemptedMove=false,preempted=false;
+     const canTravel=()=>{
+       if(!valid())preempted=true;
+       return !preempted;
+     };
      try{
-       if(!valid())return;
+       if(!canTravel())return;
+       if(stamp===sig&&tries>=3){
+         tries=0;stamp='';F.intercept=false;await savePark(null);
+         if(custom){
+           const updated=await updateHunt({huntMode:'pilot'});
+           if(updated===false)return;
+         }
+         if(enabled){
+           backoffUntil=Date.now()+60000;
+           F.note=backoffNote;
+         }else if(custom){
+           F.note='自定义追捕连续 3 次无进展，已切回原版';
+         }
+         return;
+       }
+       attemptedMove=true;
        if(zone==null&&pref.fastWrite&&!a.league){
          moved=await chrome.runtime.sendMessage({type:'PCC21_FAST',owner,ch:dest.ch,restart,from:a.chapter})===true;
          check();
+         if(!moved&&!canTravel())return;
        }
        if(!moved){
          const target=zone==null?dest:{...dest,kind:dest.kind==='raid'?'raid':'zone',chapter:dest.chapter||'目标战'};
-         moved=await act.travel(target,restart,false,valid);
+         moved=await act.travel(target,restart,false,canTravel);
        }
      }catch(err){
-       if(err?.ugPreempted){ugPreempted=true;F.intercept=false;}
+       preempted ||= err?.ugPreempted||err?.deferred||/操作权变化|首页优先排程已停用闪光领航|配置已更改/.test(err?.message);
        throw err;
      }finally{
-       // 快写和地图回退合计一次，点击前失败或等待超时也从本轮结束时节流。
-       if(!ugPreempted)attempted();
-       if(moved&&changing){tries=0;stamp=''}
+       // 弹窗或手动切页也可能让 travel 直接返回，快写和地图回退合计一次。
+       if(attemptedMove&&!moved&&!preempted){
+         preempted=Q.isPilotBusy?.()||!valid();
+         // 复用提交时的互斥锁、租约、排程与配置检查，保留 travel 自身的错误。
+         if(!preempted){
+           try{check()}catch{preempted=true}
+         }
+       }
+       if(preempted)F.intercept=false;
+       if(attemptedMove&&!preempted)attempted();
+       if(moved){tries=0;stamp=''}
      }
      if(success&&moved){await savePark(null);F.intercept=!!custom}
    });
