@@ -968,7 +968,8 @@ html[data-pkc-status-hl="1"][data-theme="light"] .mvd ${STATUS_MOVE_ROW_SEL} .mv
           ? adv.ch
           : null;
       if (ch == null || ch < 0) return null;
-      const isSpecialMode = Boolean(adv.event || adv.zone || adv.tower || adv.league);
+      const specialMode = adv.tower ? (adv.tower.kind === "candy" ? "糖果工厂" : "对战塔")
+        : adv.league ? "联盟" : adv.zone ? "特殊区域" : adv.event ? "活动" : "";
       const lr = leagueRangeOf(ch);
       const isLeague = Boolean(lr);
       const reg = lr ? lr[2] : regionOfChapter(ch);
@@ -979,7 +980,8 @@ html[data-pkc-status-hl="1"][data-theme="light"] .mvd ${STATUS_MOVE_ROW_SEL} .mv
         ch,
         resetCh: lr ? lr[0] : ch,
         isLeague,
-        isSpecialMode,
+        isSpecialMode: Boolean(specialMode),
+        resetBlockedReason: specialMode ? `当前在${specialMode}中，暂不支持章节重开` : "",
         reg,
         loopKey,
         isLooping
@@ -1042,7 +1044,7 @@ html[data-pkc-status-hl="1"][data-theme="light"] .mvd ${STATUS_MOVE_ROW_SEL} .mv
         return false;
       }
       if (kind === "reset" && meta.isSpecialMode) {
-        if (manual) showToast("当前在活动/传说区域/对战塔/精英联盟中，暂不支持章节重开。");
+        if (manual) showToast(meta.resetBlockedReason);
         return false;
       }
       if (actionInFlight) return false;
@@ -1622,7 +1624,7 @@ html[data-pkc-status-hl="1"][data-theme="light"] .mvd ${STATUS_MOVE_ROW_SEL} .mv
         resetBtn.title = canChapterReset
           ? "重开当前章节"
           : meta?.isSpecialMode
-            ? "当前在活动/传说区域/对战塔/精英联盟中，暂不支持章节重开"
+            ? meta.resetBlockedReason
             : "未读取到章节信息";
       }
       if (trimChapter && meta && meta.loopKey !== trimChapter) {

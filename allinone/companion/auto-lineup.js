@@ -1225,12 +1225,25 @@
     return n === 493 || (Number.isInteger(n) && n >= 49300 && n <= 49317);
   }
 
-  function collectArceusUids(liveSave) {
+  function isArceusChallenge(ctx) {
+    return ctx?.key === "zone:493" || ctx?.mode === "wb_capture" || ctx?.mode === "wb_shield" ||
+      Number(ctx?.zoneId) === 493 || isArceusSpeciesId(ctx?.bossId);
+  }
+
+  function isBorrowedSlot(slot) {
+    return Boolean(slot && (slot.isLent || slot.is_lent || slot.borrowed || slot.lent || slot._borrowed ||
+      String(slot.uid || "").startsWith("f:") || String(slot.sourceUid || "").startsWith("f:")));
+  }
+
+  const NO_ARCEUS_LOANS = "挑战阿尔宙斯不可借用好友宝可梦";
+  const NO_FRIENDS = Object.freeze({ includeFriends: false, considerFriends: false, useFriends: false, maxFriends: 0 });
+
+  function collectWorldBossExclusions(liveSave) {
     if (!liveSave || !Array.isArray(liveSave.mons)) return [];
     const out = [];
     for (let i = 0; i < liveSave.mons.length; i++) {
       const m = liveSave.mons[i];
-      if (m && m.uid != null && isArceusSpeciesId(m.id)) {
+      if (m && m.uid != null && (isArceusSpeciesId(m.id) || isBorrowedSlot(m))) {
         out.push(String(m.uid));
       }
     }
@@ -1746,7 +1759,8 @@
         lockedUids: [],
         excludeUids: []
       },
-      fields
+      fields,
+      isArceusChallenge(fields) ? NO_FRIENDS : null
     );
   }
 
@@ -1866,7 +1880,7 @@
         reg: "sinnoh",
         ...shieldFields(doc, liveSave),
         disallowArceus: true,
-        excludeUids: dedupeStrings(collectArceusUids(liveSave)),
+        excludeUids: dedupeStrings(collectWorldBossExclusions(liveSave)),
         lockedUids
       });
     }
@@ -1881,7 +1895,7 @@
       return makeContext({
         mode: "wb_capture",
         disallowArceus: true,
-        excludeUids: dedupeStrings(collectArceusUids(liveSave)),
+        excludeUids: dedupeStrings(collectWorldBossExclusions(liveSave)),
         key: "zone:493",
         size: 6,
         bossId: wbStage.bossId,
@@ -2489,7 +2503,8 @@
       return { ok: false, error: "未读取到有效的本地游戏存档" };
     }
 
-    if (ctx.mode === "underground" && !noCache) {
+    const worldBoss = isArceusChallenge(ctx);
+    if (!worldBoss && ctx.mode === "underground" && !noCache) {
       const litePlan = trySolveUndergroundFromLitePlanner(ctx, liveSave);
       if (litePlan && litePlan.ok && Array.isArray(litePlan.uids) && litePlan.uids.length > 0) {
         return litePlan;
@@ -2500,13 +2515,12 @@
       allowUnequipMega: isExpUnmegaEnabled(),
       noCache
     });
-    const worldBoss = ctx.mode === "wb_shield" || ctx.mode === "wb_capture";
-    const wbArceusUids = worldBoss ? collectArceusUids(liveSave) : [];
+    const wbExcluded = worldBoss ? collectWorldBossExclusions(liveSave) : [];
     if (worldBoss) {
+      Object.assign(solveReq, NO_FRIENDS, { friends: [] });
       solveReq.disallowArceus = true;
-      solveReq.excludeUids = dedupeStrings([...(Array.isArray(solveReq.excludeUids) ? solveReq.excludeUids : []), ...wbArceusUids]);
-    }
-    if (ctx.mode === "underground") {
+      solveReq.excludeUids = dedupeStrings([...(Array.isArray(solveReq.excludeUids) ? solveReq.excludeUids : []), ...wbExcluded]);
+    } else if (ctx.mode === "underground") {
       solveReq.considerFriends = ctx.considerFriends ?? root.PCC?.planner?.getConfig?.().considerFriends ?? false;
       if (root.PCC?.friends) solveReq.friends = solveReq.considerFriends ? root.PCC.friends.list(liveSave) : [];
     }
@@ -2539,19 +2553,19 @@
     let recommendation = res;
     if (worldBoss) {
       // Shield wave switches read meta.waves directly, so filter each team too.
-      const blocked = new Set(wbArceusUids);
+      const blocked = new Set(wbExcluded);
       const waves = Array.isArray(res.meta?.waves) ? res.meta.waves : [];
       for (const team of [res, ...waves]) {
         for (const slot of team.slots || []) {
-          if (!isArceusSpeciesId(slot?.id)) continue;
+          if (!isArceusSpeciesId(slot?.id) && !isBorrowedSlot(slot)) continue;
           if (slot.uid != null) blocked.add(String(slot.uid));
           if (slot.sourceUid != null) blocked.add(String(slot.sourceUid));
         }
       }
       const filterTeam = team => ({
         ...team,
-        uids: dedupeStrings(team.uids || []).filter(uid => !blocked.has(String(uid))),
-        slots: team.slots?.filter(slot => slot && !isArceusSpeciesId(slot.id) &&
+        uids: dedupeStrings(team.uids || []).filter(uid => !uid.startsWith("f:") && !blocked.has(uid)),
+        slots: team.slots?.filter(slot => slot && !isArceusSpeciesId(slot.id) && !isBorrowedSlot(slot) &&
           !blocked.has(String(slot.uid)) && !blocked.has(String(slot.sourceUid)))
       });
       recommendation = filterTeam(res);
@@ -3141,7 +3155,7 @@
 
     const uid = String(slot.sourceUid || slot.uid || "").replace(/:unequip$/, "");
     if (!uid) return { ok: false, error: "缺少宝可梦 UID" };
-    const isLent = Boolean(slot.isLent || uid.startsWith("f:"));
+    const isLent = isBorrowedSlot(slot);
     const liveSave = parseLiveSave();
     const monName = getMonDisplayName(slot.id, slot);
 
@@ -3194,6 +3208,13 @@
         }
         setBarState("ok", `已将「${monName}」移出队伍`, "");
         return { ok: true, action: "removed", uid };
+      }
+
+      // An old loan may be removed above, but never select the lend tab here.
+      if (isArceusChallenge(ctx || currentSession?.context || identifyContext(doc, liveSave)) &&
+          (isLent || liveSave?.mons?.some(m => String(m?.uid) === uid && isBorrowedSlot(m)))) {
+        setBarState("warn", NO_ARCEUS_LOANS, "");
+        return { ok: false, error: NO_ARCEUS_LOANS };
       }
 
       // Capacity checks (including v0.6.32 split Shiny Raid 2 own / 4 lent)
@@ -3361,8 +3382,19 @@
         : [];
     for (const sl of rawSlots) {
       if (!sl) continue;
-      const suid = String(sl.sourceUid || sl.uid || "").replace(/:unequip$/, "");
-      if (suid) slotMap.set(suid, sl);
+      for (const id of [sl.uid, sl.sourceUid]) {
+        const uid = String(id || "").replace(/:unequip$/, "");
+        if (uid) slotMap.set(uid, sl);
+      }
+    }
+
+    // A direct fill or undo can run before the session catches up with a boss/zone change.
+    const hasLoan = wantUids.some(uid =>
+      uid.startsWith("f:") || isBorrowedSlot(slotMap.get(uid)) || isBorrowedSlot(boxMap.get(uid)));
+    if (hasLoan && (isArceusChallenge(currentSession.context) || isArceusChallenge(identifyContext(doc, liveSave)))) {
+      setBarState("warn", NO_ARCEUS_LOANS, "");
+      releaseAutoLineupMutex();
+      return { ok: false, error: NO_ARCEUS_LOANS };
     }
 
     // Pre-check unmegaNeeded blockers before touching DOM
@@ -5562,7 +5594,7 @@
         reg: "sinnoh",
         ...shieldFields(doc, liveSave),
         disallowArceus: true,
-        excludeUids: dedupeStrings(collectArceusUids(liveSave))
+        excludeUids: dedupeStrings(collectWorldBossExclusions(liveSave))
       });
     }
 
@@ -5572,7 +5604,7 @@
       return makeContext({
         mode: "wb_capture",
         disallowArceus: true,
-        excludeUids: dedupeStrings(collectArceusUids(liveSave)),
+        excludeUids: dedupeStrings(collectWorldBossExclusions(liveSave)),
         key: "zone:493",
         size: 6,
         bossId: wbStage.bossId,

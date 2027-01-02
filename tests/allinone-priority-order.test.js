@@ -994,6 +994,70 @@ test('shiny-steer: a newer owner, queue or opt-out in storage wins before onChan
   }
 });
 
+function shinyQueueRpc({ w, F, chrome }) {
+  let listener;
+  chrome.runtime.onMessage = { addListener: fn => { listener = fn; } };
+  chrome.runtime.getManifest = () => ({ version: 'test' });
+  w.PCC.engine = {};
+  F.poll = noop;
+  run(w, 'allinone/src/shiny-engine.js');
+  async function request(op, args, queueBase) {
+    const reply = await new Promise(resolve => {
+      listener({ type: 'PCC21', op, args, queueBase }, { id: chrome.runtime.id }, resolve);
+    });
+    assert.equal(reply.ok, true, reply.error);
+    return plain(reply.data);
+  }
+  return {
+    async read() {
+      const { account, ids, prefs } = await request('info');
+      return { account, ids, owner: prefs.huntOwner || '' };
+    },
+    write: (queueBase, huntIds) => request('config', { huntIds }, queueBase)
+  };
+}
+
+test('shiny-engine: queue edits reject changes before onChanged and recover on a fresh read', async () => {
+  const sim = await steering({ prefs: { huntIds: [104, 25, 42] } });
+  const { read, write } = shinyQueueRpc(sim);
+  const key = sim.F.Q.PREFS_STORAGE_KEY;
+  const before = await read();
+  const pruned = { ...sim.chromeStore.get(key), huntIds: [25, 42] };
+  sim.chromeStore.set(key, pruned); // Storage is ahead of the tab's in-memory prefs.
+  assert.deepEqual(await write(before, [42, 104, 25]), { queueConflict: true });
+  assert.deepEqual(await write({ ...before, ids: pruned.huntIds }, [42, 25]), { queueConflict: true });
+  assert.deepEqual(sim.chromeStore.get(key), pruned);
+  await sim.chrome.storage.local.set({ [key]: pruned });
+  const fresh = await read();
+  for (const change of [{ owner: 'other' }, { account: 'other' }, { ids: [42, 25] }]) {
+    assert.deepEqual(await write({ ...fresh, ...change }, [42, 25]), { queueConflict: true });
+  }
+  assert.deepEqual((await write(fresh, [42, 25])).ids, [42, 25]);
+  assert.deepEqual(sim.chromeStore.get(key).huntIds, [42, 25]);
+});
+
+test('shiny-engine: a queue edit waits for an in-flight shiny-steer prune and rejects its old base', async () => {
+  const sim = await steering({ prefs: { huntIds: [104, 25, 42] }, dex: { 104: { shiny: true } } });
+  const { read, write } = shinyQueueRpc(sim);
+  const before = await read();
+  const local = sim.chrome.storage.local, set = local.set;
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  local.set = async items => {
+    local.set = set;
+    await blocked;
+    return set(items);
+  };
+  const pruning = sim.poll();
+  await tick();
+  const editing = write(before, [42, 104, 25]);
+  await tick();
+  release();
+  await pruning;
+  assert.deepEqual(await editing, { queueConflict: true });
+  assert.deepEqual((await read()).ids, [25, 42]);
+});
+
 test('shiny-steer (P2-5): chrome.storage.onChanged during in-flight storage.get is not overwritten (both promise and callback paths)', async () => {
   // Part A: Promise-based get([k, pk]) during initial owner !== loadedOwner hydration
   const save = {

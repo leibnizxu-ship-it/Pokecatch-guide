@@ -83,7 +83,7 @@ window.FusionUI=(()=>{
   }
 
   const LONG_API_OPS=new Set(['solve','trial','train','dayPlan','offline','ug','geodes','originalPlan']);
-  async function api(op,args={}){
+  async function api(op,args={},queueBase){
     const url=chrome.runtime.getManifest().host_permissions;
     let tabs=await chrome.tabs.query({url,currentWindow:true});
     if(!tabs.length)tabs=await chrome.tabs.query({url});
@@ -95,7 +95,7 @@ window.FusionUI=(()=>{
     const timeoutMs=LONG_API_OPS.has(op)?180000:35000;
     let timer=0;
     const r=await Promise.race([
-      chrome.tabs.sendMessage(tab.id,{type:'PCC21',op,args}).catch(()=>null),
+      chrome.tabs.sendMessage(tab.id,{type:'PCC21',op,args,queueBase}).catch(()=>null),
       new Promise(resolve=>{timer=setTimeout(()=>resolve({ok:false,error:'引擎响应超时，请稍候点击下方「刷新」重试（若地下规划正在演算请待其完成）。'}),timeoutMs)})
     ]).finally(()=>{if(timer)clearTimeout(timer)});
     if(!r?.ok)throw Error(r?.error||'游戏尚未连接，请刷新游戏页面后重试。');
@@ -120,41 +120,104 @@ window.FusionUI=(()=>{
   function mount(id,titles,views){
     const parent=$('#panel-'+id),base=parent.firstElementChild,root=document.createElement('div');
     root.className='f21';parent.prepend(root);
-    const nav=el(root,'div',null,'fnav'),content=el(root,'div');let current=0;
+    const nav=el(root,'div',null,'fnav'),content=el(root,'div');let current=0,dispose;
+    function unmount(){dispose?.();dispose=null}
     function render(i=current){
+      unmount();
       current=i;
       if(base)base.hidden=i!==0;
       [...nav.children].forEach((b,k)=>b.setAttribute('aria-pressed',String(i===k)));
       content.replaceChildren();if(!views[i]||parent.hidden)return;
       const body=el(content,'div'),loading=row(body,'正在读取…');
-      const refresh=()=>{if(current===i)render(i)};
-      Promise.resolve().then(()=>views[i](body,refresh)).catch(e=>{message(body,e.message)}).finally(()=>{
+      const refresh=()=>{if(current===i&&body.isConnected&&!parent.hidden)render(i)};
+      Promise.resolve().then(()=>views[i](body,refresh)).then(cleanup=>{
+        // A view may finish loading after another tab has replaced it.
+        if(typeof cleanup!=='function')return;
+        if(body.isConnected&&!parent.hidden)dispose=cleanup;
+        else cleanup();
+      }).catch(e=>{message(body,e.message)}).finally(()=>{
         loading.remove();if(body.isConnected)button(body,'刷新',refresh,'frefresh');
       });
     }
     titles.forEach((t,i)=>button(nav,t,()=>render(i)));
-    new MutationObserver(()=>{if(!parent.hidden)render()}).observe(parent,{attributes:true,attributeFilter:['hidden']});
+    new MutationObserver(()=>{if(parent.hidden)unmount();else render()}).observe(parent,{attributes:true,attributeFilter:['hidden']});
     render();return render;
   }
 
-  function addBtn(p,id,inQueue,onChange){
-    const b=button(p,inQueue?'已在队列 ✓':'＋ 队列',async btn=>{
-      if(inQueue){
-        const cur=(await api('info')).ids||[];
-        const next=cur.filter(x=>x!==id);
-        await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
-        btn.textContent='＋ 队列';
-        if(onChange)onChange(next);
-      }else{
-        await api('add',{id});
-        btn.textContent='已加入 ✓';
-        if(onChange)onChange();
+  // 同一侧栏的各个图鉴入口共用写入链。只排队意图，不缓存点击时的下标或整条队列。
+  let queueWriteChain=Promise.resolve();
+  const sameQueue=(a,b)=>a.length===b.length&&a.every((id,i)=>id===b[i]);
+  function writeQueue(account,mutate,extra={},beforeRead){
+    const write=queueWriteChain.then(async()=>{
+      for(let attempt=0;attempt<3;attempt++){
+        beforeRead?.();
+        const fresh=await api('info');
+        if(!account||fresh.account!==account||!Array.isArray(fresh.ids))throw Error('存档已切换，请刷新');
+        const ids=fresh.ids, owner=fresh.prefs?.huntOwner||'';
+        const next=await mutate(ids,fresh.prefs);
+        if(sameQueue(ids,next)&&!Object.keys(extra).length)return {huntIds:ids,huntOwner:owner};
+        const patch={huntIds:next,...extra,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})};
+        // 读取和提交之间也可能自动移出目标。游戏端发现队列已变时，重新应用同一意图。
+        const result=await api('config',patch,{account,ids,owner});
+        if(!result?.queueConflict)return {...patch,huntOwner:account};
       }
+      throw Error('追踪队列正在变化，请稍后重试');
+    });
+    queueWriteChain=write.catch(()=>{});
+    return write;
+  }
+
+  // 批量推荐来自打开页面时的图鉴，自动清理开启时再核对一次已闪列表。
+  async function pendingTargets(targets,q){
+    if(q?.autoPruneShiny===false)return targets;
+    const got=new Set((await api('dex')).flatMap(d=>d.got||[]));
+    return targets.filter(id=>!got.has(id));
+  }
+
+  // 点击时确定是加入还是移出，已被后台移出的目标不能因切换操作又被加回。
+  const setQueued=(id,add)=>ids=>{
+    if(!add)return ids.filter(x=>x!==id);
+    if(ids.includes(id))return ids;
+    if(ids.length>=100)throw Error('追踪队列已满 100 个目标，请先移出部分目标');
+    return [...ids,id];
+  };
+
+  function queueRows(parent,ids,allGotSet,saveOrder){
+    const list=el(parent,'div',null,'fqueue-list');
+    ids.forEach((id,idx)=>{
+      const itemEl=el(list,'div',null,'fqueue-item');
+      el(itemEl,'span','#'+(idx+1),'fqueue-idx');
+      sprite(itemEl,id,{shiny:true,small:true});
+      el(itemEl,'span',name(id),'fqueue-name');
+      if(allGotSet.has(id))el(itemEl,'span','已闪','fbadge fqueue-got');
+      const ops=el(itemEl,'div',null,'fqueue-ops');
+      const move=step=>saveOrder(current=>{
+        const from=current.indexOf(id), to=step===0?0:from+step;
+        if(from<0||to<0||to>=current.length||from===to)return current;
+        const next=[...current];
+        next.splice(from,1);
+        next.splice(to,0,id);
+        return next;
+      });
+      if(idx>0){
+        button(ops,'顶',()=>move(0));
+        button(ops,'↑',()=>move(-1));
+      }
+      if(idx<ids.length-1)button(ops,'↓',()=>move(1));
+      button(ops,'×',()=>saveOrder(setQueued(id,false)));
+    });
+  }
+
+  function addBtn(p,id,inQueue,account,onChange){
+    const b=button(p,inQueue?'已在队列 ✓':'＋ 队列',async btn=>{
+      const {huntIds}=await writeQueue(account,setQueued(id,!inQueue));
+      btn.textContent=inQueue?'＋ 队列':'已加入 ✓';
+      onChange?.(huntIds);
     },inQueue?'fact':'');
     return b;
   }
 
-  function monRow(p,id,subText,{shiny=true,badge,badgeCls,inQueue=false,onQueueChange,hideAdd=false}={}){
+  function monRow(p,id,subText,{shiny=true,badge,badgeCls,inQueue=false,account,onQueueChange,hideAdd=false}={}){
     const r=el(p,'div',null,'fmon-row');
     sprite(r,id,{shiny});
     const meta=el(r,'div',null,'fmon-meta');
@@ -163,7 +226,7 @@ window.FusionUI=(()=>{
     el(title,'span','#'+id,'fmuted');
     if(badge)el(title,'span',badge,'fbadge'+(badgeCls?' '+badgeCls:''));
     if(subText)el(meta,'div',subText,'fmon-sub');
-    if(!hideAdd)addBtn(r,id,inQueue,onQueueChange);
+    if(!hideAdd)addBtn(r,id,inQueue,account,onQueueChange);
     return r;
   }
 
@@ -231,7 +294,7 @@ window.FusionUI=(()=>{
   }
 
   // 插件一键补齐策略面板（复用于路闪领航 & 异色图鉴）
-  function renderStrategyCard(parent,dexData,onApplied){
+  function renderStrategyCard(parent,dexData,saveOrder){
     const box=card(parent,'✦ 插件智能策略 · 一键补齐所有异色','fstrat-box');
     if(!dexData?.length){row(box,'暂无已解锁地区图鉴数据','fmuted');return box}
 
@@ -298,17 +361,18 @@ window.FusionUI=(()=>{
       if(res.targets.length>24)el(strip,'span','…共 '+res.targets.length+' 只','fmuted');
 
       const actions=el(previewWrap,'div',null,'fbar-actions');
+      const replaceWithPlan=async(_,q)=>{
+        const targets=await pendingTargets(res.targets.map(x=>x.id),q);
+        if(!targets.length)throw Error('推荐目标已全部异色，请刷新图鉴');
+        return targets;
+      };
       button(actions,'一键写入追踪队列',async b=>{
-        const nextIds=res.targets.map(x=>x.id);
-        await api('config',{huntIds:nextIds});
+        const nextIds=await saveOrder(replaceWithPlan);
         b.textContent='已写入 '+nextIds.length+' 只 ✓';
-        if(onApplied)onApplied();
       },'fact');
       button(actions,'写入并切到追捕队列模式',async b=>{
-        const nextIds=res.targets.map(x=>x.id);
-        await api('config',{huntIds:nextIds,huntMode:'queue'});
+        await saveOrder(replaceWithPlan,{huntMode:'queue'});
         b.textContent='已切至追捕队列 ✓';
-        if(onApplied)onApplied();
       });
     }
 
@@ -327,7 +391,7 @@ window.FusionUI=(()=>{
     return box;
   }
 
-  function queuePruning(parent,data,infoData,refresh){
+  function queuePruning(parent,data,infoData,refresh,saveOrder){
     const allGotSet=new Set(data.flatMap(d=>d.got||[]));
     const label=el(parent,'label',null,'fqueue-prune');
     const toggle=el(label,'input');
@@ -341,15 +405,8 @@ window.FusionUI=(()=>{
       catch(e){toggle.checked=!autoPruneShiny;message(parent,e.message)}
       finally{toggle.disabled=false}
     };
-    const clean=button(parent,'清理已闪',async()=>{
-      // 页面打开期间可能已自动移出目标，按当前账号的最新队列过滤。
-      const {account,ids}=await api('info');
-      if(!account||account!==infoData.account)throw Error('存档已切换，请刷新');
-      const next=ids.filter(id=>!allGotSet.has(id));
-      if(next.length<ids.length)await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
-      refresh();
-    });
-    return {allGotSet,syncPrune:ids=>{clean.hidden=!ids.some(id=>allGotSet.has(id))}};
+    const clean=button(parent,'清理已闪',()=>saveOrder(ids=>ids.filter(id=>!allGotSet.has(id))));
+    return {allGotSet,toggle,syncPrune:ids=>{clean.hidden=!ids.some(id=>allGotSet.has(id))}};
   }
 
   // 分地区图鉴选择与追踪排序视图（收纳在「图鉴」Tab 内，自带紧凑追踪队列与领航控制）
@@ -358,8 +415,10 @@ window.FusionUI=(()=>{
     const [data,infoData]=await Promise.all([api('dex'),api('info').catch(()=>({ids:[],prefs:{}}))]);
     if(!data.length){row(p,'暂无已解锁地区');return}
 
-    const q=infoData?.prefs||{}, account=infoData?.account, leader=infoData?.leader, note=infoData?.note||'原版 P0–P4';
-    const own=q.huntOwner===account, enabled=own&&q.shinyAuto;
+    const account=infoData?.account, leader=infoData?.leader, note=infoData?.note||'原版 P0–P4';
+    let q=infoData?.prefs||{};
+    const own=!!account&&q.huntOwner===account;
+    let enabled=own&&q.shinyAuto;
     let queueIds=[...(infoData?.ids||[])];
     const rankOf=id=>queueIds.indexOf(id)+1;
 
@@ -372,54 +431,45 @@ window.FusionUI=(()=>{
     };
 
     // 1. 紧凑追踪队列与领航控制卡
-    const qc=card(p,'异色追踪队列 · '+formatSteerStatus(q,leader,note,queueIds));
+    const qc=card(p,'异色追踪队列');
     const qcTitle=qc.querySelector('strong');
-    if(enabled&&leader&&!q.globalPause&&(!note||note==='原版 P0–P4'||note.includes('计算'))){
-      setTimeout(()=>{
+    let statusTimer;
+    function stopStatus(){clearTimeout(statusTimer);statusTimer=null}
+    function refreshStatus(curNote=''){
+      stopStatus();
+      qcTitle.textContent='异色追踪队列 · '+formatSteerStatus(q,leader,curNote,queueIds);
+      if(!enabled||!leader||q.globalPause||(curNote&&curNote!=='原版 P0–P4'&&!curNote.includes('计算')))return;
+      const timer=statusTimer=setTimeout(()=>{
         if(!qc.isConnected||!qcTitle)return;
         api('info').then(fresh=>{
-          if(!qc.isConnected||!fresh)return;
+          if(!qc.isConnected||statusTimer!==timer||!fresh||fresh.account!==account)return;
           qcTitle.textContent='异色追踪队列 · '+formatSteerStatus(fresh.prefs||{},fresh.leader,fresh.note,fresh.ids||[]);
         }).catch(()=>{});
       },1800);
     }
+    refreshStatus(note);
     const addRow=el(qc,'div',null,'fbar-actions');
     const field=el(addRow,'input');field.placeholder='编号或完整名称';field.size=13;
-    button(addRow,'加入',async()=>{const v=field.value.trim();const id=+v||+Object.keys(names).find(i=>name(i)===v);if(!names[id])throw Error('请检查编号或名称');await api('add',{id});refresh()});
-    if(queueIds.length){
-      button(addRow,'清空队列',async()=>{await api('config',{huntIds:[],shinyAuto:false,huntMode:'pilot'});refresh()});
-    }
-    const {allGotSet,syncPrune}=queuePruning(addRow,data,infoData,refresh);
+    button(addRow,'加入',async()=>{const v=field.value.trim();const id=+v||+Object.keys(names).find(i=>name(i)===v);if(!names[id])throw Error('请检查编号或名称');await saveOrder(setQueued(id,true));field.value=''});
+    const clearQueue=button(addRow,'清空队列',()=>saveOrder(()=>[]));
+    const {allGotSet,toggle,syncPrune}=queuePruning(addRow,data,infoData,refresh,saveOrder);
     const qListWrap=el(qc,'div');
+    async function saveOrder(mutate,extra){
+      let before;
+      const patch=await writeQueue(account,mutate,extra,()=>{before=queueIds});
+      // 写入期间若已收到更新的队列通知，迟到的回执不能覆盖它。
+      if(before===queueIds&&qListWrap.isConnected)syncPrefs({...q,...patch});
+      return patch.huntIds;
+    }
     function paintQueue(){
+      clearQueue.hidden=!queueIds.length;
       syncPrune(queueIds);
       qListWrap.replaceChildren();
       if(!queueIds.length){
         row(qListWrap,'队列为空（用下方一键策略生成，或直接点击地区图鉴里的精灵加入）','fmuted');
         return;
       }
-      const qList=el(qListWrap,'div',null,'fqueue-list');
-      const saveOrder=async next=>{
-        await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
-        queueIds=next;
-        paintQueue();paintRegion();
-      };
-      queueIds.forEach((id,idx)=>{
-        const itemEl=el(qList,'div',null,'fqueue-item');
-        el(itemEl,'span','#'+(idx+1),'fqueue-idx');
-        sprite(itemEl,id,{shiny:true,small:true});
-        el(itemEl,'span',name(id),'fqueue-name');
-        if(allGotSet.has(id))el(itemEl,'span','已闪','fbadge fqueue-got');
-        const ops=el(itemEl,'div',null,'fqueue-ops');
-        if(idx>0){
-          button(ops,'顶',()=>saveOrder([id,...queueIds.filter((_,k)=>k!==idx)]));
-          button(ops,'↑',()=>{const n=[...queueIds];[n[idx-1],n[idx]]=[n[idx],n[idx-1]];return saveOrder(n)});
-        }
-        if(idx<queueIds.length-1){
-          button(ops,'↓',()=>{const n=[...queueIds];[n[idx+1],n[idx]]=[n[idx],n[idx+1]];return saveOrder(n)});
-        }
-        button(ops,'×',()=>saveOrder(queueIds.filter((_,k)=>k!==idx)));
-      });
+      queueRows(qListWrap,queueIds,allGotSet,saveOrder);
     }
     paintQueue();
 
@@ -427,10 +477,10 @@ window.FusionUI=(()=>{
     const mode=select(ctrlRow,[['pilot','原版 P0–P4'],['queue','追捕队列'],['elite','精英 ✦'],['chapter','重玩 · 目标'],['items','重玩 · 道具'],['steps','重玩 · 联盟步数']],own?q.huntMode:'pilot');
     const steps=el(ctrlRow,'input');Object.assign(steps,{type:'number',min:1,max:99,value:q.replaySteps||7,title:'联盟步数'});steps.hidden=mode.value!=='steps';mode.onchange=()=>steps.hidden=mode.value!=='steps';
     button(ctrlRow,'应用模式',async()=>{if(!queueIds.length&&['queue','elite','chapter'].includes(mode.value))throw Error('请先添加追捕目标');await api('config',{huntMode:mode.value,replaySteps:Math.max(1,Math.min(+steps.value,99))});refresh()});
-    button(ctrlRow,enabled?'关闭自动领航':'开启自动领航',async()=>{if(!enabled&&!queueIds.length)throw Error('请先添加目标');await api('config',{shinyAuto:!enabled});refresh()},'fact');
+    const steer=button(ctrlRow,enabled?'关闭自动领航':'开启自动领航',async()=>{if(!enabled&&!queueIds.length)throw Error('请先添加目标');await api('config',{shinyAuto:!enabled});refresh()},'fact');
 
     // 2. 插件一键补齐策略卡
-    renderStrategyCard(p,data,refresh);
+    renderStrategyCard(p,data,saveOrder);
 
     // 3. 分地区异色图鉴精灵网格
     const wrap=card(p,'分地区异色图鉴 · 点击精灵加入/移出追踪队列');
@@ -452,15 +502,6 @@ window.FusionUI=(()=>{
     };
     const filterBar=el(wrap,'div',null,'ffilter-bar');
     const gridWrap=el(wrap,'div');
-
-    async function toggleQueue(id){
-      const idx=queueIds.indexOf(id);
-      if(idx<0&&queueIds.length>=100)throw Error('追踪队列已满 100 个目标，请先移出部分目标');
-      const next=idx>=0?queueIds.filter(x=>x!==id):[...queueIds,id];
-      await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
-      queueIds=next;
-      paintQueue();paintRegion();
-    }
 
     function paintRegion(){
       const d=data.find(x=>x.key===savedDexRegion)||data[0];
@@ -502,14 +543,16 @@ window.FusionUI=(()=>{
       const planCatchable=(d.plan||[]).filter(v=>v.way!=='evolve').map(v=>v.id);
       if(planCatchable.length){
         button(filterBar,`＋ 本区推荐顺序 (${planCatchable.length})`,async()=>{
-          const before=queueIds.length;
-          const merged=[...new Set([...queueIds,...planCatchable])].slice(0,100);
+          const additions=planCatchable.filter(id=>!queueIds.includes(id));
+          let before;
+          const merged=await saveOrder(async(ids,q)=>{
+            before=ids.length;
+            const pending=await pendingTargets(additions,q);
+            return [...new Set([...ids,...pending])].slice(0,100);
+          });
           const added=merged.length-before;
           if(!added){message(wrap,before>=100?'追踪队列已满 100 个目标，未能新增':'本区推荐目标已全部在队列中');return}
-          await api('config',{huntIds:merged});
-          queueIds=merged;
           message(wrap,`已加入 ${added} 只本区目标`+(merged.length>=100?'（已达 100 上限）':''));
-          paintQueue();paintRegion();
         },'fact');
       }
 
@@ -554,13 +597,42 @@ window.FusionUI=(()=>{
         el(tile,'span','#'+entry.id,'fdex-id');
         tile.onclick=async()=>{
           tile.disabled=true;
-          try{await toggleQueue(entry.id)}catch(e){message(wrap,e.message)}finally{tile.disabled=false}
+          try{await saveOrder(setQueued(entry.id,!rk))}catch(e){message(wrap,e.message)}finally{tile.disabled=false}
         };
         grid.append(tile);
       }
     }
 
     paintRegion();
+
+    // Auto-pruning and edits from other panels can change this queue while the dex stays open.
+    const changes=globalThis.chrome?.storage?.onChanged;
+    function dispose(){stopStatus();changes?.removeListener(onPrefs)}
+    function onPrefs(delta,area){
+      if(!qListWrap.isConnected){dispose();return}
+      if((area&&area!=='local')||!delta[prefs])return;
+      syncPrefs(delta[prefs].newValue||{});
+    }
+    function syncPrefs(next){
+      const isOwner=!!account&&next.huntOwner===account;
+      const ids=isOwner&&Array.isArray(next.huntIds)?next.huntIds:[];
+      const modeChanged=q.huntMode!==next.huntMode||q.huntOwner!==next.huntOwner;
+      const idsChanged=!sameQueue(queueIds,ids);
+      const statusChanged=modeChanged||idsChanged||q.shinyAuto!==next.shinyAuto||q.globalPause!==next.globalPause;
+      const stepsChanged=q.replaySteps!==next.replaySteps;
+      if(!statusChanged&&!stepsChanged&&q.autoPruneShiny===next.autoPruneShiny)return;
+      q=next;
+      if(idsChanged)queueIds=[...ids];
+      enabled=isOwner&&q.shinyAuto;
+      steer.textContent=enabled?'关闭自动领航':'开启自动领航';
+      toggle.checked=q.autoPruneShiny!==false;
+      if(modeChanged){mode.value=isOwner?q.huntMode||'pilot':'pilot';mode.onchange()}
+      if(stepsChanged)steps.value=q.replaySteps||7;
+      if(statusChanged)refreshStatus();
+      if(idsChanged){paintQueue();paintRegion()}
+    }
+    if(qListWrap.isConnected)changes?.addListener(onPrefs);
+    return dispose;
   }
 
   async function road(p,refresh){
@@ -583,40 +655,25 @@ window.FusionUI=(()=>{
     }
 
     // 快捷输入框
+    async function saveOrder(mutate,extra){
+      const {huntIds}=await writeQueue(account,mutate,extra);
+      refresh();
+      return huntIds;
+    }
     const addRow=el(c,'div',null,'fbar-actions');
     const field=el(addRow,'input');field.placeholder='编号或完整名称';field.size=13;
-    button(addRow,'加入',async()=>{const v=field.value.trim();const id=+v||+Object.keys(names).find(i=>name(i)===v);if(!names[id])throw Error('请检查编号或名称');await api('add',{id});refresh()});
+    button(addRow,'加入',async()=>{const v=field.value.trim();const id=+v||+Object.keys(names).find(i=>name(i)===v);if(!names[id])throw Error('请检查编号或名称');await saveOrder(setQueued(id,true))});
     if(ids.length){
-      button(addRow,'清空队列',async()=>{await api('config',{huntIds:[],shinyAuto:false,huntMode:'pilot'});refresh()});
+      button(addRow,'清空队列',()=>saveOrder(()=>[]));
     }
-    const {allGotSet,syncPrune}=queuePruning(addRow,dexData,infoData,refresh);
+    const {allGotSet,syncPrune}=queuePruning(addRow,dexData,infoData,refresh,saveOrder);
     syncPrune(ids);
 
     // 有序精灵追踪队列（带图片 + 置顶/上移/下移/移除）
     if(!ids.length){
       row(c,'追踪队列为空（可在下方用插件一键策略，或切到「异色图鉴」按地区点图选择）','fmuted');
     }else{
-      const qList=el(c,'div',null,'fqueue-list');
-      const saveOrder=async next=>{
-        await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
-        refresh();
-      };
-      ids.forEach((id,idx)=>{
-        const itemEl=el(qList,'div',null,'fqueue-item');
-        el(itemEl,'span','#'+(idx+1),'fqueue-idx');
-        sprite(itemEl,id,{shiny:true,small:true});
-        el(itemEl,'span',name(id),'fqueue-name');
-        if(allGotSet.has(id))el(itemEl,'span','已闪','fbadge fqueue-got');
-        const ops=el(itemEl,'div',null,'fqueue-ops');
-        if(idx>0){
-          button(ops,'顶',()=>saveOrder([id,...ids.filter((_,k)=>k!==idx)]));
-          button(ops,'↑',()=>{const n=[...ids];[n[idx-1],n[idx]]=[n[idx],n[idx-1]];return saveOrder(n)});
-        }
-        if(idx<ids.length-1){
-          button(ops,'↓',()=>{const n=[...ids];[n[idx+1],n[idx]]=[n[idx],n[idx+1]];return saveOrder(n)});
-        }
-        button(ops,'×',()=>saveOrder(ids.filter((_,k)=>k!==idx)));
-      });
+      queueRows(c,ids,allGotSet,saveOrder);
     }
 
     // 模式与开关
@@ -628,7 +685,7 @@ window.FusionUI=(()=>{
     row(c,'队列从上到下即抓取追踪顺序。恢复原版请选 P0–P4 并关闭领航。','fmuted');
 
     // 插件智能补齐策略卡（一键补齐所有异色）
-    if(dexData.length)renderStrategyCard(p,dexData,refresh);
+    if(dexData.length)renderStrategyCard(p,dexData,saveOrder);
 
     // 下一闪预测 & 可遇物种（带精灵图）
     const view=el(p,'div');
@@ -637,7 +694,7 @@ window.FusionUI=(()=>{
       const {f,n,options,later,plan}=await api('road',args);view.replaceChildren();
       const rc=card(view,'下一闪 #'+(f.now??'—')+' · 当前 #'+f.w);
       if(f.live){
-        monRow(rc,f.live.id,'当前活跃 ✦ 异色目标 · 基础 '+pc(f.base)+' ｜ '+(item(f.active)||'未用果'),{shiny:true,badge:'✦ 活跃',badgeCls:'gold',inQueue:idSet.has(f.live.id),onQueueChange:refresh});
+        monRow(rc,f.live.id,'当前活跃 ✦ 异色目标 · 基础 '+pc(f.base)+' ｜ '+(item(f.active)||'未用果'),{shiny:true,badge:'✦ 活跃',badgeCls:'gold',inQueue:idSet.has(f.live.id),account,onQueueChange:refresh});
       }else{
         row(rc,'基础 '+pc(f.base)+' ｜ '+(item(f.active)||'未用果')+' ｜ '+(plan.kind||'远期'));
       }
@@ -651,14 +708,14 @@ window.FusionUI=(()=>{
           shiny:true,
           badge:x.ok?'可达':x.berry?'需果':'不可达',
           badgeCls:x.ok?'teal':'',
-          inQueue:idSet.has(x.id),
+          inQueue:idSet.has(x.id),account,
           onQueueChange:refresh
         });
       }
 
       const d=details(view,'未来 24 小时 · '+later.length+' 个窗口');
       for(const x of later){
-        monRow(d,x.id,time(x.at)+' – '+time(x.until)+' · '+(x.keys||[]).join('/'),{shiny:true,inQueue:idSet.has(x.id),onQueueChange:refresh});
+        monRow(d,x.id,time(x.at)+' – '+time(x.until)+' · '+(x.keys||[]).join('/'),{shiny:true,inQueue:idSet.has(x.id),account,onQueueChange:refresh});
       }
     }
     await draw({});
@@ -814,11 +871,8 @@ window.FusionUI=(()=>{
     }
 
     async function toggleQueue(id){
-      const idx=queueIds.indexOf(id);
-      if(idx<0&&queueIds.length>=100)throw Error('追踪队列已满 100 个目标，请先移出部分目标');
-      const next=idx>=0?queueIds.filter(x=>x!==id):[...queueIds,id];
-      await api('config',{huntIds:next,...(!next.length?{shinyAuto:false,huntMode:'pilot'}:{})});
-      queueIds=next;
+      const {huntIds}=await writeQueue(infoData.account,setQueued(id,!rankOf(id)));
+      queueIds=huntIds;
       if(viewMode==='grid'&&gridTilesById.size){
         for(const [tid,meta] of gridTilesById.entries()){
           syncGridTileBadge(meta.tile,tid,meta.title,meta.got,meta.star);
@@ -876,8 +930,8 @@ window.FusionUI=(()=>{
               shiny:!!star,
               badge:star?'✦ 异色':got?'已有':got===false?'缺口':'',
               badgeCls:star?'gold':got?'teal':'',
-              inQueue:rk>0,
-              onQueueChange:async()=>{const info=await api('info').catch(()=>null);if(info?.ids)queueIds=[...info.ids];paint({preserveShown:true})}
+              inQueue:rk>0,account:infoData.account,
+              onQueueChange:ids=>{queueIds=ids;paint({preserveShown:true})}
             });
           }
         }

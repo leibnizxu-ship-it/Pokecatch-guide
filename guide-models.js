@@ -209,14 +209,21 @@
     if (save.tradeIn?.mon) pushTrade(save.tradeIn.mon, "tradeIn");
     for (const entry of save.mktOut || []) if (entry?.mon) pushTrade(entry.mon, "mktOut");
 
-    const arceusR5Forms = new Set();
+    // v0.6.422 Game.godForms counts distinct Rank V forms separately for each colour.
+    const arceusR5NormalForms = new Set(), arceusR5ShinyForms = new Set();
+    const ownsArceus = (raw, activityMeta, id) =>
+      (id === 493 || (id >= 49300 && id <= 49317)) &&
+      !raw.foe && !raw.lent && !raw.borrowed && !raw.isLent && !raw.is_lent &&
+      !String(raw.uid).startsWith("f:") && raw.activity !== "trade" && activityMeta?.activity !== "trade";
     for (const { raw, activityMeta } of rawPool) {
-      if (!raw || raw.lent || raw.borrowed || activityMeta?.activity === "trade") continue;
       const mid = Number(raw.id);
-      if ((mid === 493 || (mid >= 49300 && mid <= 49317)) && Math.floor(+raw.rank || 0) >= 5) arceusR5Forms.add(mid === 49300 ? 493 : mid);
+      if (!ownsArceus(raw, activityMeta, mid) || Math.floor(+raw.rank || 0) < 5) continue;
+      const isShiny = Boolean(raw.shiny) && canBeShiny(mid);
+      (isShiny ? arceusR5ShinyForms : arceusR5NormalForms).add(mid === 49300 ? 493 : mid);
     }
-    const arceusR5Count = arceusR5Forms.size;
-    const arceusGodStat = arceusR5Count >= 18 ? (M.ARCEUS_ALL_STAT ?? 0.2) : arceusR5Count * (M.ARCEUS_FORM_STAT ?? 0.01);
+    const statForForms = count => count >= 18 ? (M.ARCEUS_ALL_STAT ?? 0.2) : count * (M.ARCEUS_FORM_STAT ?? 0.01);
+    const arceusGodStatNormal = statForForms(arceusR5NormalForms.size);
+    const arceusGodStatShiny = statForForms(arceusR5ShinyForms.size);
 
     const mons = rawPool.map(({ raw, activityMeta }) => {
       const id = Number(raw.id), base = baseOf(id);
@@ -226,12 +233,15 @@
         ? shinyProgress[region.id].bonus : (parseLentSb(raw) ?? M.combat.SHINY_STAT_BONUS)) : 0;
       const level = Math.max(1, Math.min(100, Math.floor(+raw.level || 1)));
       const rank = Math.max(0, Math.min(5, Math.floor(+raw.rank || 0)));
-      const isOwnedArceus = activityMeta?.activity !== "trade" && !raw.lent && !raw.borrowed && (id === 493 || (id >= 49300 && id <= 49317));
+      const isOwnedArceus = ownsArceus(raw, activityMeta, id);
       const mon = activityMeta ? { ...raw, ...activityMeta, id, level, rank, shiny: isShiny, shinyBonus } : { ...raw, id, level, rank, shiny: isShiny, shinyBonus };
-      if (isOwnedArceus && arceusGodStat > 0) mon.godStat = arceusGodStat;
+      const godStatVal = isShiny ? arceusGodStatShiny : arceusGodStatNormal;
+      if (raw.arceusR5Count != null) delete mon.arceusR5Count;
+      if (isOwnedArceus && godStatVal > 0) mon.godStat = godStatVal;
+      else if (raw.godStat != null) delete mon.godStat;
       const prev = ownedById.get(id);
       // Rank copies by effective level, keeping every field from one individual.
-      const score = (level + 2.5) * (1 + shinyBonus) * M.UNDERGROUND.RANK_STAT ** rank;
+      const score = (level + 2.5) * (1 + shinyBonus) * (1 + (mon.godStat || 0)) * M.UNDERGROUND.RANK_STAT ** rank;
       const best = prev && prev.score >= score ? prev.best : mon;
       const isUg = activityMeta?.activity === "underground";
       const isPen = activityMeta?.activity === "pension";
@@ -382,10 +392,10 @@
     const notes = {
       boss:'普通神兽会按队伍养成调整强度（异色不抬升普通首领强度）。精英战中超过目标阶的部分只计 10%。全图鉴满配按 Lv.100 R5 全异色（含闪光神兽 +20%）实时模拟。',
       train:'仅基于你存档已拥有的最终形态宝可梦，按目标难度所需阶位（对齐超阶 10% 软上限，Lv.100 +20% 主味，锁定已有异色上限）求解最优 6 人队；并在同胜率下优先换入更省宝石与经验的成员，按库存逐只扣减计算实际缺口。',
-      cave:(save ? '按存档每天可派 '+runs+' 趟。' : '每天基础 8 趟，增购槽位后依次为 9、10、10 趟。')+' 每 10 层遇守卫；每队 3 只（单队限 1 只 Mega、不限传说、支持同种 1 普通 + 1 异色同队），全图鉴满配按 Lv.100 R5 全异色 (+20%) 实机模拟。',
+      cave:(save ? '按存档每天可派 '+runs+' 趟。' : '每天基础 8 趟，增购槽位后依次为 9、10、10 趟。')+' 每 10 层遇守卫；每队 3 只（单队限 1 只 Mega、不限传说、部分种类可普闪同队，阿尔宙斯限 1 只），普通与异色阿尔宙斯分别统计自有 R5 形态，每种 +1%，集齐同色 18 种为 +20%。全图鉴满配按 Lv.100 R5 全异色 (+20%) 实机模拟。',
       candy:'今日属性由服务器下发，可在顶栏手选。每日基础 1 趟，通关卡洛斯后 2 趟；每 5 层休整，30 层内每 10 层得 5 颗神奇糖、之后每 20 层得 5 颗（无每日上限）。全图鉴满配按 Lv.100 R5 全异色（含闪光神兽 +20%）求解。',
       league:'每区连续挑战多位训练家。全图鉴满配按 Lv.100 R5 全异色（含闪光神兽，满闪光图鉴 +20%，超阶部分按 10% 折算），存档按地区闪光图鉴实时计算。',
-      world:'破盾用较高的攻击端计算，所有可闪光宝可梦（含闪光神兽与闪光 Mega）破盾固定加 10%。每天最多 3 次，实际护盾进度与加成以服务器为准。',
+      world:'挑战阿尔宙斯不可借用好友宝可梦。破盾用较高的攻击端计算，所有可闪光宝可梦（含闪光神兽与闪光 Mega）破盾固定加 10%。每天最多 3 次，实际护盾进度与加成以服务器为准。',
       bloc:'限时 '+b.RIPOSTE_S+' 秒，普攻约每 '+b.HIT_S+' 秒一次，特殊攻击每 '+b.SPECIAL_S+' 秒一次。首领每 '+b.BOSS_S+' 秒出手。全图鉴满配按 Lv.100 R5 全异色（含闪光神兽 +20%）动态选队，每日基础 1 趟，通关卡洛斯后 2 趟。'
     };
     document.getElementById('mode-note').textContent = notes[mode] || '';
@@ -478,7 +488,7 @@
         }
         const pct = miss <= 0 ? '100' : (100 * (1 - miss)).toFixed(2);
         return ['至少一次掉石 ' + pct + '%',
-          '按章节天气 Mega 团本计算：基础 '+(mc.GEM*100).toFixed(0)+'%，第 '+pity.FROM+' 胜起每场递增 +'+(pity.STEP*100).toFixed(1)+'% 保底（普通石到手后闪光石自第 '+(pity.SHINY_FROM ?? 10)+' 胜起 +'+((pity.SHINY_STEP ?? 0.01)*100).toFixed(0)+'%）。传说 Mega 团本另计（巴黎时间周二开放，持有本体后挑战）：捕获基础 1%，第 250 战起每战 +0.1% 保底（跨周二保留）。'];
+          '按章节天气 Mega 团本计算：基础 '+(mc.GEM*100).toFixed(0)+'%，第 '+pity.FROM+' 胜起每场递增 +'+(pity.STEP*100).toFixed(1)+'% 保底（普通石到手后闪光石自第 '+(pity.SHINY_FROM ?? 10)+' 胜起 +'+((pity.SHINY_STEP ?? 0.01)*100).toFixed(0)+'%）。传说 Mega 团本另计（巴黎时间周二开放，持有本体后挑战）：捕获基础 1%，累计失败满 250 次后，下一次起每次 +0.1%（跨周二保留）。'];
       }
       case 'megaraid': {
         let miss = 1;
@@ -486,7 +496,7 @@
         const pct = miss <= 0 ? '100' : (100 * (1 - miss)).toFixed(2);
         const mp = M.MEGA_RAID?.PITY || { FROM: 250, STEP: 0.001 };
         return ['累计捕获率 ' + pct + '%',
-          '按周二传说 Mega 团本（普通/异色）计算：基础 1%，第 ' + mp.FROM + ' 战起每战递增 +' + (mp.STEP * 100).toFixed(1) + '% 保底（跨周二保留）。'];
+          '按周二传说 Mega 团本（普通/异色）计算：基础 1%，累计失败满 ' + mp.FROM + ' 次后，下一次起每次 +' + (mp.STEP * 100).toFixed(1) + '%（跨周二保留）。'];
       }
     }
   }
@@ -583,7 +593,7 @@
     const d = Math.max(0, Math.floor(Number(dry) || 0));
     return Math.min(1, base + Math.max(0, d + 2 - from) * step);
   }
-  // v0.6.40 Tuesday Legendary MegaRaid capture odds (normal & chroma): 1% base + 0.1%/try from try 250.
+  // Tuesday Legendary MegaRaid capture odds: +0.1% per attempt after 250 failures.
   function megaRaidCapture(tries = 0) {
     const base = M.ELITE?.CHROMA?.CATCH ?? 0.01;
     const pity = M.MEGA_RAID?.PITY || { FROM: 250, STEP: 0.001 };

@@ -2222,7 +2222,7 @@
 
     const sub = document.createElement("div");
     sub.className = "sub";
-    sub.textContent = "只读同步 · v0.6.42";
+    sub.textContent = "只读同步 · v0.6.422";
 
     body.appendChild(title);
     body.appendChild(sub);

@@ -27,7 +27,7 @@ if not digest.startswith(key):
     raise ValueError('Client digest mismatch')
 s = raw.decode()
 version = re.search(r'CHANGELOG=\[\{date:"([\d-]+)",title:"[^"]*?v([\d.]+)', s)
-data = dict(version=version[2], date=version[1], build=build, source=url, sha256=digest)
+data = dict(version=version[2], date=version[1], changelogDate=version[1], build=build, source=url, sha256=digest)
 config = s.split('.CONFIG={SAVE_KEY:', 1)[1].split('.TYPE_CHART=', 1)[0]
 # Only take literal move/config properties. Never evaluate the client.
 def extract_braced(text, marker, open_ch='{', close_ch='}'):
@@ -151,6 +151,7 @@ groups = {
     'SHINY_DEX': 'MAX STEPS',
     'PENSION': 'EGG_MIN HATCH_MIN SHINY_RATE SHINY_PARENT_RATE SHINY_BERRY_MULT SHINY_LOCK SHINY_CANDY_MULT DUPLICATE_CANDIES POINTS SUPPORT',
     'ROAMING': 'CATCH MIN_LEVEL STAY_MIN',
+    'VIVILLON': 'GIFT SURE LEVEL',
     'TOWER': 'LEVEL_START LEVEL_STEP LEVEL_MAX SIZE BP_FLOOR BP_BOSS BOSS_EVERY BOSS_LEVEL OVER_PT SHINY ABOVE',
     'TASTES': 'MAX CAP LIKE0 DIS0',
     'CANDY_RUN': 'TEAM RANK_FROM RANK_EVERY OVER_AFTER CAMP SB_N SB_AT SB_EVERY SB_SLOW SB_SLOW_EVERY SB_DAY CURVE',

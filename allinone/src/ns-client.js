@@ -24,6 +24,8 @@ SOFTWARE.
 (() => {
   'use strict';
   const P=window.PCC,Q=window.PCG_QOL;
+  // 侧栏修改队列和领航自动移出目标时串行读写，避免同时读到同一份旧队列。
+  let updateChain=Promise.resolve();
   // Q.pollUI owns one shared timer for fusion and the other foreground views.
   const polls = new Set();
   addEventListener('pagehide', e => {
@@ -49,12 +51,16 @@ SOFTWARE.
     },
     get ids(){return this.prefs.huntOwner===this.account?(this.prefs.huntIds||[]):[]},
     note:'待命',pending:false,intercept:false,leader:false,
-    async update(patch,accept){
-      const key=Q.PREFS_STORAGE_KEY,old=(await chrome.storage.local.get(key))[key]||{};
-      // 其他标签页的存储写入可能先于本页的 onChanged 通知到达。
-      if(accept&&!accept(Q.normalizePrefs(old)))return false;
-      await chrome.storage.local.set({[key]:{...old,...patch}});
-      return true;
+    update(patch,accept){
+      const write=updateChain.then(async()=>{
+        const key=Q.PREFS_STORAGE_KEY,old=(await chrome.storage.local.get(key))[key]||{};
+        // 其他标签页的存储写入可能先于本页的 onChanged 通知到达。
+        if(accept&&!accept(Q.normalizePrefs(old)))return false;
+        await chrome.storage.local.set({[key]:{...old,...patch}});
+        return true;
+      });
+      updateChain=write.catch(()=>{});
+      return write;
     },
     async exclusive(name,act){
       if(Q.isUndergroundPriorityActive?.())return;

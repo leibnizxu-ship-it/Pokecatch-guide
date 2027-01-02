@@ -133,9 +133,9 @@
     h += '<div class="card"><div class="title">至尊宝石<span class="sp"></span><small>共 ' +
       a.gems.reduce((sum, [, n]) => sum + (+n || 0), 0) + ' 颗</small></div>' +
       (a.gems.length ? '<div class="up-sum">' + a.gems.map(([key, n]) => (typeof H.gem === 'function' ? H.gem(key, +n) : esc(key + ' ×' + n))).join('') + '</div>' :
-        '<div class="meta">暂无至尊宝石。</div>') + '<div class="meta">仅 ' + arr(config().supreme).length +
-      ' 种至尊形态需要。普通超级形态按自身稀有度升星。可在「培养目标」查看缺口。</div>' +
-      '<details data-keep="mega-supreme"><summary>需要至尊宝石的形态</summary>' +
+        '<div class="meta">暂无至尊宝石。</div>') + '<div class="meta">' + arr(config().supreme).length +
+      ' 种至尊 Mega 和阿尔宙斯全部 18 种形态使用至尊宝石。普通超级形态按自身稀有度升星。可在「培养目标」查看缺口。</div>' +
+      '<details data-keep="mega-supreme"><summary>需要至尊宝石的 Mega 形态</summary>' +
       arr(config().supreme).map(id => '<div class="mega-line"><span>' + esc(dex.name(id)) + '</span><span>' + (dex.types?.(id) || []).map(t => (typeof H.typeChip === 'function' ? H.typeChip(t) : esc(t))).join(' ') + '</span></div>').join('') + '</details></div>';
     h += '<div class="card"><div class="title">超级石库存</div>';
     if (!held.length) h += '<div class="meta">暂未收集到超级石。</div>';

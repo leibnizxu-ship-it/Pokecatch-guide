@@ -7,7 +7,7 @@ const companion = require("../allinone/companion/engine/model-data.js");
 const engine = require("../sim-engine.js");
 const companionEngine = require("../allinone/companion/engine/sim-engine.js");
 
-test("v0.6.42 guide and companion ship identical models including theme rerolls and companion data", () => {
+test("v0.6.422 guide and companion ship identical models including theme rerolls and companion data", () => {
   const fs = require("node:fs");
   assert.ok(fs.readFileSync(require.resolve("../model-data.js")).equals(
     fs.readFileSync(require.resolve("../allinone/companion/engine/model-data.js"))));
@@ -21,13 +21,15 @@ test("v0.6.42 guide and companion ship identical models including theme rerolls 
   assert.equal(model.WORLD_TRADE.SHINY_MYST.POP, 2/3);
 });
 
-test("both v0.6.42 snapshots keep Jirachi gifts separate from timed Day Care supports", () => {
+test("both v0.6.422 snapshots keep Jirachi gifts separate from timed Day Care supports", () => {
   for (const data of [model, companion]) {
-    assert.equal(data.version, "0.6.42");
-    assert.equal(data.date, "2027-01-01");
-    assert.equal(data.build, "25df107092");
-    assert.equal(data.source, "https://pokecatch-online.app/bundle/app.5af94fde34.js");
-    assert.equal(data.sha256, "5af94fde344872f0a30bde49125fdb702b36acd4be675f5190cf3ba27773d36e");
+    assert.equal(data.version, "0.6.422");
+    assert.equal(data.date, "2027-01-02");
+    assert.equal(data.changelogDate, "2027-01-02");
+    assert.deepEqual(data.VIVILLON, { GIFT: 0.005, SURE: 300, LEVEL: 12 });
+    assert.equal(data.build, "fee7176d66");
+    assert.equal(data.source, "https://pokecatch-online.app/bundle/app.6dc1e3bcd9.js");
+    assert.equal(data.sha256, "6dc1e3bcd9477f01dd188061a403e3ed79e237fbc571fe642c99ec2cfa0d425e");
     const supports = data.PENSION.SUPPORTS;
     assert.equal(data.PENSION.SUPPORT, 2);
     assert.ok(!("SUPPORT_HOLD_MS" in data.PENSION));
@@ -54,7 +56,7 @@ test("both v0.6.42 snapshots keep Jirachi gifts separate from timed Day Care sup
   assert.deepEqual(companion.WISH, model.WISH);
 });
 
-test("both simulators and companion zone records match the complete v0.6.42 Elite tables", () => {
+test("both simulators and companion zone records match the complete v0.6.422 Elite tables", () => {
   // SHA-256 of JSON.stringify on the numeric-keyed ELITE_ADJ41 and ELITE_CHROMA41 snapshots.
   const digest = table => createHash("sha256").update(JSON.stringify(table)).digest("hex");
   for (const sim of [engine, companionEngine]) {

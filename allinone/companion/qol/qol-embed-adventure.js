@@ -1103,6 +1103,11 @@
     }
   }
 
+  function chapterWaitMessage(adv) {
+    if (adv.tower) return `请先退出${adv.tower.kind === "candy" ? "糖果工厂" : "对战塔"}，再切换章节`;
+    return "当前处于传说区 / 活动 / 联盟 / 剧情选择 / 暂停中，暂不能切换章节";
+  }
+
   async function travelFromAdventure(item) {
     if (!item || !item.entry) {
       setAdvNotice("目标章节尚未解锁或不可前往", "warn");
@@ -1129,7 +1134,7 @@
     const curZoneId = Number(a.zone?.id);
     const inMegaChapterZone = Number.isFinite(curZoneId) && curZoneId >= 9000000;
     if ((a.zone && !inMegaChapterZone) || a.event || a.tower || a.league || a.pending || a.paused) {
-      setAdvNotice("当前处于传说区 / 活动 / 对战塔 / 联盟 / 暂停中，暂不能切换章节", "warn", 4000);
+      setAdvNotice(chapterWaitMessage(a), "warn", 4000);
       return;
     }
 
@@ -1238,7 +1243,7 @@
       const curZoneId = Number(a?.zone?.id);
       const inMegaChapterZone = Number.isFinite(curZoneId) && curZoneId >= 9000000;
       if (a && ((a.zone && !inMegaChapterZone) || a.event || a.tower || a.league || a.pending || a.paused)) {
-        setMapNotice("当前处于传说区 / 活动 / 对战塔 / 联盟中，暂不可切换", "warn", 3800);
+        setMapNotice(chapterWaitMessage(a), "warn", 3800);
         return;
       }
       if (!QOL.mutex.acquire(MUTEX_MAP_TRAVEL, 12000)) {

@@ -93,7 +93,7 @@ function loadSidepanelExports() {
   ctx.window = ctx.self = ctx;
   ctx.MegaDexOverlay = {
     speciesName: (id) => ({ 1: '妙蛙种子', 2: '妙蛙草', 4: '小火龙', 5: '火恐龙', 25: '皮卡丘', 150: '超梦', 442: '花岩怪', 474: '多边兽乙型', 479: '洛托姆', 490: '玛纳霏', 610: '牙牙', 636: '燃烧虫', 718: '基格尔德' }[id] || `#${id}`),
-    META: { version: '0.6.42', bundle: 'app.5af94fde34.js' }
+    META: { version: '0.6.422', bundle: 'app.6dc1e3bcd9.js' }
   };
   run(ctx, 'allinone/companion/sidepanel.js');
   return ctx.PcgSidePanel;

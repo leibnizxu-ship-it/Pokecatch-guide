@@ -155,7 +155,7 @@ function loadSidepanelExports() {
   ctx.window = ctx.self = ctx;
   ctx.MegaDexOverlay = {
     speciesName: (id) => ({ 94: '耿鬼', 150: '超梦', 384: '裂空座', 448: '路卡利欧', 584: '双倍多多冰' }[id] || `#${id}`),
-    META: { version: '0.6.42', bundle: 'app.5af94fde34.js' }
+    META: { version: '0.6.422', bundle: 'app.6dc1e3bcd9.js' }
   };
   run(ctx, 'allinone/companion/sidepanel.js');
   return ctx.PcgSidePanel;
@@ -180,7 +180,7 @@ function createPilotWithPendingStorage(beforePilot = null) {
   w.PCG_QOL = { pollCore: noop };
   P.app = { dataState: 'ok' };
   P.ops = {};
-  P.engine = { bundleName: () => 'app.5af94fde34.js' };
+  P.engine = { bundleName: () => 'app.6dc1e3bcd9.js' };
   P.ui = { onChange: noop };
   P.autoUp = { defaults: {}, info: {}, invalidate: noop };
   P.returnScreen = { clear: noop, rebind: noop, interrupted: () => false };
@@ -738,6 +738,22 @@ test('Pillar 1e & 1f: saveSnapshot tracks lastSpotKey for keepSpot64; isPickup b
 // ============================================================================
 // PILLAR 2: Underground <-> Mega Farming Linkage Fixes
 // ============================================================================
+
+test('Mega Dex guards distinguish Candy Factory and Battle Tower while waiting to resume', async () => {
+  const {save, state, exec} = createBaseAddonSandbox();
+  const context = {s: save, now: Date.now()}, cfg = state.getCfg(save);
+  for (const [tower, name] of [[{kind: 'candy'}, '糖果工厂'], [{kind: 'tower'}, '对战塔'], [true, '对战塔']]) {
+    save.adv.tower = tower;
+    const guard = exec.checkSafetyGuards(context, cfg);
+    assert.equal(guard.ok, false);
+    assert.equal(guard.why, `当前处于${name}中，退出后自动接管`);
+    const leave = await exec.leaveCancelledRaid(context, save, cfg);
+    assert.equal(leave.hold, true);
+    assert.equal(leave.why, guard.why);
+  }
+  save.adv.tower = null;
+  assert.equal(exec.checkSafetyGuards(context, cfg).ok, true);
+});
 
 test('Pillar 2: PCC.planner.busy freezes addon-exec; getReservedUids protects snap.team; mega-dex is preemptable & holders deprioritize snap/raid teams', () => {
   const { P, save, state, exec } = createBaseAddonSandbox();
@@ -1719,11 +1735,11 @@ test('BUG A: PCCFusionSandbox enables boot.env.state.timers around async ops (fi
   assert.equal(res.next[0].floors, 273);
 });
 
-test('BUG B: sidepanel weather picker tooltip and content-sync HUD subtitle reflect v0.6.42 without v0.6.292 residue', () => {
+test('BUG B: sidepanel weather picker tooltip and content-sync HUD subtitle reflect v0.6.422 without v0.6.292 residue', () => {
   const spHtml = read('allinone/companion/sidepanel.html');
-  assert.ok(spHtml.includes('默认按 v0.6.42 公式自动演算各章节天气'), 'sidepanel.html weather tooltip must say v0.6.42');
+  assert.ok(spHtml.includes('默认按 v0.6.422 公式自动演算各章节天气'), 'sidepanel.html weather tooltip must say v0.6.422');
   assert.ok(!spHtml.includes('v0.6.292'), 'sidepanel.html must not contain stale v0.6.292');
   const syncSrc = read('allinone/companion/content-sync.js');
-  assert.ok(syncSrc.includes('只读同步 · v0.6.42'), 'content-sync.js HUD subtitle must say v0.6.42');
+  assert.ok(syncSrc.includes('只读同步 · v0.6.422'), 'content-sync.js HUD subtitle must say v0.6.422');
   assert.ok(!syncSrc.includes('只读同步 · v0.6.292'), 'content-sync.js must not contain stale 只读同步 · v0.6.292');
 });

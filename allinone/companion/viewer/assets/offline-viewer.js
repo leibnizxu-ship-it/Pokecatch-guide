@@ -161,12 +161,14 @@
     let geodeBoxHtml = `<div class="offpred-ug-line">暂无晶洞数据</div>`;
     if (geodesRes && geodesRes.valid) {
       const dry = Math.max(0, Number(geodesRes.stoneDry) || 0);
-      const curRate = Math.min(100, (0.1 + Math.max(0, dry + 2 - 10) * 0.025) * 100).toFixed(1);
+      const curRate = (100 * (geodesRes.tiers?.[4]?.[0]?.pityRate || 0)).toFixed(1);
       const remArr = Array.isArray(geodesRes.remainingStones) ? geodesRes.remainingStones : [];
       const remCount = remArr.length;
       const nm = geodesRes.nextMegaStone;
       let nextStoneLine = remCount === 0 ? "地下专属 Mega 石已集齐" : "近期预测窗口内未命中 Mega 石";
-      if (nm && typeof nm === "object") {
+      if (geodesRes.stoneUnlocked === false) {
+        nextStoneLine = "通关卡洛斯联盟后，至尊晶洞才会额外掉落 Mega 石。";
+      } else if (nm && typeof nm === "object") {
         const distVal = nm.step != null ? nm.step : (nm.dist != null ? nm.dist : nm.offset);
         const stKey = nm.key || nm.stone || "";
         const stZh = stoneNameMap[stKey] || stKey || "Mega 石";

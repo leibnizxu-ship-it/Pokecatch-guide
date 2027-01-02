@@ -642,12 +642,7 @@
       return false;
     };
 
-    // Pre-compute geode shared dry counter (fallback opened[4]-1 if none of the 3 found yet)
-    const geodeKeys = ["aerodactylite", "steelixite", "sablenite"];
-    const anyGeodeOwned = geodeKeys.some(k => ownStone(gMap, k) || ownStone(sMap, k));
-    const sharedStoneDry = save.under?.stoneDry != null
-      ? Math.max(0, Math.floor(Number(save.under.stoneDry) || 0))
-      : (!anyGeodeOwned ? Math.max(0, Math.floor(Number(save.under?.opened?.[4]) || 0) - 1) : 0);
+    const sharedStoneDry = Overlay.resolveGeodeDry(save);
     const geodeStock = Math.max(0, Math.floor(Number(save.under?.geodes?.[4]) || 0));
 
     const getPendingSpotPickup = (stoneKey) => {
@@ -893,7 +888,7 @@
           pityMax = Overlay.pityCapDry(Overlay.PITY_CONSTANTS.GEODE_RATE, Overlay.PITY_CONSTANTS.GEODE_FROM, Overlay.PITY_CONSTANTS.GEODE_STEP);
           currentRate = Overlay.geodePityRate(pityCurrent);
           windowOpenNow = nctx.isChampion && !(normalOwned && shinyOwned);
-          extra = { geodeStock, sharedPool: geodeKeys };
+          extra = { geodeStock, sharedPool: Overlay.GEODE_KEYS };
         } else if (def.category === "rank5") {
           const normalCopies = allMons.filter(m => m.baseId === def.baseId && !m.shiny);
           const shinyCopies = allMons.filter(m => m.baseId === def.baseId && m.shiny);

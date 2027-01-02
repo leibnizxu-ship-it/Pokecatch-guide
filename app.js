@@ -99,7 +99,7 @@
   const shinyStandaloneEl = document.getElementById("shiny-open-standalone");
   const predictStandaloneEl = document.getElementById("predict-open-standalone");
 
-  const VIEWER_CACHE_VER = "20270101";
+  const VIEWER_CACHE_VER = "20270102";
   const VIEWER_SHINY_URLS = {
     wild: `viewer/路闪与捕捉.html?v=${VIEWER_CACHE_VER}`,
     egg: `viewer/蛋闪.html?v=${VIEWER_CACHE_VER}`
@@ -279,7 +279,7 @@
   const CAVE_HEADER_CHROME = {
     kicker: "Underground Expedition",
     title: "地下洞窟探险与实机层数预测",
-    pills: `<span class="ed-pill is-accent"><strong>实机 v0.6.42</strong> · 1–4 并发槽 · 每队 3 人限 <strong>1 Mega</strong></span>
+    pills: `<span class="ed-pill is-accent"><strong>实机 v0.6.422</strong> · 1–4 并发槽 · 每队 3 人限 <strong>1 Mega</strong></span>
               <span class="ed-pill">不限传说 · 同种支持 <strong>1 普通 + 1 异色</strong>同队</span>
               <span class="ed-pill is-teal">实况槽位续配 · 跨主题联排 · 🔬 自选层数预测</span>`
   };
@@ -1209,7 +1209,7 @@
       ? Math.max(0, Math.trunc(Number(saveObj.under.stoneDry)))
       : underFoundStones > 0
         ? 0
-        : Math.max(0, (underOpened[4] || 0) - 1);
+        : underOpened[4];
     const kalosDone = badges.includes("Maître Kalos");
     const maxWildDex = kalosDone
       ? 721
@@ -2123,19 +2123,21 @@
     let geodeBoxHtml = `<div class="offpred-ug-line">暂无晶洞数据</div>`;
     if (geodesRes?.valid) {
       const dry = Math.max(0, Number(geodesRes.stoneDry) || 0);
-      const curRate = Math.min(100, (0.1 + Math.max(0, dry + 2 - 10) * 0.025) * 100).toFixed(1);
+      const curRate = (100 * (geodesRes.tiers?.[4]?.[0]?.pityRate || 0)).toFixed(1);
       const remArr = Array.isArray(geodesRes.remainingStones) ? geodesRes.remainingStones : [];
       const remCount = Array.isArray(geodesRes.remainingStones)
         ? remArr.length
         : (Number.isFinite(Number(geodesRes.remainingStones)) ? Number(geodesRes.remainingStones) : 0);
       const nm = geodesRes.nextMegaStone;
       let nextStoneLine = remCount === 0 ? "地下专属 Mega 石已集齐" : "近期预测窗口内未命中 Mega 石";
-      if (nm && typeof nm === "object") {
+      if (geodesRes.stoneUnlocked === false) {
+        nextStoneLine = "通关卡洛斯联盟后，至尊晶洞才会额外掉落 Mega 石。";
+      } else if (nm && typeof nm === "object") {
         const distVal = nm.dist != null ? nm.dist : (nm.offset != null ? nm.offset : (nm.step != null ? nm.step : null));
         const stKey = nm.stone || nm.key || "";
         const stZh = stoneNameMap[stKey] || stKey || "Mega 石";
         nextStoneLine = `下颗：<strong>${esc(stZh)}${nm.shiny ? " ★异色" : ""}</strong>${distVal != null ? `（第 +${distVal} 颗至尊）` : ""}`;
-      } else if (Number.isFinite(Number(nm))) {
+      } else if (nm != null && Number.isFinite(Number(nm))) {
         nextStoneLine = `下颗 Mega 石：<strong>第 +${Number(nm)} 颗至尊晶洞</strong>`;
       }
       const t4List = Array.isArray(geodesRes.tiers?.[4]) ? geodesRes.tiers[4] : [];
@@ -2697,14 +2699,24 @@
     seededKey: ""
   };
 
-  function getBossCustomCatalog(source) {
+  function isBorrowedMon(mon) {
+    return Boolean(mon.borrowed || mon._borrowed || mon.isLent || mon.is_lent || mon.lent ||
+      String(mon.uid || "").startsWith("f:") || String(mon.sourceUid || "").startsWith("f:"));
+  }
+
+  function rosterForBoss(mons, bossId) {
+    return baseSpeciesId(bossId) === 493 ? mons.filter(m => m && !isBorrowedMon(m)) : mons;
+  }
+
+  function getBossCustomCatalog(source, bossId = bossCustomState.lastContext?.boss?.id) {
     const SIM = window.POKECATCH_SIM_ENGINE;
     const isSave = source === "save" && Boolean(importedSave);
     const out = [];
     const seenKey = new Set();
     if (isSave) {
       // 1) FriendLend borrowed copies (save.fl.copies)
-      for (const bm of importedSave.borrowedMons || []) {
+      const borrowedMons = baseSpeciesId(bossId) === 493 ? [] : (importedSave.borrowedMons || []);
+      for (const bm of borrowedMons) {
         const id = Number(bm.id);
         if (!Number.isInteger(id) || (SIM && !SIM.monInfo(id))) continue;
         const key = `b:${bm.uid}`;
@@ -2727,7 +2739,7 @@
         });
       }
       // 2) Owned mons sorted by rank/level/shiny desc, deduped by (id, shiny, rank, level) to keep dropdown crisp
-      const ownedSorted = (importedSave.mons || []).slice().sort((a, b) => {
+      const ownedSorted = rosterForBoss(importedSave.mons || [], bossId).slice().sort((a, b) => {
         return (b.rank || 0) - (a.rank || 0) || (b.level || 0) - (a.level || 0) || (b.shiny ? 1 : 0) - (a.shiny ? 1 : 0) || a.id - b.id;
       });
       const lentSet = new Set(importedSave.lentUids || []);
@@ -2750,8 +2762,10 @@
           shinyBonus: m.shinyBonus || 0,
           godStat: m.godStat,
           taste: m.taste || null,
-          borrowed: false,
-          lent: isLent,
+          ban: m.ban || null,
+          borrowed: isBorrowedMon(m),
+          fromSave: true,
+          activity: m.activity,
           label: `${nm}${m.shiny ? " ★" : ""} Lv.${m.level || 1} R${m.rank || 0}${isLent ? " [已借出]" : ""}`
         });
       }
@@ -2802,7 +2816,12 @@
         shinyBonus: m.shinyBonus ?? (m.shiny ? model.combat.SHINY_STAT_BONUS : 0),
         godStat: m.godStat,
         taste: m.saveTaste || m.taste || null,
-        borrowed: Boolean(m.borrowed),
+        tastePct: m.tastePct,
+        tasteStat: m.tasteStat,
+        ban: m.ban || null,
+        borrowed: isBorrowedMon(m),
+        fromSave: Boolean(m.fromSave),
+        activity: m.activity,
         lentFrom: m.lentFrom || ""
       };
     }
@@ -2831,9 +2850,14 @@
       bossCustomState.seededKey = bossSeedKey;
     }
 
-    const catalog = getBossCustomCatalog(effectiveSource);
+    const isArceus = baseSpeciesId(ctx.boss.id) === 493;
+    if (isArceus) {
+      // Slots survive target changes. Drop loans before building either the simulation or selected options.
+      bossCustomState.slots = bossCustomState.slots.map(s => s && isBorrowedMon(s) ? null : s);
+    }
+    const catalog = getBossCustomCatalog(effectiveSource, ctx.boss.id);
     const activeSlots = bossCustomState.slots.filter(Boolean);
-    const borrowedCount = activeSlots.filter((s) => s.borrowed).length;
+    const borrowedCount = activeSlots.filter(isBorrowedMon).length;
     const legendCount = activeSlots.filter((s) => typeof SIM.isLegendId === "function" ? SIM.isLegendId(s.id) : model.legend?.includes(baseSpeciesId(s.id))).length;
     const megaCount = activeSlots.filter((s) => typeof SIM.isMegaId === "function" ? SIM.isMegaId(s.id) : s.id >= 70000 && s.id < 80000).length;
     const baseCounts = new Map();
@@ -2847,7 +2871,9 @@
     if (ctx.eliteTier >= 1 && legendCount > 1) ruleWarns.push(`传说超限（${legendCount}/1）`);
     if (megaCount > 1) ruleWarns.push(`Mega 超限（${megaCount}/1）`);
     if (dupSpecies) ruleWarns.push("存在同种重复（普/闪互斥）");
-    if (borrowedCount > 1) ruleWarns.push(`借入超限（${borrowedCount}/1）`);
+    if (isArceus) {
+      if (baseCounts.has(493)) ruleWarns.push("挑战阿尔宙斯不可派出阿尔宙斯");
+    } else if (borrowedCount > 1) ruleWarns.push(`借入超限（${borrowedCount}/1）`);
 
     let simHtml = `<div class="cave-custom-empty">请在下方 6 个槽位中选择精灵，系统将立即按实机模型测算胜率。</div>`;
     if (activeSlots.length > 0) {
@@ -2857,17 +2883,22 @@
         rank: s.rank,
         shiny: Boolean(s.shiny),
         shinyBonus: s.shiny ? (s.shinyBonus ?? model.combat.SHINY_STAT_BONUS) : 0,
-        godStat: s.godStat,
-        taste: s.taste || null
+        // A manual colour change must use that colour's collection, even for the same physical slot.
+        godStat: s.fromSave && importedSave && baseSpeciesId(s.id) === 493
+          ? SIM.computeGodStat(s, importedSave.mons) : s.godStat,
+        taste: s.taste || null,
+        tastePct: s.tastePct,
+        tasteStat: s.tasteStat,
+        ban: s.ban || null
       }));
       const res = SIM.simulateBossSquad(ctx.boss.id, ctx.eliteTier, specs, bossCustomState.runs, ctx.exactSimOpts || {});
-      const wrPct = Math.round(Math.max(0, Math.min(1, Number(res?.winRate) || 0)) * 100);
+      const wrPct = Math.round(Math.max(0, Math.min(100, Number(res?.winRate) || 0)));
       const wrCls = wrPct >= 85 ? "tag-teal" : wrPct >= 40 ? "tag-gold" : "tag-red";
       const avgTurns = Number(res?.avgTurns || 0).toFixed(1);
-      const avgFaints = Number(res?.avgFaints || 0).toFixed(1);
+      const avgFaints = Number(res?.avgKOs || 0).toFixed(1);
       const recWr = Number.isFinite(ctx.recWinRate) ? Math.round(ctx.recWinRate) : null;
       const diffTxt = recWr != null
-        ? (wrPct === recWr ? "与推荐队持平" : (wrPct > recWr ? `比推荐队高 +${wrPct - recWr}%` : `比推荐队低 ${wrPct - recWr}%`))
+        ? (wrPct === recWr ? "与推荐队持平" : (wrPct > recWr ? `比推荐队高 +${wrPct - recWr}%` : `比推荐队低 ${recWr - wrPct}%`))
         : "";
       const chromaTxt = ctx.eliteTier === 6 && wrPct > 0
         ? ` · 1% 异色期望约 ${Math.round(100 / (wrPct / 100))} 场`
@@ -2889,7 +2920,7 @@
       `;
     }
 
-    const borrowedAvailable = (importedSave?.borrowedMons || []).length;
+    const borrowedAvailable = isArceus ? 0 : (importedSave?.borrowedMons || []).length;
     const slotsHtml = bossCustomState.slots.map((sl, idx) => {
       const q = String(bossCustomState.searches[idx] || "").trim().toLowerCase();
       const filtered = q
@@ -2934,6 +2965,7 @@
         <div class="cave-custom-head" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
           <div>
             <strong>🧪 神兽自选 6 人配队 · 实机胜率测算</strong>
+            ${isArceus ? '<span class="tag tag-gold">挑战阿尔宙斯不可借用好友宝可梦</span>' : ""}
             <span style="font-size:0.76rem;color:var(--ink-soft);margin-left:6px;">改动任意精灵/等级/星阶即刻重算${borrowedAvailable > 0 ? ` · 已读取 ${borrowedAvailable} 只好友借入精灵` : ""}</span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
@@ -3244,6 +3276,8 @@
       poolMode,
       poolMode === "save" ? { includeBusy: bossIncludeBusy } : undefined
     );
+    const arceusCandidates = poolMode === "save" && targets.some(b => baseSpeciesId(b.id) === 493)
+      ? getCandidateRoster("save", { includeBusy: bossIncludeBusy, bossId: 493 }) : candidates;
     const toSpec = (mon) => {
       if (mon.fromSave) {
         return {
@@ -3287,9 +3321,10 @@
     const evalOneBoss = (b) => {
       if (!window.POKECATCH_SIM_ENGINE?.optimizeBossSquad || !window.POKECATCH_SIM_ENGINE.hasBoss(b.id)) return null;
       const bossGenReg = { 1: "kanto", 2: "johto", 3: "hoenn", 4: "sinnoh", 5: "unova", 6: "kalos" }[b.gen || 1] || null;
+      const roster = baseSpeciesId(b.id) === 493 ? arceusCandidates : candidates;
       const legalCands = bossLinkTo && bossGenReg
-        ? candidates.filter((m) => (bossLinkTo === bossGenReg) === (groupOfReg(m.reg) === bossLinkTo))
-        : candidates;
+        ? roster.filter((m) => (bossLinkTo === bossGenReg) === (groupOfReg(m.reg) === bossLinkTo))
+        : roster;
       if (!legalCands.length) return { id: b.id, name: b.name, winRate: 0, avgTurns: 0, avgBossHpLeft: 1 };
       const cacheTag = poolMode;
       const optKey = `${b.id}:${tier}:${cacheTag}:${legalCands.length}:${model.ELITE.LEGENDS}:${tasteMult}:${night ? 1 : 0}:${useStatusModel ? 1 : 0}:${saveSig}${busyTag}`;
@@ -4530,7 +4565,7 @@
     return { dmg: base * stab * eff * lvMult * nightMult * 0.925, eff, stab };
   }
 
-  // v0.6.42 实机核心规则常量（与 model-data.js 对齐，统一驱动全站 UI 与计算逻辑）
+  // v0.6.422 实机核心规则常量（与 model-data.js 对齐，统一驱动全站 UI 与计算逻辑）
   const GAME_RULES_V61 = {
     UNDERGROUND_DAILY_RUNS: 10, // 基础 8 + 槽位加赠 [1,1,0] = 10 趟/天
     UNDERGROUND_SLOTS: 4,
@@ -4620,7 +4655,7 @@
     }
   }
 
-  // 跨模块通用底层规则：实机 v0.6.42 合法配队校验、区域链接分组与统一成本公式
+  // 跨模块通用底层规则：实机 v0.6.422 合法配队校验、区域链接分组与统一成本公式
   function groupOfReg(reg) {
     return reg === "kanto2" ? "johto" : (reg || "");
   }
@@ -4824,7 +4859,7 @@
       (m.shiny ? 5 : 0);
     // Keep best normal copy AND best shiny copy per exact species id (including pension/underground when includeBusy is enabled; trade is always excluded)
     const bestByVariant = new Map();
-    for (const rawMon of importedSave.mons) {
+    for (const rawMon of rosterForBoss(importedSave.mons, opts?.bossId)) {
       if (!rawMon || !rawMon.id) continue;
       if (rawMon.activity === "trade") continue;
       if (!includeBusy && rawMon.activity) continue;
@@ -4850,7 +4885,7 @@
         const moves = simMoves !== null ? simMoves : rMon.moves;
         if (!moves || !moves.length) continue;
         const tier = simInfo?.l ? "传说" : rMon.tier;
-        list.push({ ...rMon, tier, moves, level, shinyBonus, shiny, rank, saveTaste, godStat: rawMon.godStat, ban: rawMon.ban || null, uid: rawMon.uid, reg: rawMon.reg, activity: rawMon.activity, activityTheme: rawMon.activityTheme, fromSave: true });
+        list.push({ ...rMon, tier, moves, level, shinyBonus, shiny, rank, saveTaste, godStat: rawMon.godStat, ban: rawMon.ban || null, uid: rawMon.uid, borrowed: isBorrowedMon(rawMon), reg: rawMon.reg, activity: rawMon.activity, activityTheme: rawMon.activityTheme, fromSave: true });
         continue;
       }
       const base = simInfo?.b || dm?.b || dm?.base;
@@ -4874,6 +4909,7 @@
         godStat: rawMon.godStat,
         ban: rawMon.ban || null,
         uid: rawMon.uid,
+        borrowed: isBorrowedMon(rawMon),
         reg: rawMon.reg,
         activity: rawMon.activity,
         activityTheme: rawMon.activityTheme,
@@ -5074,7 +5110,7 @@
 
     const candidates = getCandidateRoster(
       poolMode,
-      activeOptMode === "boss" && poolMode === "save" ? { includeBusy: bossIncludeBusy } : undefined
+      activeOptMode === "boss" && poolMode === "save" ? { includeBusy: bossIncludeBusy, bossId: optTargetEl.value } : undefined
     );
 
     if (activeOptMode === "boss") {
@@ -5101,7 +5137,7 @@
       const eliteLabels = ["普通", "精英 I", "精英 II", "精英 III", "精英 IV", "精英 V", "★ 异色抓取"];
       const shinyStatBonus = window.POKECATCH_SIM_ENGINE?.ELITE_CHROMA_STAT ?? model.ELITE?.CHROMA?.STAT ?? 0.15;
       const eliteMult = Math.pow(1.15, rankTier) * (isChromaTier ? (1 + shinyStatBonus) : 1);
-      // Real Boss stats & HP from live v0.6.42 engine (Capture ✨: enemy rank 5 + shiny +15% all stats * ELITE_CHROMA [hp, power])
+      // Real Boss stats & HP from live v0.6.422 engine (Capture ✨: enemy rank 5 + shiny +15% all stats * ELITE_CHROMA [hp, power])
       const bossStats = calcFullStats(boss.base, 100, isChromaTier, rankTier, true, shinyStatBonus);
       const edisonBoss = EDISON?.bosses?.[boss.id] || null;
       const simZone = window.POKECATCH_SIM_ENGINE?.zoneInfo?.(boss.id) || null;
@@ -5146,7 +5182,7 @@
         return (100 - ((pow - p0) / (p1 - p0)) * (100 - aMin)) / 100;
       }
 
-      // v0.6.42: bosses do not ban player from bringing the same species
+      // v0.6.422: bosses do not ban player from bringing the same species
       const bossGenReg = { 1: "kanto", 2: "johto", 3: "hoenn", 4: "sinnoh", 5: "unova", 6: "kalos" }[boss.gen || 1] || null;
       const bossLinkTo = poolMode === "save" ? importedSave?.link?.to : null;
       const legalCandidates = bossLinkTo && bossGenReg
@@ -5797,19 +5833,19 @@
           : `且无 <code>ELITE_CHROMA</code> 血量折扣（等效坦度较精英 V 提升约 +32%）`;
         if (isMegaBoss) {
           bossBottomNotes.push(
-            `<p class="region-summary"><strong>超级团体战 · 异色抓取实机机制（v0.6.42）：</strong>周二多首领轮换开放，需先完成普通形态首捕（1%/胜，250 次起保底每次 +0.1%）并解锁精英 V 后开启；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong>，${adjClause}。每胜 1 场以高级球 1% 概率捕获（250 次起触发保底每次 +0.1%，跨周二保留），队伍仍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+            `<p class="region-summary"><strong>超级团体战 · 异色抓取实机机制（v0.6.422）：</strong>周二多首领轮换开放，需先捕获普通形态并解锁精英 V。敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong>，${adjClause}。每胜 1 场用高级球尝试捕获，基础概率 1%。普通与异色各自累计失败满 250 次后，下一次起每次 +0.1%，进度跨周二保留。队伍仍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
           );
         } else if (isGenesectDrive) {
           bossBottomNotes.push(
-            `<p class="region-summary"><strong>盖诺赛克特卡带 · 异色抓取实机机制（v0.6.42）：</strong>需先捕获异色盖诺赛克特（#649）并完成对应卡带任务后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong> 并${chromaTable[boss.id] ? "套用该卡带专属" : "继承本体"} <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+            `<p class="region-summary"><strong>盖诺赛克特卡带 · 异色抓取实机机制（v0.6.422）：</strong>需先捕获异色盖诺赛克特（#649）并完成对应卡带任务后解锁；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong> 并${chromaTable[boss.id] ? "套用该卡带专属" : "继承本体"} <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
           );
         } else if (isDeoxysForm) {
           bossBottomNotes.push(
-            `<p class="region-summary"><strong>代欧奇希斯形态 · 异色抓取实机机制（v0.6.42）：</strong>通关代欧奇希斯（#386）精英 V 后解锁全 4 形态异色抓取；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong> 并套用该形态 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+            `<p class="region-summary"><strong>代欧奇希斯形态 · 异色抓取实机机制（v0.6.422）：</strong>通关代欧奇希斯（#386）精英 V 后解锁全 4 形态异色抓取；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong> 并套用该形态 <code>ELITE_CHROMA</code> 系数（血量 ×${bossChromaAdj[0]} / 威力 ×${bossChromaAdj[1]}）。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
           );
         } else {
           bossBottomNotes.push(
-            `<p class="region-summary"><strong>神兽区域 · 异色抓取实机机制（v0.6.42）：</strong>解锁该神兽精英 V 后开启；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong>，${adjClause}。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
+            `<p class="region-summary"><strong>神兽区域 · 异色抓取实机机制（v0.6.422）：</strong>解锁该神兽精英 V 后开启；敌方为 Lv.100 R5 异色形态，六维全属性额外 <strong>+15%</strong>，${adjClause}。每胜 1 场以高级球 1% 概率捕获（无保底，期望 100 胜，支持离线挂机），队伍遵循限 1 传说、限 1 Mega 与同种普/闪互斥规则。</p>`
           );
         }
       }
@@ -5980,7 +6016,7 @@
           let svSim = sim;
           if (poolMode !== "save") {
             const svLinkTo = importedSave?.link?.to || null;
-            const svCands = getCandidateRoster("save", { includeBusy: bossIncludeBusy }).filter((m) =>
+            const svCands = getCandidateRoster("save", { includeBusy: bossIncludeBusy, bossId: boss.id }).filter((m) =>
               !svLinkTo || !bossGenReg || (svLinkTo === bossGenReg) === (groupOfReg(m.reg) === svLinkTo)
             );
             if (svCands.length) {
@@ -6361,16 +6397,13 @@
         .join("");
 
       // Render interactive 6-slot custom Boss squad win-rate calculator (supports save.fl.copies borrowed mons)
-      const recWrRaw = exactMain && Number.isFinite(exactMain.winRate)
-        ? (exactMain.winRate <= 1 ? exactMain.winRate * 100 : exactMain.winRate)
-        : (sim && Number.isFinite(sim.winRate) ? sim.winRate : null);
       renderBossCustomDiagPanel({
         boss,
         eliteTier,
         eliteLabel: eliteLabels[eliteTier],
         exactSimOpts,
         recSquad: top6,
-        recWinRate: recWrRaw
+        recWinRate: exactMain?.winRate ?? sim?.winRate
       });
     } else if (activeOptMode === "train") {
       const SIM = window.POKECATCH_SIM_ENGINE || null;
@@ -6434,9 +6467,8 @@
         optTableBodyEl.innerHTML = "";
         if (optDetailsDrawerEl) optDetailsDrawerEl.open = false;
       } else {
-        const sourceMons = bossIncludeBusy
-          ? (importedSave.mons || [])
-          : (importedSave.mons || []).filter((m) => !m.activity);
+        const roster = rosterForBoss(importedSave.mons || [], boss.id);
+        const sourceMons = bossIncludeBusy ? roster : roster.filter((m) => !m.activity);
         const cache = (window._trainOptCache ||= new Map());
         const cacheKey = `${computeSaveSig()}:${boss.id}:${eliteTier}:${trainPref}:${night ? 1 : 0}:${bossIncludeBusy ? 1 : 0}`;
         let plan = cache.get(cacheKey);
@@ -7106,9 +7138,9 @@
               <div class="cave-ctrl-row">
                 <span class="cave-ctrl-label">并发主题规则</span>
                 <div class="cave-ctrl-group">
-                  <button type="button" class="cave-ctrl-btn ${!caveBatchAllowDupThemes ? "is-active" : ""}" data-cave-dup-themes="0">每队不同主题（v0.6.42 实机）</button>
+                  <button type="button" class="cave-ctrl-btn ${!caveBatchAllowDupThemes ? "is-active" : ""}" data-cave-dup-themes="0">每队不同主题（v0.6.422 实机）</button>
                   <button type="button" class="cave-ctrl-btn ${caveBatchAllowDupThemes ? "is-active" : ""}" data-cave-dup-themes="1">允许同主题多队（理论/多波）</button>
-                  <span class="cave-ctrl-hint">${caveBatchAllowDupThemes ? "允许多个队伍重复进入最高收益主题，适合规划多波次或理论上限" : "实机 v0.6.42 同步槽位强制不同主题，全局联合求解避免队伍内卷"}</span>
+                  <span class="cave-ctrl-hint">${caveBatchAllowDupThemes ? "允许多个队伍重复进入最高收益主题，适合规划多波次或理论上限" : "实机 v0.6.422 同步槽位强制不同主题，全局联合求解避免队伍内卷"}</span>
                 </div>
               </div>
             </div>`;
@@ -7289,7 +7321,7 @@
                   <input type="checkbox" data-cave-custom-cmp-opt="1" ${caveCustomCompareOpt ? "checked" : ""} />
                   <span>同种子对照【${esc(cThemeShort)}】最优推荐队</span>
                 </label>
-                <span class="cave-ctrl-hint">v0.6.42 实机战斗引擎 · 换宠/调练度即实时预测，点按钮可手动重算</span>
+                <span class="cave-ctrl-hint">v0.6.422 实机战斗引擎 · 换宠/调练度即实时预测，点按钮可手动重算</span>
               </div>
             </div>`;
         }
@@ -7328,7 +7360,7 @@
       }
       const sumObj = UG_SUM?.withLegend || null;
       const caveBottomNotes = [
-        `<p class="region-summary">实机 v0.6.42 地下规则：12 大洞窟主题 · 最多 4 并发槽位（默认严格不同主题），每日 8/9/10/10 趟（巴黎 0 点重置）；每队 3 只独立个体（<strong>单队限 1 只 Mega</strong>、不限传说、非单形态物种允许 <strong>1 普通 + 1 异色</strong>同队，黑白冰互斥与 12 单形态唯一规则生效），每场战斗自动按克制切换最优人选，每 10 层营地满血后遇 2× 守卫。晶洞/宝石/碎片/Mega石掉落与主题无关，仅阿尔宙斯石板受主题属性 ×4 加权；起步倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30（墙时 30s→10s，250F+ 5s），叠加 ×1.2 掉落倍率。</p>`
+        `<p class="region-summary">实机 v0.6.422 地下规则：12 大洞窟主题 · 最多 4 并发槽位（默认严格不同主题），每日 8/9/10/10 趟（巴黎 0 点重置）；每队 3 只独立个体（<strong>单队限 1 只 Mega</strong>、不限传说、非单形态物种允许 <strong>1 普通 + 1 异色</strong>同队，黑白冰互斥与 12 单形态唯一规则生效），每场战斗自动按克制切换最优人选，每 10 层营地满血后遇 2× 守卫。晶洞/宝石/碎片/Mega石掉落与主题无关，仅阿尔宙斯石板受主题属性 ×4 加权；起步倍率：50F ×1.05 · 75F ×1.10 · 100F ×1.15 · 150F ×1.30（墙时 30s→10s，250F+ 5s），叠加 ×1.2 掉落倍率。</p>`
       ];
       if (ugExtraParts.length) {
         caveBottomNotes.push(`<p class="region-summary">${esc(ugExtraParts.join(" ｜ "))}</p>`);
@@ -7535,8 +7567,8 @@
         const titleText = isExact
           ? `${titleBadge}${esc(labelPrefix)}${isBatchView ? "合并" : ""}确定带回（直读存档 slot.res）`
           : (isBatchView
-            ? `${esc(labelPrefix)}合并预计带回（实机 v0.6.42 掉落模型）`
-            : `${esc(labelPrefix)}单趟预计带回（实机 v0.6.42 掉落模型）`);
+            ? `${esc(labelPrefix)}合并预计带回（实机 v0.6.422 掉落模型）`
+            : `${esc(labelPrefix)}单趟预计带回（实机 v0.6.422 掉落模型）`);
         const totalShardLabel = isExact
           ? (isBatchView ? "整批确定总碎片等值" : "本趟确定总碎片等值")
           : (isBatchView ? "整批总碎片等值" : "单趟总碎片等值");
@@ -7719,7 +7751,7 @@
             optCaveLootEl.innerHTML = "";
           }
           optBestTeamEl.innerHTML = `<div class="cave-live-empty">
-            <div>请至少在上方选择 1 只宝可梦，即可调用 v0.6.42 实机引擎预测精确到达层数、关键层达标概率、翻车杀手榜与预计带回掉落。</div>
+            <div>请至少在上方选择 1 只宝可梦，即可调用 v0.6.422 实机引擎预测精确到达层数、关键层达标概率、翻车杀手榜与预计带回掉落。</div>
             <div class="cave-live-empty-actions">
               <button type="button" class="btn btn-primary" data-cave-custom-quick="optimal">📥 载入【${esc(cThemeShort)}】最优队</button>
               <button type="button" class="btn btn-secondary" data-cave-custom-quick="flooded_dragons">🐉 水淹三龙示例(焰白+捷克+帝牙)</button>
@@ -9987,7 +10019,8 @@
       const kpi = (title, value, hint) => `<div class="opt-kpi-box">
         <div class="opt-kpi-label">${title}</div><div class="opt-kpi-val">${value}</div>
         <div class="variant-card-sum">${hint}</div></div>`;
-      const fromSave = (importedSave?.mons || []).filter(m => m.activity !== "trade" && engine.monInfo(m.id));
+      const fromSave = rosterForBoss(importedSave?.mons || [], activeOptMode === "world" ? 493 : null)
+        .filter(m => m.activity !== "trade" && engine.monInfo(m.id));
       const theoryIds = (viableOnly = false) =>
         typeof engine.combatDexIds === "function"
           ? engine.combatDexIds({ viableOnly })
@@ -10078,6 +10111,15 @@
           capCache.set(capKey, capCached);
         }
         const { squad, sim, cmpRows: rows } = capCached;
+        // Arceus lives in the World Boss tab, outside the regular boss picker.
+        renderBossCustomDiagPanel({
+          boss: { id: 493, name: "阿尔宙斯" },
+          eliteTier: 0,
+          eliteLabel: "世界首领捕获",
+          exactSimOpts: { night },
+          recSquad: squad.map(m => ({ ...m, fromSave: saveMode })),
+          recWinRate: sim?.winRate
+        });
         if (!squad?.length) return showEmpty(budget ? "没有可用的 R0 个体。请切换至速刷方案以纳入已升阶成员。" : "存档中没有可用于神奥挑战的个体。");
         optSummaryEl.innerHTML = `<div class="opt-kpi-row">
           ${kpi("阿尔宙斯 · 捕获战", budget ? "免宝石 · R0" : "Lv.100 R5 全异色速攻", `${squad.length} 只 · 首领 ${fmt(sim.bossHp)} HP`)}
@@ -10087,7 +10129,7 @@
           </div>`;
         setOptBottomNotes(
           `<p class="region-summary">破盾后限时 24 小时。格斗招式克制一般系，幽灵系可免疫一般招式，但要防其他属性的攻击。模拟胜率与捕获概率分开计算。</p>` +
-          `<p class="region-summary"><strong>v0.6.42 二阶段 &amp; 阿尔宙斯精英 I–V：</strong>首捕后触发二阶段 3 条隐藏属性护盾（克制属性破盾 ×1.5，阿尔宙斯禁入破盾与首领战）；破盾后延长 24h 并开放阿尔宙斯精英 I–V（每周 3 系轮换、战中变系换场，I–IV 自选对应系至尊宝石，V 开启 1% 异色阿尔宙斯三选一）。</p>` +
+          `<p class="region-summary"><strong>v0.6.422 二阶段 &amp; 阿尔宙斯精英 I–V：</strong>挑战阿尔宙斯不可借用好友宝可梦。首捕后触发二阶段 3 条隐藏属性护盾（克制属性破盾 ×1.5，阿尔宙斯禁入破盾与首领战）；破盾后延长 24h 并开放阿尔宙斯精英 I–V（每周 3 系轮换、战中变系换场，I–IV 自选对应系至尊宝石，V 开启 1% 异色阿尔宙斯三选一）。普通与异色阿尔宙斯各自独立统计 R5 形态，每种全属性 +1%，集齐同色 18 种后为 +20%。</p>` +
           `<p class="region-summary">${saveMode ? "从存档中筛选可用队员，按实际练度试算。" : `全图鉴 Lv.100 R${capRank} 全异色（含闪光神兽 & Mega · 地区闪光图鉴满加成 +20%），主攻口味 ×${tasteMult.toFixed(1)}。展开明细表比较不同练度。`}结果为本地抽样估计。</p>`
         );
         optBestTeamEl.innerHTML = squad.map((m, i) => {
@@ -12979,7 +13021,7 @@
         </table>
       </div>
 
-      <div class="subhead">全 50 只 Mega 种族值与 42 颗 Mega 石获取路线（v0.6.42 实机规则 · 同步存档实时显示双石与保底）</div>
+      <div class="subhead">全 50 只 Mega 种族值与 42 颗 Mega 石获取路线（v0.6.422 实机规则 · 同步存档实时显示双石与保底）</div>
       <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin-bottom:10px;">
         <div style="display:flex; flex-wrap:wrap; gap:6px;">
           ${cats.map((c) => `<button type="button" class="tab-btn ${activeMegaCat === c.key ? "is-active" : ""}" data-mega-cat="${c.key}" style="padding:4px 10px; font-size:12px;">${esc(c.label)}</button>`).join("")}

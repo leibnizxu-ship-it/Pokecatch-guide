@@ -157,11 +157,10 @@
         if (tier >= 0 && tier <= 3) pools[tier].push(id);
       }
     });
-    // 使用游戏指定的至尊形态顺序，第五档不包含普通超级形态。
-    if (GT > 4 && D.mega?.open) arr(D.mega.supreme).forEach((id) => { if (dex.has(id) && !seen.has(id)) { seen.add(id); pools[4].push(id); } });
-    // 拥有的阿尔宙斯石板形态也会进传说池
-    const plateForms = new Set(Object.values(D.forms.plate).filter((id) => dex.has(id) && !seen.has(id)));
-    new Set(W.ownedMons().map((m) => m.id)).forEach((id) => { if (plateForms.has(id)) pools[3].push(id); });
+    // v0.6.422 gemPool()[4] 先列至尊 Mega，再列阿尔宙斯本体及全部石板形态，与持有情况无关。
+    if (GT > 4 && D.mega?.open) {
+      pools[4] = [...arr(D.mega.supreme), 493, ...Object.values(D.forms.plate)].filter(id => dex.has(id));
+    }
     return pools.map((pool) => Array.from(new Set(pool.reduce((keys, id) => keys.concat(dex.gemKeys(id)), []))));
   }
 
@@ -191,7 +190,7 @@
       found.set(key,['g','s'].map(color => arr(s.mega?.[color]?.[key]).some(n=>+n>0)));
     }
     let dry = Number.isFinite(under.stoneDry) ? under.stoneDry :
-      [...found.values()].some(pair=>pair.some(Boolean)) ? 0 : Math.max(0, (+under.opened?.[4]||0)-1);
+      [...found.values()].some(pair=>pair.some(Boolean)) ? 0 : Math.max(0, +under.opened?.[4] || 0);
     const tiers = [];
     for (let tier = 0; tier < GT; tier++) {
       const opened = num(under.opened && under.opened[tier], 0);

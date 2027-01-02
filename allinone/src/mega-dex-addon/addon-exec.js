@@ -882,13 +882,18 @@
       : String(v).replace(/["\\]/g, '\\$&');
   }
 
+  function towerWait(tower) {
+    return '当前处于' + (tower.kind === 'candy' ? '糖果工厂' : '对战塔') + '中，退出后自动接管';
+  }
+
   function safeAdventureState(s, opts) {
     const domReady = checkDomReady();
     if (!domReady.ok) return { ok: false, why: domReady.why };
     const a = s?.adv;
     if (!a) return { ok: false, why: '等待读取冒险状态。' };
     const allowMegaZone = Boolean(opts?.allowMegaChapterZone) && isMegaChapterZone(a.zone);
-    if ((a.zone && !allowMegaZone) || a.event || a.tower || a.league || a.pending || a.paused || (a.battle?.boss && !allowMegaZone)) {
+    if (a.tower) return { ok: false, why: towerWait(a.tower) };
+    if ((a.zone && !allowMegaZone) || a.event || a.league || a.pending || a.paused || (a.battle?.boss && !allowMegaZone)) {
       return { ok: false, why: '当前正在活动、首领战、暂停或剧情选择中，暂不切换章节。' };
     }
     if (P.pilotSteps?.modal?.()) return { ok: false, why: '请先关闭游戏内的提示弹窗。' };
@@ -1551,12 +1556,12 @@
     if (!domReady.ok) return { ok: false, why: domReady.why };
     if (!s || !s.adv) return { ok: false, why: '等待读取存档' };
     const a = s.adv;
+    if (a.tower) return { ok: false, why: towerWait(a.tower) };
     const allowMegaZone = Boolean(opts?.allowMegaChapterZone) && isMegaChapterZone(a.zone);
     if (a.zone && !allowMegaZone) {
       const zId = getZoneId(a.zone);
       return { ok: false, why: '当前处于特殊区域/神兽定点' + (zId != null ? '（#' + zId + '）' : '') + '，退出至普通章节后自动接管' };
     }
-    if (a.tower) return { ok: false, why: '当前处于对战塔中，退出后自动接管' };
     if (a.league) return { ok: false, why: '当前处于联盟挑战中，结束后自动接管' };
     if (a.event || a.pending) return { ok: false, why: '等待活动或剧情选择结束' };
     if (a.paused) return { ok: false, why: '游戏处于暂停状态，恢复后自动接管' };
@@ -2683,7 +2688,8 @@
   async function leaveCancelledRaid(ctx, s, mdCfg, reason) {
     const State = getState();
     const a = s?.adv;
-    if (!a || a.pending || a.event || a.league || a.tower || a.paused) {
+    if (a?.tower) return { acted: false, hold: true, why: towerWait(a.tower) };
+    if (!a || a.pending || a.event || a.league || a.paused) {
       return { acted: false, hold: true, why: '等待冒险恢复，再退出已取消/完成的超级团体战' };
     }
     const r = State.session.lastRaid;

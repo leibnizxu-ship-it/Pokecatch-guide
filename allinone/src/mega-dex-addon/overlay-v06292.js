@@ -1,4 +1,4 @@
-/* Mega-Dex Core — Live v0.6.42 (app.5af94fde34.js) Static Overlay & Pure Calculators
+/* Mega-Dex Core — Live v0.6.422 (app.6dc1e3bcd9.js) Static Overlay & Pure Calculators
  * Zero-DOM, UMD (Node CommonJS + Browser global window.MegaDexOverlay).
  */
 (function (root, factory) {
@@ -15,12 +15,13 @@
   const CORE_VERSION = "1.2.0";
 
   const META = Object.freeze({
-    version: "0.6.42",
+    version: "0.6.422",
     coreVersion: CORE_VERSION,
-    bundle: "app.5af94fde34.js",
+    bundle: "app.6dc1e3bcd9.js",
     schema: 1,
-    build: "25df107092",
-    sha256: "5af94fde344872f0a30bde49125fdb702b36acd4be675f5190cf3ba27773d36e"
+    build: "fee7176d66",
+    changelogDate: "2027-01-02",
+    sha256: "6dc1e3bcd9477f01dd188061a403e3ed79e237fbc571fe642c99ec2cfa0d425e"
   });
 
   const PITY_CONSTANTS = Object.freeze({
@@ -176,6 +177,7 @@
   ].map(Object.freeze));
 
   const MEGAS = Object.freeze([...MEGA_STONES, ...MEGA_LEGEND_RAIDS]);
+  const GEODE_KEYS = Object.freeze(MEGA_STONES.filter(m => m.category === "geode").map(m => m.key));
   const MEGAS_BY_KEY = Object.freeze(Object.fromEntries(MEGA_STONES.map(m => [m.key, m])));
   const MEGAS_BY_ID = Object.freeze(Object.fromEntries(MEGAS.map(m => [m.megaId, m])));
   const MEGA_ID_SET = new Set(MEGAS.map(m => m.megaId));
@@ -326,6 +328,13 @@
     if (stoneKey === "charizardite-x" && hasStoneInPair(map.charizarditeX)) return true;
     if (stoneKey === "charizardite-y" && hasStoneInPair(map.charizarditeY)) return true;
     return false;
+  }
+
+  function resolveGeodeDry(save) {
+    if (save?.under?.stoneDry != null) return sanitizeCount(save.under.stoneDry);
+    if (GEODE_KEYS.some(k => megaStoneOwned(save, k, false) || megaStoneOwned(save, k, true))) return 0;
+    // openGeode increments opened[4] before the client subtracts one. Here the next roll is still pending.
+    return sanitizeCount(save?.under?.opened?.[4]);
   }
 
   function resolveWildDry(save, tag, anyFound, startIndex) {
@@ -878,7 +887,7 @@
     }
 
     if (def.category === "geode") {
-      const dry = sanitizeCount(save?.under?.stoneDry);
+      const dry = resolveGeodeDry(save);
       const curRate = geodePityRate(dry);
       const cap = pityCapDry(PITY_CONSTANTS.GEODE_RATE, PITY_CONSTANTS.GEODE_FROM, PITY_CONSTANTS.GEODE_STEP);
       return {
@@ -912,7 +921,7 @@
     if (def.category === "spot") return predictNextSpotRoll(save, def, opts);
     if (def.category === "raid" || def.category === "story_raid") return predictNextTrialRoll(save, def, opts);
     if (def.category === "geode") {
-      const dry = sanitizeCount(save?.under?.stoneDry);
+      const dry = resolveGeodeDry(save);
       const curRate = geodePityRate(dry);
       const pityCap = pityCapDry(PITY_CONSTANTS.GEODE_RATE, PITY_CONSTANTS.GEODE_FROM, PITY_CONSTANTS.GEODE_STEP);
       return {
@@ -1603,8 +1612,8 @@
 
 
   // =========================================================================
-  // Live v0.6.42 Deterministic Weather, Mega Chapter Raid & 72h Forecast Engine
-  // Extracted 1:1 from app.5af94fde34.js (a.CONFIG.WEATHER, a.CONFIG.MEGA_CHAPTER,
+  // Live v0.6.422 Deterministic Weather, Mega Chapter Raid & 72h Forecast Engine
+  // Extracted 1:1 from app.6dc1e3bcd9.js (a.CONFIG.WEATHER, a.CONFIG.MEGA_CHAPTER,
   // a.WEATHER, a.MegaChapters, a.DAYTIME, a.STORY.CHAPTERS, a.SCENES)
   // =========================================================================
   const WEATHER_CONFIG = Object.freeze({
@@ -2310,6 +2319,8 @@
     spotPityRate,
     spotCooldownLeft,
     raidPityRate,
+    GEODE_KEYS,
+    resolveGeodeDry,
     geodePityRate,
     casinoPusherRemaining,
     pityCapDry,

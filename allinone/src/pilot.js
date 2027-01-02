@@ -4,7 +4,7 @@
   const {store,ui,planner,dex,engine,rotation,underground:ug}=P;
   const {read,modal,getScreen,select,actions}=P.pilotSteps;
   const {esc,arr}=P.util;
-  const version=()=>P.app?.verifiedBundle||engine.bundleName?.()||'app.5af94fde34.js';
+  const version=()=>P.app?.verifiedBundle||engine.bundleName?.()||'app.6dc1e3bcd9.js';
   const mtx=()=>window.__PCC_MUTEX__;
   const defaults={...(P.snacks?P.snacks.defaults:{}),...P.autoUp.defaults,pace:650,paceStyle:'fixed',returnScreen:true,resume:true,
     board59:false,orb59:'100',quiet59:false,gameUpdate:true,titleOnly:false,keepPage:false,reconnect:true,

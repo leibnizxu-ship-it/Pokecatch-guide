@@ -143,7 +143,17 @@ SOFTWARE.
        patch.huntOwner=F.account;
      }
      if(patch.ugCadence&&P.planner.setConfig({cadence81:patch.ugCadence}).cadence81!==patch.ugCadence)throw Error('正在规划或上阵，稍后再设置节奏');
-     await Q.setPrefs(patch);
+     if(m.queueBase&&'huntIds' in patch){
+       // info 返回后可能已自动移出目标。仅在缓存和存储都匹配时写入，否则由侧栏重试。
+       const {account,owner,ids}=m.queueBase;
+       const matches=prefs=>{
+         const current=prefs.huntOwner===account?prefs.huntIds:[];
+         return (prefs.huntOwner||'')===owner&&current.length===ids.length&&current.every((id,i)=>id===ids[i]);
+       };
+       const updated=await F.update(patch,stored=>Array.isArray(ids)&&account===F.account&&
+         patch.huntOwner===account&&matches(F.prefs)&&matches(stored));
+       if(!updated)return {queueConflict:true};
+     }else await Q.setPrefs(patch);
      if('shinyAuto' in patch||'huntMode' in patch||'huntIds' in patch){
        const nextAuto='shinyAuto' in patch?Boolean(patch.shinyAuto):Boolean(F.prefs.shinyAuto);
        const nextMode='huntMode' in patch?patch.huntMode:(F.prefs.huntMode||'pilot');

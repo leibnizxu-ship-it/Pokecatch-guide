@@ -344,16 +344,16 @@ function bootAppSandbox(initialHash = "", initialSearch = "", extraWin = null) {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.42 / 25df107092 / v1.3, standalone Cave nav, eager viewer mounting, and unified ?v=20270101 cache-busting", () => {
+test("index.html uses v0.6.422 / fee7176d66 / v1.3, standalone Cave nav, eager viewer mounting, and unified ?v=20270102 cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.doesNotMatch(HTML, /一键安装 v1\.[12]/);
-  assert.match(HTML, /v0\.6\.42/);
-  assert.match(HTML, /25df107092/);
-  assert.match(HTML, /app\.5af94fde34\.js/);
-  assert.match(HTML, /1 月 1 日/);
+  assert.match(HTML, /v0\.6\.422\b/);
+  assert.match(HTML, /fee7176d66/);
+  assert.match(HTML, /app\.6dc1e3bcd9\.js/);
+  assert.match(HTML, /1 月 2 日/);
   assert.match(HTML, /油猴.*v1\.3/);
-  assert.match(HTML, /href="styles\.css\?v=20270101"/);
+  assert.match(HTML, /href="styles\.css\?v=20270102"/);
   assert.match(HTML, /id="overview-daily-cockpit"/);
   assert.match(HTML, /id="boss-scan-panel"/);
   assert.match(HTML, /id="offpred-alert-bar"/);
@@ -369,9 +369,9 @@ test("index.html uses v0.6.42 / 25df107092 / v1.3, standalone Cave nav, eager vi
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 16);
-  assert.ok(scriptSrcs.includes("ug-worker-client.js?v=20270101"), "index.html must load ug-worker-client.js?v=20270101");
+  assert.ok(scriptSrcs.includes("ug-worker-client.js?v=20270102"), "index.html must load ug-worker-client.js?v=20270102");
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20270101"), `Expected ?v=20270101 on ${src}`);
+    assert.ok(src.endsWith("?v=20270102"), `Expected ?v=20270102 on ${src}`);
   }
 });
 
@@ -379,11 +379,11 @@ test("switching to #predict and #shiny immediately mounts their viewer iframe sr
   const { window: win, byId } = bootAppSandbox("#predict");
   const predictFrame = byId.get("predict-viewer-frame");
   const shinyFrame = byId.get("shiny-viewer-frame");
-  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20270101");
+  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20270102");
   assert.equal(shinyFrame.getAttribute("src"), null);
   const shinyTab = [...win.document.querySelectorAll(".ws-tab")].find((b) => b.dataset.ws === "shiny");
   shinyTab.click();
-  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20270101");
+  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20270102");
 });
 
 test("styles.css defines missing UI utility classes & fixes desktop clipping breakpoints", () => {
@@ -2083,7 +2083,8 @@ test("All Legendaries (Mega + Regular + Special Forms) support Shiny Capture (ti
   assert.match(sumHtml, /★ ×2\.31/);
   assert.match(sumHtml, /21,825 HP/);
   assert.match(sumHtml, /速度 659/);
-  assert.match(notesHtml, /超级团体战 · 异色抓取实机机制（v0\.6\.42）/);
+  assert.match(notesHtml, /超级团体战 · 异色抓取实机机制（v0\.6\.422）/);
+  assert.match(notesHtml, /普通与异色各自累计失败满 250 次后，下一次起每次 \+0\.1%/);
   assert.match(notesHtml, /血量 ×0\.782 \/ 威力 ×0\.858/, "Mega Raid notes must show exact v0.6.41 ELITE_CHROMA multiplier");
   assert.doesNotMatch(testedHtml + sumHtml + teamHtml + notesHtml, /\bNaN\b|\bundefined\b/);
 
@@ -2419,7 +2420,7 @@ test("#view-offline explains battle rerolls and fixed throws in its workflow, gl
   assert.match(anchor, /每日团本.*超级团本.*世界首领.*活动神兽.*游走神兽.*bossN.*bosscatch.*wildN/);
 
   // C. Rules matrix
-  assert.match(offlineHtml, /v0\.6\.42\+ 各玩法离线结算生效规则对照/);
+  assert.match(offlineHtml, /v0\.6\.422\+ 各玩法离线结算生效规则对照/);
   assert.match(offlineHtml, /支持离线推进/);
   assert.match(offlineHtml, /Capture ✨/);
   assert.match(offlineHtml, /冻结 \/ 限制注意/);
@@ -2746,7 +2747,7 @@ test("#mega renders real normal/shiny stone badges, live pity counters, pending 
       au: [14, 6]
     },
     casino: { push: { mc: 2850, k: 40 } },
-    under: { geodes: [1, 2, 3, 4, 7], opened: [50, 40, 30, 20, 13] }, // stoneDry omitted & 0 ug stones -> fallback 13-1=12
+    under: { geodes: [1, 2, 3, 4, 7], opened: [50, 40, 30, 20, 13] }, // 13 previously opened, none dropped a stone
     tower: { top: 172 },
     elite: {
       71502: { t: 5, r: { t: 5 }, mc: { caught: 1, tries: 19 }, cx: { caught: 1, tries: 88 } },
@@ -2760,7 +2761,7 @@ test("#mega renders real normal/shiny stone badges, live pity counters, pending 
   const parsed = api.getState().importedSave;
   assert.equal(parsed.mega.g.aerodactylite.owned, false, "[0,0] pair must not count as owned");
   assert.equal(parsed.underFoundStones, 0, "[0,0] aerodactylite must not increment underFoundStones");
-  assert.equal(parsed.underStoneDry, 12, "Missing stoneDry with 0 underground stones must fallback to opened[4]-1");
+  assert.equal(parsed.underStoneDry, 13, "The client increments opened[4] before applying the -1 fallback");
   assert.equal(parsed.casinoPush.mc, 2850);
 
   const html = byId.get("sys-detail").innerHTML;
@@ -2796,10 +2797,10 @@ test("#mega renders real normal/shiny stone badges, live pity counters, pending 
   const pidgRow = html.match(/data-mega-stone="pidgeotite"[\s\S]*?<\/tr>/)[0];
   assert.match(pidgRow, /团本胜 34.*普通保底 32\/30.*5\.0%/);
 
-  // Underground Aerodactylite: [0,0] -> 未得, fallback stoneDry=12 -> 10% + (12+2-10)*2.5% = 20.0%, stock 7 / opened 13
+  // Underground Aerodactylite: [0,0] -> 未得, fallback stoneDry=13 -> 10% + (13+2-10)*2.5% = 22.5%
   const aeroRow = html.match(/data-mega-stone="aerodactylite"[\s\S]*?<\/tr>/)[0];
   assert.match(aeroRow, /普通石·未得/);
-  assert.match(aeroRow, /至尊晶洞保底 12\/10.*20\.0%.*库存 7 \/ 已开 13/);
+  assert.match(aeroRow, /至尊晶洞保底 13\/10.*22\.5%.*库存 7 \/ 已开 13/);
 
   // Alakazite Coin Pusher: 2,850 / 3,300 球 (还差 450 球)
   const alakRow = html.match(/data-mega-stone="alakazite"[\s\S]*?<\/tr>/)[0];
@@ -3180,7 +3181,7 @@ test("v0.6.41 overview and companion show a separate Ditto slot alongside two su
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, "allinone/companion/sidepanel.js"), "utf8"), panel);
   const settings = panel.PcgSidePanel.renderSettingsTabHtml({ live: {}, save, qolPrefs: {}, prefs: {} });
   assert.match(settings, /培育 Lv\.4 · 客位 1 · 支援 2 · 百变怪专位/);
-  assert.match(settings, /自动演算 \(v0\.6\.42\)/);
+  assert.match(settings, /自动演算 \(v0\.6\.422\)/);
 
   save.pension.mons.splice(2);
   api.applySaveText(JSON.stringify(save), {}, true);
@@ -3344,7 +3345,7 @@ test("cave shortlist carries Arceus stats and applies active, daily and same-col
   const save = { trainer: {}, mons, under: { slots: [{ theme: "volcanic", mons: [{ id: 49300, uid: "away", rank: 5, level: 100 }] }] } };
   const apply = () => api.applySaveText(JSON.stringify(save), {}, false, false, true);
   apply();
-  assert.equal(api.getCandidateRoster("save").find(m => m.id === 49301).godStat, 0.05);
+  assert.equal(api.getCandidateRoster("save").find(m => m.id === 49301).godStat, 0.04);
   const calls = [];
   sim.optimizeUndergroundSquad = (_, specs) => {
     calls.push(specs);
@@ -3360,7 +3361,7 @@ test("cave shortlist carries Arceus stats and applies active, daily and same-col
   };
   let waves = run();
   assert.equal(waves[0].length, 1);
-  assert.equal(waves[0][0].godStat, 0.05);
+  assert.equal(waves[0][0].godStat, 0.01);
   assert.equal(waves[0][0].shiny, true);
   save.under = { day: new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date()), used: { m0: true } };
   apply();
@@ -3468,4 +3469,118 @@ test("worldShieldState does not coerce empty day or edition strings to 0 and fal
   assert.match(byId.get("opt-summary").innerHTML, /二阶段.*已计克制/);
   assert.match(byId.get("opt-summary").innerHTML, /1 队/);
   assert.equal(byId.get("opt-table-body").innerHTML.includes("雷丘"), false);
+});
+
+test("switching a saved Arceus between normal and shiny in a manual boss trial uses the correct bonus", () => {
+  const { window, byId } = bootAppSandbox("#optimizer/boss");
+  const api = window.__POKECATCH_UI_API;
+  const mons = [493, 49301, 49302].map((id, i) => ({ id, uid: "a" + i, shiny: i === 2, rank: 5, level: 100 }));
+  api.applySaveText(JSON.stringify({ trainer: {}, mons }), {}, true, false, true);
+  const panel = byId.get("opt-boss-custom-diag");
+  const original = window.POKECATCH_SIM_ENGINE;
+  let slot;
+  window.POKECATCH_SIM_ENGINE = {
+    ...original,
+    simulateBossSquad: (_id, _tier, squad) => {
+      slot = squad[0];
+      return { winRate: 25, avgTurns: 18, avgKOs: 4 };
+    }
+  };
+  function change(name, props) {
+    const target = { ...props, getAttribute: () => "0", closest: sel => sel === "[data-boss-custom-" + name + "]" ? target : null };
+    panel.dispatchEvent({ type: "change", target });
+  }
+  change("select", { value: "u:a0" });
+  assert.equal(slot.godStat, 0.02);
+  change("shiny", { checked: true });
+  assert.equal(slot.godStat, 0.01);
+  change("shiny", { checked: false });
+  assert.equal(slot.godStat, 0.02);
+});
+
+test("Arceus trials reject and clear loans while Mewtwo trials still simulate them", () => {
+  const { window, byId } = bootAppSandbox("#optimizer/world");
+  const api = window.__POKECATCH_UI_API;
+  const save = {
+    trainer: { name: "Arceus" }, adv: { unlocked: 105 }, dex: {},
+    mons: [
+      { uid: "own", id: 68, level: 100, rank: 2 },
+      { uid: "copy", id: 68, level: 100, rank: 5, borrowed: true },
+      { uid: "flag", id: 6, level: 100, _borrowed: true },
+      { uid: "source", id: 9, level: 100, sourceUid: "f:c:z" },
+      { uid: "f:a:x", id: 150, level: 100, rank: 5 },
+      { uid: "lent", id: 445, level: 100, rank: 5, isLent: true }
+    ],
+    fl: { copies: { "f:b:y": { id: 25, level: 100 } } }
+  };
+  api.applySaveText(JSON.stringify(save), { source: "file" }, true, false, true);
+  for (const bossId of [493, 49300, 49317]) {
+    const roster = api.getCandidateRoster("save", { bossId });
+    assert.deepEqual(Array.from(roster, m => m.uid), ["own"]);
+  }
+  const mewtwoRoster = api.getCandidateRoster("save", { bossId: 150 });
+  assert.ok(mewtwoRoster.some(m => m.uid === "copy" && m.borrowed));
+
+  const panel = byId.get("opt-boss-custom-diag");
+  byId.get("opt-pool").value = "save";
+  byId.get("opt-target").value = "shield_r5";
+  api.renderOptimizer();
+  assert.equal(panel.hidden, true);
+  assert.match(byId.get("opt-summary").innerHTML, /1 队 · 1 只/);
+
+  byId.get("opt-target").value = "capture_speed";
+  api.renderOptimizer();
+  const result = [...window._worldCaptureCache.values()].at(-1);
+  assert.deepEqual(Array.from(result.squad, m => m.uid), ["own"]);
+  assert.equal(panel.hidden, false);
+  const loadRec = panel.querySelectorAll("[data-boss-custom-action]").find(btn => btn.dataset.bossCustomAction === "load-rec");
+  panel.dispatchEvent({ type: "click", target: loadRec });
+  assert.match(panel.innerHTML, /挑战阿尔宙斯不可借用好友宝可梦/);
+  for (const slot of panel.querySelectorAll("[data-boss-custom-select]")) {
+    assert.deepEqual(slot.options.map(o => o.value), ["", "u:own"]);
+  }
+  assert.doesNotMatch(panel.innerHTML, /借入|\(\+1借\)/);
+
+  api.switchWorkspace("optimizer", "boss", false);
+  byId.get("opt-target").value = "150";
+  api.renderOptimizer();
+  assert.doesNotMatch(panel.innerHTML, /挑战阿尔宙斯不可借用好友宝可梦/);
+  const select = panel.querySelectorAll("[data-boss-custom-select]")[1];
+  assert.ok(select.options.some(o => o.value === "b:f:b:y"));
+  select.value = "b:f:b:y";
+  const trials = [];
+  const original = window.POKECATCH_SIM_ENGINE;
+  window.POKECATCH_SIM_ENGINE = {
+    ...original,
+    simulateBossSquad: (id, tier, squad) => {
+      trials.push([id, Array.from(squad, m => m.id)]);
+      return { winRate: 31, avgTurns: 5, avgKOs: 1.2 };
+    }
+  };
+  panel.dispatchEvent({ type: "change", target: select });
+  assert.deepEqual(trials.pop(), [150, [68, 25]]);
+  assert.match(panel.innerHTML, /含 1 只借入/);
+
+  // Fix the cached recommendation so the difference is independent of simulation randomness.
+  result.sim.winRate = 100;
+  api.switchWorkspace("optimizer", "world", false);
+  assert.equal(panel.hidden, true);
+  byId.get("opt-target").value = "capture_speed";
+  api.renderOptimizer();
+  assert.deepEqual(trials.pop(), [493, [68]]);
+  assert.match(panel.innerHTML, /#2 空槽位/);
+  assert.match(panel.innerHTML, /挑战阿尔宙斯不可借用好友宝可梦/);
+  assert.doesNotMatch(panel.innerHTML, /借入|b:f:b:y/);
+  // Even a queued change event from the old dropdown must not reinsert its loan.
+  panel.dispatchEvent({ type: "change", target: select });
+  assert.deepEqual(trials.pop(), [493, [68]]);
+  assert.match(panel.innerHTML, /#2 空槽位/);
+  assert.match(panel.innerHTML, /胜率 31%/);
+  assert.match(panel.innerHTML, /均倒 1\.2 只/);
+  assert.match(panel.innerHTML, /比推荐队低 69%/);
+  assert.doesNotMatch(panel.innerHTML, /比推荐队低\s*-/);
+  window.POKECATCH_SIM_ENGINE = original;
+  api.switchWorkspace("optimizer", "boss", false);
+  assert.match(panel.innerHTML, /#2 空槽位/);
+  assert.doesNotMatch(panel.innerHTML, /含 1 只借入/);
 });

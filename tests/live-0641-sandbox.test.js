@@ -7,14 +7,16 @@ const overlay = require('../allinone/src/mega-dex-addon/overlay-v06292.js');
 const engine = require('../allinone/sandbox/engine-core.js');
 require('../allinone/src/data.js');
 
-test('v0.6.41 sandbox extraction and fallback keep all support rules, including hold and size', () => {
+test('v0.6.422 sandbox extraction and fallback keep all support rules, including hold and size', () => {
   const data = globalThis.PCC_DATA;
   assert.equal(data.build.version, model.version);
-  assert.equal(data.build.bundle, 'app.5af94fde34.js');
+  assert.equal(data.build.bundle, 'app.6dc1e3bcd9.js');
   assert.equal(overlay.META.version, data.build.version);
   assert.equal(overlay.META.bundle, data.build.bundle);
   assert.equal(overlay.META.build, model.build);
   assert.equal(overlay.META.sha256, model.sha256);
+  assert.equal(overlay.META.changelogDate, model.changelogDate);
+  assert.equal(data.build.at, model.changelogDate + "T00:00:00Z");
 
   const ns = {
     Game: {}, FORMS: { LIST: [] }, POKEDEX: [], TYPES: {},
@@ -34,6 +36,16 @@ test('v0.6.41 sandbox extraction and fallback keep all support rules, including 
   assert.equal(supports.eggs.hold, 4);
   assert.deepEqual(supports.candy.size, ['xl', 'xl', 'xl', 'xl', 'big', 'big', 'big']);
   assert.equal('wish' in supports, false);
+});
+
+test('supreme geode forecasts count completed rolls before openGeode increments the counter', () => {
+  const save = { under: { opened: [0, 0, 0, 0, 13] } };
+  assert.equal(overlay.predictMegaPity(save, 'steelixite').dry, 13);
+  assert.equal(overlay.predictStoneExactRolls(save, 'sablenite').curRate, 0.225);
+  save.mega = { s: { aerodactylite: [0, 1] } };
+  assert.equal(overlay.resolveGeodeDry(save), 0);
+  save.under.stoneDry = 8;
+  assert.equal(overlay.resolveGeodeDry(save), 8);
 });
 
 test('v0.6.41 sandbox forecast applies shiny Ditto support even when the dedicated Ditto lays', () => {

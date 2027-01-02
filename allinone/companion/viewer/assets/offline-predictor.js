@@ -1,4 +1,4 @@
-/* PokéCatch 离线预测模块 · 移植自「离线预测-扩展 v1.1.3」并适配 v0.6.42+
+/* PokéCatch 离线预测模块 · 移植自「离线预测-扩展 v1.1.3」并适配 v0.6.422+
  * 通过只读 fetch 获取公开游戏页并在隐藏 iframe 中调用游戏自身 Adventure.offline(8h) 模拟。
  * 全程在浏览器本地运行，不上传任何存档或账号信息。
  */
@@ -2160,9 +2160,10 @@
     "fighting", "poison", "ground", "flying", "psychic", "bug",
     "rock", "ghost", "dragon", "dark", "steel", "fairy"
   ]);
-  // Supreme Mega pool types in live-game order (71501/71502/73801/73811/73821/73831/73841/77191)
+  // v0.6.422 gemKinds()[4] keeps first occurrences from supreme Megas, then all 18 Arceus forms.
   const UG_SUPREME_GEM_TYPES = Object.freeze([
-    "psychic", "fighting", "dragon", "water", "ground", "fire", "flying", "rock", "fairy"
+    "psychic", "fighting", "dragon", "water", "ground", "fire", "flying", "rock", "fairy",
+    "normal", "grass", "electric", "ice", "poison", "bug", "ghost", "dark", "steel"
   ]);
   const UG_FOSSIL_BASE_RATE = 1 / 2048;
   const UG_FOSSIL_DEX_RATE = 2 / 2048;
@@ -2291,6 +2292,9 @@
     const opened = [0, 1, 2, 3, 4].map((t) => Math.max(0, Math.floor(Number(openedRaw[t]) || 0)));
     const pools = buildGeodeGemPools(opts);
 
+    // Game.regionDone("kalos") in v0.6.422. Partial exports without adv retain the unlocked forecast.
+    const stoneUnlocked = !("adv" in s) || Number(s.adv?.unlocked) > 100 ||
+      (Array.isArray(s.adv?.badges) && s.adv.badges.includes("Maître Kalos"));
     const { stateMap, anyOwned } = readMegaStoneOwnership(s);
     const remainingStones = UG_MEGA_STONES.KEYS.filter((k) => {
       const pair = stateMap.get(k);
@@ -2302,7 +2306,7 @@
       under.stoneDry !== undefined &&
       under.stoneDry !== "" &&
       Number.isFinite(Number(under.stoneDry));
-    const initialStoneDry = hasExplicitDry
+    const initialStoneDry = !stoneUnlocked ? 0 : hasExplicitDry
       ? Math.max(0, Math.floor(Number(under.stoneDry)))
       : anyOwned
         ? 0
@@ -2343,14 +2347,14 @@
             const pair = stateMap.get(k);
             return !(pair[0] && pair[1]);
           });
-          const pityRate = Math.min(
+          const pityRate = !stoneUnlocked ? 0 : Math.min(
             1,
             UG_MEGA_STONES.RATE + Math.max(0, dry + 2 - UG_MEGA_STONES.PITY.FROM) * UG_MEGA_STONES.PITY.STEP
           );
           const dryBefore = dry;
           let megaStone = null;
 
-          if (choices.length > 0) {
+          if (stoneUnlocked && choices.length > 0) {
             if (roll(20) < pityRate) {
               dry = 0;
               const stoneKey = choices[Math.min(choices.length - 1, Math.floor(roll(21) * choices.length))];
@@ -2377,7 +2381,7 @@
     }
 
     // If no Mega Stone hit within the first `count` Tier 4 geodes, continue scanning up to hard pity (<= 45 rolls)
-    if (!nextMegaStone && remainingStones.length > 0) {
+    if (stoneUnlocked && !nextMegaStone && remainingStones.length > 0) {
       const maxExtra = 60;
       for (let i = count; i < count + maxExtra; i++) {
         const index = opened[4] + i;
@@ -2409,6 +2413,7 @@
     return {
       valid: true,
       opened,
+      stoneUnlocked,
       stoneDry: initialStoneDry,
       remainingStones,
       tiers,

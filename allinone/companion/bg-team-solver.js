@@ -876,7 +876,7 @@
       const t = m.taste;
       const tSig = t ? JSON.stringify(t) : "";
       const bSig = Array.isArray(m.ban) && m.ban.length ? m.ban.join(",") : "";
-      feed(`${m.uid || ""}:${m.id}:${m.level || 1}:${m.rank || 0}:${m.shiny ? 1 : 0}:${m.reg || ""}:${tSig}:${bSig}`);
+      feed(`${m.uid || ""}:${m.id}:${m.level || 1}:${m.rank || 0}:${m.shiny ? 1 : 0}:${m.reg || ""}:${tSig}:${bSig}:${isBorrowedMon(m) ? 1 : 0}`);
     }
 
     // Borrowed members can change without affecting the player's own box.
@@ -1026,6 +1026,16 @@
 
   function arceusBanned(opts) {
     return opts.disallowArceus || opts.mode === "wb_capture" || opts.mode === "wb_shield";
+  }
+
+  function isArceusChallenge(req, mode = req.mode) {
+    return mode === "wb_capture" || mode === "wb_shield" || req.key === "zone:493" ||
+      Number(req.zoneId) === 493 || baseOf(req.bossId) === 493;
+  }
+
+  function isBorrowedMon(m) {
+    return Boolean(m.isLent || m.is_lent || m.borrowed || m.lent || m._borrowed ||
+      String(m.uid || "").startsWith("f:") || String(m.sourceUid || "").startsWith("f:"));
   }
 
   function isArceus(id) {
@@ -1585,7 +1595,7 @@
     const seenPhysUid = new Set();
     const effMaxLeg = maxLeg !== undefined ? maxLeg : (elite ? 1 : Infinity);
     const limit = maxSize > 0 ? maxSize : Infinity;
-    const friendLimit = maxFriends !== undefined ? maxFriends : 1;
+    const friendLimit = isArceusChallenge(opts) ? 0 : (maxFriends !== undefined ? maxFriends : 1);
     let friendCount = 0;
 
     for (let i = 0; i < (specs || []).length && valid.length < limit; i++) {
@@ -1595,7 +1605,7 @@
       const physUid = physUidOf(sp);
       if (!physUid) continue;
       if (seenPhysUid.has(physUid)) continue;
-      const isLent = Boolean(sp.isLent || sp.is_lent || physUid.startsWith("f:"));
+      const isLent = isBorrowedMon(sp);
       if (isLent) {
         if (friendCount >= friendLimit) continue;
       } else if (inBox && !inBox.has(physUid)) {
@@ -1909,6 +1919,9 @@
       const rawSquad = res?.squad || [];
       const validSquad = validateTeamLegality(rawSquad, {
         mode: effectiveMode,
+        bossId,
+        key: req.key,
+        zoneId: req.zoneId,
         disallowArceus: req.disallowArceus,
         sim,
         inBox: prepared.inBox,
@@ -2920,7 +2933,7 @@
       ? Number(req.maxOwn)
       : (model.RAID?.MINE || 2);
     const defaultMaxFriends = isFete ? 0 : (isSplitRaid ? (model.RAID?.LENT || 4) : 1);
-    const maxFriends = isFete
+    const maxFriends = isFete || isArceusChallenge(req, mode)
       ? 0
       : (Number.isInteger(Number(req.maxFriends)) ? Math.max(0, Number(req.maxFriends)) : defaultMaxFriends);
     const teamSize = isSplitRaid ? (ownLimit + maxFriends) : ownLimit;
@@ -3747,6 +3760,14 @@
     const excludeArr = Array.isArray(req.excludeUids) ? req.excludeUids : [];
     const lockedSet = new Set(lockedArr.map((x) => String(x)).filter(Boolean));
     const excludeSet = new Set(excludeArr.map((x) => String(x)).filter(Boolean));
+    // FriendLend forbids every loan against Arceus. Exclude before variant
+    // deduplication so even a stronger borrowed copy cannot hide an owned one.
+    const noFriends = isArceusChallenge(req, mode);
+    if (noFriends) {
+      for (const m of prepared.save.mons) {
+        if (m && m.uid != null && isBorrowedMon(m)) excludeSet.add(String(m.uid));
+      }
+    }
     const lockedHash = hashStrings(lockedArr);
     const excludeHash = hashStrings(excludeArr);
     const strategy = normalizeStrategy(req);
@@ -3755,7 +3776,7 @@
       req.includeFriends === false || req.maxFriends === 0 || req.friends === false);
     const source = mode === "underground" && (req.friends === true || (req.friends == null && (req.considerFriends || req.useFriends)))
       ? prepared.save._pccFriends : req.friends;
-    const friendOffers = normalizeFriendLendOffers(ugFriendsOff ? null : source, prepared.save, parisDay, deps, {
+    const friendOffers = normalizeFriendLendOffers(noFriends || ugFriendsOff ? null : source, prepared.save, parisDay, deps, {
       lockedSet,
       excludeSet
     });
@@ -3804,6 +3825,7 @@
       req.bossShiny == null ? "" : (req.bossShiny ? 1 : 0),
       req.bypassLink ? 1 : 0,
       req.disallowArceus ? 1 : 0,
+      noFriends ? 1 : 0,
       req.includeFriends === false ? 0 : 1,
       req.maxFriends ?? "",
       req.splitRaid ? 1 : 0,
@@ -3934,7 +3956,7 @@
       if (!m) continue;
       const id = Number(m.id);
       if (!Number.isInteger(id) || !sim.monInfo(id)) continue;
-      const isBorrowed = Boolean(m._borrowed || m.lent || u.startsWith("f:"));
+      const isBorrowed = isBorrowedMon(m);
       if (isBorrowed) borrowedCount++;
       if (!isBorrowed && lentSet.has(u)) lentCount++;
       if (!isBorrowed && (m._busyInActivity || m.activity)) busyCount++;
@@ -4032,6 +4054,9 @@
     const offers = mode === "underground" ? normalizeFriendLendOffers(req.friends === true ? save._pccFriends : req.friends ?? save._pccFriends,
       save, parisDay, deps) : [];
     const { specs, rawMatched, borrowedCount, lentCount, busyCount } = buildSpecsForTeamUids(prepared, teamUids, deps, offers);
+    if (isArceusChallenge(req, mode) && (borrowedCount || teamUids.some(uid => uid.startsWith("f:")))) {
+      return fail("挑战阿尔宙斯不可借用好友宝可梦");
+    }
     if (arceusBanned({mode, disallowArceus: req.disallowArceus}) && specs.some(sp => isArceus(sp.id))) {
       return fail("该模式禁止阿尔宙斯上阵");
     }

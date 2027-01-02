@@ -768,6 +768,64 @@ test("hash53 and fixedRoll match live game 2-lane 53-bit hash verbatim", () => {
   }
 });
 
+test("v0.6.422 supreme geodes match the client roll by roll, including the static extension pool", () => {
+  const types = [
+    "psychic", "fighting", "dragon", "water", "ground", "fire", "flying", "rock", "fairy",
+    "normal", "grass", "electric", "ice", "poison", "bug", "ghost", "dark", "steel"
+  ];
+  // fee7176d66: 80 consecutive Underground.openGeode(4, true) calls, starting at opened[4] = 37.
+  // Each digit is the index in the client's gemKinds()[4] (a..h represent 10..17).
+  const draws = "52dd1bcc6a6a64e08hceba7a13c6b0495g4919f559848619dbg150847h7347cb60375274f188f6b4";
+  const keys = Array.from(draws, d => types[parseInt(d, 18)] + ":4");
+  assert.equal(new Set(keys).size, 18);
+  const stones = [
+    [4, "steelixite", false], [6, "aerodactylite", false], [23, "sablenite", false],
+    [38, "steelixite", true], [45, "aerodactylite", true], [53, "sablenite", true]
+  ];
+  const save = {
+    trainer: { id: "ug-tester", since: 1712345678901 },
+    adv: { badges: ["Maître Kalos"] },
+    under: { opened: [0, 0, 0, 0, 37], stoneDry: 0 }, mons: []
+  };
+  for (const api of [pred, require("../allinone/companion/viewer/assets/offline-predictor.js")]) {
+    assert.deepEqual(api.UG_SUPREME_GEM_TYPES, types);
+    assert.ok(Object.isFrozen(api.UG_SUPREME_GEM_TYPES));
+    const rows = api.predictUndergroundGeodes(save, { count: draws.length }).tiers[4];
+    assert.deepEqual(rows.map(row => row.gemKey), keys);
+    assert.deepEqual(rows.flatMap(({ megaStone: s }, i) => s ? [[i, s.key, s.shiny]] : []), stones);
+    const early = api.predictUndergroundGeodes({ ...save, adv: { unlocked: 100 } }, { count: draws.length });
+    assert.deepEqual(early.tiers[4].map(row => row.gemKey), keys);
+    assert.ok(early.tiers[4].every(row => row.megaStone === null && row.dryAfter === 0));
+    assert.equal(early.nextMegaStone, null);
+  }
+  const ctx = vm.createContext({});
+  for (const module of ["data", "core", "underground"]) {
+    vm.runInContext(fs.readFileSync(require.resolve("../allinone/src/" + module + ".js"), "utf8"), ctx);
+  }
+  const ug = ctx.PCC.underground;
+  for (const mons of [[], [{ id: 49303, uid: "grass" }]]) {
+    const s = { ...save, mons };
+    const pools = ug.gemKinds(s, true);
+    assert.deepEqual(Array.from(pools[4]), types.map(type => type + ":4"));
+    assert.ok(pools[3].every(key => key.endsWith(":3")));
+    const rows = ug.geodes(s, draws.length).tiers[4].rows;
+    assert.deepEqual(Array.from(rows, row => row.key), keys);
+    assert.deepEqual(Array.from(rows).flatMap(({ stone }, i) => stone ? [[i, stone.key, stone.shiny]] : []), stones);
+  }
+});
+
+test("predictUndergroundGeodes uses opened[4] for legacy saves without stoneDry or owned stones", () => {
+  const save = {
+    trainer: { id: "legacy", since: 1700000001000 },
+    adv: { unlocked: 101 },
+    under: { opened: [5, 3, 2, 1, 9] }
+  };
+  const result = pred.predictUndergroundGeodes(save, { count: 1 });
+  assert.equal(result.stoneDry, 9);
+  assert.equal(result.tiers[4][0].dryBefore, 9);
+  assert.equal(result.tiers[4][0].pityRate, 0.125);
+});
+
 test("predictUndergroundGeodes handles invalid saves, upgrade cascades, gem pools, Tier 4 stoneDry pity, and owned stone exclusion", () => {
   // Invalid save / missing trainer
   const bad = pred.predictUndergroundGeodes({});

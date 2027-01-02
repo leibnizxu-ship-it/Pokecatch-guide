@@ -9,11 +9,11 @@ require("../dex-data.js");
 const regions = global.POKECATCH_DEX_DATA.regions;
 
 test("client snapshot covers all six generations, forms, status and multi-hit metadata", () => {
-  assert.equal(model.build,"25df107092");
-  assert.equal(model.version,"0.6.42");
-  assert.equal(model.date,"2027-01-01");
-  assert.match(model.source,/\/bundle\/app\.5af94fde34\.js$/);
-  assert.ok(model.sha256.startsWith("5af94fde34"));
+  assert.equal(model.build,"fee7176d66");
+  assert.equal(model.version,"0.6.422");
+  assert.equal(model.date,"2027-01-02");
+  assert.match(model.source,/\/bundle\/app\.6dc1e3bcd9\.js$/);
+  assert.ok(model.sha256.startsWith("6dc1e3bcd9"));
   assert.equal(model.CANDY_RUN.SB_DAY,Infinity);
   assert.equal(model.CANDY_RUN.SB_SLOW,30);
   assert.equal(model.CANDY_RUN.SB_SLOW_EVERY,20);
@@ -356,8 +356,18 @@ test("Mega Stone copy in kalos-data.js and data.js matches live v0.6.292 (3,300-
   const megaText = megaSys.cards.flatMap(c => c.bullets).join("\n");
   const econText = econSys.cards.flatMap(c => c.bullets).join("\n");
   assert.match(megaText, /3,300 球/);
+  assert.match(megaText, /至尊晶洞可开出全部 18 系至尊宝石/);
+  assert.match(megaText, /累计失败满 250 次后，下一次起每次 \+0\.1%/);
   assert.doesNotMatch(megaText, /2,000|2000/);
   assert.match(econText, /3,300 球/);
+  const vivillon = global.POKECATCH_SECRETS_DATA.hiddenSecrets.find(s => s.title.includes("彩粉蝶"));
+  for (const text of [econText, vivillon.title + vivillon.detail]) {
+    assert.match(text, /球球花纹（#66613）/);
+    assert.match(text, /通关卡洛斯联盟后.*好友礼物.*0\.5%.*第 300 份礼物必得.*限 1 次/);
+    assert.match(text, /幻彩花纹（#66604）/);
+    assert.match(text, /集齐其余 18 种常规花纹图鉴后自动解锁.*无需球球花纹.*卡洛斯每日团本/);
+  }
+  assert.match(econText, /每日团本.*捕获头目后才占用至次日/);
   assert.match(econText, /100,000.*200,000.*多边兽乙型.*钥圈儿/);
 });
 

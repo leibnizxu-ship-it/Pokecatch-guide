@@ -250,9 +250,9 @@
     { key: "legend", label: "神兽传说", desc: "精英 I–V / ★ 异色抓取" },
     { key: "megaraid", label: "周二超级传说团本", desc: "4 组多首领 · 8 只传说 Mega" },
     { key: "megachapter", label: "章节天气 Mega 团本", desc: "10 场单人团本" },
-    { key: "candy", label: "糖果塔", desc: "6 人队" },
+    { key: "candy", label: "糖果工厂", desc: "6 人队" },
     { key: "bloc", label: "方块首领", desc: "10 人队" },
-    { key: "wb", label: "世界首领", desc: "护盾 + 阿尔宙斯捕获 / 精英 I–V" },
+    { key: "wb", label: "世界首领", desc: "破盾、阿尔宙斯捕获与精英挑战均不可借用好友宝可梦" },
     { key: "shiny_raid", label: "异色 / 庆典团本", desc: "双人合作团本" },
     { key: "league", label: "精英联盟", desc: "6 地区天王/冠军" },
     { key: "underground", label: "地下洞窟手动槽位", desc: "3 人探险队" }
@@ -905,7 +905,7 @@
     { key: "roamer_dex", label: "游走神兽 / 限时与稀有图鉴", layer: "P2", desc: "已解锁游走传说、限时天气与稀有缺失图鉴" },
     { key: "auto_up", label: "Auto-up 自动练级与进化", layer: "L4", desc: "自动练级队列与待升级进化宝可梦" },
     { key: "casino_auto", label: "游戏城策略 AUTO-SLOT", layer: "QoL", desc: "保留底金门槛下自动运行策略老虎机" },
-    { key: "daily_modes", label: "糖果塔 / 方块首领日常", layer: "日常", desc: "糖果塔与方块首领日常" }
+    { key: "daily_modes", label: "糖果工厂 / 方块首领日常", layer: "日常", desc: "糖果工厂与方块首领日常" }
   ]);
   const DEFAULT_ACTION_ORDER = Object.freeze(GLOBAL_ACTION_CATEGORIES.map((c) => c.key));
   const ACTION_CATEGORY_SET = new Set(DEFAULT_ACTION_ORDER);
@@ -5599,7 +5599,7 @@
     `;
   }
 
-  const gameMeta = () => global.MegaDexOverlay?.META || { version: "0.6.42", bundle: "app.5af94fde34.js" };
+  const gameMeta = () => global.MegaDexOverlay?.META || { version: "0.6.422", bundle: "app.6dc1e3bcd9.js", build: "fee7176d66" };
 
   function renderLiveWorldStripHtml(plan, save) {
     const world = plan && plan.world;
