@@ -332,8 +332,26 @@ window.FusionUI=(()=>{
     let queueIds=[...(infoData?.ids||[])];
     const rankOf=id=>queueIds.indexOf(id)+1;
 
+    const formatSteerStatus=(curQ,curLeader,curNote,curIds)=>{
+      if(curQ.globalPause)return '已暂停';
+      if(!curLeader)return '等待主标签';
+      const curOwn=curQ.huntOwner===account, curOn=curOwn&&curQ.shinyAuto&&curIds.length>0;
+      if(curOn&&(!curNote||curNote==='原版 P0–P4'))return `领航中 · ${curIds.length} 目标`;
+      return curNote||'原版 P0–P4';
+    };
+
     // 1. 紧凑追踪队列与领航控制卡
-    const qc=card(p,'异色追踪队列 · '+(q.globalPause?'已暂停':leader?note:'等待主标签'));
+    const qc=card(p,'异色追踪队列 · '+formatSteerStatus(q,leader,note,queueIds));
+    const qcTitle=qc.querySelector('strong');
+    if(enabled&&leader&&!q.globalPause&&(!note||note==='原版 P0–P4'||note.includes('计算'))){
+      setTimeout(()=>{
+        if(!qc.isConnected||!qcTitle)return;
+        api('info').then(fresh=>{
+          if(!qc.isConnected||!fresh)return;
+          qcTitle.textContent='异色追踪队列 · '+formatSteerStatus(fresh.prefs||{},fresh.leader,fresh.note,fresh.ids||[]);
+        }).catch(()=>{});
+      },1800);
+    }
     const addRow=el(qc,'div',null,'fbar-actions');
     const field=el(addRow,'input');field.placeholder='编号或完整名称';field.size=13;
     button(addRow,'加入',async()=>{const v=field.value.trim();const id=+v||+Object.keys(names).find(i=>name(i)===v);if(!names[id])throw Error('请检查编号或名称');await api('add',{id});refresh()});
@@ -514,8 +532,21 @@ window.FusionUI=(()=>{
   async function road(p,refresh){
     const [infoData,dexData]=await Promise.all([api('info'),api('dex').catch(()=>[])]);
     const {prefs:q,ids,note,account,leader}=infoData;
-    const c=card(p,'P-1 领航 · '+(q.globalPause?'已暂停':leader?note:'等待主标签'));
     const own=q.huntOwner===account,enabled=own&&q.shinyAuto;
+    const roadStatus=q.globalPause?'已暂停':!leader?'等待主标签':(enabled&&ids.length&&(!note||note==='原版 P0–P4'))?`领航中 · ${ids.length} 目标`:note;
+    const c=card(p,'P-1 领航 · '+roadStatus);
+    const cTitle=c.querySelector('strong');
+    if(enabled&&ids.length&&leader&&!q.globalPause&&(!note||note==='原版 P0–P4'||note.includes('计算'))){
+      setTimeout(()=>{
+        if(!c.isConnected||!cTitle)return;
+        api('info').then(fresh=>{
+          if(!c.isConnected||!fresh)return;
+          const fq=fresh.prefs||{},fOwn=fq.huntOwner===fresh.account,fOn=fOwn&&fq.shinyAuto&&(fresh.ids||[]).length>0;
+          const fn=fq.globalPause?'已暂停':!fresh.leader?'等待主标签':(fOn&&(!fresh.note||fresh.note==='原版 P0–P4'))?`领航中 · ${(fresh.ids||[]).length} 目标`:(fresh.note||'原版 P0–P4');
+          cTitle.textContent='P-1 领航 · '+fn;
+        }).catch(()=>{});
+      },1800);
+    }
 
     // 快捷输入框
     const addRow=el(c,'div',null,'fbar-actions');

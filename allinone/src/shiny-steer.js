@@ -100,7 +100,17 @@ SOFTWARE.
    };
    let p;
    try{p=!enabled&&hold?{}:await F.predict('land')}catch(e){F.intercept=false;throw e}
-   if(document.hidden||!F.leader||!(F.until>Date.now())||F.prefs.globalPause||configChanged()||!valid()){F.intercept=false;return;}
+   if(document.hidden||!F.leader||!(F.until>Date.now())||F.prefs.globalPause||configChanged()){F.intercept=false;return;}
+   if(!valid()){
+     F.intercept=false;
+     if(enabled&&!hold){
+       const baseReason=p&&p.far?'领航待命（远期）':'领航中';
+       F.note=baseReason+(p&&p.n!=null?' · #'+p.n:'');
+     }else if(custom){
+       F.note='自定义追捕'+(p&&p.n!=null?' · #'+p.n:'');
+     }
+     return;
+   }
    if(Q.isUndergroundPriorityActive?.()){F.intercept=false;F.note='等待地下洞窟自动派遣完成';return;}
    if(isShinySteerDisabledByOrder(F.save||s)){F.intercept=false;F.note='首页优先排程已停用闪光领航';return;}
    const success=hold&&((s.wildN>hold.n+1)||((s.wildN>hold.n)&&!a.battle)||!enabled);
@@ -110,7 +120,7 @@ SOFTWARE.
      F.intercept=!!hold;F.note='等待队列中可达的目标';return;
    }
    F.intercept=!!(active||custom||hold);
-   let dest, restart=false,reason='等待目标',zone=null;
+   let dest, restart=false,reason=enabled&&p.far?'领航待命（远期）':'等待目标',zone=null;
    if(success){
      dest=hold.landHome;reason='返回原章';
      if(!Number.isInteger(dest?.ch)||dest.ch===a.chapter){await savePark(null);F.intercept=!!custom;return}

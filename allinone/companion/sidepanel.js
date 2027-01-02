@@ -1999,20 +1999,27 @@
     const rt = st.addonRuntime || defaultAddonRuntime();
     const pSum = rt.pilotSummary || null;
     const ugAuto = pc?.ugAuto || null;
+    const rtCheckedAt = Number(rt?.checkedAt) || 0;
+    const pcFetchedAt = Number(pc?._fetchedAt) || 0;
+    const useFreshPSum = Boolean(pSum && rtCheckedAt > 0 && rtCheckedAt >= pcFetchedAt);
     const disabledSet = new Set(normalizeUserPrefs(st.userPrefs).disabledActions || []);
-    const disabledByOrder = Boolean(ugAuto ? ugAuto.disabledByOrder : (pSum?.ugDisabledByOrder || disabledSet.has("underground")));
-    const take = Boolean(ugAuto ? ugAuto.take : (pc?.cfg?.take ?? pSum?.take));
-    const send = Boolean(ugAuto ? ugAuto.send : (pc?.cfg?.send ?? pSum?.send));
-    const dress70 = Boolean(ugAuto ? ugAuto.dress70 : (pc?.cfg?.dress70 ?? pSum?.dress70));
-    const capturePopup = Boolean(ugAuto ? ugAuto.capturePopup : (pc?.cfg?.capturePopup ?? pSum?.capturePopup));
-    const gemPopup = Boolean(ugAuto ? ugAuto.gemPopup : (pc?.cfg?.gemPopup ?? pSum?.gemPopup));
+    const disabledByOrder = Boolean(
+      useFreshPSum
+        ? (pSum.ugDisabledByOrder ?? disabledSet.has("underground"))
+        : (ugAuto ? ugAuto.disabledByOrder : (pSum?.ugDisabledByOrder || disabledSet.has("underground")))
+    );
+    const take = Boolean(useFreshPSum ? pSum.take : (ugAuto ? ugAuto.take : (pc?.cfg?.take ?? pSum?.take)));
+    const send = Boolean(useFreshPSum ? pSum.send : (ugAuto ? ugAuto.send : (pc?.cfg?.send ?? pSum?.send)));
+    const dress70 = Boolean(useFreshPSum ? pSum.dress70 : (ugAuto ? ugAuto.dress70 : (pc?.cfg?.dress70 ?? pSum?.dress70)));
+    const capturePopup = Boolean(useFreshPSum ? pSum.capturePopup : (ugAuto ? ugAuto.capturePopup : (pc?.cfg?.capturePopup ?? pSum?.capturePopup)));
+    const gemPopup = Boolean(useFreshPSum ? pSum.gemPopup : (ugAuto ? ugAuto.gemPopup : (pc?.cfg?.gemPopup ?? pSum?.gemPopup)));
     const autoNoticesOn = Boolean(capturePopup && gemPopup);
-    const tripCap = Number(ugAuto ? ugAuto.tripCap : (pc?.cfg?.tripCap ?? pSum?.tripCap ?? 0)) || 0;
+    const tripCap = Number(useFreshPSum ? pSum.tripCap : (ugAuto ? ugAuto.tripCap : (pc?.cfg?.tripCap ?? pSum?.tripCap ?? 0))) || 0;
     const cadence81 = String(ugAuto?.cadence81 || normalizeUgPlan(st.ugPlan).config?.cadence81 || "free");
-    const pilotActive = Boolean(ugAuto ? ugAuto.active : (pc?.active ?? pSum?.active ?? rt.pilotActive));
-    const running = Boolean(ugAuto ? ugAuto.running : (pilotActive && (take || send) && !disabledByOrder));
-    const sessionSent = Number(ugAuto?.sessionSent ?? pSum?.sessionSent ?? 0) || 0;
-    const sessionTake = Number(ugAuto?.sessionTake ?? pSum?.sessionTake ?? 0) || 0;
+    const pilotActive = Boolean(useFreshPSum ? pSum.active : (ugAuto ? ugAuto.active : (pc?.active ?? pSum?.active ?? rt.pilotActive)));
+    const running = Boolean(useFreshPSum ? (pSum.ugRunning ?? (pilotActive && (take || send) && !disabledByOrder)) : (ugAuto ? ugAuto.running : (pilotActive && (take || send) && !disabledByOrder)));
+    const sessionSent = Number(useFreshPSum ? pSum.sessionSent : (ugAuto?.sessionSent ?? pSum?.sessionSent ?? 0)) || 0;
+    const sessionTake = Number(useFreshPSum ? pSum.sessionTake : (ugAuto?.sessionTake ?? pSum?.sessionTake ?? 0)) || 0;
     const daySent = ugAuto?.daySent ?? (isValidNum(st.save?.under?.sent) ? Math.floor(Number(st.save.under.sent)) : null);
     const dayPerDay = ugAuto?.dayPerDay ?? 10;
     const dayLeft = ugAuto?.dayLeft ?? (daySent != null ? Math.max(0, dayPerDay - daySent) : null);
@@ -4809,11 +4816,20 @@
       }
     }
 
+    const ugAutoInfo = state && state.pilotConfig && state.pilotConfig.ugAuto ? state.pilotConfig.ugAuto : null;
+    const ugPerDay = Number(ugAutoInfo?.dayPerDay || ug.projection?.perDay || 10) || 10;
+    const ugSentToday = isValidNum(state?.save?.under?.sent)
+      ? Math.max(0, Math.floor(Number(state.save.under.sent)))
+      : (isValidNum(ugAutoInfo?.daySent) ? Math.max(0, Math.floor(Number(ugAutoInfo.daySent))) : (isValidNum(ug.projection?.sentToday) ? Math.max(0, Math.floor(Number(ug.projection.sentToday))) : null));
+    const ugDayExhausted = ugSentToday != null && ugPerDay > 0 && ugSentToday >= ugPerDay;
+
     const statusChipHtml = ug.running
       ? `<span class="chip chip-cobalt">计算中…</span>`
       : (hasPlan
           ? `<span class="chip chip-teal num">已就绪 · ${ug.slots.length} 洞</span>`
-          : `<span class="chip">待生成</span>`);
+          : (ugDayExhausted
+              ? `<span class="chip chip-teal num">今日已派满 ${ugSentToday}/${ugPerDay}</span>`
+              : `<span class="chip">待生成</span>`));
 
     const displayN0 = ug.n0 != null
       ? ug.n0
@@ -4963,7 +4979,11 @@
           ${ugAutoTopHtml}
           ${card1Html}
           ${liveBaysHtml}
-          ${ug.running ? "" : (hasLiveBays ? `
+          ${ug.running ? "" : (ugDayExhausted ? `
+            <div class="ug-empty-compact" id="ugEmptyCard">
+              <span class="ug-empty-compact-text">✅ 今日 ${ugSentToday}/${ugPerDay} 趟地下探险已全部派出 — 等待游戏日重置（巴黎午夜）后开启下一日规划</span>
+            </div>
+          ` : (hasLiveBays ? `
             <div class="ug-empty-compact" id="ugEmptyCard">
               <span class="ug-empty-compact-text">⛏️ 尚未生成今日规划 — 可随时点击上方「生成今日规划」计算下一轮最优方案</span>
             </div>
@@ -4974,7 +4994,7 @@
               <p class="ug-empty-desc">自动计算最优起点层数、晶洞收益与出发顺序。</p>
               <button type="button" class="ug-run-btn" data-action="ug-plan-run">⚡ 生成今日规划</button>
             </div>
-          `)}
+          `))}
         </div>
       `;
     }
@@ -9337,7 +9357,12 @@
     }
 
     renderHeader();
-    if (state.activeTab === "autofarm" || state.activeTab === "settings" || (state.activeTab === "priority" && !state.isPinDragging)) {
+    if (
+      state.activeTab === "autofarm"
+      || state.activeTab === "underground"
+      || state.activeTab === "settings"
+      || (state.activeTab === "priority" && !state.isPinDragging)
+    ) {
       renderActiveTab();
     }
     return state.addonRuntime;
@@ -9798,6 +9823,13 @@
     return res;
   }
 
+  function setPilotConfigState(raw) {
+    state.pilotConfig = raw && typeof raw === "object"
+      ? Object.assign({}, raw, { _fetchedAt: Date.now() })
+      : raw;
+    return state.pilotConfig;
+  }
+
   async function refreshPilotConfig(silent = true) {
     if (!hasExtensionRuntime()) return state.pilotConfig;
     const isSilent = (typeof silent === "object" && silent !== null) ? silent.silent !== false : silent !== false;
@@ -9810,7 +9842,7 @@
         state.addonRuntime = normalizeAddonRuntimePayload(rawRt, true);
       }
       if (res && res.ok && (res.pilot || res.data)) {
-        state.pilotConfig = res.pilot || res.data;
+        setPilotConfigState(res.pilot || res.data);
         state.pilotError = "";
       } else {
         state.pilotError = String((res && res.error) || "未连接到活跃游戏页");
@@ -9840,7 +9872,7 @@
       state.addonRuntime = normalizeAddonRuntimePayload(rawRt, true);
     }
     if (res && res.ok && (res.pilot || res.data)) {
-      state.pilotConfig = res.pilot || res.data;
+      setPilotConfigState(res.pilot || res.data);
       state.pilotError = "";
       if (opts.anchorSelector) state._pendingAnchorSelector = opts.anchorSelector;
       if (opts.scrollBottomSelector) state._pendingScrollBottomSelector = opts.scrollBottomSelector;
@@ -9868,7 +9900,7 @@
       state.addonRuntime = normalizeAddonRuntimePayload(rawRt, Boolean(res && !res.offline));
     }
     if (res && res.pilot) {
-      state.pilotConfig = res.pilot;
+      setPilotConfigState(res.pilot);
     } else {
       await refreshPilotConfig(true);
     }
@@ -9891,7 +9923,7 @@
     }
     const res = await sendAddonRpc("previewAutoUp", {});
     if (res && (res.pilot || res.data)) {
-      state.pilotConfig = res.pilot || res.data;
+      setPilotConfigState(res.pilot || res.data);
     }
     if (!res || !res.ok) {
       showToast((res && res.error) || "Auto-up 试算失败");
@@ -11510,7 +11542,7 @@
         } else if (action === "up-update-backup") {
           const res = await sendAddonRpc("updateUpBackup", {});
           if (res && res.ok) {
-            if (res.pilot || res.data) state.pilotConfig = res.pilot || res.data;
+            if (res.pilot || res.data) setPilotConfigState(res.pilot || res.data);
             renderHeader();
             renderActiveTab();
             showToast("已将练级原队快照更新为当前队伍与章节");
@@ -11520,7 +11552,7 @@
         } else if (action === "up-clear-backup") {
           const res = await sendAddonRpc("clearUpBackup", {});
           if (res && res.ok) {
-            if (res.pilot || res.data) state.pilotConfig = res.pilot || res.data;
+            if (res.pilot || res.data) setPilotConfigState(res.pilot || res.data);
             renderHeader();
             renderActiveTab();
             showToast("已清除练级原队快照");
@@ -11585,7 +11617,7 @@
           await runAutoUpPreview();
         } else if (action === "up-preview-cancel") {
           const res = await sendAddonRpc("cancelAutoUpPreview", {});
-          if (res && (res.pilot || res.data)) state.pilotConfig = res.pilot || res.data;
+          if (res && (res.pilot || res.data)) setPilotConfigState(res.pilot || res.data);
           renderActiveTab();
         } else if (action === "up-sync-goal") {
           const cfg = state.pilotConfig?.cfg;

@@ -895,4 +895,237 @@ test('Live Audit Regressions: shiny capture modal auto-dismisses without blockin
   assert.ok(ugHtml.includes('在途 3 洞'), 'must derive live active count (3) from state.save');
   assert.ok(ugHtml.includes('data-pilot-notice="1"'), 'must expose notice popup auto-confirm toggle');
   assert.ok(ugHtml.includes('data-action="enable-pilot-notices"'), 'must show quick-fix banner when blocked by game modal');
+
+  // 5. Golden Spot miss log uses true pityMax (231) + currentRate instead of misleading hardcoded /35
+  const missPlan = {
+    megas: {
+      isChampion: true,
+      byKey: {
+        banettite: {
+          key: 'banettite',
+          stoneName: '诅咒娃娃进化石',
+          category: 'spot',
+          normalOwned: true,
+          shinyOwned: false,
+          status: 'cooldown',
+          cooldownLeft: 15,
+          pityCurrent: 46,
+          pityMax: 231,
+          currentRate: 0.075,
+          extra: { lastSpotBattle: 1234 }
+        }
+      },
+      items: []
+    },
+    dex: { missing: { wildNow: [], all: [] } },
+    world: { activeRaids: {}, upcomingWindows: [] },
+    tasks: []
+  };
+  const { save: missSave, state: missState, exec: missExec } = createBaseAddonSandbox({
+    plannerMock: { buildPriorityPlan: () => missPlan }
+  });
+  missState.putCfg(missSave, { mode: 'assist', pinnedOnly: true, pinnedTargets: ['banettite'], stopBeforeShiny: 0 });
+  missState.session.activeKind = 'golden_spot';
+  missState.session.activeTargetKey = 'banettite';
+  await missExec.step({
+    s: missSave,
+    now: Date.now(),
+    c: { stopShiny: false },
+    state: { active: true, busy: false, lastMap: 0, task: '', pending: null },
+    check: noop,
+    read: () => missSave,
+    note: noop,
+    act: { travel: async () => true, changeTeam: async () => true }
+  });
+  const missLog = (missState.session.log || []).find((entry) => /诅咒娃娃进化石.*本次进图判定未中/.test(entry.msg || entry));
+  assert.ok(missLog, 'must log Golden Spot miss cooldown');
+  const missMsg = typeof missLog === 'string' ? missLog : missLog.msg;
+  assert.doesNotMatch(missMsg, /\/35/, 'must NOT hardcode misleading /35 cap');
+  assert.match(missMsg, /保底 46\/231.*当前率 7\.5%/, 'must display true pityMax (231) and currentRate (7.5%)');
+
+  // 6. Fresher addonRuntime.pilotSummary immediately overrides stale pilotConfig.ugAuto counters (no 20s lag)
+  const freshUgHtml = sp.renderUndergroundAutoCardHtml({
+    now,
+    save: { under: { sent: 8, slots: [{ bay: 0, end: now + 3600000 }] } },
+    userPrefs: { disabledActions: [] },
+    ugPlan: sp.defaultUgPlan(),
+    addonRuntime: {
+      connected: true,
+      checkedAt: now + 5000,
+      pilotSummary: {
+        active: true,
+        take: true,
+        send: true,
+        ugRunning: true,
+        capturePopup: true,
+        gemPopup: true,
+        sessionTake: 2,
+        sessionSent: 1,
+        status: '待命 · 洞 #1 进行中'
+      }
+    },
+    pilotConfig: {
+      _fetchedAt: now,
+      active: true,
+      cfg: { take: true, send: true, capturePopup: true, gemPopup: true },
+      ugAuto: { active: true, running: true, take: true, send: true, sessionTake: 1, sessionSent: 0, status: 'stale' }
+    }
+  });
+  assert.ok(freshUgHtml.includes('本轮 领2 / 派1'), 'fresher addonRuntime.pilotSummary must immediately update sessionTake/sessionSent');
+
+  // 7. content-sync.js lightweight session heartbeat tracks pilotSummary sessionTake/sessionSent/status
+  const csSrc = read('allinone/companion/content-sync.js');
+  assert.match(csSrc, /slim\.pilotSummary \? slim\.pilotSummary\.sessionTake : 0/);
+  assert.match(csSrc, /slim\.pilotSummary \? slim\.pilotSummary\.sessionSent : 0/);
+  assert.match(csSrc, /slim\.pilotSummary \? slim\.pilotSummary\.status : ""/);
+
+  // 8. BUG-01 (Shiny Steer Live Audit): F.note updates immediately on config enable AND even when wildN advances during async predict('land')
+  const steerPollFns = [];
+  let steerSave = {
+    trainer: { id: '7440', since: '1700' },
+    wildN: 189105,
+    adv: { chapter: 31, node: 5, paused: false, pending: false, zone: null, event: null, tower: null }
+  };
+  const steerPrefs = { huntOwner: '7440/1700', huntMode: 'pilot', shinyAuto: true, globalPause: false, fastWrite: false, enhancedBerry: false, replaySteps: 7 };
+  const steerF = {
+    Q: { isUndergroundPriorityActive: () => false, isActionDisabledByOrder: () => false },
+    prefs: steerPrefs,
+    get save() { return steerSave; },
+    account: '7440/1700',
+    ids: [152, 155, 163],
+    leader: true,
+    until: Date.now() + 60000,
+    pending: false,
+    intercept: false,
+    note: '原版 P0–P4',
+    poll: (fn) => steerPollFns.push(fn),
+    predict: async () => {
+      // Simulate a live Mega farming battle advancing wildN while land prediction runs!
+      steerSave = Object.assign({}, steerSave, { wildN: steerSave.wildN + 1 });
+      return { n: 190485, far: true };
+    },
+    exclusive: async () => {},
+    update: async () => {}
+  };
+  const steerCtx = vm.createContext({
+    console, Date, Math, Number, String, Array, Object, Set, Map, JSON,
+    document: { hidden: false, body: { classList: { contains: () => false } } },
+    chrome: { storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener: noop } } },
+    PCC: { fusion: steerF, pilotSteps: { modal: () => null, actions: () => ({}) }, returnScreen: { interrupted: () => false } }
+  });
+  steerCtx.window = steerCtx.self = steerCtx;
+  run(steerCtx, 'allinone/src/shiny-steer.js');
+  await steerPollFns[0](); // first poll loads owner cache
+  await steerPollFns[0](); // second poll predicts land while wildN ticks
+  assert.equal(steerF.intercept, false, 'far shiny in pilot mode must NOT intercept Mega farming');
+  assert.match(steerF.note, /领航待命（远期） · #190485/, 'F.note must update even when wildN advances during async predict');
+  assert.match(read('allinone/src/shiny-engine.js'), /F\.note='领航中 · 计算下一闪…'/);
+  assert.match(read('allinone/companion/views/view-shiny-center.js'), /formatSteerStatus/);
+
+  // 9. BUG-02 (Wild Predictor Live Audit): companion/viewer/assets/common.js auto-detects completed regional dex (721/721) + Starf Berry instead of defaulting to 1/2048
+  const els = new Map();
+  const makeEl = (id, value = '') => {
+    const o = { id, value, textContent: '', hidden: false, onchange: null, onclick: null, oninput: null, ondragover: null, ondrop: null, dataset: {}, classList: { add: noop, toggle: noop }, replaceChildren: noop, append: noop };
+    els.set(id, o);
+    return o;
+  };
+  makeEl('wildRate', '2048');
+  makeEl('dexMode', 'no');
+  makeEl('captureMult', '1.5');
+  makeEl('count', '5');
+  makeEl('file', '');
+  makeEl('dropZone', '');
+  makeEl('pokemonSuggestions', '');
+  makeEl('pokemonSearch', '');
+  makeEl('captureIndex', '');
+  makeEl('results', '');
+  makeEl('error', '');
+  makeEl('wildHero', '');
+  makeEl('wildNote', '');
+  makeEl('detected', '');
+  makeEl('wildTable', '');
+  makeEl('pokemonTable', '');
+  makeEl('pokemonCount', '');
+  makeEl('captureResult', '');
+  makeEl('fileName', '');
+  makeEl('saveTime', '');
+  const commonCtx = vm.createContext({
+    console, Date, Math, Number, String, Array, Object, Set, Map, JSON, URLSearchParams,
+    POKECATCH_MODEL: { mega: [72601], baseOf: {}, capture: {} },
+    species: Array.from({ length: 721 }, (_, i) => [i + 1, `Mon${i + 1}`, `mon${i + 1}`]),
+    formNames: {},
+    baseOf: (id) => id,
+    rolls: () => () => 0.0001,
+    upcoming: () => [[10, 100]],
+    threshold: () => 0.1,
+    viewerList: (v) => (Array.isArray(v) ? v : []),
+    localStorage: { getItem: () => null, setItem: noop },
+    sessionStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+    document: {
+      body: { dataset: { page: 'wild' } },
+      documentElement: { dataset: {}, style: {} },
+      getElementById: (id) => els.get(id) || null,
+      querySelectorAll: (sel) => (sel === 'select' ? [els.get('wildRate'), els.get('dexMode'), els.get('captureMult')] : []),
+      createElement: () => ({ className: '', textContent: '', style: {}, dataset: {}, classList: { add: noop, toggle: noop }, append: noop, replaceChildren: noop })
+    }
+  });
+  commonCtx.window = commonCtx.self = commonCtx;
+  commonCtx.window.addEventListener = noop;
+  run(commonCtx, 'allinone/companion/viewer/assets/common.js');
+
+  const fullDex = {};
+  for (let i = 1; i <= 721; i++) fullDex[i] = { n: 1 };
+  // Case A: 721/721 completed dex, no Starf Berry -> auto-selects dexMode='yes' & wildRate='1024'
+  commonCtx.load(JSON.stringify({
+    trainer: { id: '7440', since: '1700' },
+    lastTick: 100000,
+    wildN: 189105,
+    adv: { chapter: 31 },
+    dex: fullDex,
+    mons: [{ id: 260, uid: 'u1', level: 100 }],
+    buffs: {}
+  }), 'test-save-dex');
+  assert.equal(els.get('dexMode').value, 'yes', '721/721 Hoenn save must auto-detect dexMode=yes');
+  assert.equal(els.get('wildRate').value, '1024', '721/721 save without Starf Berry must auto-select 1/1024');
+  assert.match(els.get('detected').textContent, /丰缘.*图鉴已完成/);
+
+  // Case B: 721/721 completed dex + active Starf Berry -> auto-selects wildRate='512'
+  commonCtx.load(JSON.stringify({
+    trainer: { id: '7440', since: '1700' },
+    lastTick: 100000,
+    wildN: 189106,
+    adv: { chapter: 31 },
+    dex: fullDex,
+    mons: [{ id: 260, uid: 'u1', level: 100 }],
+    buffs: { shiny: { until: 200000, key: 'starf-berry' } }
+  }), 'test-save-starf');
+  assert.equal(els.get('wildRate').value, '512', '721/721 + active Starf Berry must auto-select 1/512');
+
+  // Case C: Manual user override is preserved across subsequent live save syncs!
+  els.get('wildRate').value = '2048';
+  els.get('wildRate').onchange();
+  commonCtx.load(JSON.stringify({
+    trainer: { id: '7440', since: '1700' },
+    lastTick: 100000,
+    wildN: 189107,
+    adv: { chapter: 31 },
+    dex: fullDex,
+    mons: [{ id: 260, uid: 'u1', level: 100 }],
+    buffs: { shiny: { until: 200000, key: 'starf-berry' } }
+  }), 'test-save-manual');
+  assert.equal(els.get('wildRate').value, '2048', 'manual user override must NOT be overwritten by auto-sync');
+
+  // 10. UG Tab shows "今日已派满 10/10" instead of misleading "待生成 / 尚未生成今日规划" when daily trips are exhausted
+  const fullDayHtml = sp.renderUndergroundTabHtml({
+    now,
+    save: { under: { sent: 10, n: 284, slots: [{ bay: 0, end: now + 7200000 }, { bay: 1, end: now + 5400000 }] } },
+    userPrefs: { disabledActions: [] },
+    qolPrefs: { autoUnmegaForUnderground: true },
+    ugPlan: sp.defaultUgPlan(),
+    addonRuntime: { connected: true, checkedAt: now, pilotSummary: { active: true, take: true, send: true, ugRunning: true, sessionTake: 3, sessionSent: 2 } },
+    pilotConfig: { active: true, cfg: { take: true, send: true }, ugAuto: { daySent: 10, dayPerDay: 10, dayLeft: 0 } }
+  });
+  assert.ok(fullDayHtml.includes('今日已派满 10/10'), 'must show 今日已派满 10/10 badge when 10/10 trips sent');
+  assert.ok(fullDayHtml.includes('今日 10/10 趟地下探险已全部派出'), 'must show completed-day notice instead of 尚未生成今日规划');
+  assert.ok(!fullDayHtml.includes('尚未生成今日规划'), 'must NOT show misleading 尚未生成今日规划 after 10/10 dispatched');
 });

@@ -580,12 +580,25 @@
           allCompleted: Boolean(rt.pinnedSummary.allCompleted)
         }
       : null;
+    const pSum = rt.pilotSummary && typeof rt.pilotSummary === "object"
+      ? {
+          active: Boolean(rt.pilotSummary.active),
+          busy: Boolean(rt.pilotSummary.busy),
+          status: String(rt.pilotSummary.status || ""),
+          ugRunning: Boolean(rt.pilotSummary.ugRunning),
+          sessionSent: Number(rt.pilotSummary.sessionSent) || 0,
+          sessionTake: Number(rt.pilotSummary.sessionTake) || 0,
+          capturePopup: Boolean(rt.pilotSummary.capturePopup),
+          gemPopup: Boolean(rt.pilotSummary.gemPopup)
+        }
+      : null;
     return {
       who: rt.who,
       mode: rt.mode,
       pinnedOnly: Boolean(rt.pinnedOnly),
       pinnedSummary: ps,
       pilotActive: rt.pilotActive,
+      pilotSummary: pSum,
       standaloneActive: Boolean(rt.standaloneActive),
       running: Boolean(rt.running),
       paused: Boolean(rt.paused),
@@ -622,6 +635,14 @@
       slim.pinnedSummary ? slim.pinnedSummary.autoFarmable : 0,
       slim.pinnedSummary ? slim.pinnedSummary.allCompleted : false,
       slim.pilotActive,
+      slim.pilotSummary ? slim.pilotSummary.active : false,
+      slim.pilotSummary ? slim.pilotSummary.busy : false,
+      slim.pilotSummary ? slim.pilotSummary.status : "",
+      slim.pilotSummary ? slim.pilotSummary.ugRunning : false,
+      slim.pilotSummary ? slim.pilotSummary.sessionTake : 0,
+      slim.pilotSummary ? slim.pilotSummary.sessionSent : 0,
+      slim.pilotSummary ? slim.pilotSummary.capturePopup : false,
+      slim.pilotSummary ? slim.pilotSummary.gemPopup : false,
       slim.standaloneActive,
       slim.running,
       slim.paused,

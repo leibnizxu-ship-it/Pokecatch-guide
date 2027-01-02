@@ -155,18 +155,85 @@ function flavorClass(label){
   return '';
 }
 
+const WILD_REGION_DEX=[
+  {key:'kanto',name:'关都',first:0,dex:[1,151]},
+  {key:'johto',name:'城都',first:14,dex:[152,251]},
+  {key:'hoenn',name:'丰缘',first:31,dex:[252,386]},
+  {key:'sinnoh',name:'神奥',first:48,dex:[387,493]},
+  {key:'unova',name:'合众',first:66,dex:[494,649]},
+  {key:'kalos',name:'卡洛斯',first:84,dex:[650,721]}
+];
+let wildControlsTouched=false;
+function detectWildDexAndBuffs(s){
+  const ch=Number(s?.adv?.chapter);
+  let reg=WILD_REGION_DEX[0];
+  if(Number.isFinite(ch)&&ch>=0){
+    for(const r of WILD_REGION_DEX){if(ch>=r.first) reg=r;}
+  }
+  const got=new Set();
+  const megaSet=new Set(Array.isArray(globalThis.POKECATCH_MODEL?.mega)?globalThis.POKECATCH_MODEL.mega:[]);
+  if(s&&s.dex&&typeof s.dex==='object'){
+    for(const [k,v] of Object.entries(s.dex)){
+      if(!v) continue;
+      const id=Number(k);
+      if(!Number.isFinite(id)) continue;
+      got.add(id);
+      if(!megaSet.has(id)){
+        const b=resolveBaseId(id);
+        if(b) got.add(b);
+      }
+    }
+  }
+  if(typeof collectOwnedMons==='function'){
+    for(const m of collectOwnedMons(s)){
+      const id=Number(m?.id);
+      if(!Number.isFinite(id)) continue;
+      got.add(id);
+      if(!megaSet.has(id)){
+        const b=resolveBaseId(id);
+        if(b) got.add(b);
+      }
+    }
+  }
+  let dexDone=false;
+  if(got.size>0){
+    dexDone=true;
+    for(let id=reg.dex[0];id<=reg.dex[1];id++){
+      if(!got.has(id)){dexDone=false;break;}
+    }
+  }
+  const refNow=+(s?.lastTick||Date.now());
+  const hasStarf=Boolean(s?.buffs?.shiny?.until>refNow&&!(s.buffs.shiny.side==='from'&&s.link?.side==='to'));
+  const hasCapture=Boolean(s?.buffs?.capture?.until>refNow&&!(s.buffs.capture.side==='from'&&s.link?.side==='to'));
+  const capKey=hasCapture?String(s.buffs.capture.key||''):'';
+  const wildRate=(dexDone&&hasStarf)?'512':((dexDone||hasStarf)?'1024':'2048');
+  return {reg,dexDone,hasStarf,hasCapture,capKey,wildRate};
+}
+function applyWildAutoDefaults(s){
+  if(page!=='wild'||wildControlsTouched||!s) return;
+  const auto=detectWildDexAndBuffs(s);
+  if($('dexMode')) $('dexMode').value=auto.dexDone?'yes':'no';
+  if($('wildRate')) $('wildRate').value=auto.wildRate;
+  if($('captureMult')&&auto.hasCapture){
+    $('captureMult').value=auto.capKey==='golden-razz-berry'?'1.5':'1.25';
+  }
+}
+
 function wild(){
   const start=save.wildN??save.stats?.battles??0;
   const rows=upcoming(roll,'wild',start,1/+$('wildRate').value,+$('count').value);
   if(!rows.length) throw Error('预测范围内未找到闪光');
   put('wildHero','下一闪 · 第 '+rows[0][0]+' 次有效生成');
   put('wildNote','起始序号 '+start+'，仅计算普通野外生成。点击任意里程碑卡片可立即切换下方宝可梦捕捉对照。');
-  const refNow=+(save.lastTick||Date.now());
-  const detParts=[];
-  if(save.buffs?.shiny?.until>refNow && !(save.buffs.shiny.side==='from' && save.link?.side==='to')) detParts.push('存档星桃果生效中（×2）');
-  if(save.buffs?.capture?.until>refNow && !(save.buffs.capture.side==='from' && save.link?.side==='to')){
-    const ck=save.buffs.capture.key;
-    detParts.push('存档捕捉果生效中（'+(ck==='golden-razz-berry'?'金色蔓莓果 ×1.5':'蔓莓果 ×1.25')+'）');
+  const auto=detectWildDexAndBuffs(save);
+  const detParts=[
+    auto.dexDone
+      ? ('当前地区（'+auto.reg.name+'）图鉴已完成（×2）')
+      : ('当前地区（'+auto.reg.name+'）图鉴未完成')
+  ];
+  if(auto.hasStarf) detParts.push('存档星桃果生效中（×2）');
+  if(auto.hasCapture){
+    detParts.push('存档捕捉果生效中（'+(auto.capKey==='golden-razz-berry'?'金色蔓莓果 ×1.5':'蔓莓果 ×1.25')+'）');
   }
   put('detected',detParts.length?'存档状态提示：'+detParts.join(' · '):'');
   const mult=+$('captureMult').value;
@@ -919,7 +986,7 @@ function taste(){
   }
   more();
 }
-const SESSION_FIELDS=['lastTick','updatedAt','trainer','mons','pension','under','link','buffs','wildN','stats','casino','money','tradeOut','worldOuts','worldDay','worldReset1912','adv','bag','items'];
+const SESSION_FIELDS=['lastTick','updatedAt','trainer','dex','mons','pension','under','link','buffs','wildN','stats','casino','money','tradeOut','worldOuts','worldDay','worldReset1912','adv','bag','items'];
 let lastLoadedText='';
 const render={home:()=>{},wild,eggs,slots:casino,trades,taste}[page];
 function load(text,label){
@@ -946,6 +1013,7 @@ function load(text,label){
   }
   save=raw;
   roll=rolls(raw.trainer);
+  if(page==='wild') applyWildAutoDefaults(raw);
   timer?.();
   render();
   lastLoadedText=typeof text==='string'?text:'';
@@ -983,6 +1051,7 @@ $('dropZone').ondragover=e=>e.preventDefault();
 $('dropZone').ondrop=e=>{e.preventDefault();read(e.dataTransfer.files[0])};
 for(const select of document.querySelectorAll('select')) select.onchange=()=>{
   if(!save) return;
+  if(select.id==='wildRate'||select.id==='dexMode'||select.id==='captureMult') wildControlsTouched=true;
   if(select.id==='dexMode') $('wildRate').value=select.value==='yes'?'1024':'2048';
   render();
 };
@@ -1014,6 +1083,7 @@ function resetViewer(){
   save=undefined;
   roll=undefined;
   lastLoadedText='';
+  wildControlsTouched=false;
   slotState.trace=null;
   timer?.();
   timer=undefined;

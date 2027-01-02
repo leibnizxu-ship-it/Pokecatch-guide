@@ -140,7 +140,17 @@ SOFTWARE.
        patch.huntOwner=F.account;
      }
      if(patch.ugCadence&&P.planner.setConfig({cadence81:patch.ugCadence}).cadence81!==patch.ugCadence)throw Error('正在规划或上阵，稍后再设置节奏');
-     await Q.setPrefs(patch);return info();
+     await Q.setPrefs(patch);
+     if('shinyAuto' in patch||'huntMode' in patch||'huntIds' in patch){
+       const nextAuto='shinyAuto' in patch?Boolean(patch.shinyAuto):Boolean(F.prefs.shinyAuto);
+       const nextMode='huntMode' in patch?patch.huntMode:(F.prefs.huntMode||'pilot');
+       const nextIds='huntIds' in patch?patch.huntIds:F.ids;
+       const nextCustom=nextMode!=='pilot'&&(['steps','items'].includes(nextMode)||nextIds.length>0);
+       if(nextAuto&&nextIds.length)F.note='领航中 · 计算下一闪…';
+       else if(nextCustom)F.note='自定义追捕 · 等待计算…';
+       else F.note='原版 P0–P4';
+     }
+     return info();
    }
    if(m.op==='bp'||m.op==='up'){
      const mon=F.save?.mons?.filter(x=>a.uid?x.uid===a.uid:x.id===a.id).sort((a,b)=>b.level-a.level)[0];if(!mon)throw Error('当前存档没有该个体');

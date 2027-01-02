@@ -25803,8 +25803,17 @@ summary:hover{color:var(--text)}
           const cdKey = prevKey + ':' + (prevRec.extra?.lastSpotBattle ?? '');
           if (State.session.lastLoggedSpotCooldown !== cdKey) {
             State.session.lastLoggedSpotCooldown = cdKey;
+            const pityCur = prevRec.pityCurrent || 0;
+            const pityMax = Number(prevRec.pityMax) || 0;
+            const rateNum = Number(prevRec.currentRate);
+            const rateTxt = Number.isFinite(rateNum) && rateNum > 0
+              ? '，当前率 ' + (Math.round(rateNum * 1000) / 10).toFixed(1) + '%'
+              : '';
+            const pityTxt = pityMax > 0
+              ? '保底 ' + pityCur + '/' + pityMax + rateTxt
+              : '累计未中 ' + pityCur + ' 次' + rateTxt;
             State.pushLog(
-              prevRec.stoneName + ' 本次进图判定未中（保底 ' + (prevRec.pityCurrent || 0) + '/35），进入 15 战冷却（剩 ' + prevRec.cooldownLeft + ' 战）'
+              prevRec.stoneName + ' 本次进图判定未中（' + pityTxt + '），进入 15 战冷却（剩 ' + prevRec.cooldownLeft + ' 战）'
             );
           }
         }
@@ -30866,12 +30875,25 @@ summary:hover{color:var(--text)}
           allCompleted: Boolean(rt.pinnedSummary.allCompleted)
         }
       : null;
+    const pSum = rt.pilotSummary && typeof rt.pilotSummary === "object"
+      ? {
+          active: Boolean(rt.pilotSummary.active),
+          busy: Boolean(rt.pilotSummary.busy),
+          status: String(rt.pilotSummary.status || ""),
+          ugRunning: Boolean(rt.pilotSummary.ugRunning),
+          sessionSent: Number(rt.pilotSummary.sessionSent) || 0,
+          sessionTake: Number(rt.pilotSummary.sessionTake) || 0,
+          capturePopup: Boolean(rt.pilotSummary.capturePopup),
+          gemPopup: Boolean(rt.pilotSummary.gemPopup)
+        }
+      : null;
     return {
       who: rt.who,
       mode: rt.mode,
       pinnedOnly: Boolean(rt.pinnedOnly),
       pinnedSummary: ps,
       pilotActive: rt.pilotActive,
+      pilotSummary: pSum,
       standaloneActive: Boolean(rt.standaloneActive),
       running: Boolean(rt.running),
       paused: Boolean(rt.paused),
@@ -30908,6 +30930,14 @@ summary:hover{color:var(--text)}
       slim.pinnedSummary ? slim.pinnedSummary.autoFarmable : 0,
       slim.pinnedSummary ? slim.pinnedSummary.allCompleted : false,
       slim.pilotActive,
+      slim.pilotSummary ? slim.pilotSummary.active : false,
+      slim.pilotSummary ? slim.pilotSummary.busy : false,
+      slim.pilotSummary ? slim.pilotSummary.status : "",
+      slim.pilotSummary ? slim.pilotSummary.ugRunning : false,
+      slim.pilotSummary ? slim.pilotSummary.sessionTake : 0,
+      slim.pilotSummary ? slim.pilotSummary.sessionSent : 0,
+      slim.pilotSummary ? slim.pilotSummary.capturePopup : false,
+      slim.pilotSummary ? slim.pilotSummary.gemPopup : false,
       slim.standaloneActive,
       slim.running,
       slim.paused,
@@ -70582,7 +70612,17 @@ SOFTWARE.
        patch.huntOwner=F.account;
      }
      if(patch.ugCadence&&P.planner.setConfig({cadence81:patch.ugCadence}).cadence81!==patch.ugCadence)throw Error('正在规划或上阵，稍后再设置节奏');
-     await Q.setPrefs(patch);return info();
+     await Q.setPrefs(patch);
+     if('shinyAuto' in patch||'huntMode' in patch||'huntIds' in patch){
+       const nextAuto='shinyAuto' in patch?Boolean(patch.shinyAuto):Boolean(F.prefs.shinyAuto);
+       const nextMode='huntMode' in patch?patch.huntMode:(F.prefs.huntMode||'pilot');
+       const nextIds='huntIds' in patch?patch.huntIds:F.ids;
+       const nextCustom=nextMode!=='pilot'&&(['steps','items'].includes(nextMode)||nextIds.length>0);
+       if(nextAuto&&nextIds.length)F.note='领航中 · 计算下一闪…';
+       else if(nextCustom)F.note='自定义追捕 · 等待计算…';
+       else F.note='原版 P0–P4';
+     }
+     return info();
    }
    if(m.op==='bp'||m.op==='up'){
      const mon=F.save?.mons?.filter(x=>a.uid?x.uid===a.uid:x.id===a.id).sort((a,b)=>b.level-a.level)[0];if(!mon)throw Error('当前存档没有该个体');
@@ -70722,7 +70762,17 @@ SOFTWARE.
    };
    let p;
    try{p=!enabled&&hold?{}:await F.predict('land')}catch(e){F.intercept=false;throw e}
-   if(document.hidden||!F.leader||!(F.until>Date.now())||F.prefs.globalPause||configChanged()||!valid()){F.intercept=false;return;}
+   if(document.hidden||!F.leader||!(F.until>Date.now())||F.prefs.globalPause||configChanged()){F.intercept=false;return;}
+   if(!valid()){
+     F.intercept=false;
+     if(enabled&&!hold){
+       const baseReason=p&&p.far?'领航待命（远期）':'领航中';
+       F.note=baseReason+(p&&p.n!=null?' · #'+p.n:'');
+     }else if(custom){
+       F.note='自定义追捕'+(p&&p.n!=null?' · #'+p.n:'');
+     }
+     return;
+   }
    if(Q.isUndergroundPriorityActive?.()){F.intercept=false;F.note='等待地下洞窟自动派遣完成';return;}
    if(isShinySteerDisabledByOrder(F.save||s)){F.intercept=false;F.note='首页优先排程已停用闪光领航';return;}
    const success=hold&&((s.wildN>hold.n+1)||((s.wildN>hold.n)&&!a.battle)||!enabled);
@@ -70732,7 +70782,7 @@ SOFTWARE.
      F.intercept=!!hold;F.note='等待队列中可达的目标';return;
    }
    F.intercept=!!(active||custom||hold);
-   let dest, restart=false,reason='等待目标',zone=null;
+   let dest, restart=false,reason=enabled&&p.far?'领航待命（远期）':'等待目标',zone=null;
    if(success){
      dest=hold.landHome;reason='返回原章';
      if(!Number.isInteger(dest?.ch)||dest.ch===a.chapter){await savePark(null);F.intercept=!!custom;return}
@@ -89589,7 +89639,7 @@ SOFTWARE.
 }
 };
 if (r && typeof r === 'object') {
-  try { r.__PCC_US_RUNTIME__ = { version: "2.2.14", tag: "3da04072d29bbc93", modules: m }; } catch (_) {}
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.15", tag: "3ca404af8fd22174", modules: m }; } catch (_) {}
 }
 return m;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))

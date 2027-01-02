@@ -2989,8 +2989,17 @@
           const cdKey = prevKey + ':' + (prevRec.extra?.lastSpotBattle ?? '');
           if (State.session.lastLoggedSpotCooldown !== cdKey) {
             State.session.lastLoggedSpotCooldown = cdKey;
+            const pityCur = prevRec.pityCurrent || 0;
+            const pityMax = Number(prevRec.pityMax) || 0;
+            const rateNum = Number(prevRec.currentRate);
+            const rateTxt = Number.isFinite(rateNum) && rateNum > 0
+              ? '，当前率 ' + (Math.round(rateNum * 1000) / 10).toFixed(1) + '%'
+              : '';
+            const pityTxt = pityMax > 0
+              ? '保底 ' + pityCur + '/' + pityMax + rateTxt
+              : '累计未中 ' + pityCur + ' 次' + rateTxt;
             State.pushLog(
-              prevRec.stoneName + ' 本次进图判定未中（保底 ' + (prevRec.pityCurrent || 0) + '/35），进入 15 战冷却（剩 ' + prevRec.cooldownLeft + ' 战）'
+              prevRec.stoneName + ' 本次进图判定未中（' + pityTxt + '），进入 15 战冷却（剩 ' + prevRec.cooldownLeft + ' 战）'
             );
           }
         }
