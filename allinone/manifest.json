@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "PokeCatch 全能助手 v2.2",
   "short_name": "PokeCatch全能助手",
-  "version": "2.2.16",
-  "version_name": "2.2.16 · 内核 1.38.4.68",
+  "version": "2.2.17",
+  "version_name": "2.2.17 · 内核 1.38.4.68",
   "description": "PokeCatch 侧边栏与页内助手：优先排程、自动挂机、地下洞窟规划、自动配队、超级石预测、图鉴补齐与离线模拟刷种。",
   "minimum_chrome_version": "114",
   "icons": {

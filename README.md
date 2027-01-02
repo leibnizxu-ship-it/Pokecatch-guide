@@ -27,7 +27,7 @@ v0.6.42 起，连接地区两侧的树果增益各自生效。查看器会识别
 
 ## AllInOne 全能助手
 
-扩展和[油猴入口](pokecatch-allinone.user.js)均为 v2.2.16，安装与权限说明见 [使用说明](allinone/使用说明.md)。仅需同步存档时可使用独立的[攻略站同步脚本](pokecatch-guide-sync.user.js)。共用浏览器配置时，多个游戏标签页共享最近一次同步的存档，请核对训练师。
+扩展和[油猴入口](pokecatch-allinone.user.js)均为 v2.2.17，安装与权限说明见 [使用说明](allinone/使用说明.md)。仅需同步存档时可使用独立的[攻略站同步脚本](pokecatch-guide-sync.user.js)。共用浏览器配置时，多个游戏标签页共享最近一次同步的存档，请核对训练师。
 
 ## 更新与验证
 

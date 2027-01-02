@@ -103,6 +103,10 @@ self.PCCFusionSandbox = (() => {
         draw:p?.draws, dest:route(act?.ch),park:route(leagues[0]?.[0]),pick:q?{reg:q.reg,...route(q.ch),cx:q.cx,zone:q.zone?.id??q.zone,id:q.id,kind:q.kind}:null,here:route(adv.chapter)};
     };
     let result;
+    const timerState = boot?.env?.state;
+    const prevTimers = timerState ? timerState.timers : undefined;
+    if (timerState) timerState.timers = true;
+    try {
     switch(a.op){
       case 'land': result=land();break;
       case 'minimap': result={step:t.shinyStep()};break;
@@ -174,6 +178,9 @@ self.PCCFusionSandbox = (() => {
       default:throw Error('未知计算模式');
     }
     return result==null?null:plain(result);
+    } finally {
+      if (timerState) timerState.timers = prevTimers;
+    }
   }
   function cancelRelease() {
     clearTimeout(idleTimer);

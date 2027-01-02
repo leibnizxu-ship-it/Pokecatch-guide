@@ -32574,7 +32574,7 @@ summary:hover{color:var(--text)}
 
     const sub = document.createElement("div");
     sub.className = "sub";
-    sub.textContent = "只读同步 · v0.6.292";
+    sub.textContent = "只读同步 · v0.6.42";
 
     body.appendChild(title);
     body.appendChild(sub);
@@ -89723,7 +89723,7 @@ SOFTWARE.
 }
 };
 if (r && typeof r === 'object') {
-  try { r.__PCC_US_RUNTIME__ = { version: "2.2.16", tag: "e512fd774f981018", modules: m }; } catch (_) {}
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.17", tag: "9150d60810a0d787", modules: m }; } catch (_) {}
 }
 return m;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))

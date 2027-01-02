@@ -1652,3 +1652,88 @@ test('M3: snack.js 旧版 v0.6.41 跨区兼容仅暂停 from->to，不误拦 lin
   assert.equal(rNew.live, true);
   assert.equal(rNew.ready, true);
 });
+
+test('BUG A: PCCFusionSandbox enables boot.env.state.timers around async ops (fixing op=ug Underground.simulate deadlock) and restores it in finally', async () => {
+  const timerState = { timers: false };
+  let sawTimersDuringSim = false;
+  const ctx = vm.createContext({
+    console,
+    setTimeout,
+    clearTimeout,
+    Promise,
+    JSON,
+    Math,
+    Date,
+    Number,
+    Array,
+    Object,
+    Map,
+    Set,
+    Error
+  });
+  ctx.self = ctx.window = ctx.globalThis = ctx;
+  ctx.PCCEngine = {
+    boot: () => ({
+      env: { state: timerState, g: { CoinPusher: {} } },
+      ns: {
+        Game: {
+          S: { adv: {}, mons: [], under: { n: 10 }, eventTeams: { 'under:0': ['u1', 'u2', 'u3'] } },
+          DEX: { 150: {}, 384: {}, 483: {} },
+          now: () => 100000,
+          regionOfDex: () => 'kanto',
+          getMon: (uid) => ({ uid, id: 150 })
+        },
+        FORMS: { baseOf: (id) => id },
+        STORY: { CHAPTERS: [] },
+        Underground: { themeOf: (k) => ({ key: k }) }
+      }
+    }),
+    createEngine: () => ({
+      setClock: noop,
+      loadSave: () => { assert.equal(timerState.timers, false, 'loadSave must still run with timers=false'); }
+    })
+  };
+  ctx.PCCPort = () => ({
+    ugState: () => ({ left: 4, best: 300, C: { TEAM: 3 } }),
+    ugBays: () => [{ bay: 0, slot: null, next: 'volcanic' }],
+    ugSends: () => ({ sends: [0], rounds: [] }),
+    ugStarts: () => [1],
+    ugOdds: () => [],
+    ugTeamOf: () => ['u1', 'u2', 'u3'],
+    ugSeedNext: () => 10,
+    fossilShiny: () => ({ groups: [] }),
+    ugPlay: async () => {
+      // Simulates engine-core.js:90 gated setTimeout: only resolves if timerState.timers === true!
+      sawTimersDuringSim = timerState.timers === true;
+      if (!timerState.timers) return new Promise(() => {});
+      return { floors: 273 };
+    },
+    ugRun: (r) => ({ floors: r.floors })
+  });
+  run(ctx, 'allinone/sandbox/training-custom-sim.js');
+
+  const res = await ctx.PCCFusionSandbox.run({ op: 'ug', from: 1 }, { cancelled: false }, { src: 'x', lang: '' }, '{}', 0);
+  assert.equal(sawTimersDuringSim, true, 'boot.env.state.timers must be true during op=ug ugPlay');
+  assert.equal(timerState.timers, false, 'boot.env.state.timers must be restored to false in finally');
+  assert.equal(res.next.length, 1);
+  assert.equal(res.next[0].floors, 273);
+
+  // Defense-in-depth #1: engine.js only pulses heartbeat for long iterative fusion ops, not short ops like ug/dex
+  const engineSrc = read('allinone/sandbox/engine.js');
+  assert.match(engineSrc, /const longOp = \['solve', 'trial', 'train', 'dayPlan', 'offline'\]\.includes\(a\?\.op\)/);
+  assert.match(engineSrc, /if \(!job\.cancelled\) progress/);
+
+  // Defense-in-depth #2: view-shiny-center.js api() has explicit client timeout so UI never hangs silently on 正在读取…
+  const shinyViewSrc = read('allinone/companion/views/view-shiny-center.js');
+  assert.match(shinyViewSrc, /LONG_API_OPS/);
+  assert.match(shinyViewSrc, /引擎响应超时/);
+});
+
+test('BUG B: sidepanel weather picker tooltip and content-sync HUD subtitle reflect v0.6.42 without v0.6.292 residue', () => {
+  const spHtml = read('allinone/companion/sidepanel.html');
+  assert.ok(spHtml.includes('默认按 v0.6.42 公式自动演算各章节天气'), 'sidepanel.html weather tooltip must say v0.6.42');
+  assert.ok(!spHtml.includes('v0.6.292'), 'sidepanel.html must not contain stale v0.6.292');
+  const syncSrc = read('allinone/companion/content-sync.js');
+  assert.ok(syncSrc.includes('只读同步 · v0.6.42'), 'content-sync.js HUD subtitle must say v0.6.42');
+  assert.ok(!syncSrc.includes('只读同步 · v0.6.292'), 'content-sync.js must not contain stale 只读同步 · v0.6.292');
+});

@@ -82,6 +82,7 @@ window.FusionUI=(()=>{
     return img;
   }
 
+  const LONG_API_OPS=new Set(['solve','trial','train','dayPlan','offline','originalPlan']);
   async function api(op,args={}){
     const url=chrome.runtime.getManifest().host_permissions;
     let tabs=await chrome.tabs.query({url,currentWindow:true});
@@ -91,7 +92,12 @@ window.FusionUI=(()=>{
     const tab=tabs.length===1?tabs[0]:active.length===1?active[0]:null;
     if(!tab)throw Error('有多个游戏标签，请在目标游戏所在窗口选中该标签并打开侧栏。');
     try{if(tab.url)gameOrigin=new URL(tab.url).origin}catch{}
-    const r=await chrome.tabs.sendMessage(tab.id,{type:'PCC21',op,args}).catch(()=>null);
+    const timeoutMs=LONG_API_OPS.has(op)?180000:35000;
+    let timer=0;
+    const r=await Promise.race([
+      chrome.tabs.sendMessage(tab.id,{type:'PCC21',op,args}).catch(()=>null),
+      new Promise(resolve=>{timer=setTimeout(()=>resolve({ok:false,error:'引擎响应超时，请稍候点击下方「刷新」重试（若地下规划正在演算请待其完成）。'}),timeoutMs)})
+    ]).finally(()=>{if(timer)clearTimeout(timer)});
     if(!r?.ok)throw Error(r?.error||'游戏尚未连接，请刷新游戏页面后重试。');
     return r.data;
   }
