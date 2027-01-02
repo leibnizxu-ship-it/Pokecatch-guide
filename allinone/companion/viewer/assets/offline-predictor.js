@@ -1,4 +1,4 @@
-/* PokéCatch 离线预测模块 · 移植自「离线预测-扩展 v1.1.3」并适配 v0.6.292
+/* PokéCatch 离线预测模块 · 移植自「离线预测-扩展 v1.1.3」并适配 v0.6.42+
  * 通过只读 fetch 获取公开游戏页并在隐藏 iframe 中调用游戏自身 Adventure.offline(8h) 模拟。
  * 全程在浏览器本地运行，不上传任何存档或账号信息。
  */
@@ -401,7 +401,7 @@
         sub: "请先在游戏内编入至少 1 只宝可梦并等待保存，再重新同步存档测算。"
       });
       return {
-        statusText: "预测 · 种子 " + fmtClock(tick) + "（当前存档估算）",
+        statusText: "预测 · 战斗种子 " + fmtClock(tick) + "（当前存档估算）",
         items,
         lines: items.map((x) => x.text),
         recommendedAt: 0,
@@ -526,7 +526,10 @@
       } else if ((res.battles || 0) > 0) {
         hitItems.push({
           kind: "empty",
-          text: "8h 未命中神兽及捕获（实战 " + res.battles + " 场）" + truncSuffix
+          text: "本次 8 小时未命中神兽及捕获（实战 " + res.battles + " 场）" + truncSuffix,
+          sub:
+            (hitStepCap ? "模拟已达 20 万步上限提前结束，未推演满 8 小时。" : "") +
+            "若在打神兽/团本，投球按 bossN 固定序列判定，刷 lastTick 不改命中球数。可实战投球推进 bossN，在支持树果加成的玩法中用金色蔓莓果提高单球捕获率，或切换目标重算。"
         });
       } else {
         hitItems.push({
@@ -621,7 +624,10 @@
         };
         if (zi2 === shownZones - 1) {
           zoneItem.sub =
-            "普通/异色抓取与超级团本支持离线推进（周二超级团本 250 次起触发保底，每次 +0.1%）；神兽精英 I–V 需在线手动挑战（离线 ≤15 分钟冻结，超 15 分钟自动退出）。";
+            "普通/异色抓取与超级团本支持离线推进。投球按 bossN 固定序列判定，刷 lastTick 不改命中球数。" +
+            "常规神兽普通捕获累计失败满 250 球后，下一球起每球 +0.1% 保底。常规异色抓取固定 1%，无保底。" +
+            "周二超级团本普通、异色各自累计失败满 250 次后，下一次起每次 +0.1% 保底，跨周二保留。" +
+            "神兽精英 I–V 需在线挑战，离线 ≤15 分钟冻结，超 15 分钟自动退出并按野外结算。";
         }
         secondaryItems.push(zoneItem);
       }
@@ -676,7 +682,7 @@
           " 只 · 耗时 " +
           wallSec +
           "s",
-        sub: "推演 " + stepNum.toLocaleString("en-US") + " 步（上限 20 万步）"
+        sub: "推演 " + stepNum.toLocaleString("en-US") + " 步（上限 20 万步）。实战场次统计模拟获胜次数，投球次数另计。"
       });
     }
 
@@ -744,8 +750,8 @@
       }
       items.push({
         kind: "meta",
-        text: "时间锚点 " + fmtClock(tick) + " · 算完后若又玩了一会，建议时间需向后顺延相同时长",
-        sub: "锚点即存档上次保存时间（lastTick）；重新打开游戏操作会刷新随机起点，建议重新同步测算。"
+        text: "时间锚点 " + fmtClock(tick) + " · 存档上次保存时间",
+        sub: "神兽/团本投球按 bossN 固定序列（bosscatch）判定。刷新 lastTick 仅重随战斗与步进的随机起点，不改变第几球抓获。继续游玩后请重新同步测算。"
       });
     }
 
@@ -794,7 +800,7 @@
     for (let si = 0; si < secondaryItems.length; si++) items.push(secondaryItems[si]);
 
     return {
-      statusText: "预测 · 种子 " + fmtClock(tick) + "（当前存档估算）",
+      statusText: "预测 · 战斗种子 " + fmtClock(tick) + "（当前存档估算）",
       items,
       lines: items.map((x) => x.text),
       recommendedAt,

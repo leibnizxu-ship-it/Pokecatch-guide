@@ -11,7 +11,7 @@
   <main>
     <a href="../index.html">← Pokecatch 攻略站</a>
     <h1 class="offpred-standalone-only">离线模拟与 500 轮刷种</h1>
-    <p class="offpred-standalone-only">在同一页面完成 8 小时离线挂机推演、传说区域 / 每日团本 500 轮自动刷种，以及地下晶洞与化石确定性预测。</p>
+    <p class="offpred-standalone-only">推演 8 小时离线收益，比较不同战斗种子的耗时，查看地下晶洞与化石预测。</p>
     <nav class="page-nav" aria-label="功能页面">
       <a data-feature href="路闪与捕捉.html">路闪与捕捉</a>
       <a data-feature href="蛋闪.html">蛋闪预测</a>
@@ -28,6 +28,7 @@
           <span id="offpred-seed-pill" class="offpred-pill">未同步</span>
           <span class="offpred-pill">本地沙盒</span>
         </div>
+        <p class="offpred-reroll-desc">神兽/团本投球按 <strong>bossN 固定序列</strong>（bosscatch）判定。刷种仅重随战斗胜负与耗时，不改变第几球抓获。</p>
       </div>
 
       <div id="offpred-status" class="offpred-status" role="status" aria-live="polite">
@@ -43,7 +44,7 @@
           <span>快速模式（命中神兽/团本即停）</span>
         </label>
         <div class="offpred-actions">
-          <button id="offpred-go-btn" type="button" class="offpred-btn offpred-btn-primary">开始模拟</button>
+          <button id="offpred-go-btn" type="button" class="offpred-btn offpred-btn-primary">现在就算（按当前存档）</button>
           <button id="offpred-stop-btn" type="button" class="offpred-btn offpred-btn-danger" hidden>停止</button>
           <button id="offpred-sync-btn" type="button" class="offpred-btn" title="拉取游戏页最新存档">刷新存档</button>
           <input id="file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
@@ -61,6 +62,7 @@
         <span id="offpred-reroll-chip" class="offpred-pill">待机</span>
       </div>
 
+      <p class="offpred-reroll-desc">神兽/团本按 bossN 固定序列（bosscatch）投球。刷种仅重随战斗胜负和耗时，不改命中球数。实际投球推进序列，金色蔓莓果和保底可提高适用玩法的捕获率。</p>
       <div id="offpred-reroll-zone" class="offpred-reroll-zone">读取存档区域中…</div>
 
       <div id="offpred-reroll-status" class="offpred-reroll-status" role="status" aria-live="polite" hidden></div>
@@ -96,14 +98,19 @@
         <summary>使用步骤与规则说明</summary>
         <div class="offpred-notes-body">
           <ol>
-            <li><strong>锁种子：</strong>切到目标路线 / 团本后刷新，停在「继续」界面不要进入。</li>
-            <li><strong>测收益：</strong>点「刷新存档 → 开始模拟」推演 8h 收益；传说区 / 每日团本可直接用上方「500 轮自动刷种」。</li>
-            <li><strong>守点进：</strong>出货后保持停在「继续」或关窗，按建议时间（含 +3 分缓冲）再重进。</li>
+            <li>进入目标路线或团本后刷新游戏，停在「继续」界面，保留离线时间锚点 <code>lastTick</code>。</li>
+            <li>依次点「刷新存档」「现在就算」。队伍无法稳胜或想缩短战斗耗时，可在传说区域、超级团本或每日团本试用「500 轮自动刷种」。</li>
+            <li>预计能抓到时，立刻关闭游戏页面，按建议时间（含 +3 分钟缓冲）重进。若 8 小时未命中，可实战投球或换目标，再同步测算。</li>
           </ol>
           <ul style="margin-top:8px;">
-            <li><strong>支持离线：</strong>野外、每日团本、超级团本、普通传说区、天气 Mega、糖果工厂、培育屋。</li>
-            <li><strong>精英冻结：</strong>精英 I–V / 联盟战离线 ≤15 分冻结，超 15 分自动退出按野外算。</li>
-            <li><strong>野外路闪波动：</strong>普通章节群聚/多阵容调用原生随机，同一锚点重算可能不同；看固定路闪请切「路闪」分页。</li>
+            <li>常规神兽、每日团本、超级团本、世界首领、活动神兽和游走神兽共用账号的 <code>bossN</code> 固定投球序列（<code>bosscatch</code>）。每实际投一球，序号加 1。捕获率相同时，刷新 <code>lastTick</code> 只会影响战斗过程，不改变第几球抓获。</li>
+            <li><strong>常规神兽域普通捕获</strong>支持离线。基础 3/255（约 1.18%），累计失败满 250 球后，下一球起每球 +0.1% 保底，上限 60%。金色蔓莓果使捕获率和上限均 ×1.5。</li>
+            <li><strong>常规异色抓取（Capture ✨）</strong>支持离线。高级球固定 1%，无 250 球递增保底，不受树果加成。</li>
+            <li><strong>周二传说超级团体战</strong>支持离线。高级球基础 1%，普通和异色各自累计失败满 250 次后，下一次起每次 +0.1% 保底。进度跨周二保留，不受树果加成。</li>
+            <li><strong>每日异色团体战</strong>支持离线。基础 1%，可用金色蔓莓果加成。第 150 次大师球必中，跨日重置。借用的好友宝可梦仅在捕获头目后占用至次日。</li>
+            <li><strong>世界首领</strong>固定 1%，无递增保底。<strong>游走神兽</strong>基础 4%，树果可加成。持有大师球时自动消耗 1 颗必抓，每 15 分钟换图。</li>
+            <li><strong>神兽精英 I–V / 联盟精英战</strong>需在线挑战。离线 ≤15 分钟冻结，超过 15 分钟自动退出，按野外路线结算。</li>
+            <li>野外、天气 Mega、糖果工厂和培育屋也支持离线。野生常规捕获按 <code>wildN</code> 判定。普通章节的群聚和多阵容使用原生随机数，同一锚点重算也可能有差异。固定路闪请看「路闪」分页。</li>
           </ul>
         </div>
       </details>

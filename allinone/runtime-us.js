@@ -47743,14 +47743,14 @@ SOFTWARE.
     }
     if (kind === "caught" && item.elapsed <= run.targetMs) {
       run.result = item;
-      stopAuto("已找到达标种子");
+      stopAuto("预计耗时达标");
       try {
         const curTitle = String(root.document?.title || "");
-        if (curTitle && !curTitle.startsWith("✅ 找到好种子：")) {
+        if (curTitle && !curTitle.startsWith("✅ 预计耗时达标 · ")) {
           prevDocTitle = curTitle;
         }
         if (root.document) {
-          root.document.title = "✅ 找到好种子：" + fmtDur(item.elapsed);
+          root.document.title = "✅ 预计耗时达标 · " + fmtDur(item.elapsed);
         }
       } catch (err) {
         // Ignore
@@ -47765,7 +47765,7 @@ SOFTWARE.
 
     run.errorCount = kind === "error" ? (run.errorCount || 0) + 1 : 0;
     const fatalMsg = {
-      notinzone: "请先进入传说区或开始每日团队战",
+      notinzone: "请先进入传说区域、超级团本或每日团本",
       riddle: "当前处于解谜阶段，离线无法解谜",
       elite: "当前处于精英阶段，离线无法挂机",
       megaElite: "当前处于精英阶段，离线无法挂机"
@@ -47773,7 +47773,7 @@ SOFTWARE.
 
     if (fatalMsg) stopAuto(fatalMsg);
     else if (run.errorCount >= 3) stopAuto("连续 3 次计算失败：" + (result.message || ""));
-    else if (run.count >= MAX_ROUNDS) stopAuto(`已达到 ${MAX_ROUNDS} 次，未找到达标种子。`);
+    else if (run.count >= MAX_ROUNDS) stopAuto(`已试 ${MAX_ROUNDS} 轮，预计耗时未达标。`);
     if (run.on && kind === "overTarget") {
       if (isAutoStaleInStorage(run)) {
         run.on = false;
@@ -47781,14 +47781,14 @@ SOFTWARE.
         removeBar(false);
         return false;
       }
-      run.phase = `超过阈值（>${fmtDur(run.targetMs)}）提前中止，准备重刷种子…`;
+      run.phase = `超过阈值（>${fmtDur(run.targetMs)}）提前中止，准备重随战斗…`;
       saveAuto();
     }
     return Boolean(run.on);
   }
 
   const BOSS_CATCH_DETERMINISTIC_HINT =
-    "提示：v0.6.40 起首领投球判定走固定序列 S.bossN（bosscatch），不受 lastTick 刷新影响；重刷仅改变战斗随机种子。";
+    "首领投球按账号固定序列 S.bossN（bosscatch）判定。刷新 lastTick 仅重随战斗随机种子，不改变第几球抓获。";
 
   function parseVersionTuple(v) {
     const m = String(v || "").match(/(\d+)\.(\d+)\.(\d+)/);
@@ -47849,8 +47849,8 @@ SOFTWARE.
     }
     run.phase =
       run.last?.kind === "overTarget"
-        ? `超过阈值（>${fmtDur(run.targetMs)}）提前中止，准备重刷种子…`
-        : "继续游戏，准备刷新换种子…";
+        ? `超过阈值（>${fmtDur(run.targetMs)}）提前中止，准备重随战斗…`
+        : "继续游戏，准备刷新战斗种子…";
     if (!saveAuto()) return;
     await sleep(200);
     if (!(await waitVisibleAndIdle(run))) return;
@@ -47881,7 +47881,7 @@ SOFTWARE.
         removeBar(false);
         return;
       }
-      run.phase = "刷新换种子…";
+      run.phase = "刷新战斗种子…";
       if (!saveAuto()) return;
       if (!QOL.isUndergroundPriorityActive?.() && !isPreemptedByHigherPriority()) {
         root.location.reload();
@@ -47976,7 +47976,7 @@ SOFTWARE.
     const rawSave = QOL.readRawSave();
     const q = quickZone(rawSave);
     if (!canRunZone(q)) {
-      return { ok: false, error: "invalid_zone", message: "请先进入传说区或开始每日团队战" };
+      return { ok: false, error: "invalid_zone", message: "请先进入传说区域、超级团本或每日团本" };
     }
     const latest = readAuto();
     if (latest?.on && !isDismissedAuto(latest)) {
@@ -48148,7 +48148,7 @@ SOFTWARE.
       root.localStorage?.removeItem?.(COLLAPSE_KEY);
     } catch (_) {}
     try {
-      if (prevDocTitle && root.document && String(root.document.title || "").startsWith("✅ 找到好种子：")) {
+      if (prevDocTitle && root.document && String(root.document.title || "").startsWith("✅ 预计耗时达标 · ")) {
         root.document.title = prevDocTitle;
         prevDocTitle = "";
       }
@@ -48626,7 +48626,7 @@ SOFTWARE.
     box.innerHTML =
       `<div class="pill-row">` +
         `<span class="grip" aria-hidden="true" title="拖动位置">⠿</span>` +
-        `<span class="pill-text" data-k="pill-text"></span>` +
+        `<span class="pill-text" data-k="pill-text" title="${QOL.escHtml(BOSS_CATCH_DETERMINISTIC_HINT)}"></span>` +
         `<div class="actions">` +
           `<button type="button" class="btn btn-toggle" data-act="toggle" aria-expanded="false">展开</button>` +
           `<button type="button" class="btn btn-close" data-act="close" aria-label="关闭离线刷种提示">关闭</button>` +
@@ -48715,11 +48715,11 @@ SOFTWARE.
     if (isRunningHere) {
       const pctLabel = sim.running ? ` · ${Math.round(pct)}%` : "";
       pillStr = `🔄 刷种 ${auto.count || 0}/${MAX_ROUNDS}${pctLabel}`;
-      titleStr = "离线自动刷种子";
+      titleStr = "离线自动刷战斗种子";
       badgesHtml =
         `<span class="badge">${auto.count || 0}/${MAX_ROUNDS}</span>` +
         `<span class="badge">目标 ≤ ${QOL.escHtml(fmtDur(auto.targetMs))}</span>` +
-        (isDetBoss ? `<span class="badge is-warn" title="${QOL.escHtml(BOSS_CATCH_DETERMINISTIC_HINT)}">bossN 固定捕获</span>` : "");
+        (isDetBoss ? `<span class="badge is-warn" title="${QOL.escHtml(BOSS_CATCH_DETERMINISTIC_HINT)}">bossN 固定序列</span>` : "");
       const bestTxt = auto.best ? ` · 最快 ${fmtDur(auto.best.elapsed)} (${fmtClock(auto.best.at)})` : "";
       const lastCutoffTxt = auto.last?.kind === "overTarget" ? " · 上轮超阈已提前重刷" : "";
       const detHintTxt = isDetBoss ? ` · ${BOSS_CATCH_DETERMINISTIC_HINT}` : "";
@@ -48735,8 +48735,8 @@ SOFTWARE.
       const durStr = fmtDur(auto.result.elapsed);
       const foeStr = auto.result.foeName || "目标";
       const cnt = Number(auto.count) || 0;
-      pillStr = `✅ 达标种子 · ${durStr} ${foeStr}`;
-      titleStr = "✅ 已找到达标种子";
+      pillStr = `✅ 耗时达标 · ${durStr} ${foeStr}`;
+      titleStr = "✅ 预计耗时达标";
       badgesHtml = cnt > 0 ? `<span class="badge is-ok">共试 ${cnt} 次</span>` : "";
       subStr = `预计离线 ${durStr} 后捕获 ${foeStr}（共试 ${cnt} 次）`;
     } else {
@@ -65360,6 +65360,7 @@ html.sleeping #${PANEL_ID} { display: none !important; }
   let berryPreviewMode = "auto"; // "auto" | "golden" | "razz" | "none"
 
   // Legend / Raid offline predict & reroll UI state
+  const RR_HINT_TITLE = "首领投球按 bossN 固定序列（bosscatch）判定。刷种仅重随战斗胜负与耗时，不改变第几球抓获。";
   let rrTargetMin = 30;
   let rrLastZoneId = "";
   let rrPredictRunning = false;
@@ -67148,6 +67149,7 @@ img { image-rendering: pixelated; }
   outline: none;
 }
 .rr-input:focus { border-color: var(--info); box-shadow: 0 0 0 2px var(--info-bg); }
+.rr-hint { font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .rr-live {
   display: flex;
   align-items: center;
@@ -67326,9 +67328,10 @@ img { image-rendering: pixelated; }
         `<button type="button" class="btn xs" data-act="rr-preset" data-min="30">30</button>` +
         `<button type="button" class="btn xs" data-act="rr-preset" data-min="60">60</button>` +
         `<button type="button" class="btn primary xs" id="adv-rr-pred-btn" data-act="rr-predict-once">单次 8h 预测</button>` +
-        `<button type="button" class="btn gold xs" id="adv-rr-toggle-btn" data-act="rr-toggle">启动 500 轮刷种</button>` +
+        `<button type="button" class="btn gold xs" id="adv-rr-toggle-btn" data-act="rr-toggle" title="${RR_HINT_TITLE}">启动 500 轮刷种</button>` +
         `</div>` +
         `</div>` +
+        `<div class="rr-hint">首领投球按 bossN 固定序列，刷种仅重随战斗。</div>` +
         `<div class="rr-live" id="adv-rr-live" hidden></div>` +
         `<div class="prog" id="adv-rr-prog" hidden><div class="prog-fill" id="adv-rr-prog-fill"></div></div>` +
         `</div>` +
@@ -67752,7 +67755,7 @@ img { image-rendering: pixelated; }
         );
       } else {
         chips.push(
-          `<button type="button" class="chip is-muted" data-act="toggle-fold" title="点击展开路闪与离线模拟面板"><span>✦ 路闪 / 离线模拟</span></button>`
+          `<button type="button" class="chip is-muted" data-act="toggle-fold" title="点击展开路闪与离线模拟面板。${RR_HINT_TITLE}"><span>✦ 路闪 / 离线模拟</span></button>`
         );
       }
 
@@ -67766,7 +67769,7 @@ img { image-rendering: pixelated; }
             : "⏱ 离线模拟";
         const offCls = offlineInfo.running ? "chip is-gold" : "chip is-info";
         chips.push(
-          `<button type="button" class="${offCls}" data-act="toggle-fold" title="点击展开离线预测与 500 轮刷种">${esc(offLabel)}</button>`
+          `<button type="button" class="${offCls}" data-act="toggle-fold" title="点击展开离线预测与 500 轮刷种。${RR_HINT_TITLE}">${esc(offLabel)}</button>`
         );
       } else if (mega.readyItems.length > 0) {
         chips.push(
@@ -89802,7 +89805,7 @@ SOFTWARE.
 }
 };
 if (r && typeof r === 'object') {
-  try { r.__PCC_US_RUNTIME__ = { version: "2.2.18", tag: "3f17406e424a6011", modules: m }; } catch (_) {}
+  try { r.__PCC_US_RUNTIME__ = { version: "2.2.19", tag: "2c6a452aab9fc864", modules: m }; } catch (_) {}
 }
 return m;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null)))

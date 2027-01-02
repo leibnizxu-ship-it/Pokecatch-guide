@@ -743,10 +743,11 @@
           <div id="offpred-guide" class="panel offpred-guide" role="region" aria-labelledby="offpred-guide-title">
             <div class="offpred-guide-head">
               <div>
-                <p class="view-kicker">Offline Hang-up Guide · v0.6.42</p>
+                <p class="view-kicker">Offline Hang-up Guide · v0.6.42+</p>
                 <h3 id="offpred-guide-title" class="offpred-guide-title">离线预测详细说明</h3>
               </div>
               <div class="ed-pills offpred-guide-pills">
+                <span class="ed-pill is-accent">神兽投球按 <strong>bossN</strong> 固定序列</span>
                 <span class="ed-pill is-accent">单次封顶 <strong>8 小时</strong></span>
                 <span class="ed-pill is-teal">默认 <strong>+3 分钟</strong>缓冲</span>
                 <span class="ed-pill">精英/联盟 <strong>15 分钟</strong>冻结</span>
@@ -763,28 +764,29 @@
                     <span class="offpred-step-num">1</span>
                     <strong class="offpred-step-title">刷新游戏，卡在「继续」界面</strong>
                   </div>
-                  <p class="offpred-step-desc">先在游戏内切好目标路线 / 团体战 / 超级团本 / 对战塔，刷新游戏页面并<strong>停在「继续」界面不要点进去</strong>，锁住此刻的 <code>lastTick</code> 种子。</p>
+                  <p class="offpred-step-desc">切到目标路线、神兽域、团本或对战塔，等游戏自动保存。刷新游戏页面，<strong>停在「继续」界面不要点进去</strong>，保留这次离线的时间锚点 <code>lastTick</code>。</p>
                 </li>
                 <li class="offpred-step-card">
                   <div class="offpred-step-head">
                     <span class="offpred-step-num">2</span>
                     <strong class="offpred-step-title">同步存档并跑模拟</strong>
                   </div>
-                  <p class="offpred-step-desc">在攻略站顶栏一键同步最新存档，点击「现在就算」读取已锁住的 <code>lastTick</code> 种子，在本地沙盒中推演未来 8 小时结果。</p>
+                  <p class="offpred-step-desc">在攻略站顶栏同步最新存档，点击「现在就算」，在本地推演最多 8 小时。先看能否抓到目标，再看建议重进时间。想看后续结果可取消「快速模式」。</p>
                 </li>
                 <li class="offpred-step-card">
                   <div class="offpred-step-head">
                     <span class="offpred-step-num">3</span>
-                    <strong class="offpred-step-title">不出就点「继续」再刷新</strong>
+                    <strong class="offpred-step-title">8 小时未命中，先看投球进度</strong>
                   </div>
-                  <p class="offpred-step-desc">若本次模拟<strong>没出目标</strong>（或等待时间过长），切回游戏点<strong>「继续」</strong>进去推进并保存，刷新出新 <code>lastTick</code> 后再次刷新卡回「继续」界面，重复第 2 步重测。</p>
+                  <p class="offpred-step-desc">神兽/团本投球按 <code>bossN</code> 固定序列判定，刷新 <code>lastTick</code> 不改变第几球抓获。请实战投球推进 <code>bossN</code>，在适用玩法吃金色蔓莓果，或换目标重算。</p>
+                  <p class="offpred-step-desc">仅在队伍无法稳胜、想缩短耗时或预测不走 <code>bossN</code> 的战斗结果时，才点「继续」，等保存后刷新，回到第 2 步。</p>
                 </li>
                 <li class="offpred-step-card">
                   <div class="offpred-step-head">
                     <span class="offpred-step-num">4</span>
-                    <strong class="offpred-step-title">出货后守点重进结算</strong>
+                    <strong class="offpred-step-title">预计能抓到，按时重进结算</strong>
                   </div>
-                  <p class="offpred-step-desc">模拟出货后<strong>立刻关闭游戏页面</strong>（或保持停在「继续」界面别点），等到建议时间（已含 <strong>+3 分钟缓冲</strong>，宁晚勿早）再进游戏刷新触发结算。</p>
+                  <p class="offpred-step-desc">确认结果后<strong>立刻关闭游戏页面</strong>，或停在「继续」界面。等到建议时间再重进游戏结算。默认已含 <strong>+3 分钟缓冲</strong>，接近 8 小时上限时按页面提示重进。</p>
                 </li>
               </ol>
             </div>
@@ -806,7 +808,7 @@
                   <code class="offpred-sample-code">模拟 · 2279 步 · 5 场战斗 · 捕获 1 只 · 3.1 秒</code>
                   <div class="offpred-sample-tags">
                     <span class="offpred-sample-tag"><code>2279 步</code> = 引擎状态帧</span>
-                    <span class="offpred-sample-tag"><code>5 场战斗</code> = 实际打完场次</span>
+                    <span class="offpred-sample-tag"><code>5 场战斗</code> = 模拟获胜场次</span>
                     <span class="offpred-sample-tag"><code>捕获 1 只</code> = 总捕获数</span>
                     <span class="offpred-sample-tag is-teal"><code>3.1 秒</code> = 本机计算耗时</span>
                   </div>
@@ -833,7 +835,7 @@
                   </div>
                   <ul class="offpred-glossary-list">
                     <li><strong>步数（如 <code>2279 步</code>）：</strong>游戏引擎内部推进的状态帧数（上限 <code>200,000</code> 步），不是角色走路步数，也不等同于离线分钟数。</li>
-                    <li><strong>场战斗（如 <code>5 场战斗</code>）：</strong>离线模拟中实际打完的对战场次（例如超级团本异色抓取 1% 捕获率，显示 5 场捕获 1 只即代表离线连打 5 场、第 5 场成功抓获）。</li>
+                    <li><strong>场战斗（如 <code>5 场战斗</code>）</strong>统计模拟中打赢的场次。只有实际投出神兽、团本或章节静态遭遇等经 <code>bosscatch</code> 判定的球才推进 <code>bossN</code>，单看场次无法推断命中球数。</li>
                     <li><strong>捕获只数（如 <code>捕获 1 只</code>）：</strong>离线期间成功收入 PC 仓库或转糖果的总捕获数。</li>
                     <li><strong>本机计算耗时（如 <code>3.1 秒</code>）：</strong>本机浏览器跑完这段离线模拟实际花费的<strong>计算时间</strong>，不是游戏内挂机时长。</li>
                   </ul>
@@ -842,12 +844,12 @@
                 <article class="offpred-glossary-card">
                   <div class="offpred-glossary-head">
                     <h5>时间锚点与 +3 分钟缓冲</h5>
-                    <span class="offpred-glossary-badge">lastTick 种子</span>
+                    <span class="offpred-glossary-badge">战斗与捕获</span>
                   </div>
                   <ul class="offpred-glossary-list">
-                    <li><strong>种子固定为关窗瞬间：</strong>随机序列由关窗保存瞬间的 <code>lastTick</code> 唯一决定。</li>
-                    <li><strong>+3 分钟缓冲（宁晚勿早）：</strong>建议进游戏时间已自动叠加 3 分钟缓冲；早进哪怕几分钟都可能尚未推进到目标战斗节点。</li>
-                    <li><strong>算完又继续游玩：</strong>若测算后又在游戏内游玩了一会儿，建议重进时间需向后顺延相同时间，或重新同步最新存档再算。</li>
+                    <li>关窗保存的 <code>lastTick</code> 是离线起点。刷新它仅重随战斗与步进的随机种子，可能改变胜负、回合耗时和推进节奏。</li>
+                    <li>常规神兽、每日团本、周二超级团本、世界首领、活动神兽和游走神兽共用账号的 <code>bossN</code> 固定投球序列（<code>bosscatch</code>）。起始序号与每球捕获率相同时，刷 <code>lastTick</code> 不改变第几球抓获。野生常规捕获按 <code>wildN</code> 判定。</li>
+                    <li>默认 <strong>+3 分钟缓冲</strong>，避免重进过早。若又继续游玩、换队或使用道具，请重新同步存档测算。</li>
                   </ul>
                 </article>
 
@@ -865,18 +867,21 @@
               </div>
             </details>
 
-            <!-- C. v0.6.42 offline mechanics matrix (collapsed by default) -->
+            <!-- C. Offline mechanics by mode (collapsed by default) -->
             <details class="rule-notes-details offpred-section-details">
-              <summary><span class="offpred-block-tag">C</span>v0.6.42 各玩法离线结算生效规则对照（支持推进 vs 冻结与限制）</summary>
+              <summary><span class="offpred-block-tag">C</span>v0.6.42+ 各玩法离线结算生效规则对照（捕获率、保底与冻结）</summary>
               <div class="rule-notes-body offpred-guide-block">
               <div class="offpred-rules-grid">
                 <article class="offpred-rule-card is-ok">
                   <h5 class="offpred-rule-title">✅ 支持离线推进</h5>
                   <ul class="offpred-rule-list">
                     <li><strong>野外挂机：</strong>常规路线捕获与路闪（异色判定正常生效）。</li>
-                    <li><strong>每日异色团体战：</strong>支持离线推进与异色抓取结算。</li>
-                    <li><strong>超级团体战普通 / 异色抓取（<code>Capture</code> / <code>Capture ✨</code>）：</strong>均支持离线连打推进，直至成功捕获或满 8 小时（周二超级团本自 250 次起触发保底，每次 +0.1%）。</li>
-                    <li><strong>普通神兽区域捕获 &amp; 天气 Mega 章节遭遇：</strong>支持离线推进捕获与超级进化石掉落（双石齐备自动退出）。</li>
+                    <li><strong>常规神兽域普通捕获</strong>基础 3/255（约 1.18%）。累计失败满 250 球后，下一球起每球 +0.1%，保底加成后的捕获率上限为 60%。使用金色蔓莓果后，捕获率和上限均 ×1.5。</li>
+                    <li><strong>常规神兽域异色抓取（<code>Capture ✨</code>）</strong>高级球固定 1%，无 250 球递增保底，不受树果加成。</li>
+                    <li><strong>周二传说超级团体战</strong>普通与异色均用高级球，基础 1%。两种模式分别累计失败满 250 次后，下一次起每次 +0.1%，保底进度跨周二保留，不受树果加成。</li>
+                    <li><strong>每日异色团体战</strong>基础 1%，可用金色蔓莓果加成。第 150 次用大师球必中，保底跨日重置。借用的好友宝可梦仅在捕获头目后才会占用至次日。</li>
+                    <li><strong>世界首领</strong>固定 1%，无递增保底。<strong>游走神兽</strong>每 15 分钟换图，基础 4%，可用树果加成。持有大师球时自动消耗 1 颗必抓。</li>
+                    <li><strong>天气 Mega 章节遭遇</strong>可离线获得超级进化石，双石齐备后自动退出。</li>
                     <li><strong>对战塔 &amp; 糖果工厂：</strong>自动推层并结算战利品（跨周触发周结算）。</li>
                     <li><strong>培育屋：</strong>离线 8 小时（含时拉比额外离线上限）正常累计产蛋（含蛋闪、双胞胎）、产糖果与支援产出。</li>
                   </ul>
@@ -885,11 +890,12 @@
                 <article class="offpred-rule-card is-warn">
                   <h5 class="offpred-rule-title">⚠️ 冻结 / 限制注意</h5>
                   <ul class="offpred-rule-list">
-                    <li><strong>神兽精英 I–V 与联盟精英战（15 分钟冻结）：</strong>离线 <strong>≤15 分钟</strong> 内会冻结进度不推进；超过 15 分钟则自动退出挑战并回退按野外路线结算。</li>
+                    <li><strong>刷种仅重随战斗。</strong>神兽和团本每实际投一球，账号计数器 <code>S.bossN</code> 才前进一位。刷新或跑 500 轮模拟都不会改写 <code>bosscatch</code> 固定序列。保底按各玩法的失败次数单独计算。</li>
+                    <li><strong>神兽精英 I–V 与联盟精英战</strong>需在线挑战。离线 <strong>≤15 分钟</strong>冻结，超过 15 分钟自动退出挑战，按野外路线结算。</li>
                     <li><strong>单次离线结算封顶 8 小时：</strong>超过 <strong>8 小时</strong> 会被截断，请勿晚于上限时间重进，否则时间轴会顺延偏移。</li>
                     <li><strong>出战队伍为空不会推进：</strong>队伍中至少需上阵 1 只宝可梦，否则离线期间零战斗、零推进。</li>
-                    <li><strong>普通章节路闪与 Boss 固定序列（v0.6.42 重要）：</strong>游戏源码（v0.6.42）在野外群聚、多阵容训练家抽队及游走换图处使用 <code>Math.random()</code>，而所有团本/神兽/超级团本/世界首领捕获改为按 <code>bossN</code> 固定序列（<code>bosscatch</code>）判定；离线预测对<strong>传说区域（无游走改天气）、团体战、超级团本、对战塔与糖果工厂</strong>严格确定，查询固定路闪请改用「路闪与捕捉」页按 <code>wildN</code> 查看。</li>
-                    <li><strong>异色逃跑与仓库满格：</strong>缺少<strong>金色蔓莓果</strong>会导致野生异色逃跑，<strong>PC 仓库</strong>满格会导致野生异色直接错过；挂机前请先补果并留出空位。</li>
+                    <li><strong>野外路线</strong>的群聚、训练家阵容与游走换图有额外随机性。查询固定路闪请到「路闪与捕捉」页按 <code>wildN</code> 查看。</li>
+                    <li><strong>野生异色</strong>捕获失败会逃跑。挂机前可补充金色蔓莓果提高捕获率，并在 <strong>PC 仓库</strong>留出空位。</li>
                   </ul>
                 </article>
               </div>
@@ -898,12 +904,12 @@
 
             <!-- D. Collapsible FAQ -->
             <details class="rule-notes-details offpred-faq-details">
-              <summary>常见问题（FAQ）：到点时间误差、提示「模拟没推进」、本地隐私零上传说明</summary>
+              <summary>常见问题（FAQ）· 刷种与捕获场次、到点误差、模拟没推进、存档隐私</summary>
               <div class="rule-notes-body offpred-faq-body">
                 <dl class="offpred-faq-list">
                   <div class="offpred-faq-item">
                     <dt class="offpred-faq-q">Q1. 为什么实际到点时间会有几分钟误差？</dt>
-                    <dd class="offpred-faq-a">浏览器后台节流、游戏自动保存间隔与服务器校时之间可能存在少量漂移，因此建议重进时间默认附加 <strong>+3 分钟缓冲</strong>（宁晚勿早）。若测算后又回到游戏操作，存档 <code>lastTick</code> 会随之更新，需把建议时间顺延相同游玩时长，或点顶栏重新同步存档后再算一次。</dd>
+                    <dd class="offpred-faq-a">浏览器后台节流、游戏自动保存间隔与服务器校时都可能带来误差，建议重进时间默认附加 <strong>+3 分钟缓冲</strong>。若测算后又回到游戏操作，存档 <code>lastTick</code> 和投球进度都可能变化，请在顶栏重新同步存档后再算一次。</dd>
                   </div>
                   <div class="offpred-faq-item">
                     <dt class="offpred-faq-q">Q2. 为什么提示「模拟没推进」？</dt>
@@ -912,6 +918,10 @@
                   <div class="offpred-faq-item">
                     <dt class="offpred-faq-q">Q3. 为什么说纯本地零上传？会修改游戏存档吗？</dt>
                     <dd class="offpred-faq-a">本工具仅通过浏览器只读获取公开游戏页代码，在隔离的隐藏沙盒 <code>iframe</code> 内注入你的本地存档副本，并直接调用游戏原版 <code>Adventure.offline(8h)</code> 完成推演；全程纯本地运行、零上传任何存档或账号信息，也不会改写你的真实游戏存档。</dd>
+                  </div>
+                  <div class="offpred-faq-item">
+                    <dt class="offpred-faq-q">Q4. 为什么反复刷新 lastTick 或跑 500 轮刷种，神兽捕获场次几乎不变？</dt>
+                    <dd class="offpred-faq-a">同一存档、同一捕获率下，<code>bossN</code> 固定了第几球抓到。比如第 5 球命中，稳胜队每场投一球，换战斗种子通常只会改变打完这 5 场的时间。队伍无法稳胜时，重随战斗才可能减少败场。想更早抓到，请实际打完并投球推进 <code>bossN</code>，或在适用玩法用金色蔓莓果提高单球捕获率。常规普通捕获和周二超级团本有 250 球保底，累计失败满 250 次后逐球加成，常规异色抓取固定 1%。</dd>
                   </div>
                 </dl>
               </div>

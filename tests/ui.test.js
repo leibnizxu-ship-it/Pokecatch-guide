@@ -2378,20 +2378,27 @@ test("Mega Raid tier 6 (71502) seeds from Elite V via extraSeeds, preserves ladd
   SIM.simulateBossSquad = origSim;
 });
 
-test("#view-offline provides structured 4-step workflow, metric glossary, v0.6.41 offline rules matrix, FAQ, and styled offpred classes with zero undefined CSS vars", () => {
+test("#view-offline explains battle rerolls and fixed throws in its workflow, glossary, rules and FAQ", () => {
   const offlineMatch = HTML.match(/<section id="view-offline"[\s\S]*?<\/section>\s*<\/div>\s*<\/main>/);
   assert.ok(offlineMatch, "#view-offline section must exist in index.html");
   const offlineHtml = offlineMatch[0];
 
-  // A. 4-step workflow (Continue-screen lock & reroll loop)
+  // A. Check the visible workflow independently of the collapsed explanations.
   assert.match(offlineHtml, /id="offpred-guide"/);
   assert.match(offlineHtml, /离线预测详细说明/);
   assert.match(offlineHtml, /4 步正确挂机与刷种子流程/);
-  assert.match(offlineHtml, /卡在「继续」界面/);
-  assert.match(offlineHtml, /不出就点「继续」再刷新/);
-  assert.match(offlineHtml, /lastTick/);
-  assert.match(offlineHtml, /立刻关闭游戏页面/);
-  assert.match(offlineHtml, /\+3 分钟缓冲/);
+  const guide = offlineHtml.slice(offlineHtml.indexOf('id="offpred-guide"')).replace(/<[^>]+>/g, "");
+  assert.match(guide, /神兽投球按 bossN 固定序列/);
+  const steps = [...offlineHtml.matchAll(/<li class="offpred-step-card">([\s\S]*?)<\/li>/g)]
+    .map(m => m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " "));
+  assert.equal(steps.length, 4);
+  assert.match(steps[0], /卡在「继续」界面.*lastTick/);
+  assert.match(steps[1], /同步.*现在就算/);
+  assert.match(steps[2], /8 小时未命中.*bossN 固定序列.*刷新 lastTick 不改变第几球抓获/);
+  assert.match(steps[2], /实战投球推进 bossN.*金色蔓莓果.*换目标重算/);
+  assert.match(steps[2], /稳胜.*耗时.*「继续」.*刷新/);
+  assert.match(steps[3], /立刻关闭游戏页面.*\+3 分钟缓冲/);
+  assert.doesNotMatch(guide, /不出就点「继续」再刷新|随机序列由.*lastTick 唯一决定/);
 
   // B & C are collapsible <details> collapsed by default (no `open` attribute)
   assert.match(offlineHtml, /<details class="rule-notes-details offpred-section-details">\s*<summary><span class="offpred-block-tag">B<\/span>/);
@@ -2407,12 +2414,16 @@ test("#view-offline provides structured 4-step workflow, metric glossary, v0.6.4
   assert.match(offlineHtml, /捕获只数/);
   assert.match(offlineHtml, /本机计算耗时/);
   assert.match(offlineHtml, /快速模式 vs 完整 8 小时/);
+  const anchor = guide.slice(guide.indexOf("时间锚点与 +3 分钟缓冲"), guide.indexOf("快速模式 vs 完整 8 小时"));
+  assert.match(anchor, /lastTick.*仅重随战斗与步进/);
+  assert.match(anchor, /每日团本.*超级团本.*世界首领.*活动神兽.*游走神兽.*bossN.*bosscatch.*wildN/);
 
-  // C. v0.6.41 offline rules matrix
-  assert.match(offlineHtml, /v0\.6\.42 各玩法离线结算生效规则对照/);
+  // C. Rules matrix
+  assert.match(offlineHtml, /v0\.6\.42\+ 各玩法离线结算生效规则对照/);
   assert.match(offlineHtml, /支持离线推进/);
   assert.match(offlineHtml, /Capture ✨/);
   assert.match(offlineHtml, /冻结 \/ 限制注意/);
+  assert.match(guide, /刷种仅重随战斗.*S\.bossN.*500 轮.*bosscatch/);
   assert.match(offlineHtml, /≤15 分钟/);
   assert.match(offlineHtml, /单次离线结算封顶 8 小时/);
   assert.match(offlineHtml, /金色蔓莓果/);
@@ -2422,6 +2433,8 @@ test("#view-offline provides structured 4-step workflow, metric glossary, v0.6.4
   assert.match(offlineHtml, /<details class="rule-notes-details offpred-faq-details">/);
   assert.match(offlineHtml, /模拟没推进/);
   assert.match(offlineHtml, /纯本地零上传/);
+  assert.match(guide, /为什么反复刷新 lastTick.*500 轮刷种.*神兽捕获场次几乎不变/);
+  assert.match(guide, /稳胜队.*推进 bossN.*金色蔓莓果.*250 球保底/);
 
   // Stylesheet coverage & zero undefined CSS variables
   for (const cls of [
@@ -2439,6 +2452,43 @@ test("#view-offline provides structured 4-step workflow, metric glossary, v0.6.4
   const usedCssVars = [...CSS.matchAll(/var\((--[a-zA-Z0-9_-]+)\s*\)/g)].map((m) => m[1]);
   const undefinedCssVars = [...new Set(usedCssVars.filter((v) => !definedVars.has(v)))];
   assert.deepEqual(undefinedCssVars, [], "styles.css must have zero undefined CSS variables");
+});
+
+test("offline guide and extension distinguish capture rates, pity counters and freeze limits by mode", () => {
+  const viewer = fs.readFileSync(path.join(ROOT, "allinone/companion/viewer/离线模拟.html"), "utf8");
+  const matrix = HTML.match(/<div class="offpred-rules-grid">[\s\S]*?<\/details>/)[0];
+  const notes = viewer.match(/<div class="offpred-notes-body">[\s\S]*?<\/details>/)[0];
+  for (const html of [matrix, notes]) {
+    const rules = html.replace(/<[^>]+>/g, "");
+    assert.match(rules, /常规神兽域普通捕获.*3\/255.*1\.18%.*失败满 250 球后.*下一球起每球 \+0\.1%.*60%.*金色蔓莓果.*×1\.5/);
+    assert.match(rules, /异色抓取（Capture ✨）.*高级球固定 1%.*无 250 球递增保底/);
+    assert.match(rules, /周二传说超级团体战(?=.*普通.*异色)(?=.*高级球.*1%).*失败满 250 次后.*下一次起每次 \+0\.1%.*跨周二保留/);
+    assert.match(rules, /每日异色团体战.*1%.*第 150 次.*大师球必中.*跨日重置.*好友.*仅在捕获头目后.*占用至次日/);
+    assert.match(rules, /世界首领.*固定 1%.*无递增保底/);
+    assert.match(rules, /游走神兽(?=.*15 分钟换图).*4%.*树果.*大师球.*消耗 1 颗必抓/);
+    assert.match(rules, /神兽精英 I–V.*联盟精英战.*≤15 分钟冻结.*超过 15 分钟自动退出.*野外路线结算/);
+  }
+  const header = viewer.match(/<div class="offpred-header-bar">[\s\S]*?<\/p>/)[0];
+  const card = viewer.match(/<section id="offpred-reroll-card"[\s\S]*?<\/section>/)[0];
+  for (const block of [header, card]) {
+    assert.match(block, /bossN.*固定序列.*bosscatch.*仅重随战斗胜负.*耗时.*不改/);
+  }
+  assert.match(card, /实际投球.*金色蔓莓果.*保底/);
+});
+
+test("AllInOne reroll hints reach the game controls, settings and both side panels", () => {
+  const companion = file => fs.readFileSync(path.join(ROOT, "allinone/companion", file), "utf8");
+  const reroll = companion("qol/qol-offline-reroll.js");
+  assert.match(reroll, /BOSS_CATCH_DETERMINISTIC_HINT\s*=\s*"[^"]*S\.bossN（bosscatch）.*lastTick.*仅重随战斗随机种子.*不改变第几球抓获/);
+  const embed = companion("qol/qol-embed-adventure.js");
+  assert.match(embed, /RR_HINT_TITLE = ".*bossN 固定序列.*仅重随战斗.*不改变第几球抓获/);
+  assert.match(embed, /id="adv-rr-toggle-btn"[^>]*title="[^"]*RR_HINT_TITLE/);
+  assert.match(embed, /data-act="toggle-fold" title="[^"]*500 轮刷种[^"]*RR_HINT_TITLE/);
+  assert.match(embed, /class="rr-hint">[^<]*bossN.*仅重随战斗/);
+  assert.match(companion("sidepanel.js"), /key: "offlineReroll".*仅重随战斗.*bossN.*不改变第几球抓获/);
+  for (const file of ["sidepanel.html", "sidepanel-us.html"]) {
+    assert.match(companion(file), /data-predict-view="offline" title="[^"]*500 轮自动刷种[^"]*bossN.*仅重随战斗.*不改变第几球抓获/);
+  }
 });
 
 test("#cave live bays reads precomputed save.under.slots[i].res directly (exact final floor, live floor, plates/fossils/items & recall comparison)", () => {

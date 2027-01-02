@@ -189,7 +189,7 @@ test("formatOfflineResult outputs shinies, legends, gems, fled shinies, tower, p
   };
 
   const formatted = pred.formatOfflineResult(result, tick, now, { curTick: tick + 15 * 60000 });
-  assert.equal(formatted.statusText, "预测 · 种子 12:00:00（当前存档估算）");
+  assert.equal(formatted.statusText, "预测 · 战斗种子 12:00:00（当前存档估算）");
   assert.equal(formatted.recommendedAt, tick + 43 * 60000);
   assert.equal(formatted.shifted, 15 * 60000);
   assert.deepEqual(
@@ -397,6 +397,31 @@ test("formatOfflineResult clearly reports no legends encountered and no-progress
   const stuck = pred.formatOfflineResult({ done: true, steps: 0, battles: 0, captures: 0 }, tick, tick);
   const stuckWarn = stuck.items.find((x) => x.kind === "warn");
   assert.ok(stuckWarn && stuckWarn.text.includes("模拟未推进") && stuckWarn.sub && stuckWarn.sub.includes("自动保存"));
+});
+
+test("site and sidebar show identical bossN guidance on hits, misses and truncated simulations", () => {
+  const tick = Date.UTC(2027, 0, 2);
+  const result = { done: true, battles: 8, captures: 0, zones: [{ id: 144, name: "急冻鸟", can: true }] };
+  function hints(predictor) {
+    const format = data => predictor.formatOfflineResult({ ...result, ...data }, tick, tick).items;
+    const hit = format({ legendZone: { id: 144, name: "急冻鸟", caught: true, at: 60000 } });
+    return {
+      zone: hit.find(item => item.kind === "zone").sub,
+      anchor: hit.find(item => item.text.startsWith("时间锚点")).sub,
+      miss: format({}).find(item => item.kind === "empty").sub,
+      capped: format({ done: false, steps: 200001 }).find(item => item.kind === "empty").sub
+    };
+  }
+  const site = hints(pred);
+  assert.deepEqual(hints(require("../allinone/companion/viewer/assets/offline-predictor.js")), site);
+  assert.match(site.zone, /普通\/异色抓取与超级团本支持离线推进.*bossN 固定序列.*刷 lastTick 不改命中球数/);
+  assert.match(site.zone, /普通捕获.*失败满 250 球后.*每球 \+0\.1%.*常规异色抓取固定 1%，无保底/);
+  assert.match(site.zone, /周二超级团本.*普通、异色各自.*失败满 250 次后.*每次 \+0\.1%.*跨周二保留/);
+  assert.match(site.zone, /精英 I–V.*≤15 分钟冻结.*超 15 分钟自动退出/);
+  assert.match(site.anchor, /bossN 固定序列（bosscatch）.*lastTick 仅重随战斗.*不改变第几球抓获.*重新同步测算/);
+  assert.match(site.miss, /bossN 固定序列.*刷 lastTick 不改命中球数.*投球推进 bossN.*金色蔓莓果.*切换目标重算/);
+  assert.match(site.capped, /20 万步上限/);
+  assert.ok(site.capped.includes(site.miss));
 });
 
 test("renderItems renders main/sub spans safely via textContent and prevents XSS injection", () => {
@@ -1223,6 +1248,42 @@ test("both offline predictors preserve literal save names, cancel pending frame 
     assert.ok(frames[0].srcdoc.includes("$&-Name"));
     assert.equal(frames[0].removed,true);
     assertPensionResult(api.getState().result);
+  }
+});
+
+test("offline-viewer shows the fixed throw warning only in rerollable boss encounters", () => {
+  const zone = {};
+  let onMessage;
+  const ctx = vm.createContext({
+    document: {
+      readyState: "loading", documentElement: { style: {}, dataset: {}, classList: { add() {} } },
+      getElementById: id => id === "offpred-reroll-zone" ? zone : null, addEventListener() {}
+    },
+    parent: {}, location: { origin: "chrome-extension://test" },
+    addEventListener(type, fn) { if (type === "message") onMessage = fn; },
+    PokecatchOfflinePredictor: { syncSave: () => true }
+  });
+  ctx.window = ctx;
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../allinone/companion/viewer/assets/offline-viewer.js"), "utf8"), ctx);
+  function sync(adv) {
+    onMessage({ source: ctx.parent, origin: ctx.location.origin, data: { type: "pokecatch-save-sync", raw: { adv } } });
+  }
+  for (const [adv, label] of [
+    [{ event: { raid: true, reg: "kanto", id: 25 } }, "每日团本"],
+    [{ zone: { id: 144 } }, "传说区域"],
+    [{ zone: { id: 144, elite: 6, chroma: 1 } }, "传说区域"],
+    [{ zone: { id: 73801, elite: 7, mcap: true } }, "超级团本"],
+    [{ zone: { id: 73801, elite: 6, mega: true, chroma: 1 } }, "超级团本"]
+  ]) {
+    sync(adv);
+    assert.match(zone.className, /is-ready/);
+    assert.ok(zone.textContent.includes(label));
+    assert.match(zone.textContent, /投球按 bossN 固定序列，刷种仅重随战斗/);
+  }
+  for (const adv of [{}, { zone: { id: 144, elite: 5 } }, { zone: { id: 144, riddle: true } }]) {
+    sync(adv);
+    assert.match(zone.className, /is-blocked/);
+    assert.doesNotMatch(zone.textContent, /仅重随战斗/);
   }
 });
 

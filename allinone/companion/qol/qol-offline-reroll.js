@@ -778,14 +778,14 @@
     }
     if (kind === "caught" && item.elapsed <= run.targetMs) {
       run.result = item;
-      stopAuto("已找到达标种子");
+      stopAuto("预计耗时达标");
       try {
         const curTitle = String(root.document?.title || "");
-        if (curTitle && !curTitle.startsWith("✅ 找到好种子：")) {
+        if (curTitle && !curTitle.startsWith("✅ 预计耗时达标 · ")) {
           prevDocTitle = curTitle;
         }
         if (root.document) {
-          root.document.title = "✅ 找到好种子：" + fmtDur(item.elapsed);
+          root.document.title = "✅ 预计耗时达标 · " + fmtDur(item.elapsed);
         }
       } catch (err) {
         // Ignore
@@ -800,7 +800,7 @@
 
     run.errorCount = kind === "error" ? (run.errorCount || 0) + 1 : 0;
     const fatalMsg = {
-      notinzone: "请先进入传说区或开始每日团队战",
+      notinzone: "请先进入传说区域、超级团本或每日团本",
       riddle: "当前处于解谜阶段，离线无法解谜",
       elite: "当前处于精英阶段，离线无法挂机",
       megaElite: "当前处于精英阶段，离线无法挂机"
@@ -808,7 +808,7 @@
 
     if (fatalMsg) stopAuto(fatalMsg);
     else if (run.errorCount >= 3) stopAuto("连续 3 次计算失败：" + (result.message || ""));
-    else if (run.count >= MAX_ROUNDS) stopAuto(`已达到 ${MAX_ROUNDS} 次，未找到达标种子。`);
+    else if (run.count >= MAX_ROUNDS) stopAuto(`已试 ${MAX_ROUNDS} 轮，预计耗时未达标。`);
     if (run.on && kind === "overTarget") {
       if (isAutoStaleInStorage(run)) {
         run.on = false;
@@ -816,14 +816,14 @@
         removeBar(false);
         return false;
       }
-      run.phase = `超过阈值（>${fmtDur(run.targetMs)}）提前中止，准备重刷种子…`;
+      run.phase = `超过阈值（>${fmtDur(run.targetMs)}）提前中止，准备重随战斗…`;
       saveAuto();
     }
     return Boolean(run.on);
   }
 
   const BOSS_CATCH_DETERMINISTIC_HINT =
-    "提示：v0.6.40 起首领投球判定走固定序列 S.bossN（bosscatch），不受 lastTick 刷新影响；重刷仅改变战斗随机种子。";
+    "首领投球按账号固定序列 S.bossN（bosscatch）判定。刷新 lastTick 仅重随战斗随机种子，不改变第几球抓获。";
 
   function parseVersionTuple(v) {
     const m = String(v || "").match(/(\d+)\.(\d+)\.(\d+)/);
@@ -884,8 +884,8 @@
     }
     run.phase =
       run.last?.kind === "overTarget"
-        ? `超过阈值（>${fmtDur(run.targetMs)}）提前中止，准备重刷种子…`
-        : "继续游戏，准备刷新换种子…";
+        ? `超过阈值（>${fmtDur(run.targetMs)}）提前中止，准备重随战斗…`
+        : "继续游戏，准备刷新战斗种子…";
     if (!saveAuto()) return;
     await sleep(200);
     if (!(await waitVisibleAndIdle(run))) return;
@@ -916,7 +916,7 @@
         removeBar(false);
         return;
       }
-      run.phase = "刷新换种子…";
+      run.phase = "刷新战斗种子…";
       if (!saveAuto()) return;
       if (!QOL.isUndergroundPriorityActive?.() && !isPreemptedByHigherPriority()) {
         root.location.reload();
@@ -1011,7 +1011,7 @@
     const rawSave = QOL.readRawSave();
     const q = quickZone(rawSave);
     if (!canRunZone(q)) {
-      return { ok: false, error: "invalid_zone", message: "请先进入传说区或开始每日团队战" };
+      return { ok: false, error: "invalid_zone", message: "请先进入传说区域、超级团本或每日团本" };
     }
     const latest = readAuto();
     if (latest?.on && !isDismissedAuto(latest)) {
@@ -1183,7 +1183,7 @@
       root.localStorage?.removeItem?.(COLLAPSE_KEY);
     } catch (_) {}
     try {
-      if (prevDocTitle && root.document && String(root.document.title || "").startsWith("✅ 找到好种子：")) {
+      if (prevDocTitle && root.document && String(root.document.title || "").startsWith("✅ 预计耗时达标 · ")) {
         root.document.title = prevDocTitle;
         prevDocTitle = "";
       }
@@ -1661,7 +1661,7 @@
     box.innerHTML =
       `<div class="pill-row">` +
         `<span class="grip" aria-hidden="true" title="拖动位置">⠿</span>` +
-        `<span class="pill-text" data-k="pill-text"></span>` +
+        `<span class="pill-text" data-k="pill-text" title="${QOL.escHtml(BOSS_CATCH_DETERMINISTIC_HINT)}"></span>` +
         `<div class="actions">` +
           `<button type="button" class="btn btn-toggle" data-act="toggle" aria-expanded="false">展开</button>` +
           `<button type="button" class="btn btn-close" data-act="close" aria-label="关闭离线刷种提示">关闭</button>` +
@@ -1750,11 +1750,11 @@
     if (isRunningHere) {
       const pctLabel = sim.running ? ` · ${Math.round(pct)}%` : "";
       pillStr = `🔄 刷种 ${auto.count || 0}/${MAX_ROUNDS}${pctLabel}`;
-      titleStr = "离线自动刷种子";
+      titleStr = "离线自动刷战斗种子";
       badgesHtml =
         `<span class="badge">${auto.count || 0}/${MAX_ROUNDS}</span>` +
         `<span class="badge">目标 ≤ ${QOL.escHtml(fmtDur(auto.targetMs))}</span>` +
-        (isDetBoss ? `<span class="badge is-warn" title="${QOL.escHtml(BOSS_CATCH_DETERMINISTIC_HINT)}">bossN 固定捕获</span>` : "");
+        (isDetBoss ? `<span class="badge is-warn" title="${QOL.escHtml(BOSS_CATCH_DETERMINISTIC_HINT)}">bossN 固定序列</span>` : "");
       const bestTxt = auto.best ? ` · 最快 ${fmtDur(auto.best.elapsed)} (${fmtClock(auto.best.at)})` : "";
       const lastCutoffTxt = auto.last?.kind === "overTarget" ? " · 上轮超阈已提前重刷" : "";
       const detHintTxt = isDetBoss ? ` · ${BOSS_CATCH_DETERMINISTIC_HINT}` : "";
@@ -1770,8 +1770,8 @@
       const durStr = fmtDur(auto.result.elapsed);
       const foeStr = auto.result.foeName || "目标";
       const cnt = Number(auto.count) || 0;
-      pillStr = `✅ 达标种子 · ${durStr} ${foeStr}`;
-      titleStr = "✅ 已找到达标种子";
+      pillStr = `✅ 耗时达标 · ${durStr} ${foeStr}`;
+      titleStr = "✅ 预计耗时达标";
       badgesHtml = cnt > 0 ? `<span class="badge is-ok">共试 ${cnt} 次</span>` : "";
       subStr = `预计离线 ${durStr} 后捕获 ${foeStr}（共试 ${cnt} 次）`;
     } else {

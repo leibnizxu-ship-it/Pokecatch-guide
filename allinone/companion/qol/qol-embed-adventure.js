@@ -171,6 +171,7 @@
   let berryPreviewMode = "auto"; // "auto" | "golden" | "razz" | "none"
 
   // Legend / Raid offline predict & reroll UI state
+  const RR_HINT_TITLE = "首领投球按 bossN 固定序列（bosscatch）判定。刷种仅重随战斗胜负与耗时，不改变第几球抓获。";
   let rrTargetMin = 30;
   let rrLastZoneId = "";
   let rrPredictRunning = false;
@@ -1959,6 +1960,7 @@ img { image-rendering: pixelated; }
   outline: none;
 }
 .rr-input:focus { border-color: var(--info); box-shadow: 0 0 0 2px var(--info-bg); }
+.rr-hint { font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .rr-live {
   display: flex;
   align-items: center;
@@ -2137,9 +2139,10 @@ img { image-rendering: pixelated; }
         `<button type="button" class="btn xs" data-act="rr-preset" data-min="30">30</button>` +
         `<button type="button" class="btn xs" data-act="rr-preset" data-min="60">60</button>` +
         `<button type="button" class="btn primary xs" id="adv-rr-pred-btn" data-act="rr-predict-once">单次 8h 预测</button>` +
-        `<button type="button" class="btn gold xs" id="adv-rr-toggle-btn" data-act="rr-toggle">启动 500 轮刷种</button>` +
+        `<button type="button" class="btn gold xs" id="adv-rr-toggle-btn" data-act="rr-toggle" title="${RR_HINT_TITLE}">启动 500 轮刷种</button>` +
         `</div>` +
         `</div>` +
+        `<div class="rr-hint">首领投球按 bossN 固定序列，刷种仅重随战斗。</div>` +
         `<div class="rr-live" id="adv-rr-live" hidden></div>` +
         `<div class="prog" id="adv-rr-prog" hidden><div class="prog-fill" id="adv-rr-prog-fill"></div></div>` +
         `</div>` +
@@ -2563,7 +2566,7 @@ img { image-rendering: pixelated; }
         );
       } else {
         chips.push(
-          `<button type="button" class="chip is-muted" data-act="toggle-fold" title="点击展开路闪与离线模拟面板"><span>✦ 路闪 / 离线模拟</span></button>`
+          `<button type="button" class="chip is-muted" data-act="toggle-fold" title="点击展开路闪与离线模拟面板。${RR_HINT_TITLE}"><span>✦ 路闪 / 离线模拟</span></button>`
         );
       }
 
@@ -2577,7 +2580,7 @@ img { image-rendering: pixelated; }
             : "⏱ 离线模拟";
         const offCls = offlineInfo.running ? "chip is-gold" : "chip is-info";
         chips.push(
-          `<button type="button" class="${offCls}" data-act="toggle-fold" title="点击展开离线预测与 500 轮刷种">${esc(offLabel)}</button>`
+          `<button type="button" class="${offCls}" data-act="toggle-fold" title="点击展开离线预测与 500 轮刷种。${RR_HINT_TITLE}">${esc(offLabel)}</button>`
         );
       } else if (mega.readyItems.length > 0) {
         chips.push(

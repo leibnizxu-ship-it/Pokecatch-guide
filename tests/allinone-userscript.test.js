@@ -502,8 +502,9 @@ function strictCspSandbox({preload = true, mutatePreload = null, gameUrl = 'http
 test('strict CSP zero-eval: @require metadata, precompiled cross-realm MAIN hooks, worker/content boot & executeScript', {timeout: 5000}, async () => {
   const code = read(entry);
   const version = manifest().version;
-  const runtimeHash = createHash('sha256').update(read(bundle)).digest('hex').slice(0, 8);
-  assert.deepEqual(metadata(code, 'require'), [base + bundle + '?v=' + version + '&h=' + runtimeHash]);
+  const runtimeHash = createHash('sha256').update(read(bundle)).digest('hex');
+  assert.deepEqual(metadata(code, 'require'), [base + bundle + '?v=' + version + '&h=' + runtimeHash.slice(0, 8)]);
+  assert.ok(code.includes('"' + runtimeHash + '"'), 'loader must pin the complete runtime SHA-256');
 
   // Separate page realm verifies cross-realm Object.freeze & Array.prototype.filter hooks work under strict CSP.
   const env = strictCspSandbox({preload: true, separatePage: true});

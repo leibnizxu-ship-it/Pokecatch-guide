@@ -383,7 +383,7 @@
       offline_reroll_disabled: "请在「设置」中开启离线刷种。",
       already_running: "游戏页正在刷种中。",
       pilot_busy: "挂机忙碌中，请稍后再试。",
-      invalid_zone: "当前不在传说区域或每日团队战中，无法刷种。",
+      invalid_zone: "请先进入传说区域、超级团本或每日团本。",
       running_in_other_tab: "其他标签页正在刷种，可点击「接管」。",
       nothing_to_takeover: "无可接管任务。",
       not_running: "当前未在刷种中。",
@@ -508,12 +508,13 @@
   function inspectRerollZone(raw) {
     const s = unwrapSaveObject(raw);
     if (!s) return { kind: "empty", ready: false, text: "未检测到存档" };
+    const hint = "（投球按 bossN 固定序列，刷种仅重随战斗）";
     const raid = s.adv && s.adv.event;
     if (raid && raid.raid && !raid.fete && raid.date !== "fete15") {
       return {
         kind: "raid",
         ready: true,
-        text: `可刷种 · 每日团本 ${raid.reg || ""} (${formatRerollFoeTag(raid.id)})`
+        text: `可刷种 · 每日团本 ${raid.reg || ""} (${formatRerollFoeTag(raid.id)})${hint}`
       };
     }
     const z = s.adv && s.adv.zone;
@@ -521,7 +522,7 @@
       return {
         kind: "wild",
         ready: false,
-        text: "当前在野外路线（刷种仅用于传说区 / 每日团本）"
+        text: "当前在野外路线（仅传说区域、超级团本和每日团本可刷种）"
       };
     }
     if (z.riddle) {
@@ -544,7 +545,7 @@
     return {
       kind: isMega ? "mega" : "legend",
       ready: true,
-      text: `可刷种 · ${label} (${formatRerollFoeTag(foeId)}${z.chroma >= 1 ? " · 异色" : ""})`
+      text: `可刷种 · ${label} (${formatRerollFoeTag(foeId)}${z.chroma >= 1 ? " · 异色" : ""})${hint}`
     };
   }
 
@@ -631,7 +632,7 @@
       chip.textContent = "其他标签运行中";
     } else if (st && st.result) {
       chip.classList.add("is-teal");
-      chip.textContent = "已找到好种子";
+      chip.textContent = "预计耗时达标";
     } else {
       chip.classList.add("is-teal");
       chip.textContent = "已启用 · 待机";
@@ -671,7 +672,7 @@
       text = `另一个游戏标签页正在执行第 ${curRound}/${maxRounds} 轮刷种，可点击「接管当前页」切过来继续。`;
       tone = "is-running";
     } else if (st && st.result) {
-      text = `✅ 已找到达标种子：预计离线 ${fmtRerollDur(st.result.elapsed)} 后命中 ${st.result.foeName || "目标"}（共尝试 ${doneCount} 轮）。现在可保持关闭游戏守点重进，或点击上方「开始模拟」核对完整 8h 收益。`;
+      text = `✅ 共试 ${doneCount} 轮，预计离线 ${fmtRerollDur(st.result.elapsed)} 后抓获 ${st.result.foeName || "目标"}。请关闭游戏，按建议时间重进（默认含 3 分钟缓冲，最多 8 小时）。取消「快速模式」可重算完整收益。`;
       tone = "is-ok";
     } else if (st && st.stopped) {
       text = `上次刷种已停止：${st.stopped}${doneCount ? `（已试 ${doneCount} 轮）` : ""}`;

@@ -60,7 +60,7 @@
     { key: "slots", label: "老虎机", title: "游戏城老虎机", src: "viewer/老虎机.html", route: "view-slot" },
     { key: "trades", label: "交易预测", title: "交易预测", src: "viewer/交易预测.html", route: "view-trade" },
     { key: "taste", label: "口味王", title: "口味王分析", src: "viewer/口味王.html", route: "view-taste" },
-    { key: "offline", label: "离线模拟", title: "离线模拟与刷种", src: "viewer/离线模拟.html", route: "view-offline" }
+    { key: "offline", label: "离线模拟", title: "离线模拟与刷种（仅重随战斗，首领投球按 bossN 固定序列判定）", src: "viewer/离线模拟.html", route: "view-offline" }
   ]);
   const PREDICT_VIEWER_BY_KEY = Object.freeze(
     PREDICT_VIEWERS.reduce((acc, v) => {
@@ -101,7 +101,7 @@
     { route: "view-taste", label: "口味王分析", shortLabel: "口味王", icon: "🍬", desc: "闪光口味培养" },
     { route: "view-dex", label: "全图鉴速查", shortLabel: "全图鉴", icon: "◎", desc: "721 缺口与分布" },
     { route: "view-underground", label: "地下洞窟", shortLabel: "洞窟", icon: "⛏", desc: "收益与出发规划" },
-    { route: "view-offline", label: "离线模拟与刷种", shortLabel: "离线", icon: "⏱", desc: "8h 推演与 500 轮刷种" }
+    { route: "view-offline", label: "离线模拟与刷种", shortLabel: "离线", icon: "⏱", desc: "8h 推演 · 500 轮仅重随战斗" }
   ]);
 
   const VALID_GUIDE_ROUTES = new Set([
@@ -203,7 +203,7 @@
     { key: "backupEnabled", label: "多账号自动备份", desc: "进度增长时自动备份，防清缓存丢档" },
     { key: "pokeblockFilter", label: "PC 筛选与彩虹预测", desc: "增加口味/Mega 筛选与喂食预测" },
     { key: "badgePolish", label: "一键擦徽章", desc: "徽章弹窗显示一键擦拭按钮" },
-    { key: "offlineReroll", label: "离线 500 轮刷种", desc: "允许在离线模拟页自动刷高价值种子" },
+    { key: "offlineReroll", label: "离线 500 轮刷种", desc: "允许自动刷种，仅重随战斗胜负与耗时。神兽/团本投球按 bossN 固定序列判定，刷种不改变第几球抓获。" },
     { key: "minimap", label: "章节小地图 (Alt+M)", desc: "完整地图与目标区截断提示" },
     { key: "statusMoveGold", label: "变化技金框高亮", desc: "技能弹窗金框标注变化技" },
     { key: "loopTags", label: "地图循环角标", desc: "章节卡片显示当前循环状态" },
