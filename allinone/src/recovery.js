@@ -144,7 +144,7 @@
    const open=document.querySelectorAll('#modal-root .modal,dialog[open]');
    if(open.length!==1||interfering())return null;
    const box=open[0],buttons=box.querySelectorAll('button');
-   if(!box.matches('#modal-root .modal.dexcard-modal.up-modal')||buttons.length!==1||
+   if(!box.matches('#modal-root .modal.dexcard-modal.up-modal:not(.ev-modal):not(.dev-modal)')||buttons.length!==1||
      box.querySelector('input,select,textarea,.danger,[data-price],.rel-btn')||
      !box.querySelector('.dc-head h2')||!box.querySelector('.cl-note'))return null;
    const btn=buttons[0];
@@ -304,7 +304,7 @@
    if(!ctx.liveSince){ctx.liveSince=now();return;}
    if(now()-ctx.liveSince<2000)return;
    const d=dialog();
-   if(d&&!d.matches('#modal-root .dexcard-modal:not(.mon-modal)')){tell('等待你处理游戏窗口后再续跑');return;}
+   if(d&&!d.matches('#modal-root .dexcard-modal:not(.mon-modal):not(.ev-modal):not(.dev-modal)')){tell('等待你处理游戏窗口后再续跑');return;}
    if(!resume){ctx.pending=false;tell('已继续游戏，自动任务仍暂停');return;}
    if(now()<ctx.startAfter)return;
    ctx.restoring=true;
@@ -316,7 +316,7 @@
        if(!ok){stopPending('新版本核验未通过。'+(P.app.check?.text||P.app.dataNote||''));return;}
        if(identity()!==owner||interfering()||P.engine.bundleName()!==bundle||!current().resume||!id(store.get(entry(owner)))||!store.get(entry(owner))?.active){stopPending('核验期间账号或任务发生变化。');return;}
        const next=dialog();
-       if(!live()||next&&!next.matches('#modal-root .dexcard-modal:not(.mon-modal)'))return;
+       if(!live()||next&&!next.matches('#modal-root .dexcard-modal:not(.mon-modal):not(.ev-modal):not(.dev-modal)'))return;
      }
      await pilot.start(row);
      if(!st.active){ctx.pending=false;protection(false).catch(()=>{});}

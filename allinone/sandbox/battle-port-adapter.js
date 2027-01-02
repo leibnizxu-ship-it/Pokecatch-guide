@@ -66,19 +66,22 @@ function heldMons(box = true) {
     if (box) for (const m of list(S.mons)) put(m, null);
     return [...seen.values()];
   }
+// v0.6.42 swaps buff maps on travel. Only a forecast for the opposite side uses the stash.
+const onOtherSide = (G, reg) => reg != null && reg !== curRegion() && G.sideOf(G.homeKey(reg)) !== G.S.link.side;
 function buffOn(family, reg) {
     try {
-      const G = NS.Game, b = G.S.buffs?.[family], berry = b && NS.CONFIG?.BUFF_BERRIES?.[b.key];
+      const G = NS.Game, stash = G.S.link?.stash?.buffs;
+      const b = (stash && onOtherSide(G, reg) ? stash : G.S.buffs)?.[family], berry = b && NS.CONFIG?.BUFF_BERRIES?.[b.key];
       if (!berry || !(b.until > G.time())) return null;
-      if (b.side === 'from' && G.S.link) {
+      if (!stash && b.side === 'from' && G.S.link) {
         if (G.S.link.side === 'to') return null;
         if (G.homeKey(reg ?? curRegion()) === G.homeKey(G.S.link.to)) return null;
       }
-      return { key: b.key, berry };
+      return { key: b.key, berry, until: b.until };
     } catch { return null; }
   }
 const berryMult = (family, reg) => { const on = buffOn(family, reg); return on && +on.berry.mult > 1 ? +on.berry.mult : 1; };
-const berryLeft = (family, reg) => { try { return buffOn(family, reg) ? Math.max(0, NS.Game.S.buffs[family].until - NS.Game.time()) : 0; } catch { return 0; } };
+const berryLeft = (family, reg) => { try { const on = buffOn(family, reg); return on ? Math.max(0, on.until - NS.Game.time()) : 0; } catch { return 0; } };
 const homeOf = (reg) => { try { return NS.Game.homeKey(reg) ?? reg; } catch { return reg; } };
 const rareBerry = (reg) => buffOn('rare', reg);
 const berryOn = (reg) => !!rareBerry(reg) || berryMult('dex', reg) > 1;
@@ -936,9 +939,13 @@ function raidOnAt(r, node, slot) {
     while (k < 16 && W.chance('mraid:' + r.key, slot - k) < ev) k++;
     return k % 2 === 1 || ((r.when === 'rain' || r.when === 'snow') && W.roll(node, slot) === r.when);
   }
+function raidBuff(S) {
+    const b = S.buffs?.roam;
+    return !S.link?.stash?.buffs && b?.side === 'from' && S.link?.side === 'to' ? null : b;
+  }
 function raidBoosted(slot) {
-    const S = NS.Game.S, C = NS.CONFIG, b = S.buffs?.roam, ms = C.WEATHER.SLOT_MS, from = slot * ms;
-    if (!b || (b.side === 'from' && S.link?.side === 'to')) return false;
+    const C = NS.CONFIG, b = raidBuff(NS.Game.S), ms = C.WEATHER.SLOT_MS, from = slot * ms;
+    if (!b) return false;
     return [[b.at ?? b.until - C.BUFF_STACK * C.BUFF_MIN * 60000, b.until], b.was].some((x) => x && x[0] < from + ms && x[1] > from);
   }
 const raidIn = (r, node, slot) => raidOnAt(r, node, slot) || (raidOnAt(r, node, slot - 1) && raidBoosted(slot - 1));
@@ -952,7 +959,7 @@ let raidTimeCache = { stamp: '', map: new Map() };
 function raidTimes(gem) {
     const r = raidOf(gem), M = MC(), adv = ADV();
     if (!r || !M || typeof NS.WEATHER?.chance !== 'function' || !dropsOn() || (r.shiny && gemFound(gem, true))) return [];
-    const ms = Math.max(60000, +NS.CONFIG?.WEATHER?.SLOT_MS || HOUR), now = gameNow(), s0 = Math.floor(now / ms), stamp = `${s0}|${adv.unlocked | 0}|${JSON.stringify([NS.DAYTIME.phase().key, NS.Game.S.buffs?.roam, NS.Game.S.link?.side])}`;
+    const ms = Math.max(60000, +NS.CONFIG?.WEATHER?.SLOT_MS || HOUR), now = gameNow(), s0 = Math.floor(now / ms), stamp = `${s0}|${adv.unlocked | 0}|${JSON.stringify([NS.DAYTIME.phase().key, raidBuff(NS.Game.S), NS.Game.S.link?.side])}`;
     if (raidTimeCache.stamp !== stamp) raidTimeCache = { stamp, map: new Map() };
     if (raidTimeCache.map.has(gem)) return raidTimeCache.map.get(gem);
     const out = [];
@@ -1090,7 +1097,7 @@ function condAt(key, t = null, weather = null) {
   }
 let wxCache = { stamp: '', map: new Map() };
 function stepForecast(ch, step) {
-    const S = NS.Game.S, stamp = JSON.stringify([Math.floor(gameNow() / HOUR), NS.DAYTIME.phase().key, S.buffs?.roam, S.link?.side]);
+    const S = NS.Game.S, stamp = JSON.stringify([Math.floor(gameNow() / HOUR), NS.DAYTIME.phase().key, raidBuff(S), S.link?.side]);
     if (wxCache.stamp !== stamp) wxCache = { stamp, map: new Map() };
     const key = ch + '|' + step.kind + '|' + step.name;   // a fixed encounter can share its route's name, not its climate
     if (!wxCache.map.has(key)) {
@@ -1145,7 +1152,13 @@ function shinyBase(reg) {
   }
 const shinyRate = (reg) => Math.min(1, shinyBase(reg) * berryMult('shiny', reg));
 // 预估新吃的树果按当前侧判断，已有增益的来源侧由 buffOn 核验。
-const berryFits = (reg) => { try { const G = NS.Game, L = G.S.link; return !(L?.side === 'from' && G.homeKey(reg ?? curRegion()) === G.homeKey(L.to)); } catch { return true; } };
+const berryFits = (reg) => {
+    try {
+      const G = NS.Game, L = G.S.link;
+      if (L?.stash?.buffs) return !onOtherSide(G, reg);
+      return !(L?.side === 'from' && G.homeKey(reg ?? curRegion()) === G.homeKey(L.to));
+    } catch { return true; }
+  };
 const shinyAt = (n, reg, mult = 1) => NS.Game.fixedRoll('wild', n) < Math.min(1, shinyBase(reg) * Math.max(berryMult('shiny', reg), mult > 1 && berryFits(reg) ? mult : 1));
 const shinyBare = (n, reg, mult = 1) => NS.Game.fixedRoll('wild', n) < Math.min(1, shinyBase(reg) * (mult > 1 && berryFits(reg) ? mult : 1));
 function shinyOwned(id) {
@@ -1333,7 +1346,7 @@ const bagKey = () => {
   };
 const routeWorld = () => {
     const S = NS.Game.S, adv = ADV();
-    return JSON.stringify([trainerKey(), adv.unlocked, NS.DAYTIME?.forced, NS.WEATHER?.forced, adv.gifts, NS.MegaChapters?.open?.(), S.mega?.s, S.roam?.at, S.roam?.caught, S.buffs?.roam, S.link?.side]);
+    return JSON.stringify([trainerKey(), adv.unlocked, NS.DAYTIME?.forced, NS.WEATHER?.forced, adv.gifts, NS.MegaChapters?.open?.(), S.mega?.s, S.roam?.at, S.roam?.caught, raidBuff(S), S.link?.side]);
   };
 let routeTables = null;
 function shinyTables() {

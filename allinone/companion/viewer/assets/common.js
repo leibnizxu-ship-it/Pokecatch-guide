@@ -203,8 +203,10 @@ function detectWildDexAndBuffs(s){
     }
   }
   const refNow=+(s?.lastTick||Date.now());
-  const hasStarf=Boolean(s?.buffs?.shiny?.until>refNow&&!(s.buffs.shiny.side==='from'&&s.link?.side==='to'));
-  const hasCapture=Boolean(s?.buffs?.capture?.until>refNow&&!(s.buffs.capture.side==='from'&&s.link?.side==='to'));
+  const legacyAway=!s?.link?.stash?.buffs&&s?.link?.side==='to';
+  const active=b=>b?.until>refNow&&!(legacyAway&&b.side==='from');
+  const hasStarf=active(s?.buffs?.shiny);
+  const hasCapture=active(s?.buffs?.capture);
   const capKey=hasCapture?String(s.buffs.capture.key||''):'';
   const wildRate=(dexDone&&hasStarf)?'512':((dexDone||hasStarf)?'1024':'2048');
   return {reg,dexDone,hasStarf,hasCapture,capKey,wildRate};

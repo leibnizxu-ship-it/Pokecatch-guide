@@ -585,6 +585,11 @@
           active: Boolean(rt.pilotSummary.active),
           busy: Boolean(rt.pilotSummary.busy),
           status: String(rt.pilotSummary.status || ""),
+          take: Boolean(rt.pilotSummary.take),
+          send: Boolean(rt.pilotSummary.send),
+          dress70: Boolean(rt.pilotSummary.dress70),
+          tripCap: Number(rt.pilotSummary.tripCap) || 0,
+          ugDisabledByOrder: Boolean(rt.pilotSummary.ugDisabledByOrder),
           ugRunning: Boolean(rt.pilotSummary.ugRunning),
           sessionSent: Number(rt.pilotSummary.sessionSent) || 0,
           sessionTake: Number(rt.pilotSummary.sessionTake) || 0,
@@ -638,6 +643,11 @@
       slim.pilotSummary ? slim.pilotSummary.active : false,
       slim.pilotSummary ? slim.pilotSummary.busy : false,
       slim.pilotSummary ? slim.pilotSummary.status : "",
+      slim.pilotSummary ? slim.pilotSummary.take : false,
+      slim.pilotSummary ? slim.pilotSummary.send : false,
+      slim.pilotSummary ? slim.pilotSummary.dress70 : false,
+      slim.pilotSummary ? slim.pilotSummary.tripCap : 0,
+      slim.pilotSummary ? slim.pilotSummary.ugDisabledByOrder : false,
       slim.pilotSummary ? slim.pilotSummary.ugRunning : false,
       slim.pilotSummary ? slim.pilotSummary.sessionTake : 0,
       slim.pilotSummary ? slim.pilotSummary.sessionSent : 0,
@@ -899,6 +909,7 @@
       wait80Label: String(st.wait80?.label || ""),
       disabledByOrder: ugDisabledByOrder,
       unlocked: Boolean(ugInfo ? ugInfo.unlocked : save.under?.unlocked),
+      day: typeof P.parisDay === "function" ? P.parisDay(nowMs) : "",
       daySent: Number(ugQuota?.sent) || 0,
       dayPerDay: Number(ugQuota?.perDay) || 10,
       dayLeft: Number(ugQuota?.left) || 0,
@@ -1553,6 +1564,9 @@
         if (!P.pilot || typeof P.pilot.load !== "function") {
           return { ok: false, error: "自动调度器未就绪" };
         }
+        if (P.store && P.store.isReady === false && P.store.ready && typeof P.store.ready.then === "function") {
+          await P.store.ready;
+        }
         const pilot = buildPilotConfigSnapshot(P, save);
         const runtime = buildRuntimeSnapshot();
         return { ok: true, data: pilot, pilot, runtime };
@@ -1561,6 +1575,9 @@
       case "putPilotConfig": {
         if (!P.pilot || typeof P.pilot.load !== "function" || typeof P.pilot.put !== "function") {
           return { ok: false, error: "自动调度器未就绪" };
+        }
+        if (P.store && P.store.isReady === false && P.store.ready && typeof P.store.ready.then === "function") {
+          await P.store.ready;
         }
         const raw = Array.isArray(args) ? args[0] : (args && typeof args === "object" ? args : {});
         const patch = raw.patch && typeof raw.patch === "object" ? raw.patch : raw;

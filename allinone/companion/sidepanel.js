@@ -711,6 +711,7 @@
     sand: "沙暴",
     ash: "火山灰",
     breeze: "微风",
+    psyche: "精神场地",
     shiny: "异色团本",
     spring: "春季",
     summer: "夏季",
@@ -730,6 +731,7 @@
     sand: "🌪️",
     ash: "🌋",
     breeze: "🍃",
+    psyche: "🔮",
     shiny: "✨"
   };
 
@@ -1992,6 +1994,48 @@
     `;
   }
 
+  const parisDayFormat = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit"
+  });
+
+  function parisDayOf(ms) {
+    const parts = {};
+    for (const { type, value } of parisDayFormat.formatToParts(ms)) parts[type] = value;
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  }
+
+  function undergroundDayContext(st) {
+    const ug = normalizeUgPlan(st.ugPlan);
+    const nowMs = isValidNum(st.nowOverride) ? Number(st.nowOverride)
+      : isValidNum(st.nowMs) ? Number(st.nowMs)
+      : isValidNum(st.now) ? Number(st.now) : Date.now();
+    const parisDayToday = parisDayOf(nowMs);
+    const ugAutoInfo = st.pilotConfig?.ugAuto;
+    const dayPerDay = Number(ugAutoInfo?.dayPerDay || ug.projection.perDay || 10) || 10;
+    const fetchedAt = isValidNum(st.pilotConfig?._fetchedAt) ? Number(st.pilotConfig._fetchedAt) : null;
+    const ugAutoFresh = Boolean(
+      ugAutoInfo && isValidNum(ugAutoInfo.daySent) &&
+      (ugAutoInfo.day
+        ? ugAutoInfo.day === parisDayToday
+        : (fetchedAt == null || parisDayOf(fetchedAt) === parisDayToday))
+    );
+    let sent = ugAutoFresh ? ugAutoInfo.daySent : null;
+    // 游戏在巴黎午夜后可能尚未刷新存档，且缓存中的 ugAuto.daySent 也可能属于昨日；统一校验巴黎日期。
+    if (!isValidNum(sent)) {
+      const under = st.save?.under;
+      const useSave = isValidNum(under?.sent);
+      const day = useSave ? under.day : ug.day;
+      sent = useSave ? under.sent : ug.projection.sentToday;
+      if (day && isValidNum(sent)) {
+        if (day !== parisDayToday) sent = 0;
+      } else if (!isValidNum(sent) && ugAutoInfo && isValidNum(ugAutoInfo.daySent)) {
+        sent = 0;
+      }
+    }
+    const daySent = isValidNum(sent) ? Math.max(0, Math.floor(Number(sent))) : null;
+    return { ug, nowMs, daySent, dayPerDay };
+  }
+
   function renderUndergroundAutoCardHtml(stateObj, opts) {
     const st = stateObj || state;
     const o = opts && typeof opts === "object" ? opts : {};
@@ -2015,18 +2059,16 @@
     const gemPopup = Boolean(useFreshPSum ? pSum.gemPopup : (ugAuto ? ugAuto.gemPopup : (pc?.cfg?.gemPopup ?? pSum?.gemPopup)));
     const autoNoticesOn = Boolean(capturePopup && gemPopup);
     const tripCap = Number(useFreshPSum ? pSum.tripCap : (ugAuto ? ugAuto.tripCap : (pc?.cfg?.tripCap ?? pSum?.tripCap ?? 0))) || 0;
-    const cadence81 = String(ugAuto?.cadence81 || normalizeUgPlan(st.ugPlan).config?.cadence81 || "free");
+    const { ug, nowMs, daySent, dayPerDay } = o.dayContext || undergroundDayContext(st);
+    const cadence81 = String(ugAuto?.cadence81 || ug.config?.cadence81 || "free");
     const pilotActive = Boolean(useFreshPSum ? pSum.active : (ugAuto ? ugAuto.active : (pc?.active ?? pSum?.active ?? rt.pilotActive)));
     const running = Boolean(useFreshPSum ? (pSum.ugRunning ?? (pilotActive && (take || send) && !disabledByOrder)) : (ugAuto ? ugAuto.running : (pilotActive && (take || send) && !disabledByOrder)));
     const sessionSent = Number(useFreshPSum ? pSum.sessionSent : (ugAuto?.sessionSent ?? pSum?.sessionSent ?? 0)) || 0;
     const sessionTake = Number(useFreshPSum ? pSum.sessionTake : (ugAuto?.sessionTake ?? pSum?.sessionTake ?? 0)) || 0;
-    const daySent = ugAuto?.daySent ?? (isValidNum(st.save?.under?.sent) ? Math.floor(Number(st.save.under.sent)) : null);
-    const dayPerDay = ugAuto?.dayPerDay ?? 10;
-    const dayLeft = ugAuto?.dayLeft ?? (daySent != null ? Math.max(0, dayPerDay - daySent) : null);
+    const dayLeft = daySent != null ? Math.max(0, dayPerDay - daySent) : null;
 
     // Derive live claimable/active counts directly from st.save.under.slots so counts stay 100% in sync with 当前挖矿实况!
     const liveSlots = Array.isArray(st.save?.under?.slots) ? st.save.under.slots : null;
-    const nowMs = isValidNum(st.nowOverride) ? Number(st.nowOverride) : (isValidNum(st.now) ? Number(st.now) : Date.now());
     let readyClaimCount = Number(ugAuto?.readyClaimCount || 0);
     let activeRunsCount = Number(ugAuto?.activeRunsCount || 0);
     if (liveSlots) {
@@ -4250,6 +4292,7 @@
 
   function defaultUgPlan() {
     return {
+      day: "",
       running: false,
       progress: null,
       progressInfo: null,
@@ -4705,6 +4748,7 @@
     } : null;
 
     return {
+      day: String(raw.day || ""),
       running: Boolean(raw.running),
       progress: raw.progress ?? null,
       progressInfo,
@@ -4745,12 +4789,10 @@
   }
 
   function renderUndergroundTabHtml(state) {
-    const ug = normalizeUgPlan(state.ugPlan);
+    const dayContext = undergroundDayContext(state);
+    const { ug, nowMs, daySent: ugSentToday, dayPerDay: ugPerDay } = dayContext;
     const qol = normalizeQolPrefs(state.qolPrefs);
     const autoUnmega = Boolean(qol.autoUnmegaForUnderground);
-    const nowMs = isValidNum(state && state.nowOverride)
-      ? Number(state.nowOverride)
-      : (isValidNum(state && state.now) ? Number(state.now) : Date.now());
     const hasPlan = ug.valid && ug.slots.length > 0;
     const liveBaysHtml = renderLiveUndergroundSectionHtml(state, nowMs);
     const hasLiveBays = Boolean(liveBaysHtml);
@@ -4816,11 +4858,6 @@
       }
     }
 
-    const ugAutoInfo = state && state.pilotConfig && state.pilotConfig.ugAuto ? state.pilotConfig.ugAuto : null;
-    const ugPerDay = Number(ugAutoInfo?.dayPerDay || ug.projection?.perDay || 10) || 10;
-    const ugSentToday = isValidNum(state?.save?.under?.sent)
-      ? Math.max(0, Math.floor(Number(state.save.under.sent)))
-      : (isValidNum(ugAutoInfo?.daySent) ? Math.max(0, Math.floor(Number(ugAutoInfo.daySent))) : (isValidNum(ug.projection?.sentToday) ? Math.max(0, Math.floor(Number(ug.projection.sentToday))) : null));
     const ugDayExhausted = ugSentToday != null && ugPerDay > 0 && ugSentToday >= ugPerDay;
 
     const statusChipHtml = ug.running
@@ -4970,7 +5007,7 @@
       </div>
     `;
 
-    const ugAutoTopHtml = renderUndergroundAutoCardHtml(state, { inAutofarm: false });
+    const ugAutoTopHtml = renderUndergroundAutoCardHtml(state, { inAutofarm: false, dayContext });
 
     // Empty State (Live Bays STILL render right below Card 1!)
     if (!hasPlan) {
@@ -5129,8 +5166,8 @@
       `<span class="chip chip-cobalt num">本轮规划 ${ug.slots.length} 洞</span>`,
       `<span class="chip ${isMultiRoundProj ? "chip-gold" : "chip-teal"} num">今日余 ${projRemRuns} 趟预计</span>`
     ];
-    if (ug.projection.sentToday != null && ug.projection.perDay != null) {
-      projMetaChips.push(`<span class="chip num">今日已派 ${ug.projection.sentToday}/${ug.projection.perDay}</span>`);
+    if (ugSentToday != null) {
+      projMetaChips.push(`<span class="chip num">今日已派 ${ugSentToday}/${ugPerDay}</span>`);
     }
     if (ug.updatedAt) {
       projMetaChips.push(`<span class="chip">${escHtml(formatRelTime(ug.updatedAt, state.now))}</span>`);
@@ -5561,6 +5598,8 @@
     `;
   }
 
+  const gameMeta = () => global.MegaDexOverlay?.META || { version: "0.6.42", bundle: "app.5af94fde34.js" };
+
   function renderLiveWorldStripHtml(plan, save) {
     const world = plan && plan.world;
     if (!world) return "";
@@ -5583,7 +5622,7 @@
       ? `<span class="chip chip-gold">手动模拟：${escHtml(overrideMeta.icon)} ${escHtml(overrideMeta.label)}</span>
          <button type="button" class="card-action-btn" data-action="clear-weather-override">恢复自动</button>`
       : (world.isDeterministic
-          ? `<span class="chip chip-teal">自动演算 (v0.6.41)</span>`
+          ? `<span class="chip chip-teal">自动演算 (v${escHtml(gameMeta().version)})</span>`
           : `<span class="chip">离线模式</span>`);
 
     const wxChips = [];
@@ -6314,8 +6353,9 @@
           : { cls: "chip-gold", text: `已选 ${pSum.snackCount}果 · 待启动` };
       }
       const now = state.nowOverride ?? plan?.now ?? state.now ?? Date.now();
+      const legacyAway = !save?.link?.stash?.buffs && save?.link?.side === "to";
       const buffs = Object.values(save?.buffs || {}).filter((b) =>
-        b?.until > now && !(b.side === "from" && save.link?.side === "to")).length;
+        b?.until > now && !(legacyAway && b.side === "from")).length;
       return { cls: buffs > 0 ? "chip-cobalt" : "", text: buffs > 0 ? `${buffs} 增益生效` : "未配置" };
     }
     if (catKey === "mega_pickup") {
@@ -7955,10 +7995,10 @@
     const alertState = state.alertState;
     const firedCount = alertState && alertState.firedMap ? Object.keys(alertState.firedMap).length : 0;
     const lastChecked = alertState && alertState.lastCheckedAt ? formatRelTime(alertState.lastCheckedAt, state.now) : "尚未检测";
-    const meta = global.MegaDexOverlay ? global.MegaDexOverlay.META : { version: "0.6.41", bundle: "app.b24eef4629.js" };
+    const meta = gameMeta();
     const curWeather = state.manualContext?.weather || "";
     const weatherOptions = [
-      { v: "", l: "自动演算 (v0.6.41)" },
+      { v: "", l: `自动演算 (v${meta.version})` },
       { v: "sun", l: "模拟：烈日 (sun)" },
       { v: "rain", l: "模拟：雨天 (rain)" },
       { v: "storm", l: "模拟：雷暴 (storm)" },
@@ -11727,7 +11767,7 @@
           renderActiveTab();
         } else if (action === "clear-weather-override") {
           await saveManualWeather("");
-          showToast("已恢复 v0.6.41 自动天气演算");
+          showToast(`已恢复 v${gameMeta().version} 自动天气演算`);
         } else if (action === "toggle-show-ignored") {
           state.showIgnored = !state.showIgnored;
           renderActiveTab();

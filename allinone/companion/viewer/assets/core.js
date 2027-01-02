@@ -284,7 +284,7 @@ function tradeBase(offer){
   return {ready:t.ready,no:Boolean(t.no)};
 }
 
-// v0.6.41 Eggs: normal Ditto can pair from its own slot while Shiny Ditto boosts eggs from support.
+// Eggs since v0.6.41: normal Ditto can pair from its own slot while Shiny Ditto boosts eggs from support.
 const EGG_SHINY_LOCK=[490];
 const SHINY_DITTO_MULT=[1.05,1.08,1.1,1.15,1.2,1.25,1.3];
 const HATCH_SUPPORT_IDS=[113,440,242];

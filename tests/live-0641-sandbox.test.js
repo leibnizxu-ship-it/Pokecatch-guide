@@ -10,7 +10,7 @@ require('../allinone/src/data.js');
 test('v0.6.41 sandbox extraction and fallback keep all support rules, including hold and size', () => {
   const data = globalThis.PCC_DATA;
   assert.equal(data.build.version, model.version);
-  assert.equal(data.build.bundle, 'app.b24eef4629.js');
+  assert.equal(data.build.bundle, 'app.5af94fde34.js');
   assert.equal(overlay.META.version, data.build.version);
   assert.equal(overlay.META.bundle, data.build.bundle);
   assert.equal(overlay.META.build, model.build);
@@ -21,12 +21,14 @@ test('v0.6.41 sandbox extraction and fallback keep all support rules, including 
     STORY: { CHAPTERS: [], REGIONS: [] },
     CONFIG: {
       PENSION: { ...model.PENSION, BERRIES: {} },
-      UNDERGROUND: { THEMES: [], LOOT: { PLATES: {}, GEODES: [] } },
+      UNDERGROUND: { THEME_REROLL: 20, THEMES: [], LOOT: { PLATES: {}, GEODES: [] } },
       TIERS: [], ONLINE_TRADE: {},
     },
     Underground: { gemName: name => name },
   };
-  const { supports } = engine.extract({ ns }).pension;
+  const { under, pension: { supports } } = engine.extract({ ns });
+  assert.equal(under.themeReroll, model.UNDERGROUND.THEME_REROLL);
+  assert.equal(data.under.themeReroll, under.themeReroll);
   assert.deepEqual(supports, model.PENSION.SUPPORTS);
   assert.deepEqual(data.pension.supports, supports);
   assert.equal(supports.eggs.hold, 4);

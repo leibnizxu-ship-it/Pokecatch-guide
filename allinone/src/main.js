@@ -98,7 +98,8 @@
     if (st.alertWild && PCC.rng.hasTrainer(s) && s.adv && !s.adv.zone && !s.adv.event && app.dataState === 'ok') {
       const reg = PCC.data.regions[PCC.data.chapters[s.adv.chapter]];
       const buff = s.buffs?.shiny;
-      const mult = buff?.until > now && !(buff.side === 'from' && s.link?.side === 'to') ? (PCC.data.buffs.berries[buff.key]?.mult || 1) : 1;
+      const paused = !s.link?.stash?.buffs && s.link?.side === 'to' && buff?.side === 'from';
+      const mult = buff?.until > now && !paused ? (PCC.data.buffs.berries[buff.key]?.mult || 1) : 1;
       const p = reg && PCC.world(s).shinyRate(reg.key) * mult;
       const next = Number.isSafeInteger(s.wildN) ? s.wildN : Math.max(0, Math.floor(+s.stats?.battles || 0));
       for (let i = 0; p && i < 10; i++) {

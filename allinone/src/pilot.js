@@ -4,7 +4,7 @@
   const {store,ui,planner,dex,engine,rotation,underground:ug}=P;
   const {read,modal,getScreen,select,actions}=P.pilotSteps;
   const {esc,arr}=P.util;
-  const version=()=>P.app?.verifiedBundle||engine.bundleName?.()||'app.34dfb8a4eb.js';
+  const version=()=>P.app?.verifiedBundle||engine.bundleName?.()||'app.5af94fde34.js';
   const mtx=()=>window.__PCC_MUTEX__;
   const defaults={...(P.snacks?P.snacks.defaults:{}),...P.autoUp.defaults,pace:650,paceStyle:'fixed',returnScreen:true,resume:true,
     board59:false,orb59:'100',quiet59:false,gameUpdate:true,titleOnly:false,keepPage:false,reconnect:true,
@@ -16,19 +16,40 @@
   const state={active:false,owner:'',generation:0,busy:false,status:'未启动',log:[],sessionCandies:0,sessionSnacks:0,snackLast:{},snackFault:{},pending:null,
     batch:null,sessionSent:0,sessionTake:0,retry:0,task:'',started:0,waiting:'',lockOwner:''};
   let cfg={...defaults},loaded='',unlock=null,control=null,engineValidated=false,computing=null;
+  let loadedFromReady=false;
+  // 首次读取完成前只记录玩家改动的字段，按训练家合并，避免把默认值写回存储。
+  const pendingEdits=new Map();
+  function flushEdits(key){
+    const patch=pendingEdits.get(key);
+    if(!patch)return;
+    pendingEdits.delete(key);
+    const stored=store.get(key,{})||{};
+    const next={...stored,...patch};
+    if(patch.snackHold&&typeof patch.snackHold==='object'&&stored.snackHold&&typeof stored.snackHold==='object'){
+      next.snackHold={...stored.snackHold,...patch.snackHold};
+    }
+    store.set(key,next);
+  }
   const fresh=()=>{const s=read();if(P.app)P.app.save=s;return s;};
   const refresh=()=>{if(ui.el){ui.invalidate();if(['automation','autounder','plan','home','up','guard','snacks'].includes(ui.tab)||P.addons?.pilotSlots?.some(x=>x.tab===ui.tab))ui.scheduleRender(110);}};
   function load(s){
     const key=activeKey(s);
-    if(loaded!==key&&!state.active){
-      const saved=store.get(key,{});
+    const ready=store.isReady!==false;
+    if((loaded!==key||(!loadedFromReady&&ready))&&!state.active){
+      if(ready)flushEdits(key);
+      const stored=store.get(key,{})||{};
+      const pending=pendingEdits.get(key);
+      const saved={...stored,...pending};
+      if(pending?.snackHold&&stored.snackHold&&typeof stored.snackHold==='object'){
+        saved.snackHold={...stored.snackHold,...pending.snackHold};
+      }
       cfg={...defaults};
       for(const k of Object.keys(defaults))if(Object.hasOwn(saved,k))cfg[k]=saved[k];
       for(const id of ['upList','upLeads'])cfg[id]=arr(cfg[id]);
       if(P.snacks)cfg.snackList=typeof P.snacks.normalizeList==='function'?P.snacks.normalizeList(cfg):P.snacks.selection(cfg);
       if(loaded&&loaded!==key)Object.assign(state,{upWhy61:'',wait59:{},status:'未启动',recovered:0,sessionCandies:0,
         sessionSnacks:0,snackLast:{},snackFault:{},sessionSent:0,sessionTake:0,started:0,pending:null,owner:''});
-      loaded=key;state.log=[];state.caps={};state.capKey=null;state.upSession=null;
+      loaded=key;loadedFromReady=ready;state.log=[];state.caps={};state.capKey=null;state.upSession=null;
       if(P.autoUp.info.out||P.autoUp.info.pending)P.autoUp.invalidate();
     }
     return cfg;
@@ -58,14 +79,24 @@
   }
   function put(k,v){
     if(!Object.hasOwn(defaults,k))return;
-    cfg[k]=v;
-    if(k==='board59'||k==='orb59'){store.set(loaded,{...cfg});return;}
+    if(!loaded||(!loadedFromReady&&store.isReady!==false))load(read());
+    const patch={[k]:v};
+    if(k==='up'&&v)patch.upRestore=false;
+    if(k==='upRestore'&&v)patch.up=false;
+    Object.assign(cfg,patch);
+    if(store.isReady===false){
+      const prevPending=pendingEdits.get(loaded)||{};
+      const nextPending={...prevPending,...patch};
+      if(patch.snackHold&&typeof patch.snackHold==='object'&&prevPending.snackHold&&typeof prevPending.snackHold==='object'){
+        nextPending.snackHold={...prevPending.snackHold,...patch.snackHold};
+      }
+      pendingEdits.set(loaded,nextPending);
+    }
+    else store.set(loaded,{...cfg});
+    if(k==='board59'||k==='orb59')return;
     if(k==='returnScreen'&&!v)P.returnScreen.clear();
-    if(k==='up'&&v)cfg.upRestore=false;
-    if(k==='upRestore'&&v)cfg.up=false;
     if(k.startsWith('up')){P.autoUp.invalidate();state.upEmpty='';}
     if(['send','take','tripCap','dress70'].includes(k)){state.wait80=null;state.tail81=null;}
-    store.set(loaded,{...cfg});
     if(state.active){
       state.generation++;if(state.task==='planning'||computing){computing=null;planner.cancel();}
       if(k==='send'||k==='dress70'||k==='tripCap'||k.startsWith('up'))state.batch=null;
@@ -104,6 +135,7 @@
   }
   async function start(ticket=null){
     const gen=state.generation;
+    if(store.ready)await store.ready;
     if(P.recovery?.tab)await P.recovery.tab;
     if(gen!==state.generation||state.active||state.busy||control)return;
     const s=fresh();load(s);
@@ -388,7 +420,7 @@
   const isUndergroundDisabledByOrder=s=>Boolean(window.PCG_QOL?.isActionDisabledByOrder?.('underground',s));
   function canClearNoticeModal(dialog){
     if(!dialog)return true;
-    if(typeof dialog.matches!=='function'||!dialog.matches('#modal-root .modal.dexcard-modal:not(.mon-modal):not(.up-modal)'))return false;
+    if(typeof dialog.matches!=='function'||!dialog.matches('#modal-root .modal.dexcard-modal:not(.mon-modal):not(.up-modal):not(.ev-modal):not(.dev-modal)'))return false;
     const gem=Boolean(dialog.classList?.contains?.('gf-modal'));
     const isOfflineOrSystem=Boolean(
       dialog.classList?.contains?.('oc-modal')||
@@ -407,7 +439,7 @@
     if(typeof getComputedStyle==='function'){
       try{if(getComputedStyle(yes)?.visibility==='hidden')return false;}catch{}
     }
-    if(dialog.querySelector?.('.rel-btn,.dc-candy,[data-price],.danger,input,select'))return false;
+    if(dialog.querySelector?.('.rel-btn,.dc-candy,.evo-recap,[data-price],.danger,input,select'))return false;
     return true;
   }
   function isUndergroundUrgent(s=read()){
@@ -590,9 +622,15 @@
     }
   }
   P.pilot={get version(){return version();},note,detach,reserveUse,hasJobs,hasAddonJobs,isUndergroundUrgent,tick,capsFor,state,load,put,ledgerView,historyCard,reviewStats,record,start,halt,today,get config(){return cfg;}};
-  store.ready.then(()=>{
-    load(read());
-    window.PCG_QOL.pollCore(()=>{const s=read();if(s?.under?.slots?.length)record(s);},5500,()=>state.active);
+  if(store.ready&&typeof store.ready.then==='function')store.ready.then(()=>{
+    for(const key of pendingEdits.keys())flushEdits(key);
+    if(!state.active){
+      loaded='';loadedFromReady=false;
+      const s=fresh();
+      if(s)load(s);
+      refresh();
+    }
+    window.PCG_QOL?.pollCore?.(()=>{const s=read();if(s?.under?.slots?.length)record(s);},5500,()=>state.active);
   });
   window.addEventListener('pagehide',()=>{if(P.recovery)P.recovery.onPageHide();else if(state.active)detach();});
   window.addEventListener('keydown',e=>{

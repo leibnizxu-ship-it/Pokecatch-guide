@@ -2414,10 +2414,13 @@
           throw new Error(`第 ${bay + 1} 洞出发层未更新为第 ${slot.from} 层（当前第 ${sel.value || 1} 层）。`);
         }
       } else if (ugRootLive) {
+        // v0.6.42 omits the selector when only the default starting floor is available.
+        const starts = P?.underground?.quota?.(afterSave, P.now?.() ?? Date.now())?.starts;
+        if (Number(slot.from) === 1 && starts?.length === 1 && starts[0] === 1 &&
+            document.querySelector(`#ug-root .ug-bay[data-bay="${bay}"]`)) continue;
         throw new Error(`未在地下通道页面找到第 ${bay + 1} 洞的出发层控件，无法确认上阵结果。`);
       }
     }
-    void P;
   }
 
   async function handleDispatch(detail) {

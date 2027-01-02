@@ -335,9 +335,10 @@
     }
     const B = D.buffs && D.buffs.berries;
     if (B) {
+      const legacyAway = !s.link?.stash?.buffs && s.link?.side === 'to';
       for (const fam of Object.keys(s.buffs || {})) {
         const b = s.buffs[fam];
-        if (b && B[b.key] && b.until > now && !(b.side === 'from' && s.link?.side === 'to') && b.until - now < 20 * 60000) list.push({ icon: '🍓', text: dex.itemName(b.key) + '快到期了', tab: 'auto', hot: false, subHtml: '还剩 ' + eta(b.until) });
+        if (b && B[b.key] && b.until > now && !(legacyAway && b.side === 'from') && b.until - now < 20 * 60000) list.push({ icon: '🍓', text: dex.itemName(b.key) + '快到期了', tab: 'auto', hot: false, subHtml: '还剩 ' + eta(b.until) });
       }
     }
     const t = PCC.atlas && PCC.atlas.tips();

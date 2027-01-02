@@ -84,17 +84,15 @@ function wild(){
   put('wildNote','起始序号 '+start+'，仅计算普通野外生成。点击任意里程碑卡片可立即切换下方宝可梦捕捉对照。');
   const refNow=+(save.lastTick||Date.now());
   const detParts=[];
-  const shinyActive=typeof isBuffActive==='function'?isBuffActive(save,'shiny',refNow):(save.buffs?.shiny?.until>refNow);
-  const captureActive=typeof isBuffActive==='function'?isBuffActive(save,'capture',refNow):(save.buffs?.capture?.until>refNow);
-  if(shinyActive){
+  if(isBuffActive(save,'shiny',refNow)){
     detParts.push('存档星桃果生效中（×2）');
-  }else if(save.buffs?.shiny?.until>refNow&&save.buffs.shiny.side==='from'&&save.link?.side==='to'){
+  }else if(save.buffs?.shiny?.until>refNow){
     detParts.push('存档星桃果因跨区远征（from→to）暂停失效');
   }
-  if(captureActive){
+  if(isBuffActive(save,'capture',refNow)){
     const ck=save.buffs.capture.key;
     detParts.push('存档捕捉果生效中（'+(ck==='golden-razz-berry'?'金色蔓莓果 ×1.5':'蔓莓果 ×1.25')+'）');
-  }else if(save.buffs?.capture?.until>refNow&&save.buffs.capture.side==='from'&&save.link?.side==='to'){
+  }else if(save.buffs?.capture?.until>refNow){
     detParts.push('存档捕捉果因跨区远征（from→to）暂停失效');
   }
   put('detected',detParts.length?'存档状态提示：'+detParts.join(' · '):'');

@@ -198,7 +198,7 @@
 
 
  function isOfflineRecapModal(dialog){
-   if(!dialog||!dialog.matches('#modal-root .modal.dexcard-modal.oc-modal:not(.ug-back):not(.mon-modal):not(.up-modal):not(.dp-modal):not(.mkc-modal):not(.gf-modal)'))return false;
+   if(!dialog||!dialog.matches('#modal-root .modal.dexcard-modal.oc-modal:not(.ug-back):not(.mon-modal):not(.up-modal):not(.dp-modal):not(.mkc-modal):not(.gf-modal):not(.ev-modal):not(.dev-modal)'))return false;
    if(dialog.querySelector('.rel-btn,.dc-candy,[data-price],.danger,input,select,.evo-recap'))return false;
    const all=dialog.querySelectorAll('.modal-actions button'), yes=all[0];
    if(all.length!==1||!shown(yes)||!yes.matches('.gold:not(.danger)'))return false;
@@ -218,7 +218,7 @@
    return false;
  }
  function isActivePartyConfirmModal(dialog){
-   if(!dialog||!dialog.matches('#modal-root .modal:not(.dexcard-modal):not(.mon-modal):not(.up-modal)'))return false;
+   if(!dialog||!dialog.matches('#modal-root .modal:not(.dexcard-modal):not(.mon-modal):not(.up-modal):not(.ev-modal):not(.dev-modal)'))return false;
    if(dialog.querySelector('.danger,.rel-btn,[data-price],input,select'))return false;
    const btns=dialog.querySelectorAll('.modal-actions button');
    if(btns.length!==2)return false;
@@ -230,7 +230,7 @@
  async function clearNotice(check,status){
    const dialog=modal();if(!dialog)return true;
    const cfg=P.pilot.config;
-   if(!dialog.matches('#modal-root .modal.dexcard-modal:not(.mon-modal):not(.up-modal)'))return false;
+   if(!dialog.matches('#modal-root .modal.dexcard-modal:not(.mon-modal):not(.up-modal):not(.ev-modal):not(.dev-modal)'))return false;
    const gem=dialog.classList.contains('gf-modal');
    const isOfflineOrSystem=typeof dialog.matches==='function'&&dialog.matches('.oc-modal,.ug-back,.dp-modal,.mkc-modal,.nw-modal');
    const addonAssist=P.mdAddon?.state?.getCfg?.(read())?.mode==='assist';
@@ -239,8 +239,9 @@
    if(!(gem?allowGem:allowCapture))return false;
    const all=dialog.querySelectorAll('.modal-actions button'), yes=all[0];
    if(all.length!==1||!shown(yes)||!yes.matches('.gold:not(.danger)')||
-      dialog.querySelector('.rel-btn,.dc-candy,[data-price],.danger,input,select'))return false;
-   await gap(check);if(!shown(yes)||modal()!==dialog)return !modal();status(gem?'确认超级石获得提示':'确认新捕获图鉴卡片');submit(check,()=>clickControl(yes));await sleep(400);check();
+      dialog.querySelector('.rel-btn,.dc-candy,.evo-recap,[data-price],.danger,input,select'))return false;
+   await gap(check);if(!shown(yes)||modal()!==dialog||dialog.matches('.ev-modal,.dev-modal'))return !modal();
+   status(gem?'确认超级石获得提示':'确认新捕获图鉴卡片');submit(check,()=>clickControl(yes));await sleep(400);check();
    return !modal();
  }
  function actions(check,status) {
@@ -254,7 +255,7 @@
      if(!opts.modal&&modal()&&!(await clearNotice(check,status)))throw Object.assign(new Error('游戏有待确认窗口，正在等待。'),{deferred:true});
      await gap(check);if(opts.before&&!opts.before())return false;
      if(opts.refind)el=opts.refind();
-     if(!opts.modal&&modal()){
+     if(opts.modal?q('#modal-root .ev-modal,#modal-root .dev-modal'):modal()){
        // 页面在两次动作间弹出捕获卡时，本次尚未提交，可等用户或已获授权的单按钮处理后重读。
        if(opts.before)return false;
        throw Object.assign(new Error('新窗口出现，等待重新核验。'),{deferred:true});
@@ -731,7 +732,7 @@
        await wait(()=>!find(),'孵化未获确认，等待网络或手动确认。',18000);
        await scene('.lk-fx.lk-hatch');
        await sleep(370);
-       const ok=select('#modal-root .dexcard-modal:not(.mon-modal):not(.up-modal):not(.gf-modal) .modal-actions > button.gold');
+       const ok=select('#modal-root .dexcard-modal:not(.mon-modal):not(.up-modal):not(.gf-modal):not(.ev-modal):not(.dev-modal) .modal-actions > button.gold');
        if(ok&&ok.parentElement.querySelectorAll('button').length===1&&!ok.classList.contains('danger'))await click(ok,'确认孵化结果',{modal:true});
      }else{
        const before=+read()?.items?.[x]||0;
@@ -851,7 +852,7 @@
      const target=()=>avatar(job.uid);
      const mon=target();
      if(!mon||mon.id!==job.id||!valid())return false;
-     const card=()=>select('#modal-root .dexcard-modal.mon-modal');
+     const card=()=>select('#modal-root .dexcard-modal.mon-modal:not(.ev-modal):not(.dev-modal)');
      let opened=null;
      try{
        const teamIndex=read().team.findIndex(k=>uidStr(k)===uidStr(job.uid));

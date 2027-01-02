@@ -344,16 +344,16 @@ function bootAppSandbox(initialHash = "", initialSearch = "", extraWin = null) {
   return { window: windowObj, document, byId, storage, FakeElement };
 }
 
-test("index.html uses v0.6.41 / 8d943327fc / v1.3, standalone Cave nav, eager viewer mounting, and unified ?v=20261231 cache-busting", () => {
+test("index.html uses v0.6.42 / 25df107092 / v1.3, standalone Cave nav, eager viewer mounting, and unified ?v=20270101 cache-busting", () => {
   assert.doesNotMatch(HTML, /v0\.6\.28/);
   assert.doesNotMatch(HTML, /e3c578d23d/);
   assert.doesNotMatch(HTML, /一键安装 v1\.[12]/);
-  assert.match(HTML, /v0\.6\.41/);
-  assert.match(HTML, /8d943327fc/);
-  assert.match(HTML, /app\.b24eef4629\.js/);
-  assert.match(HTML, /12 月 31 日/);
+  assert.match(HTML, /v0\.6\.42/);
+  assert.match(HTML, /25df107092/);
+  assert.match(HTML, /app\.5af94fde34\.js/);
+  assert.match(HTML, /1 月 1 日/);
   assert.match(HTML, /油猴.*v1\.3/);
-  assert.match(HTML, /href="styles\.css\?v=20261231"/);
+  assert.match(HTML, /href="styles\.css\?v=20270101"/);
   assert.match(HTML, /id="overview-daily-cockpit"/);
   assert.match(HTML, /id="boss-scan-panel"/);
   assert.match(HTML, /id="offpred-alert-bar"/);
@@ -369,9 +369,9 @@ test("index.html uses v0.6.41 / 8d943327fc / v1.3, standalone Cave nav, eager vi
 
   const scriptSrcs = [...HTML.matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scriptSrcs.length, 16);
-  assert.ok(scriptSrcs.includes("ug-worker-client.js?v=20261231"), "index.html must load ug-worker-client.js?v=20261231");
+  assert.ok(scriptSrcs.includes("ug-worker-client.js?v=20270101"), "index.html must load ug-worker-client.js?v=20270101");
   for (const src of scriptSrcs) {
-    assert.ok(src.endsWith("?v=20261231"), `Expected ?v=20261231 on ${src}`);
+    assert.ok(src.endsWith("?v=20270101"), `Expected ?v=20270101 on ${src}`);
   }
 });
 
@@ -379,11 +379,11 @@ test("switching to #predict and #shiny immediately mounts their viewer iframe sr
   const { window: win, byId } = bootAppSandbox("#predict");
   const predictFrame = byId.get("predict-viewer-frame");
   const shinyFrame = byId.get("shiny-viewer-frame");
-  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20261231");
+  assert.equal(predictFrame.getAttribute("src"), "viewer/老虎机.html?v=20270101");
   assert.equal(shinyFrame.getAttribute("src"), null);
   const shinyTab = [...win.document.querySelectorAll(".ws-tab")].find((b) => b.dataset.ws === "shiny");
   shinyTab.click();
-  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20261231");
+  assert.equal(shinyFrame.getAttribute("src"), "viewer/路闪与捕捉.html?v=20270101");
 });
 
 test("styles.css defines missing UI utility classes & fixes desktop clipping breakpoints", () => {
@@ -2083,7 +2083,7 @@ test("All Legendaries (Mega + Regular + Special Forms) support Shiny Capture (ti
   assert.match(sumHtml, /★ ×2\.31/);
   assert.match(sumHtml, /21,825 HP/);
   assert.match(sumHtml, /速度 659/);
-  assert.match(notesHtml, /超级团体战 · 异色抓取实机机制（v0\.6\.41）/);
+  assert.match(notesHtml, /超级团体战 · 异色抓取实机机制（v0\.6\.42）/);
   assert.match(notesHtml, /血量 ×0\.782 \/ 威力 ×0\.858/, "Mega Raid notes must show exact v0.6.41 ELITE_CHROMA multiplier");
   assert.doesNotMatch(testedHtml + sumHtml + teamHtml + notesHtml, /\bNaN\b|\bundefined\b/);
 
@@ -2409,7 +2409,7 @@ test("#view-offline provides structured 4-step workflow, metric glossary, v0.6.4
   assert.match(offlineHtml, /快速模式 vs 完整 8 小时/);
 
   // C. v0.6.41 offline rules matrix
-  assert.match(offlineHtml, /v0\.6\.41 各玩法离线结算生效规则对照/);
+  assert.match(offlineHtml, /v0\.6\.42 各玩法离线结算生效规则对照/);
   assert.match(offlineHtml, /支持离线推进/);
   assert.match(offlineHtml, /Capture ✨/);
   assert.match(offlineHtml, /冻结 \/ 限制注意/);
@@ -3130,7 +3130,7 @@ test("v0.6.41 overview and companion show a separate Ditto slot alongside two su
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, "allinone/companion/sidepanel.js"), "utf8"), panel);
   const settings = panel.PcgSidePanel.renderSettingsTabHtml({ live: {}, save, qolPrefs: {}, prefs: {} });
   assert.match(settings, /培育 Lv\.4 · 客位 1 · 支援 2 · 百变怪专位/);
-  assert.match(settings, /自动演算 \(v0\.6\.41\)/);
+  assert.match(settings, /自动演算 \(v0\.6\.42\)/);
 
   save.pension.mons.splice(2);
   api.applySaveText(JSON.stringify(save), {}, true);

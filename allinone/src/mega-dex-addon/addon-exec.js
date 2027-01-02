@@ -788,7 +788,7 @@
 
   function isBenignMegaGemModal(dialog) {
     if (!dialog) return false;
-    if (typeof dialog.matches !== 'function' || !dialog.matches('#modal-root .modal.dexcard-modal.gf-modal:not(.mon-modal):not(.up-modal)')) {
+    if (typeof dialog.matches !== 'function' || !dialog.matches('#modal-root .modal.dexcard-modal.gf-modal:not(.mon-modal):not(.up-modal):not(.ev-modal):not(.dev-modal)')) {
       return false;
     }
     if (dialog.querySelector?.('.rel-btn,.dc-candy,[data-price],.danger,input,select')) return false;
@@ -811,7 +811,7 @@
     if (!dialog) return false;
     if (
       typeof dialog.matches !== 'function' ||
-      !dialog.matches('#modal-root .modal.dexcard-modal:not(.gf-modal):not(.mon-modal):not(.up-modal):not(.oc-modal):not(.ug-back):not(.dp-modal):not(.mkc-modal):not(.nw-modal)')
+      !dialog.matches('#modal-root .modal.dexcard-modal:not(.gf-modal):not(.mon-modal):not(.up-modal):not(.oc-modal):not(.ug-back):not(.dp-modal):not(.mkc-modal):not(.nw-modal):not(.ev-modal):not(.dev-modal)')
     ) {
       return false;
     }
@@ -1516,7 +1516,8 @@
     const reg = P.data.regions[P.data.chapters[s.adv?.chapter || 0]];
     if (!reg) return null;
     const buff = s.buffs?.shiny;
-    const mult = buff?.until > now && !(buff.side==='from' && s.link?.side==='to') ? (P.data.buffs?.berries?.[buff.key]?.mult || 1) : 1;
+    const paused = !s.link?.stash?.buffs && s.link?.side === 'to' && buff?.side === 'from';
+    const mult = buff?.until > now && !paused ? (P.data.buffs?.berries?.[buff.key]?.mult || 1) : 1;
     const p = P.world(s).shinyRate(reg.key) * mult;
     if (!(p > 0)) return null;
     const next = Number.isSafeInteger(s.wildN) ? s.wildN : Math.max(0, Math.floor(Number(s.stats?.battles) || 0));

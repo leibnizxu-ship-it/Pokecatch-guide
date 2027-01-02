@@ -1537,6 +1537,8 @@ test('pilot discards cancelled lock requests and releases a late grant before al
   let grant;
   w.navigator.locks={request:(_key,_opts,cb)=>new Promise(resolve=>{grant=()=>resolve(cb({}));})};
   const pending=pilot.start();
+  await new Promise(setImmediate); // start waits for store.ready before requesting the lock
+  assert.equal(typeof grant, 'function');
   pilot.detach();
   grant();
   await pending;
@@ -1655,8 +1657,8 @@ test('pilot (P1-3): isUndergroundUrgent prevents modal deadlocks with .oc-modal,
     return {
       classList: { contains: (c) => classes.has(c) },
       matches: (sel) => {
-        if (sel === '#modal-root .modal.dexcard-modal:not(.mon-modal):not(.up-modal)') {
-          return classes.has('modal') && classes.has('dexcard-modal') && !classes.has('mon-modal') && !classes.has('up-modal');
+        if (sel === '#modal-root .modal.dexcard-modal:not(.mon-modal):not(.up-modal):not(.ev-modal):not(.dev-modal)') {
+          return classes.has('modal') && classes.has('dexcard-modal') && !classes.has('mon-modal') && !classes.has('up-modal') && !classes.has('ev-modal') && !classes.has('dev-modal');
         }
         return false;
       },
@@ -1764,6 +1766,45 @@ test('qol-core + pilot (P1-6): disabling underground in pcgComp.prefs.<who> disa
   P.pilot.state.tickAt = 0;
   await P.pilot.tick();
   assert.equal(calls.depart, 1, 're-enabling underground must allow act.depart to execute');
+});
+
+test('v0.6.42 underground staging accepts a missing start selector only for an existing 1F-only bay', async () => {
+  const mons = [1, 4, 7].map(id => ({ uid: 'm' + id, id, level: 100 }));
+  const save = {
+    trainer: { id: 'tr1', since: 100 }, mons, items: {}, under: { slots: [], next: ['lush'] },
+    eventTeams: { 'under:0': mons.map(m => m.uid) }
+  };
+  const { w } = createQolSandbox({ save });
+  const slot = { bay: 0, from: 1, theme: 'lush', team: mons, changes: [] };
+  const starts = [1];
+  const nodes = new Map([['#ug-root .ug', {}], ['#ug-root .ug-bay[data-bay="0"]', {}]]);
+  w.document.querySelector = sel => nodes.get(sel) || null;
+  w.PCC.save = { read: () => save };
+  w.PCC.underground = { quota: () => ({ starts }) };
+  w.PCC.planner = {
+    getState: () => ({ out: { ok: true, slots: [slot] }, valid: true }),
+    getConfig: () => ({}), stagePlan: async () => {}
+  };
+  run(w, 'allinone/companion/qol/qol-underground-dispatch.js');
+  const dispatch = w.PCG_UG_DISPATCH;
+  async function stage() {
+    const result = await dispatch.handleDispatch({ mode: 'stageOnly' });
+    assert.equal(result.ok, true, result.error);
+    await tick();
+    const status = dispatch.getDispatchStatus();
+    assert.equal(status.done, true);
+    return status.error;
+  }
+  assert.equal(await stage(), '');
+  nodes.delete('#ug-root .ug-bay[data-bay="0"]');
+  assert.match(await stage(), /出发层控件/);
+  nodes.set('#ug-root .ug-bay[data-bay="0"]', {});
+  starts.push(25);
+  assert.match(await stage(), /出发层控件/);
+  nodes.set('#ug-root select[data-ug-from="0"]', { tagName: 'SELECT', value: '25' });
+  assert.match(await stage(), /出发层未更新/);
+  slot.from = 25;
+  assert.equal(await stage(), '');
 });
 
 test('qol-underground-dispatch: preempts shiny-steer via isDispatching() within 1600ms, lets stageOnly reach stagePlan, and rejects non-preemptable/timeout cleanly', async () => {

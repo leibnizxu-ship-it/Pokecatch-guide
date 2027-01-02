@@ -426,6 +426,26 @@ test('all twelve native themes resolve via type sets, emoji and save fallback, w
   assert.equal(solver.solveBattleTeam(s,{...request,theme:'bogus'}).ok,false);
 });
 
+test('v0.6.42 underground picker prioritizes the start next to the go button over the bay or save', () => {
+  const w = browser();
+  run(w,'companion/auto-lineup.js');
+  const {dom} = picker(w,'🌿');
+  const s = save();
+  s.under.from = [25];
+  const query = dom.querySelector;
+  const starts = new Map([
+    ['#evt-pick.open #evt-go select[data-ug-from="0"]', {value:'100'}],
+    ['#ug-root select[data-ug-from="0"]', {value:'50'}]
+  ]);
+  dom.querySelector = sel => starts.get(sel) || query(sel);
+  const start = () => w.__PCG_AUTO_LINEUP__.identifyContext(dom,s).fromFloor;
+  assert.equal(start(),100);
+  starts.delete('#evt-pick.open #evt-go select[data-ug-from="0"]');
+  assert.equal(start(),50);
+  starts.clear();
+  assert.equal(start(),25);
+});
+
 test('single-tap selects lend tab and exact UID, toggles off, refuses locked cell', async () => {
   const w = browser();
   run(w,'companion/auto-lineup.js');

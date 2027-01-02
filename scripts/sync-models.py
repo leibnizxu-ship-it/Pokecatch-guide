@@ -1,6 +1,8 @@
 """Read public numerical settings without executing remote JavaScript."""
-import hashlib, json, re, sys
+import hashlib, json, math, re, sys
+from datetime import datetime, timezone
 from pathlib import Path
+from shutil import copyfile
 from subprocess import check_output
 
 site = 'https://pokecatch-online.app/'
@@ -125,6 +127,12 @@ def object_literal(text):
 def numeric_object(body):
     return js_literal(body)
 
+def array_literal(text, marker):
+    return js_literal(extract_braced(text, marker, '[', ']'))
+
+def marked_object(text, prefix):
+    return js_literal(extract_braced(text[text.index(prefix):], '{'))
+
 def scalar_config(name):
     m = re.search(r'(?:^|[,{])' + re.escape(name) + r':([.\deE+-]+(?:/[.\deE+-]+)?)(?=[,}]|$)', config)
     if not m:
@@ -143,17 +151,17 @@ groups = {
     'SHINY_DEX': 'MAX STEPS',
     'PENSION': 'EGG_MIN HATCH_MIN SHINY_RATE SHINY_PARENT_RATE SHINY_BERRY_MULT SHINY_LOCK SHINY_CANDY_MULT DUPLICATE_CANDIES POINTS SUPPORT',
     'ROAMING': 'CATCH MIN_LEVEL STAY_MIN',
-    'TOWER': 'LEVEL_START LEVEL_STEP LEVEL_MAX SIZE BP_FLOOR BP_BOSS BOSS_EVERY BOSS_LEVEL OVER_PT SHINY',
+    'TOWER': 'LEVEL_START LEVEL_STEP LEVEL_MAX SIZE BP_FLOOR BP_BOSS BOSS_EVERY BOSS_LEVEL OVER_PT SHINY ABOVE',
     'TASTES': 'MAX CAP LIKE0 DIS0',
     'CANDY_RUN': 'TEAM RANK_FROM RANK_EVERY OVER_AFTER CAMP SB_N SB_AT SB_EVERY SB_SLOW SB_SLOW_EVERY SB_DAY CURVE',
-    'LEGEND_ZONE': 'COUNTER RAGE WILD',
-    'ELITE': 'OVER FREEZE_MS LEGENDS BASE CHROMA',
+    'LEGEND_ZONE': 'COUNTER RAGE WILD RAGE_TEAM AURA',
+    'ELITE': 'OVER FREEZE_MS LEGENDS BASE CHROMA HURT RESIST',
     'MEGA_CHAPTER': 'GEM SHINY POWER HP EVENT PITY',
     'MEGA_RAID': 'PITY',
-    'UNDERGROUND': 'TEAM PER_DAY PER_BOUGHT SLOT_BUY FLOORS LOOT_MULT LV0 STEP OVER CAMP GUARD_EVERY GUARD_MULT FLOOR_EXTRA DEEP_FROM DEEP_OVER DEEP2_FROM DEEP2_OVER FOE_RANKS EXTRA_FIGHTS WALL_MS WALL_SLOW WALL_FROM WALL_DEEP START_FLOORS START_BONUS GEODE_UP RANK_MAX RANK_STAT GEM_PRICE GEM_FUSE GEM_FUSE_MEGA GEM_FUSE_TOP OFFER_HOURS',
+    'UNDERGROUND': 'TEAM PER_DAY PER_BOUGHT SLOTS SLOT_BUY FLOORS LOOT_MULT LV0 STEP OVER CAMP GUARD_EVERY GUARD_MULT GUARD_POOL STEP_MS FLOOR_EXTRA DEEP_FROM DEEP_OVER DEEP2_FROM DEEP2_OVER FOE_RANKS EXTRA_FIGHTS WALL_MS WALL_SLOW WALL_FROM WALL_DEEP START_FLOORS THEME_REROLL START_BONUS GEODE_UP RANK_MAX RANK_STAT RANK_XP GEM_PRICE GEM_SHARDS GEM_FUSE GEM_FUSE_MEGA GEM_FUSE_TOP OFFER OFFER_HOURS REROLL OPEN_BADGE SCENE PLACE',
     'BLOC_BOSS': 'TEAM RIPOSTE_S HIT_S SPECIAL_S SPECIAL_X BOSS_S SPREAD_X LIKE BST HP_K TEAM_K BOSS_K',
     'WORLDBOSS': 'TEAM SHIELD_DAYS CAPTURE_H PER_DAY RUN_S REF RUN_EXP MIN_S MAX_S DPS SPREAD TYPE_BONUS CATCH',
-    'RAID': 'MINE ALLIES CATCH PITY CATCH_LEVEL WEATHER_BOOST',
+    'RAID': 'MINE ALLIES LENT LEGENDS CATCH PITY CATCH_LEVEL WEATHER_BOOST AURA',
     'ONLINE_TRADE': 'LEVEL HOURS FEE QUEST SHINY_FEE',
     'HORDE': 'CHANCE SIZE HP RIPOSTE', 'SOULS': 'rate need', 'CELLS': 'rate need',
     'LEAGUE_TRAINERS': 'money moneyWon reward', 'GYM_TRAINERS': 'damage',
@@ -163,10 +171,11 @@ for group, names in groups.items():
     chunk = config if group == 'combat' else extract_braced(config, ','+group+':{')[1:-1]
     data[group] = {}
     for name in names.split():
-        val = re.search(r'(?:^|[,{])'+name+r':(\[[\de.,\[\]]+\]|\{[^{}]+\}|[\de./]+)(?=[,}]|$)', chunk)[1]
-        if val.startswith('['):
-            number = js_literal(val)
-        elif val.startswith('{'):
+        match = re.search(r'(?:^|[,{])'+name+r':(\[[\de.,\[\]]+\]|\{[^{}]+\}|"[^"]*"|![01]|[\de./]+)(?=[,}]|$)', chunk)
+        if not match:
+            raise ValueError(f'Missing or unsupported {group}.{name}')
+        val = match[1]
+        if val.startswith(('[', '{', '"', '!')):
             number = js_literal(val)
         else:
             parts = val.split('/')
@@ -183,6 +192,19 @@ data['PENSION']['SUPPORTS'] = js_literal(extract_braced(pen_raw, 'SUPPORTS:{'))
 if ',WISH:{' in config:
     data['WISH'] = js_literal(extract_braced(config, ',WISH:{'))
 ug_raw = extract_braced(config, ',UNDERGROUND:{')
+data['UNDERGROUND']['MILESTONES'] = array_literal(ug_raw, 'MILESTONES:[')
+year, month, day = map(int, re.search(r'RECORD_FROM:Date.UTC\((\d+),(\d+),(\d+)\)', ug_raw).groups())
+data['UNDERGROUND']['RECORD_FROM'] = int(datetime(year, month + 1, day, tzinfo=timezone.utc).timestamp() * 1000)
+data['GEM_SHARDS'] = data['UNDERGROUND']['GEM_SHARDS']
+for name in ('FRIENDS', 'LEGEND_PITY', 'NIGHT_DAMAGE'):
+    data[name] = js_literal(extract_braced(config, ',' + name + ':{'))
+trade = extract_braced(config, ',WORLD_TRADE:{')
+# SHINY_MYST.POP is a fraction in the bundle.
+trade = re.sub(r'(?<=POP:)(\d+)/(\d+)(?=[,}])', lambda m: str(int(m[1]) / int(m[2])), trade)
+data['WORLD_TRADE'] = js_literal(trade)
+weather = js_literal(extract_braced(extract_braced(config, ',WEATHER:{'), 'TYPES:{'))
+data['WEATHER'] = {k: {f: v for f, v in props.items() if f in ('daylight', 'encounters', 'damage')}
+                   for k, props in weather.items()}
 ug_themes = numeric_object(extract_braced(ug_raw, 'THEMES:[', '[', ']'))
 data['UNDERGROUND']['THEMES'] = [{'key': t['key'], 'types': t['types']} for t in ug_themes]
 data['UNDERGROUND']['MEGA_STONES'] = numeric_object(extract_braced(ug_raw, 'MEGA_STONES:{'))
@@ -239,11 +261,16 @@ if len(data['evolves']) < 200:
     raise ValueError('Review evolution table')
 
 moves = extract_braced(s, '.MOVES={')[1:-1]
+data['MOVE_UPDATES'] = {}
+for move in ('hyperspace-fury', 'dark-void'):
+    props = js_literal(extract_braced(moves, f'"{move}":{{'))
+    data['MOVE_UPDATES'][move] = {k: props[k] for k in ('type', 'power', 'acc', 'cat')}
 power = {name:int(p) for name,p in re.findall(r'"?([\w-]+)"?:\{name:"[^"]*",type:"[^"]*",power:(\d+),',moves)}
 multi = object_literal(re.search(r'MULTI_HIT:(\{[^{}]+\})',config)[1])
 data['multi'] = {name:[hits,power[name]] for name,hits in multi.items() if name in power}
 data['blocked'] = json.loads(re.search(r'MOVE_BLACKLIST:(\[[^\]]+\])',config)[1])
 status = s.split('.STATUS=function()',1)[1]
+data['STATUS'] = marked_object(status, '={burn:[')
 effects = object_literal(re.search(r'const \w+=(\{ember:[^{}]+\})',status)[1])
 signature = set(json.loads(re.search(r'new Set\((\["spore"[^\]]*\])',status)[1]))
 data['effects'] = {k:[kind,min(chance,75 if k in signature or not power.get(k) else 30)] for k,(kind,chance) in effects.items()}
@@ -331,12 +358,110 @@ for mid,(base,bst) in mega.items():
     data['tiers'][mid] = 4 if tier(base)==3 else max(tier(base),1+int(bst>=600))
 data['capture'] = [0]+list(capture.values())
 data['mapCount'] = len(habitats)
+
+# Companion tables previously kept separately from the guide snapshot.
+elite_tables = s[s.index('={144:[['):]
+data['ELITE_ADJ'] = marked_object(elite_tables, '={')
+data['ELITE_CHROMA'] = marked_object(elite_tables.split('},', 1)[1], '={144:[')
+data['MEGA_DROPS'] = array_literal(s[s.index('[{gem:"venusaurite"'):], '[')
+data['megaChapterRaids'] = {}
+chapters = s.split('.MegaChapters=function()', 1)[1]
+for row in array_literal(chapters, '=['):
+    raid = {k: row.get(k) for k in ('key', 'reg', 'when', 'hp', 'power')}
+    raid.update({k: row[k] for k in ('shiny', 'gem') if k in row})
+    data['megaChapterRaids'][row['mega']] = raid
+
+def zone_record(row, fields):
+    return {**{k: row.get(k) for k in fields.split()}, 'ELITE_ADJ': data['ELITE_ADJ'].get(str(row['id']))}
+
+mega_zones = array_literal(s[s.index('[{mega:!0,zone:'):], '[')
+data['MEGA_ZONES'] = {z['id']: zone_record(z, 'base region zone hp power weather weatherDamage tips')
+                      for z in mega_zones}
+# Ignore non-literal quest conditions. Keep form overrides separate from base stats.
+zones = extract_braced(s[s.index('[{id:145,weather:'):], '[', '[', ']')
+zone_fields = 'region zone hp power weather when moon burst'
+data['LEGEND_ZONES'] = {}
+for m in re.finditer(r'\{id:\d+,', zones):
+    row = extract_braced(zones[m.start():], '{').split(',cond:', 1)[0]
+    z = {k: js_literal(v) for k, v in re.findall(
+        r'(?:^|[,{])(id|region|zone|hp|power|weather|when|moon|burst):("[^"]+"|[\d.]+|null)',
+        row.split(',formKnobs:', 1)[0])}
+    zone = zone_record(z, zone_fields)
+    if 'formKnobs:{' in row:
+        zone['formKnobs'] = js_literal(extract_braced(row, 'formKnobs:{'))
+    data['LEGEND_ZONES'][z['id']] = zone
+# Genesect drives and Therian forms use mapped arrays rather than literal records.
+for variants, region, zone in re.findall(r'\.\.\.(\[\[.*?\]\])\.map\(.+?region:"([^"]+)".+?zone:"([^"]+)"', zones):
+    for index, (base, _, hp, power) in enumerate(js_literal(variants)):
+        form_id = base * 100 + 1 if isinstance(base, int) else 64901 + index
+        z = dict(id=form_id, region=region, zone=zone, hp=hp, power=power)
+        data['LEGEND_ZONES'][form_id] = zone_record(z, zone_fields)
+
+patches = s[s.index('={475:["feint"'):]
+form_moves = {}
+data['LEARNSET_PATCHES'] = {'drop': marked_object(patches, '={'),
+                            'level': marked_object(patches.split('},', 1)[1], '={'),
+                            'formMoves': form_moves}
+data['baseOf'] = {i: base for i, (base, _) in mega.items()}
+pairs = data['attackPair'] = {}
+for i, row in enumerate(rows, 1):
+    values = js_literal(extract_braced(row, 'stats:{'))
+    values.update(data['BASE_STATS'].get(str(i), {}))
+    pairs[i] = [values['atk'], values['spa']]
+for i in mega:
+    values = data['megaStats'][str(i)]['b']
+    pairs[i] = [values[1], values[3]]
+for i in range(20101, 20128):
+    pairs[i] = pairs[201]
+forms = s[s.index('KALOS={megas:'):s.index('.KALOS?.forms')]
+# Rotom, Arceus, seasonal forms and drives are generated from lists in the client.
+variant_counts = {479: 5, 493: 17, 585: 3, 586: 3, 649: 4}
+for m in re.finditer(r'\{id:(\d{5})(\+\w+)?,base:(\d+),slug:', forms):
+    base = int(m[3])
+    row = extract_braced(forms[m.start():], '{')
+    for i in range(int(m[1]), int(m[1]) + (variant_counts[base] if m[2] else 1)):
+        data['baseOf'][i] = base
+        pairs[i] = pairs[base]
+        if 'stats:{' in row:
+            values = js_literal(extract_braced(row, 'stats:{'))
+            pairs[i] = [values['atk'], values['spa']]
+        if 'moves:[' in row:
+            form_moves[i] = array_literal(row, 'moves:[')
+
+alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+popularity = re.search(r'\.WORLD_SHINY="([^"]+)"', s)[1]
+blocked_trade = set(data['ONLINE_TRADE']['QUEST'] + array_literal(config, ',NO_SHINY:['))
+links = {int(i): list(map(int, re.findall(r'to:(\d+)', opts))) for i, opts in evo_entries}
+links.update({int(i): targets for i, targets in marked_object(s, '={137:[233],233:').items()})
+for i, form in re.findall(r'\.EVOLUTIONS\[(\d+)\]=\[\.\.\.[^{]+?\{to:(\d+)', s):
+    links[int(i)].append(int(form))
+data['market'] = {}
+for i, code in enumerate(popularity, 1):
+    weight = math.exp(alphabet.index(code)/61*3.6-1.8) if code in alphabet else 1
+    data['market'][i] = [weight, int(i >= 650), tier(i), parent.get(i), links.get(i, []),
+                         int(i not in blocked_trade and tier(i) < 3)]
 # Keep one lead per species, without shipping the game's maps or encounter tables.
 langkey = re.search(r'/bundle/lang-zh-Hans\.([0-9a-f]+)\.js',boot)[1]
 lang = read('zh.js', site+f'bundle/lang-zh-Hans.{langkey}.js')
 if not hashlib.sha256(lang).hexdigest().startswith(langkey):
     raise ValueError('Language digest mismatch')
 names = dict(re.findall(r'"([^"]{1,90})":"([^"]{1,100})"',lang.decode()))
+data['specials'] = {}
+for row in array_literal(s.split('.SPECIALS=function()', 1)[1], '=['):
+    base = row['base']
+    raw_base = rows[base-1]
+    label = row.get('label') or row['name']
+    stats_values = row.get('stats') or js_literal(extract_braced(raw_base, 'stats:{'))
+    special = dict(base=base, name=label, nameZh=names.get(label, label), noShiny=row.get('noShiny', False),
+                   b=list(stats_values.values()), t=row.get('types') or array_literal(raw_base, 'types:['))
+    if 'learn' in row:
+        special['m'] = row['learn']
+    data['specials'][row['id']] = special
+    pairs[row['id']] = [stats_values['atk'], stats_values['spa']]
+for table, count in dict(ELITE_ADJ=89, ELITE_CHROMA=90, LEGEND_ZONES=56, MEGA_ZONES=8,
+                         MEGA_DROPS=15, megaChapterRaids=10, baseOf=159, attackPair=910, market=721).items():
+    if len(data[table]) != count:
+        raise ValueError(f'Check {table}: {len(data[table])} entries, expected {count}')
 moves = lang.decode().split('},moves:{',1)[1].split('}',1)[0]
 data['moveNames'] = dict(re.findall(r'"?([a-z0-9-]+)"?:"([^"]+)"', moves))
 data['routes'] = {}
@@ -354,4 +479,5 @@ out.write_text('// Generated by scripts/sync-models.py. Review formulas before c
                '(function(root) {\n  const data = {\n    '+',\n    '.join(lines)+'\n  };\n'
                '  if (typeof module !== "undefined") module.exports = data;\n'
                '  else root.POKECATCH_MODEL = data;\n})(globalThis);\n', encoding='utf-8')
+copyfile(out, root / 'allinone/companion/engine/model-data.js')
 print(data['version'], build, len(groups),len(data['effects']),len(data['multi']))

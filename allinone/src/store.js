@@ -152,6 +152,7 @@
       store.save();
     },
     onChange(fn) { listeners.push(fn); return () => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); }; },
+    isReady: false,
     ready: null,
   };
 
@@ -186,6 +187,7 @@
       // 找最强队伍的时间上限只剩 1–5 分钟和不限：旧版的 90 秒 / 10 分钟 / 30 分钟按分钟进位，最多 5 分钟
       const cap = +store.settings.battleCapSec;
       if (cap > 0 && (cap % 60 || cap > 300)) store.settings.battleCapSec = Math.min(300, Math.ceil(cap / 60) * 60);
+      store.isReady = true;
       resolve(store);
     };
     if (area) {

@@ -117,23 +117,24 @@
     for (const g of PCC.nav || []) for (const a of g.apps) if (a.id === id) return a.name;
     return (PCC.titles && PCC.titles[id]) || '';
   };
-  const $ = (sel, el) => (el || ui.shadow).querySelector(sel);
-  const $$ = (sel, el) => Array.from((el || ui.shadow).querySelectorAll(sel));
+  const $ = (sel, el) => (el || ui.shadow)?.querySelector(sel) || null;
+  const $$ = (sel, el) => Array.from((el || ui.shadow)?.querySelectorAll(sel) || []);
   const actions = {};
   const changeListeners = [];
   let rendered = { tab: '', html: '' };
   let asking = null;
   const trail=[],parts=new Map();
   let paneHistory=new Map();
-  const bodyState=()=>({tab:ui.tab,part:parts.get(ui.tab),top:$('.body').scrollTop,
+  const bodyState=()=>({tab:ui.tab,part:parts.get(ui.tab),top:$('.body')?.scrollTop || 0,
     open:$$('.body details[data-keep]').map(x=>[x.dataset.keep,x.open]),
     scroll:$$('.body [data-keep-scroll]').map(x=>[x.dataset.keepScroll,x.scrollTop])});
   const restoreState=entry=>{
-    if(!entry)return;
+    const body=$('.body');
+    if(!entry||!body)return;
     const opened=new Map(entry.open),scrolled=new Map(entry.scroll);
     for(const el of $$('.body details[data-keep]'))if(opened.has(el.dataset.keep))el.open=opened.get(el.dataset.keep);
     for(const el of $$('.body [data-keep-scroll]'))if(scrolled.has(el.dataset.keepScroll))el.scrollTop=scrolled.get(el.dataset.keepScroll);
-    $('.body').scrollTop=entry.top;
+    body.scrollTop=entry.top;
   };
   actions['pane60']=d=>ui.section(d.part);
 
@@ -537,11 +538,13 @@
     },
     section(part,fresh=false){
       if(!part)return;
-      if(parts.get(ui.tab)===part){$('.body').scrollTop=0;return;}
+      const body=$('.body');
+      if(parts.get(ui.tab)===part){if(body)body.scrollTop=0;return;}
       const previous=parts.get(ui.tab);
       if(previous)paneHistory.set(previous,bodyState());
       const saved=!fresh&&paneHistory.get(part);
-      parts.set(ui.tab,part);rendered.tab='';ui.render(true);$('.body').scrollTop=0;
+      parts.set(ui.tab,part);rendered.tab='';ui.render(true);
+      if(body)body.scrollTop=0;
       restoreState(saved);
       $('.p60-tabs [aria-pressed=true]')?.focus({preventScroll:true});
     },
@@ -573,18 +576,19 @@
       parts.set(tab,entry?.part||how.part||'');
       ui.tab = tab;
       if (byUser) PCC.store.put('tab', tab === HOME||tab==='find60' ? '' : tab);
-      if (!ui.shadow) return;
+      const body = $('.body');
+      if (!body) return;
       const home = tab === HOME, back = $('.back'), to = trail.at(-1)?.tab||HOME;
       back.dataset.tab = to;
       back.title = to === HOME ? '返回首页' : '返回「' + appName(to) + '」';
       back.setAttribute('aria-label', back.title);
       $('.panel').classList.toggle('sub', !home);
       $('.find-button60').style.display=tab==='find60'?'none':'';
-      $('.body').dataset.page=tab;
+      body.dataset.page=tab;
       $('#title').textContent = home ? 'PokeCatch传说精英' : appName(tab) || 'PokeCatch传说精英';
       $('#ver').style.display = home ? '' : 'none';
       ui.render(true);
-      $('.body').scrollTop = 0;
+      body.scrollTop = 0;
       restoreState(entry);
     },
     /* 侧边按钮是否显示（只在相关页面显示时用） */
@@ -628,6 +632,7 @@
       if (isContextDead()) { ui.teardown(); return null; }
       if (!ui.shadow || !panelOpen() || PCC.store.settings.hidden || composing || dragging) return null;
       const body = $('.body');
+      if (!body) return null;
       const act = ui.shadow.activeElement;
       // 后台自动刷新（!force）时，若玩家正在输入框打字或展开下拉框，不重建整页 DOM，避免清空输入/关闭下拉框
       if (!force && body && act && body.contains(act) && act.matches && act.matches('input:not([type="checkbox"]):not([type="radio"]):not([data-input]), select, textarea')) {

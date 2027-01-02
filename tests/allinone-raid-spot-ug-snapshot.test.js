@@ -155,11 +155,205 @@ function loadSidepanelExports() {
   ctx.window = ctx.self = ctx;
   ctx.MegaDexOverlay = {
     speciesName: (id) => ({ 94: '耿鬼', 150: '超梦', 384: '裂空座', 448: '路卡利欧', 584: '双倍多多冰' }[id] || `#${id}`),
-    META: { version: '0.6.41', bundle: 'app.b24eef4629.js' }
+    META: { version: '0.6.42', bundle: 'app.5af94fde34.js' }
   };
   run(ctx, 'allinone/companion/sidepanel.js');
   return ctx.PcgSidePanel;
 }
+
+function createPilotWithPendingStorage(beforePilot = null) {
+  const sandbox = createBaseAddonSandbox();
+  const { w, P } = sandbox;
+  const writes = [];
+  let finishGet;
+  w.chrome = {
+    runtime: { id: 'test', sendMessage: (_, cb) => cb({ token: 'this-tab' }) },
+    storage: { local: {
+      get: (key, cb) => { assert.equal(key, null); finishGet = cb; },
+      set: (patch, cb) => { writes.push(patch); cb(); }
+    } }
+  };
+  w.addEventListener = w.document.addEventListener = noop;
+  w.navigator = { onLine: true };
+  w.location = { origin: 'https://pokecatch-online.app' };
+  w.setTimeout = () => 0;
+  w.PCG_QOL = { pollCore: noop };
+  P.app = { dataState: 'ok' };
+  P.ops = {};
+  P.engine = { bundleName: () => 'app.5af94fde34.js' };
+  P.ui = { onChange: noop };
+  P.autoUp = { defaults: {}, info: {}, invalidate: noop };
+  P.returnScreen = { clear: noop, rebind: noop, interrupted: () => false };
+  P.parisDay = () => '2027-01-02';
+  P.underground = { analyze: () => ({ ready: true, runs: [{ ready: true, done: true }] }) };
+  if (typeof beforePilot === 'function') beforePilot(sandbox);
+  run(w, 'allinone/src/store.js');
+  run(w, 'allinone/src/pilot.js');
+  return { ...sandbox, writes, finishGet };
+}
+
+const savedSwitches = { take: true, send: true, capturePopup: true, gemPopup: true };
+const pilotKey = 'assistant13-100-tr1';
+
+test('pilot.start waits for store.ready and reloads the same trainer after an early snapshot', async () => {
+  const { P, save, writes, finishGet } = createPilotWithPendingStorage();
+  assert.equal(P.store.isReady, false);
+  assert.equal(P.pilot.load(save).take, false);
+  assert.equal(P.pilot.hasJobs(), false);
+  const started = P.pilot.start();
+  await Promise.resolve();
+  assert.equal(P.pilot.state.active, false);
+  finishGet({ [pilotKey]: savedSwitches });
+  assert.equal(P.store.isReady, true);
+  // The callback has populated memory but the ready.then() microtask has not run yet.
+  assert.equal(P.pilot.load(save).send, true);
+  await started;
+  assert.equal(P.pilot.state.active, true, P.pilot.state.status);
+  for (const key of Object.keys(savedSwitches)) assert.equal(P.pilot.load(save)[key], true, key);
+  assert.equal(writes.length, 0);
+});
+
+test('pilot.put merges only pending edits, even if the trainer changes during storage.get', async () => {
+  const { P, save, writes, finishGet } = createPilotWithPendingStorage();
+  P.pilot.load(save);
+  P.pilot.put('tripCap', 6);
+  P.pilot.put('dress70', true);
+  const other = { trainer: { id: 'tr2', since: 100 } };
+  P.pilot.load(other);
+  P.pilot.put('take', false);
+  assert.equal(P.pilot.load(save).tripCap, 6);
+  assert.equal(writes.length, 0);
+  const otherKey = 'assistant13-100-tr2';
+  finishGet({ [pilotKey]: savedSwitches, [otherKey]: { take: true, send: true, tripCap: 4 } });
+  await P.store.ready;
+  assert.equal(writes.length, 2);
+  const persisted = Object.assign({}, ...writes);
+  assert.deepEqual({ ...persisted[pilotKey] }, { ...savedSwitches, tripCap: 6, dress70: true });
+  assert.deepEqual({ ...persisted[otherKey] }, { take: false, send: true, tripCap: 4 });
+  assert.equal(P.pilot.config.gemPopup, true);
+  assert.equal(P.pilot.config.tripCap, 6);
+});
+
+test('recovery resumes a bound underground task after content-sync reads the save before storage', async () => {
+  const { w, P, save, finishGet, nowRef } = createPilotWithPendingStorage();
+  w.Date = class extends Date { static now() { return nowRef.value; } };
+  let pulse;
+  w.PCG_QOL.pollCore = (fn, ms) => { if (ms === 950) pulse = fn; };
+  run(w, 'allinone/src/recovery.js');
+  P.pilot.load(save);
+  finishGet({
+    [pilotKey]: { ...savedSwitches, resume: true },
+    'pcc.task46.100-tr1': {
+      active: true, tab: 'this-tab', site: w.location.origin, owner: '100-tr1',
+      bundle: P.engine.bundleName(), sessionSent: 3
+    }
+  });
+  await new Promise(setImmediate);
+  assert.equal(P.pilot.state.active, false);
+  nowRef.value += 2100;
+  pulse();
+  await new Promise(setImmediate);
+  assert.equal(P.pilot.state.active, true, P.recovery.ctx.notice);
+  assert.equal(P.pilot.state.recovered, 1);
+  assert.equal(P.pilot.state.sessionSent, 3);
+  assert.equal(P.pilot.config.take && P.pilot.config.send, true);
+});
+
+test('ui selectors and navigation are safe before mount and after teardown', () => {
+  const { w, P } = createBaseAddonSandbox();
+  run(w, 'allinone/src/store.js');
+  assert.equal(P.store.isReady, true, 'synchronous localStorage fallback');
+  P.views = { home: noop, plan: noop };
+  const source = read('allinone/src/ui.js').replace('root.__PCG_UI_TEARDOWN__ = () =>', () =>
+    'root.uiTest = { $, $$, bodyState }; root.__PCG_UI_TEARDOWN__ = () =>');
+  vm.runInContext(source, w);
+  const { $, $$, bodyState } = w.uiTest;
+  for (const tab of ['plan', 'home']) {
+    assert.equal(P.ui.shadow, null);
+    assert.equal($('.body'), null);
+    assert.equal($$('.body').length, 0);
+    const snap = bodyState();
+    assert.equal(snap.top, 0);
+    assert.equal(snap.open.length + snap.scroll.length, 0);
+    P.ui.setTab(tab, false);
+    P.ui.section('daily');
+    P.ui.section('daily');
+    P.ui.teardown();
+  }
+});
+
+test('v0.6.42 evolution and developer cards are left to the player even with all notices enabled', async () => {
+  const { w, P, exec, setModal, finishGet } = createPilotWithPendingStorage();
+  finishGet({ [pilotKey]: savedSwitches });
+  await P.pilot.start();
+  let clicks = 0;
+  const button = {
+    isConnected: true, getAttribute: () => null, matches: sel => sel === '.gold:not(.danger)',
+    getClientRects: () => [{}], click: () => { clicks++; setModal(null); }
+  };
+  const classes = new Set(['modal', 'dexcard-modal']);
+  const dialog = {
+    classList: { contains: c => classes.has(c) },
+    matches(sel) {
+      return sel.split(',').some(rule => {
+        const [required, ...excluded] = rule.replace('#modal-root ', '').split(':not(');
+        return required.split('.').slice(1).every(c => classes.has(c)) &&
+          excluded.every(part => !classes.has(part.slice(1, -1)));
+      });
+    },
+    querySelector: sel => sel === '.modal-actions button.gold:not(.danger)' ? button : null,
+    querySelectorAll: sel => sel === '.modal-actions button' ? [button] : []
+  };
+  const current = P.pilotSteps.modal;
+  w.document.querySelector = sel => sel === '#modal-root .modal,dialog[open]' ? current() : (sel === '#app #tabs' ? {} : null);
+  w.getComputedStyle = () => ({ visibility: 'visible' });
+  run(w, 'allinone/src/pilot-steps.js');
+  setModal(dialog);
+  assert.equal(P.pilot.isUndergroundUrgent(), true, 'ordinary capture card is dismissible');
+  assert.equal(exec.isBenignCaptureNoticeModal(dialog), true);
+  for (const name of ['ev-modal', 'dev-modal']) {
+    classes.add(name);
+    assert.equal(P.pilot.isUndergroundUrgent(), false, name);
+    assert.equal(await P.pilotSteps.clearNotice(noop, noop), false, name);
+    assert.equal(exec.isBenignCaptureNoticeModal(dialog), false, name);
+    assert.equal(await exec.dismissBenignMegaGemModal({}), false, name);
+    classes.add('gf-modal');
+    assert.equal(exec.isBenignNoticeModal(dialog), false, name);
+    classes.delete('gf-modal');
+    classes.delete(name);
+  }
+  // L1: .evo-recap evolution result card inside .dexcard-modal must also never be auto-dismissed.
+  const origQuery = dialog.querySelector;
+  dialog.querySelector = sel => (sel.includes('.evo-recap') ? {} : origQuery(sel));
+  assert.equal(P.pilot.isUndergroundUrgent(), false, 'evo-recap must block pilot urgent notice clear');
+  assert.equal(await P.pilotSteps.clearNotice(noop, noop), false, 'evo-recap must not be auto-dismissed by clearNotice');
+  dialog.querySelector = origQuery;
+  assert.equal(clicks, 0);
+});
+
+test('v0.6.42 current berry map is independent while v0.6.41 still pauses departure berries', () => {
+  const { isBuffActive } = require('../viewer/assets/core.js');
+  const { hasRowapRoamAtSlot } = require('../allinone/src/mega-dex-addon/overlay-v06292.js');
+  const { evaluateDex } = require('../allinone/src/mega-dex-addon/planner.js');
+  const berry = { side: 'from', at: 1000, until: 3000 };
+  const s = { link: { side: 'to', stash: {} }, buffs: { shiny: berry, roam: berry } };
+  for (const active of [false, true]) {
+    if (active) s.link.stash.buffs = {};
+    assert.equal(isBuffActive(s, 'shiny', 2000), active);
+    assert.equal(Boolean(evaluateDex(s, { now: 2000 }).berryRec.activeBuffs.shiny), active);
+    assert.equal(hasRowapRoamAtSlot(s, 0), active);
+    assert.equal(isBuffActive(s, 'shiny', 3000), false);
+  }
+  // Stashed active berry must NOT activate an expired current-side berry, and stashed expired berry must NOT disable an active current-side berry.
+  s.buffs.capture = { at: 500, until: 1500 };
+  s.link.stash.buffs.capture = berry;
+  assert.equal(isBuffActive(s, 'capture', 2000), false, 'a stashed berry cannot activate an expired current-side slot');
+  s.buffs.capture = berry;
+  s.link.stash.buffs.capture = { at: 500, until: 1500 };
+  assert.equal(isBuffActive(s, 'capture', 2000), true, 'an expired stashed berry cannot disable an active current-side slot');
+  delete s.buffs.capture;
+  assert.deepEqual(evaluateDex(s, { now: 3000 }).berryRec.activeBuffs, {});
+});
 
 // ============================================================================
 // PILLAR 1: Mega Raid <-> Golden Spot Transition Fixes
@@ -316,7 +510,7 @@ test('Pillar 1c: Single-button .gf-modal auto-dismisses cleanly in step() and re
     const btns = opts.twoButtons ? [btn, btn] : [btn];
     return {
       matches: (sel) => {
-        if (sel === '#modal-root .modal.dexcard-modal.gf-modal:not(.mon-modal):not(.up-modal)') {
+        if (sel === '#modal-root .modal.dexcard-modal.gf-modal:not(.mon-modal):not(.up-modal):not(.ev-modal):not(.dev-modal)') {
           return !opts.wrongClass;
         }
         return false;
@@ -1073,6 +1267,20 @@ test('Live Audit Regressions: shiny capture modal auto-dismisses without blockin
   commonCtx.window.addEventListener = noop;
   run(commonCtx, 'allinone/companion/viewer/assets/common.js');
 
+  const linked = {
+    lastTick: 100000, link: { side: 'to', stash: {} },
+    buffs: {
+      shiny: { side: 'from', key: 'starf-berry', until: 200000 },
+      capture: { side: 'from', key: 'razz-berry', until: 200000 }
+    }
+  };
+  for (const active of [false, true]) {
+    if (active) linked.link.stash.buffs = {};
+    const detected = commonCtx.detectWildDexAndBuffs(linked);
+    assert.equal(detected.hasStarf, active);
+    assert.equal(detected.hasCapture, active);
+  }
+
   const fullDex = {};
   for (let i = 1; i <= 721; i++) fullDex[i] = { n: 1 };
   // Case A: 721/721 completed dex, no Starf Berry -> auto-selects dexMode='yes' & wildRate='1024'
@@ -1128,4 +1336,319 @@ test('Live Audit Regressions: shiny capture modal auto-dismisses without blockin
   assert.ok(fullDayHtml.includes('今日已派满 10/10'), 'must show 今日已派满 10/10 badge when 10/10 trips sent');
   assert.ok(fullDayHtml.includes('今日 10/10 趟地下探险已全部派出'), 'must show completed-day notice instead of 尚未生成今日规划');
   assert.ok(!fullDayHtml.includes('尚未生成今日规划'), 'must NOT show misleading 尚未生成今日规划 after 10/10 dispatched');
+});
+
+test('地下派遣两张卡在巴黎午夜同时归零，优先使用实时配额并校验存档和规划日期', () => {
+  const sp = loadSidepanelExports();
+  const midnight = Date.parse('2027-01-01T23:00:00Z'); // 2027-01-02 00:00 in Paris
+  const state = {
+    now: midnight - 1,
+    save: { under: { day: '2027-01-01', sent: 10 } },
+    ugPlan: { day: '2027-01-01', projection: { sentToday: 10, perDay: 10 } }
+  };
+  function checkCards(sent) {
+    const tab = sp.renderUndergroundTabHtml(state);
+    const auto = sp.renderUndergroundAutoCardHtml(state, { inAutofarm: true });
+    for (const html of [tab, auto]) {
+      assert.ok(html.includes(`今日已派 ${sent}/10（剩 ${10 - sent}）`));
+    }
+    assert.equal(tab.includes('今日已派满 10/10'), sent === 10);
+    assert.equal(tab.includes('今日 10/10 趟地下探险已全部派出'), sent === 10);
+    assert.equal(tab.includes('待生成'), sent < 10);
+  }
+
+  checkCards(10);
+  state.nowMs = midnight;
+  checkCards(0);
+  delete state.nowMs;
+  state.now = midnight;
+  state.pilotConfig = { ugAuto: { daySent: 0, dayPerDay: 10, dayLeft: 10 } };
+  checkCards(0);
+  state.pilotConfig.ugAuto = { daySent: '', dayLeft: 0 };
+  checkCards(0);
+  state.save.under.day = '2027-01-02';
+  checkCards(10);
+  state.pilotConfig.ugAuto.daySent = 0;
+  checkCards(0);
+
+  delete state.pilotConfig;
+  state.save.under = { sent: 4 }; // Older saves omit the day.
+  checkCards(4);
+  delete state.save.under;
+  checkCards(0);
+  state.ugPlan.day = '2027-01-02';
+  checkCards(10);
+  state.ugPlan.day = '2027-07-01';
+  state.nowOverride = Date.parse('2027-07-01T21:59:59.999Z');
+  checkCards(10);
+  state.nowOverride += 1;
+  checkCards(0);
+
+  state.ugPlan.slots = [{ bay: 0, from: 1 }];
+  const withPlan = sp.renderUndergroundTabHtml(state);
+  assert.equal(withPlan.match(/今日已派 0\/10/g)?.length, 2, '已有规划的收益摘要也须与顶部同步归零');
+  assert.doesNotMatch(withPlan, /今日已派 10\/10/);
+});
+
+test('content-sync 轻量快照保留地下设置，单独切换 take 或 send 均会重新发布', () => {
+  const { w, P, state, save } = createBaseAddonSandbox();
+  const cfg = { take: true, send: true, dress70: true, tripCap: 6 };
+  const writes = [];
+  const sessionKey = 'pcc.mdAddon.runtime.' + state.who(save);
+  P.pilot = { state: { active: true }, load: () => cfg };
+  // 保持 ugRunning 为 false，避免它的变化掩盖去重签名漏掉 take 或 send。
+  w.PCG_QOL = { isActionDisabledByOrder: key => key === 'underground' };
+  w.chrome = {
+    runtime: { id: 'test' },
+    storage: { session: { set: data => writes.push(data[sessionKey].pilotSummary) } }
+  };
+  run(w, 'allinone/companion/content-sync.js');
+  const { publishRuntimeSession } = w.PcgContentSync;
+  assert.equal(writes.length, 1);
+  for (const [key, value] of Object.entries({ ...cfg, ugDisabledByOrder: true, ugRunning: false })) {
+    assert.equal(writes[0][key], value, key);
+  }
+  publishRuntimeSession(false);
+  assert.equal(writes.length, 1, '相同快照应去重');
+  cfg.take = false;
+  publishRuntimeSession(false);
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].take, false);
+  assert.equal(writes[1].send, true);
+  cfg.send = false;
+  publishRuntimeSession(false);
+  assert.equal(writes.length, 3);
+  assert.equal(writes[2].send, false);
+  assert.equal(writes[2].take, false);
+});
+
+test('H1: 存储未就绪前通过 pilot.put 与 content-sync putPilotConfig 更新单个 snackHold 不会覆盖其他树果留存量', async () => {
+  const initSnacks = ({ P }) => {
+    P.snacks = {
+      defaults: { snackOn: false, snackFirst: false, snackAhead: 0, snackMax: 0, snackHold: {}, snackList: [] },
+      known: () => true,
+      normalizeList: () => []
+    };
+  };
+  // Part A: pilot.put('snackHold', ...) before store.ready shallow-merges into stored snackHold on flush
+  {
+    const { P, save, writes, finishGet } = createPilotWithPendingStorage(initSnacks);
+    P.pilot.load(save);
+    P.pilot.put('snackHold', { 'starf-berry': 5 });
+    finishGet({ [pilotKey]: { ...savedSwitches, snackHold: { 'golden-razz-berry': 3, 'starf-berry': 1 } } });
+    await P.store.ready;
+    const persisted = Object.assign({}, ...writes);
+    assert.deepEqual({ ...persisted[pilotKey].snackHold }, { 'golden-razz-berry': 3, 'starf-berry': 5 });
+    assert.deepEqual({ ...P.pilot.load(save).snackHold }, { 'golden-razz-berry': 3, 'starf-berry': 5 });
+  }
+
+  // Part B: content-sync putPilotConfig waits for store.ready before computing nextHold
+  {
+    const { w, P, save, writes, finishGet } = createPilotWithPendingStorage(initSnacks);
+    w.chrome.storage.session = { set: noop };
+    run(w, 'allinone/companion/content-sync.js');
+    const pendingPut = w.PcgContentSync.executeAddonMethod('putPilotConfig', [{ snackHold: { 'starf-berry': 5 } }]);
+    await Promise.resolve();
+    assert.equal(writes.length, 0, 'putPilotConfig must wait for store.ready before writing');
+    finishGet({ [pilotKey]: { ...savedSwitches, snackHold: { 'golden-razz-berry': 3, 'starf-berry': 1 } } });
+    const res = await pendingPut;
+    assert.equal(res.ok, true);
+    assert.deepEqual({ ...res.pilot.cfg.snackHold }, { 'golden-razz-berry': 3, 'starf-berry': 5 });
+    assert.deepEqual({ ...P.pilot.load(save).snackHold }, { 'golden-razz-berry': 3, 'starf-berry': 5 });
+  }
+});
+
+test('M1: 巴黎午夜后缓存中的昨日 pilotConfig.ugAuto.daySent=10 必须失效并归零', () => {
+  const sp = loadSidepanelExports();
+  const midnight = Date.parse('2027-01-01T23:00:00Z'); // 2027-01-02 00:00 in Paris
+  const baseState = {
+    now: midnight + 5000,
+    save: { under: { day: '2027-01-01', sent: 10 } },
+    ugPlan: { day: '2027-01-01', projection: { sentToday: 10, perDay: 10 } }
+  };
+
+  // Case 1: ugAuto carries yesterday's Paris day
+  const stWithDay = {
+    ...baseState,
+    pilotConfig: { _fetchedAt: midnight - 1000, ugAuto: { day: '2027-01-01', daySent: 10, dayPerDay: 10, dayLeft: 0 } }
+  };
+  for (const html of [sp.renderUndergroundTabHtml(stWithDay), sp.renderUndergroundAutoCardHtml(stWithDay, { inAutofarm: true })]) {
+    assert.ok(html.includes('今日已派 0/10（剩 10）'), 'yesterday ugAuto.day must reset to 0/10');
+    assert.ok(!html.includes('今日已派满 10/10'));
+  }
+
+  // Case 2: legacy ugAuto without day field, but _fetchedAt was before Paris midnight
+  const stWithFetchedAt = {
+    ...baseState,
+    pilotConfig: { _fetchedAt: midnight - 1000, ugAuto: { daySent: 10, dayPerDay: 10, dayLeft: 0 } }
+  };
+  for (const html of [sp.renderUndergroundTabHtml(stWithFetchedAt), sp.renderUndergroundAutoCardHtml(stWithFetchedAt, { inAutofarm: true })]) {
+    assert.ok(html.includes('今日已派 0/10（剩 10）'), 'stale pre-midnight _fetchedAt must invalidate cached daySent=10');
+  }
+
+  // Case 3: today's fresh ugAuto.day === '2027-01-02' with daySent=10 is still honored
+  const stToday = {
+    ...baseState,
+    pilotConfig: { _fetchedAt: midnight + 2000, ugAuto: { day: '2027-01-02', daySent: 10, dayPerDay: 10, dayLeft: 0 } }
+  };
+  assert.ok(sp.renderUndergroundTabHtml(stToday).includes('今日已派满 10/10'));
+});
+
+test('M2: v0.6.42 空闲洞 [data-p="head"] .ug-hn 与运行洞 .ug-theme 均正确挂载建议出发顺序徽标', async () => {
+  const { w, P, save } = createBaseAddonSandbox();
+  save.under = { day: '2027-01-02', n: 10, sent: 0, slots: [], next: ['ice', 'fire'] };
+  P.now = () => Date.parse('2027-01-02T10:00:00Z');
+  P.parisDay = () => '2027-01-02';
+  P.dayPhase = () => 'day';
+  P.rotation = { reserved: () => [], combine: () => [] };
+  P.floorReview = { workers: () => 1, timeRule: () => 'any', reviewCount: () => 1, online: () => false };
+  P.app = { save };
+  P.views = {};
+  P.titles = {};
+  P.ui = { actions: {}, onChange: noop, render: noop, toast: noop };
+  P.engine = {
+    supported: true,
+    ensure: async () => true,
+    sync: async () => true,
+    call: async () => ({
+      ok: true,
+      day: '2027-01-02',
+      phase: -1,
+      n0: 10,
+      sent: 0,
+      runs: 2,
+      reviewN: 1,
+      starts: [1],
+      orderList: [{ starts: [1, 1], bays: [1, 2] }],
+      slots: [
+        { idx: 0, bay: 0, theme: 'ice', from: 1, score: 100, review: { from: 1, n: 1 }, alternatives: [{ from: 1, score: 100, rawScore: 100 }], team: [{ uid: 'u1', id: 150, level: 100, rank: 5 }] },
+        { idx: 1, bay: 1, theme: 'fire', from: 1, score: 90, review: { from: 1, n: 1 }, alternatives: [{ from: 1, score: 90, rawScore: 90 }], team: [{ uid: 'u2', id: 384, level: 100, rank: 5 }] }
+      ],
+      forecast: []
+    })
+  };
+  const qMock = { sent: 0, perDay: 10, left: 10, day: '2027-01-02', used: {}, starts: [1], resetAt: P.now() + 3600000 };
+  P.underground = {
+    nextRunIndex: (s) => s.under?.n || 0,
+    quota: () => qMock,
+    memberReason: () => '',
+    bays: () => 2,
+    unlockedStarts: () => [1],
+    startsFor: () => [1],
+    prizeMap82: async () => ({}),
+    analyze: () => ({
+      ready: true,
+      bays: [
+        { bay: 0, next: { key: 'ice' }, run: null },
+        { bay: 1, next: { key: 'fire' }, run: null }
+      ],
+      runs: [],
+      quota: qMock
+    }),
+    themeName: (t) => t
+  };
+  P.pilot = { config: { dress70: false, tripCap: 0 }, load: () => ({ dress70: false, tripCap: 0 }), state: { active: false }, record: noop };
+  P.pilotSteps.same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  const makeEl = (tag) => ({
+    tagName: tag,
+    dataset: {},
+    style: {},
+    textContent: '',
+    title: '',
+    parentNode: null,
+    children: [],
+    append(child) {
+      child.parentNode = this;
+      this.children.push(child);
+    },
+    remove() {
+      if (this.parentNode) {
+        this.parentNode.children = this.parentNode.children.filter((x) => x !== this);
+        this.parentNode = null;
+      }
+    }
+  });
+  const idleHeadName = makeEl('span');
+  const runningTheme = makeEl('div');
+  const makeBay = (bayIdx, isIdle) => {
+    const bay = {
+      dataset: { bay: String(bayIdx) },
+      querySelector(sel) {
+        if (sel === '[data-pcc-plan-order]') {
+          return (isIdle ? idleHeadName : runningTheme).children.find((c) => Object.hasOwn(c.dataset, 'pccPlanOrder')) || null;
+        }
+        if (sel.includes('[data-p="head"] .ug-hn') && isIdle) return idleHeadName;
+        if (sel.includes('.ug-theme') && !isIdle) return runningTheme;
+        return null;
+      }
+    };
+    return bay;
+  };
+  const bay0 = makeBay(0, true);  // v0.6.42 idle bay: only [data-p="head"] .ug-hn, NO .ug-theme
+  const bay1 = makeBay(1, false); // running / legacy bay: .ug-theme
+  const board = { querySelectorAll: (sel) => (sel === '.ug-bay[data-bay]' ? [bay0, bay1] : []) };
+  w.document.querySelector = (sel) => (sel === '#screen-underground.active #ug-root [data-ug-bays]' ? board : null);
+  w.document.createElement = (tag) => makeEl(tag);
+
+  run(w, 'allinone/src/under-plan.js');
+  const out = await P.planner.compute();
+  assert.equal(out?.ok, true, P.planner.error || 'planner.compute should succeed');
+  P.planner.updateOrderMarkers(save);
+  assert.equal(idleHeadName.children.length, 1, 'v0.6.42 idle bay must receive order badge inside [data-p="head"] .ug-hn');
+  assert.equal(idleHeadName.children[0].textContent, '1');
+  assert.equal(runningTheme.children.length, 1, 'running/legacy bay must receive order badge inside .ug-theme');
+  assert.equal(runningTheme.children[0].textContent, '2');
+});
+
+test('M3: snack.js 旧版 v0.6.41 跨区兼容仅暂停 from->to，不误拦 link.side=from + b.side=to，v0.6.42 双侧独立不受阻', () => {
+  const { w, P } = createBaseAddonSandbox();
+  P.data.buffs = {
+    min: 30,
+    stack: 4,
+    berries: {
+      'starf-berry': { family: 'shiny', mult: 2 }
+    }
+  };
+  P.dex.itemName = (k) => k;
+  P.pilot = { state: {} };
+  P.views = {};
+  P.titles = {};
+  P.ui = { actions: {}, onChange: noop };
+  run(w, 'allinone/src/snack.js');
+
+  const now = 100000;
+  const cfg = { snackOn: true, snackFirst: true, snackAhead: 5, snackMax: 0, snackHold: {}, snackList: ['starf-berry'] };
+  const st = { started: now - 1000, sessionSnacks: 0, snackLast: {}, snackFault: {} };
+
+  // Legacy v0.6.41 save (no link.stash.buffs): link.side='from' + b.side='to' -> NOT paused!
+  const legacyFrom = {
+    items: { 'starf-berry': 10 },
+    link: { side: 'from', stash: {} },
+    buffs: { shiny: { key: 'starf-berry', side: 'to', until: now + 60000 } }
+  };
+  const rFrom = P.snacks.reason(legacyFrom, cfg, st, 'starf-berry', now);
+  assert.equal(rFrom.live, true);
+  assert.equal(rFrom.ready, true, 'legacy link.side=from + b.side=to must NOT be blocked as other-side');
+
+  // Legacy v0.6.41 save: link.side='to' + b.side='from' -> paused!
+  const legacyTo = {
+    items: { 'starf-berry': 10 },
+    link: { side: 'to', stash: {} },
+    buffs: { shiny: { key: 'starf-berry', side: 'from', until: now + 60000 } }
+  };
+  const rTo = P.snacks.reason(legacyTo, cfg, st, 'starf-berry', now);
+  assert.equal(rTo.live, false);
+  assert.equal(rTo.ready, false);
+  assert.equal(rTo.text, '另一地区的效果未结束');
+
+  // v0.6.42 save (link.stash.buffs exists): independent per side -> NOT paused!
+  const v0642To = {
+    items: { 'starf-berry': 10 },
+    link: { side: 'to', stash: { buffs: {} } },
+    buffs: { shiny: { key: 'starf-berry', side: 'from', until: now + 60000 } }
+  };
+  const rNew = P.snacks.reason(v0642To, cfg, st, 'starf-berry', now);
+  assert.equal(rNew.live, true);
+  assert.equal(rNew.ready, true);
 });

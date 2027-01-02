@@ -116,6 +116,10 @@
     "bug,flying,normal": "tunnels"
   });
 
+  // The native recommendation buttons also change the team, outside the PC and team grids.
+  const PICKER_EDIT_SELECTOR = "#evt-team, #evt-pc, #evt-lend, #evt-pick [data-pop], #evt-pick [data-log], #evt-opt, #evt-go [data-ug-from]";
+  const PLAYER_MODAL_SELECTOR = "#modal-root .ev-modal, #modal-root .dev-modal";
+
   const TRIGGER_SELECTOR = [
     "[data-lz-team]",
     "[data-mr-team]",
@@ -1805,7 +1809,8 @@
 
       const theme = extractUgTheme(head, bay, liveSave);
       let fromFloor = null;
-      const fromSel = doc.querySelector('#ug-root select[data-ug-from="' + bay + '"]');
+      const floorSelector = 'select[data-ug-from="' + bay + '"]';
+      const fromSel = doc.querySelector("#evt-pick.open #evt-go " + floorSelector) || doc.querySelector("#ug-root " + floorSelector);
       if (fromSel && fromSel.value != null && fromSel.value !== "") {
         const n = Number(fromSel.value);
         if (Number.isFinite(n) && n > 0) fromFloor = Math.floor(n);
@@ -2787,7 +2792,7 @@
 
   function openMonDetailNative(docOverride, uid, onWarn, saveOverride) {
     const doc = getDoc(docOverride);
-    if (!doc || !uid) return false;
+    if (!doc || !uid || doc.querySelector(PLAYER_MODAL_SELECTOR)) return false;
     const targetUid = String(uid).trim();
     if (!targetUid || targetUid.startsWith("f:")) {
       if (typeof onWarn === "function") onWarn("好友借用宝可梦不可修改详情。", true);
@@ -2853,7 +2858,7 @@
       await waitUntil(() => !doc.querySelector(".mvd-root:not(.out)"), 1500, 20);
     }
     const modalRoot = doc.getElementById ? doc.getElementById("modal-root") : doc.querySelector("#modal-root");
-    if (modalRoot && modalRoot.classList && modalRoot.classList.contains("open")) {
+    if (modalRoot && modalRoot.classList && modalRoot.classList.contains("open") && !doc.querySelector(PLAYER_MODAL_SELECTOR)) {
       clickSafe(modalRoot.querySelector(".dc-x") || modalRoot.querySelector(".modal-actions button:last-child") || modalRoot);
       await waitUntil(() => {
         const mr = doc.getElementById ? doc.getElementById("modal-root") : doc.querySelector("#modal-root");
@@ -3461,7 +3466,7 @@
       const target = ev.target;
       if (!target || typeof target.closest !== "function") return;
       if (target.closest("#" + BAR_HOST_ID)) return;
-      if (target.closest("#evt-team, #evt-pc, #evt-lend")) {
+      if (target.closest(PICKER_EDIT_SELECTOR)) {
         run.aborted = true;
         run.abortReason = "user";
       }
@@ -3788,7 +3793,7 @@
       const target = ev.target;
       if (!target || typeof target.closest !== "function") return;
       if (target.closest("#" + BAR_HOST_ID)) return;
-      if (target.closest("#evt-team, #evt-pc, #evt-lend")) {
+      if (target.closest(PICKER_EDIT_SELECTOR)) {
         userInterruptedDuringSolve = true;
       }
     };
@@ -6173,7 +6178,7 @@
       const target = ev.target;
       if (!target || typeof target.closest !== "function") return;
       if (target.closest("#" + BAR_HOST_ID) || target.closest("#" + PILL_HOST_ID)) return;
-      if (target.closest("#evt-team, #evt-pc, #evt-lend")) {
+      if (target.closest(PICKER_EDIT_SELECTOR)) {
         userTouched = true;
       }
     };
@@ -6937,7 +6942,7 @@
     const doc = getDoc();
     if (!doc) return;
     // Let native .mvd-root capture listener close the move drawer first if open
-    if (doc.querySelector(".mvd-root:not(.out)")) return;
+    if (doc.querySelector(".mvd-root:not(.out)") || doc.querySelector(PLAYER_MODAL_SELECTOR)) return;
     const modalRoot = doc.getElementById ? doc.getElementById("modal-root") : doc.querySelector("#modal-root");
     const evtPick = doc.getElementById ? doc.getElementById("evt-pick") : doc.querySelector("#evt-pick");
     if (

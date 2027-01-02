@@ -22,7 +22,8 @@
   }
   function key(tab,s) {
     const t=s.trainer||{},now=P.now();
-    const active=b=>b?.until>now&&!(b.side==='from'&&s.link?.side==='to');
+    const legacyAway=!s.link?.stash?.buffs&&s.link?.side==='to';
+    const active=b=>b?.until>now&&!(legacyAway&&b.side==='from');
     const stamp=[t.id,t.since,P.data.build.bundle,Math.floor(now/3600000),s.adv?.unlocked,s.mons?.length];
     if(tab==='wild')stamp.push(state.step,state.trials,state.preview,s.wildN??s.stats?.battles,s.adv?.chapter,JSON.stringify(s.buffs||{}),
       s.link?.side,+active(s.buffs?.shiny),Object.keys(s.dex||{}).length,JSON.stringify(s.team),s.adv?.badges?.length);

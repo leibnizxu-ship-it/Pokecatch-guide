@@ -556,12 +556,14 @@
     if(!board)return;
     const positions=new Map((orderTracker?.rows||[]).map((row,i)=>[row.bay,i+1]));
     for(const bay of board.querySelectorAll('.ug-bay[data-bay]')){
-      const position=positions.get(+bay.dataset.bay),theme=bay.querySelector('.ug-theme');
+      const position=positions.get(+bay.dataset.bay),theme=bay.querySelector('[data-p="head"] .ug-hn, [data-p="head"] .ug-head, .ug-theme');
       let badge=bay.querySelector('[data-pcc-plan-order]');
       if(!position||!theme){badge?.remove();continue;}
       if(!badge){
         badge=root.document.createElement('b');badge.dataset.pccPlanOrder='';
         badge.style.cssText='display:inline-grid;place-items:center;min-width:1.5em;margin-inline-start:.4em;padding:0 .25em;border-radius:1em;background:#234d92;color:white;font-size:.85em;pointer-events:none';
+        theme.append(badge);
+      }else if(badge.parentNode!==theme){
         theme.append(badge);
       }
       if(badge.textContent!==String(position))badge.textContent=String(position);

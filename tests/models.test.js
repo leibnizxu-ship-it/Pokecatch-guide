@@ -9,18 +9,18 @@ require("../dex-data.js");
 const regions = global.POKECATCH_DEX_DATA.regions;
 
 test("client snapshot covers all six generations, forms, status and multi-hit metadata", () => {
-  assert.equal(model.build,"8d943327fc");
-  assert.equal(model.version,"0.6.41");
-  assert.equal(model.date,"2026-12-31");
-  assert.match(model.source,/\/bundle\/app\.b24eef4629\.js$/);
-  assert.ok(model.sha256.startsWith("b24eef4629"));
+  assert.equal(model.build,"25df107092");
+  assert.equal(model.version,"0.6.42");
+  assert.equal(model.date,"2027-01-01");
+  assert.match(model.source,/\/bundle\/app\.5af94fde34\.js$/);
+  assert.ok(model.sha256.startsWith("5af94fde34"));
   assert.equal(model.CANDY_RUN.SB_DAY,Infinity);
   assert.equal(model.CANDY_RUN.SB_SLOW,30);
   assert.equal(model.CANDY_RUN.SB_SLOW_EVERY,20);
   assert.deepEqual(model.CANDY_RUN.CURVE,[[1,80],[56,100]]);
   assert.equal(model.TOWER.BOSS_LEVEL,3);
   assert.deepEqual(model.PENSION.SHINY_LOCK,[490]);
-  assert.deepEqual(model.ELITE,{OVER:0.1,FREEZE_MS:900000,LEGENDS:1,BASE:{hp:2.7,power:1},CHROMA:{ON:true,CATCH:0.01,STAT:0.15}});
+  assert.deepEqual(model.ELITE,{OVER:0.1,FREEZE_MS:900000,LEGENDS:1,HURT:{1:44,2:48,3:52,4:56,5:60},RESIST:{1:0.92,2:0.84,3:0.76,4:0.68,5:0.6},BASE:{hp:2.7,power:1},CHROMA:{ON:true,CATCH:0.01,STAT:0.15}});
   assert.equal(model.MEGA_CHAPTER.POWER,0.6);
   assert.deepEqual(model.MEGA_CHAPTER.PITY,{FROM:30,STEP:0.005,SHINY_FROM:10,SHINY_STEP:0.01});
   assert.deepEqual(model.UNDERGROUND.WALL_DEEP,{FROM:250,MS:5000});

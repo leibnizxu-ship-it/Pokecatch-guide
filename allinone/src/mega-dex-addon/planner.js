@@ -1790,7 +1790,7 @@
     );
 
     // Berry recommendation based on missing wildNow targets + roamers + Carbink horde + nursery
-    const berryRec = buildBerryRecommendation(save, { wildNow, roamer, nursery, dexOwnedSet });
+    const berryRec = buildBerryRecommendation(save, { wildNow, roamer, nursery, dexOwnedSet }, nctx.now);
 
     return {
       meta: Overlay.META,
@@ -1825,9 +1825,11 @@
     };
   }
 
-  function buildBerryRecommendation(save, info) {
+  function buildBerryRecommendation(save, info, now) {
     const bag = save.items || {};
-    const activeBuffs = save.buffs || {};
+    const legacyAway = !save.link?.stash?.buffs && save.link?.side === "to";
+    const activeBuffs = Object.fromEntries(Object.entries(save.buffs || {}).filter(([, b]) =>
+      b?.until > now && !(legacyAway && b.side === "from")));
     const picks = [];
 
     const wildNow = info.wildNow || [];

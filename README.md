@@ -1,8 +1,8 @@
 # Pokecatch-guide
 
-Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.41](https://pokecatch-online.app/bundle/app.b24eef4629.js)，构建号 `8d943327fc`，更新日志日期为 2026-12-31。完整校验值见 [model-data.js](model-data.js)。
+Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.42](https://pokecatch-online.app/bundle/app.5af94fde34.js)，构建号 `25df107092`，更新日志日期为 2027-01-01。完整校验值见 [model-data.js](model-data.js)。
 
-本次同步包含 v0.6.401 的修正。精英 V 与异色首领已按新系数重算，盖诺赛克特的水流卡带形态（#64901）使用独立的异色系数。培育屋新增普通百变怪专位，可与支援位的异色百变怪同时生效。Mega 无法提供支援，基拉祈的每日心愿已独立于培育屋。
+v0.6.42 起，连接地区两侧的树果增益各自生效。查看器会识别旧存档，沿用原先的跨区暂停规则。地下通道首次更换主题消耗 20 枚碎片，当天每次再增加 20 枚，次日重置。助手不会代点更换主题、分支进化或开发者致谢。
 
 [攻略站](https://leibnizxu-ship-it.github.io/Pokecatch-guide/) · [游戏](https://pokecatch-online.app/) · [主线速推图](images/main-story-guide.png)
 
@@ -27,14 +27,14 @@ Poke'Catch 中文攻略工作台。当前规则来源为 [公开客户端 v0.6.4
 
 ## AllInOne 全能助手
 
-扩展和[油猴入口](pokecatch-allinone.user.js)均为 v2.2.15，安装与权限说明见 [使用说明](allinone/使用说明.md)。仅需同步存档时可使用独立的[攻略站同步脚本](pokecatch-guide-sync.user.js)。共用浏览器配置时，多个游戏标签页共享最近一次同步的存档，请核对训练师。
+扩展和[油猴入口](pokecatch-allinone.user.js)均为 v2.2.16，安装与权限说明见 [使用说明](allinone/使用说明.md)。仅需同步存档时可使用独立的[攻略站同步脚本](pokecatch-guide-sync.user.js)。共用浏览器配置时，多个游戏标签页共享最近一次同步的存档，请核对训练师。
 
 ## 更新与验证
 
 - 修改 `allinone/` 源码或 `scripts/allinone-loader.js` 后运行 `node scripts/build-allinone-userscript.mjs`。构建会检查脚本语法、核对 SHA-256，并更新油猴入口、运行时、沙盒引擎与侧栏页面。
 
 - `python3 scripts/sync-models.py` 通过 curl 读取公开启动脚本、游戏与简体中文资源，校验文件名中的哈希前缀后提取参数。不会执行远程脚本，也不需要登录。
-- `python3 scripts/sync-models.py /path/to/snapshot` 从已有的 `boot.js`、`app.js` 和 `zh.js` 复现提取。快照目录应与本站源码目录分开。
+- `python3 scripts/sync-models.py /path/to/snapshot` 读取 `boot.js` 和其中指定的主包与简体中文包，也支持本地文件名 `app.js` 和 `zh.js`。脚本同步写入根目录与 `allinone/companion/engine/` 下的 `model-data.js`。快照目录应与本站源码目录分开。
 - `node --test tests/*.test.js` 检查数值、存档、伤害、配队与奖励边界。更新时对照构建号复核公式及测试样例。
 - 抓取脚本只生成模型数据。战斗逻辑、完整招式学习表、手工攻略与旧版排行榜不会随配置更新自动重算。服务器内部规则、实时首领和玩家账户信息不在公开客户端数据内。
 

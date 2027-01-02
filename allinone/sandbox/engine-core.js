@@ -347,7 +347,7 @@
           .map(([id, list]) => [id, [...new Set(list.map(e => e.to))]])),
         team: U.TEAM, perDay: U.PER_DAY, perBought: U.PER_BOUGHT, slots: U.SLOTS, slotBuy: U.SLOT_BUY, lv0: U.LV0, step: U.STEP,
         over: U.OVER, deepFrom: U.DEEP_FROM || 0, deepOver: U.DEEP_OVER != null ? U.DEEP_OVER : U.OVER, floors: U.FLOORS, camp: U.CAMP, guardEvery: U.GUARD_EVERY, guardMult: U.GUARD_MULT, guardPool: U.GUARD_POOL, stepMs: U.STEP_MS,
-        floorExtra: U.FLOOR_EXTRA, wallMs: U.WALL_MS, wallDeep: U.WALL_DEEP, wallFrom: U.WALL_FROM || {}, wallSlow: U.WALL_SLOW, starts: U.START_FLOORS || [], startBonus: U.START_BONUS || {}, openBadge: U.OPEN_BADGE,
+        floorExtra: U.FLOOR_EXTRA, wallMs: U.WALL_MS, wallDeep: U.WALL_DEEP, wallFrom: U.WALL_FROM || {}, wallSlow: U.WALL_SLOW, starts: U.START_FLOORS || [], themeReroll: U.THEME_REROLL || 0, startBonus: U.START_BONUS || {}, openBadge: U.OPEN_BADGE,
         place: U.PLACE, themes: U.THEMES.map((x) => ({ key: x.key, name: t(x.name), types: x.types })),
         geodeUp: U.GEODE_UP, gemPrice: U.GEM_PRICE || [100, 170, 340, 1000], gemFuse: U.GEM_FUSE, gemFuseTop: U.GEM_FUSE_TOP, rankMax: U.RANK_MAX, rankStat: U.RANK_STAT,
         milestones: (U.MILESTONES || []).map((m) => ({ floor: m.floor, geode: m.geode == null ? null : m.geode })),

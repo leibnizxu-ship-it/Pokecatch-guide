@@ -1,4 +1,4 @@
-/* Mega-Dex Core — Live v0.6.41 (app.b24eef4629.js) Static Overlay & Pure Calculators
+/* Mega-Dex Core — Live v0.6.42 (app.5af94fde34.js) Static Overlay & Pure Calculators
  * Zero-DOM, UMD (Node CommonJS + Browser global window.MegaDexOverlay).
  */
 (function (root, factory) {
@@ -15,12 +15,12 @@
   const CORE_VERSION = "1.2.0";
 
   const META = Object.freeze({
-    version: "0.6.41",
+    version: "0.6.42",
     coreVersion: CORE_VERSION,
-    bundle: "app.b24eef4629.js",
+    bundle: "app.5af94fde34.js",
     schema: 1,
-    build: "8d943327fc",
-    sha256: "b24eef46296f786b553799317c35bab96ca95d9cb3f69efde312d363ecf2bde9"
+    build: "25df107092",
+    sha256: "5af94fde344872f0a30bde49125fdb702b36acd4be675f5190cf3ba27773d36e"
   });
 
   const PITY_CONSTANTS = Object.freeze({
@@ -1603,8 +1603,8 @@
 
 
   // =========================================================================
-  // Live v0.6.292 Deterministic Weather, Mega Chapter Raid & 72h Forecast Engine
-  // Extracted 1:1 from app.34dfb8a4eb.js (a.CONFIG.WEATHER, a.CONFIG.MEGA_CHAPTER,
+  // Live v0.6.42 Deterministic Weather, Mega Chapter Raid & 72h Forecast Engine
+  // Extracted 1:1 from app.5af94fde34.js (a.CONFIG.WEATHER, a.CONFIG.MEGA_CHAPTER,
   // a.WEATHER, a.MegaChapters, a.DAYTIME, a.STORY.CHAPTERS, a.SCENES)
   // =========================================================================
   const WEATHER_CONFIG = Object.freeze({
@@ -1641,7 +1641,8 @@
       fog:      Object.freeze([]),
       blizzard: Object.freeze(["snow", "rain"]),
       breeze:   Object.freeze([]),
-      gale:     Object.freeze([])
+      gale:     Object.freeze([]),
+      psyche:   Object.freeze([])
     }),
     TYPES: Object.freeze({
       rain:     Object.freeze({ name: "Pluie",            nameZh: "雨天",   icon: "🌧️", daylight: false, encounters: Object.freeze({ water: 1.6, electric: 1.2, fire: 0.6 }), damage: Object.freeze({ water: 1.1, fire: 0.9 }) }),
@@ -1653,7 +1654,8 @@
       fog:      Object.freeze({ name: "Brouillard",       nameZh: "浓雾",   icon: "🌫️", daylight: false, encounters: Object.freeze({ ghost: 1.8, psychic: 1.3, flying: 0.6 }), damage: Object.freeze({ ghost: 1.1 }) }),
       blizzard: Object.freeze({ name: "Blizzard",         nameZh: "暴风雪", icon: "🌨️", daylight: false, encounters: Object.freeze({ ice: 2.6, water: 1.1, fire: 0.25, grass: 0.5, bug: 0.5 }), damage: Object.freeze({ ice: 1.1, fire: 0.9 }) }),
       breeze:   Object.freeze({ name: "Vent léger",       nameZh: "微风",   icon: "🍃", daylight: false, encounters: Object.freeze({ flying: 1.5, dragon: 1.2 }) }),
-      gale:     Object.freeze({ name: "Bourrasque",       nameZh: "狂风",   icon: "🌬️", daylight: false, encounters: Object.freeze({ flying: 1.8, dragon: 1.2, bug: 0.6 }), damage: Object.freeze({ flying: 1.1 }) })
+      gale:     Object.freeze({ name: "Bourrasque",       nameZh: "狂风",   icon: "🌬️", daylight: false, encounters: Object.freeze({ flying: 1.8, dragon: 1.2, bug: 0.6 }), damage: Object.freeze({ flying: 1.1 }) }),
+      psyche:   Object.freeze({ name: "Champ Psychique",  nameZh: "精神场地", icon: "🔮", daylight: false, encounters: Object.freeze({ psychic: 1.6 }), damage: Object.freeze({ psychic: 1.1 }) })
     })
   });
 
@@ -1824,7 +1826,7 @@
     if (!save || !isValidNum(slot)) return false;
     const roam = save.buffs?.roam;
     if (!roam) return false;
-    if (roam.side === "from" && save.link?.side === "to") return false;
+    if (!save.link?.stash?.buffs && roam.side === "from" && save.link?.side === "to") return false;
     const sl = Math.floor(Number(slot));
     const slotMs = WEATHER_CONFIG.SLOT_MS;
     const slotStart = sl * slotMs;

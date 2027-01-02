@@ -24,9 +24,11 @@ SOFTWARE.
 ((P)=>{
  const F=P.fusion, Q=F.Q;
  const buffKey=s=>{
-   const now=P.now(),side=s?.link?.side;
-   return JSON.stringify([side,s?.link?.to,Object.entries(s?.buffs||{}).map(([family,b])=>
-     [family,b?.key,b?.side,b?.until,b?.until>now&&!(b.side==='from'&&side==='to')])]);
+   const now=P.now(),side=s?.link?.side,stash=s?.link?.stash?.buffs;
+   const legacyAway=!stash&&side==='to';
+   const entries=Object.entries(s?.buffs||{}).map(([family,b])=>
+     [family,b?.key,b?.side,b?.until,b?.until>now&&!(legacyAway&&b.side==='from')]);
+   return JSON.stringify([side,s?.link?.to,entries]);
  };
  const key=()=>{
    const s=F.save;

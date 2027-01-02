@@ -7,13 +7,27 @@ const companion = require("../allinone/companion/engine/model-data.js");
 const engine = require("../sim-engine.js");
 const companionEngine = require("../allinone/companion/engine/sim-engine.js");
 
-test("both v0.6.41 snapshots keep Jirachi gifts separate from timed Day Care supports", () => {
+test("v0.6.42 guide and companion ship identical models including theme rerolls and companion data", () => {
+  const fs = require("node:fs");
+  assert.ok(fs.readFileSync(require.resolve("../model-data.js")).equals(
+    fs.readFileSync(require.resolve("../allinone/companion/engine/model-data.js"))));
+  assert.equal(model.UNDERGROUND.THEME_REROLL, 20);
+  assert.equal(model.UNDERGROUND.REROLL, 5000);
+  assert.equal(Object.keys(model.market).length, 721);
+  assert.deepEqual(model.market[233][4], [474]);
+  assert.equal(Object.keys(model.attackPair).length, 910);
+  assert.equal(model.LEGEND_ZONES[386].hp, 14.206);
+  assert.equal(model.LEGEND_ZONES[386].formKnobs[38603].hp, 8.961);
+  assert.equal(model.WORLD_TRADE.SHINY_MYST.POP, 2/3);
+});
+
+test("both v0.6.42 snapshots keep Jirachi gifts separate from timed Day Care supports", () => {
   for (const data of [model, companion]) {
-    assert.equal(data.version, "0.6.41");
-    assert.equal(data.date, "2026-12-31");
-    assert.equal(data.build, "8d943327fc");
-    assert.equal(data.source, "https://pokecatch-online.app/bundle/app.b24eef4629.js");
-    assert.equal(data.sha256, "b24eef46296f786b553799317c35bab96ca95d9cb3f69efde312d363ecf2bde9");
+    assert.equal(data.version, "0.6.42");
+    assert.equal(data.date, "2027-01-01");
+    assert.equal(data.build, "25df107092");
+    assert.equal(data.source, "https://pokecatch-online.app/bundle/app.5af94fde34.js");
+    assert.equal(data.sha256, "5af94fde344872f0a30bde49125fdb702b36acd4be675f5190cf3ba27773d36e");
     const supports = data.PENSION.SUPPORTS;
     assert.equal(data.PENSION.SUPPORT, 2);
     assert.ok(!("SUPPORT_HOLD_MS" in data.PENSION));
@@ -40,7 +54,7 @@ test("both v0.6.41 snapshots keep Jirachi gifts separate from timed Day Care sup
   assert.deepEqual(companion.WISH, model.WISH);
 });
 
-test("both simulators and companion zone records match the complete v0.6.41 Elite tables", () => {
+test("both simulators and companion zone records match the complete v0.6.42 Elite tables", () => {
   // SHA-256 of JSON.stringify on the numeric-keyed ELITE_ADJ41 and ELITE_CHROMA41 snapshots.
   const digest = table => createHash("sha256").update(JSON.stringify(table)).digest("hex");
   for (const sim of [engine, companionEngine]) {

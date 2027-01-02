@@ -1598,7 +1598,7 @@
   function findBenignOfflineRecapButton() {
     try {
       const dlg = document.querySelector(
-        "#modal-root .dexcard-modal.oc-modal:not(.ug-back):not(.mon-modal):not(.up-modal):not(.dp-modal)"
+        "#modal-root .dexcard-modal.oc-modal:not(.ug-back):not(.mon-modal):not(.up-modal):not(.dp-modal):not(.ev-modal):not(.dev-modal)"
       );
       if (!dlg) return null;
       const btns = Array.from(dlg.querySelectorAll(".modal-actions button"));

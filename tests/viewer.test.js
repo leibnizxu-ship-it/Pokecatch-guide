@@ -261,17 +261,17 @@ test('pokemon.js includes v0.6.292 Fairy Arceus 49317 and all viewer HTML files 
   assert.equal(htmlFiles.length,6);
   for(const file of htmlFiles){
     const html=fs.readFileSync(path.join(viewerDir,file),'utf8');
-    assert.ok(html.includes('assets/viewer.css?v=20261231'),file+' viewer.css cache bust');
-    assert.ok(html.includes('../model-data.js?v=20261231'),file+' model-data.js cache bust');
-    assert.ok(html.includes('assets/pokemon.js?v=20261231'),file+' pokemon.js cache bust');
-    assert.ok(html.includes('assets/core.js?v=20261231'),file+' core.js cache bust');
-    assert.ok(html.includes('assets/common.js?v=20261231'),file+' common.js cache bust');
+    assert.ok(html.includes('assets/viewer.css?v=20270101'),file+' viewer.css cache bust');
+    assert.ok(html.includes('../model-data.js?v=20270101'),file+' model-data.js cache bust');
+    assert.ok(html.includes('assets/pokemon.js?v=20270101'),file+' pokemon.js cache bust');
+    assert.ok(html.includes('assets/core.js?v=20270101'),file+' core.js cache bust');
+    assert.ok(html.includes('assets/common.js?v=20270101'),file+' common.js cache bust');
   }
   const companion=path.join(__dirname,'../allinone/companion/viewer');
   for(const file of fs.readdirSync(companion).filter(f=>f.endsWith('.html'))){
     const html=fs.readFileSync(path.join(companion,file),'utf8');
     for(const [,asset] of html.matchAll(/(?:src|href)="([^"]+\.(?:css|js)[^"]*)"/g)){
-      assert.ok(asset.endsWith('?v=20261231'),file+' '+asset);
+      assert.ok(asset.endsWith('?v=20270101'),file+' '+asset);
     }
   }
 });

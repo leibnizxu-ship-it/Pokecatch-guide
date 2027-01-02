@@ -627,7 +627,7 @@
 
   function getActiveBuffInfo(s, family, now) {
     const b = s?.buffs?.[family];
-    if (!b || (b.side==='from' && s.link?.side==='to') || !(Number(b.until) > now)) {
+    if (!b || (!s.link?.stash?.buffs && b.side==='from' && s.link?.side==='to') || !(Number(b.until) > now)) {
       return { active: false, key: "", mult: 1, remMs: 0, until: 0 };
     }
     const key = String(b.key || "");

@@ -401,7 +401,7 @@ function tradeTakeChance(demandBars,delayMin,now=Date.now()){
   return sum/(2*C.JITTER);
 }
 
-// v0.6.41 Eggs: normal Ditto can pair from its own slot while Shiny Ditto boosts eggs from support.
+// Eggs since v0.6.41: normal Ditto can pair from its own slot while Shiny Ditto boosts eggs from support.
 const EGG_SHINY_LOCK=[490];
 const SHINY_DITTO_MULT=[1.05,1.08,1.1,1.15,1.2,1.25,1.3];
 const HATCH_SUPPORT_IDS=[113,440,242];
@@ -462,11 +462,11 @@ function eggIsShiny(roll,e,rates={},shinyLock=EGG_SHINY_LOCK){
   return value<rate;
 }
 
-// v0.6.35 Wild & Forms: S.link berry side==='from' invalidation and complete baseOf mapping
+// v0.6.42 swaps buffs with link.stash.buffs. Only legacy saves carry paused buffs on the current side.
 function isBuffActive(save,family,now=+(save?.lastTick||Date.now())){
   const b=save?.buffs?.[family];
   if(!b||!(b.until>now)) return false;
-  if(b.side==='from'&&save?.link?.side==='to') return false;
+  if(!save?.link?.stash?.buffs&&b.side==='from'&&save?.link?.side==='to') return false;
   return true;
 }
 const SPECIAL_BASE_MAP={
